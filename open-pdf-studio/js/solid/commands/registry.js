@@ -64,6 +64,9 @@ export function registerCommand(def) {
   const command = Object.freeze({
     id: def.id,
     label: def.label,
+    // Optional i18n key: the shorter label a toolbar shows (the full label
+    // stays the tooltip, the accessible name and the palette entry).
+    shortLabel: typeof def.shortLabel === 'string' && def.shortLabel ? def.shortLabel : null,
     icon: def.icon ?? null,
     shortcut: def.shortcut ?? null,
     category: def.category,

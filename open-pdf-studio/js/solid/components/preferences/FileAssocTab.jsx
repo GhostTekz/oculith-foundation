@@ -78,7 +78,7 @@ export default function FileAssocTab() {
           {t('fileAssoc.setDefault')}
         </button>
       </div>
-      <p style="font-size:10px;color:var(--theme-text-secondary, #888);margin-top:12px;line-height:1.4;">
+      <p style="font-size:var(--ox-fs-xs);color:var(--theme-text-secondary, #888);margin-top:12px;line-height:1.4;">
         {t('fileAssoc.setDefaultHelp')}
       </p>
     </fieldset>

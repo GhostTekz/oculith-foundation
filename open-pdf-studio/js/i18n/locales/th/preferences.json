@@ -18,6 +18,7 @@
     "applicationTheme": "ธีมแอปพลิเคชัน",
     "startup": "การเริ่มต้น",
     "restoreLastSession": "กู้คืนเซสชันล่าสุดเมื่อเปิดแอปพลิเคชัน",
+    "checkForUpdatesOnStart": "ตรวจหาการอัปเดตเมื่อเริ่มแอป",
     "author": "ผู้เขียน",
     "defaultAuthorName": "ชื่อผู้เขียน",
     "language": "ภาษา",

@@ -73,8 +73,8 @@ test('real queries: only related commands, no scattered or short-prefix noise', 
   assert.equal(ids('export')[0], 'file.export');
   assert.ok(ids('export').length <= 4);
   const compare = ids('compare');
-  assert.deepEqual(compare.slice(0, 2).sort(), ['document.compare', 'view.workflow.compare']);
-  assert.ok(!compare.includes('view.splitVertical'), 'members of the Compare tab are not matches');
+  assert.equal(compare[0], 'document.compare');
+  assert.ok(!compare.includes('view.splitVertical'), 'members of the Compare group are not matches');
   assert.ok(ids('wire').length <= 2);
   assert.ok(!ids('smart review').includes('tools.markup.textBox'), 'no id subsequence');
   assert.equal(ids('sheet')[0], 'view.workflow.sheets');

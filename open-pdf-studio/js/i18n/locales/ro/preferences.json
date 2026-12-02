@@ -18,6 +18,7 @@
     "applicationTheme": "Tema aplicatiei",
     "startup": "Pornire",
     "restoreLastSession": "Restaurare ultima sesiune la pornirea aplicatiei",
+    "checkForUpdatesOnStart": "Caută actualizări la pornirea aplicației",
     "author": "Autor",
     "defaultAuthorName": "Nume autor",
     "language": "Limba",

@@ -196,7 +196,7 @@ export default function ViewportScaleDialog(props) {
           </div>
         </Show>
 
-        <div style="font-size:10px;color:var(--theme-text-secondary,#888);margin-top:8px;padding:6px 8px;background:var(--theme-bg,#f5f5f5);border:1px solid var(--theme-border,#e0e0e0)">
+        <div style="font-size:var(--ox-fs-xs);color:var(--theme-text-secondary,#888);margin-top:8px;padding:6px 8px;background:var(--theme-bg,#f5f5f5);border:1px solid var(--theme-border,#e0e0e0)">
           Viewport: {Math.round(findAnnotation(data.annotationId)?.width || 0)} x {Math.round(findAnnotation(data.annotationId)?.height || 0)} px
           <br/>
           Measurements inside this area will use the viewport's scale.

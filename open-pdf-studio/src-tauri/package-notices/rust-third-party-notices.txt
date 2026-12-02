@@ -11,7 +11,7 @@ Standard templates may have copyright placeholders; package authors and source
 links below provide attribution context and do not replace a legal review.
 This graph includes development, build, and platform-specific dependencies.
 
-Cargo.lock SHA-256: 194a06001bba64675c3b56701fdb7a9a09ad2fc37d0cbf025300ff0539fdabdf
+Cargo.lock SHA-256: 6809917f413d1ace62e2a443b650e600666bd7242ecac47a615c892309be7fcb
 External packages: 780
 
 ==============================================================================

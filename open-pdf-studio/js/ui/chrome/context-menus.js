@@ -47,7 +47,7 @@ export function initContextMenus() {
       e.preventDefault();
       return;
     }
-    const nonDrawTools = ['select', 'hand'];
+    const nonDrawTools = ['select', 'selectText', 'hand'];
     // Check if any multi-click tool is in progress
     const isMultiClickActive = state.isDrawingPolyline || state.isDrawingCloudPolyline ||
       state.isDrawingDimension || (state.measurePoints && state.measurePoints.length >= 1) ||

@@ -9,7 +9,7 @@
 .ls-picker-preview { margin-left: 74px; margin-top: 2px; }
 .ls-manage-btn { flex: 0 0 auto; }
 
-.ls-dialog { width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
+.ls-dialog { width: min(860px, calc(100vw - 32px)); max-height: min(85vh, calc(100vh - 48px)); }
 .ls-body { display: flex; flex-direction: column; gap: var(--ox-sp-2); padding: var(--ox-sp-3); overflow: auto; }
 .ls-footer { display: flex; align-items: center; justify-content: space-between; gap: var(--ox-sp-2); }
 .ls-footer-msg { font-size: var(--ox-fs-sm); color: var(--ox-text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -30,7 +30,7 @@
 }
 .ls-list-row { padding: var(--ox-sp-1) var(--ox-sp-2); border-bottom: 1px solid var(--ox-line); cursor: default; }
 .ls-list-row:hover { background: var(--ox-surface-3); }
-.ls-list-row.active { background: var(--ox-accent-soft); box-shadow: inset 2px 0 0 var(--ox-accent); }
+.ls-list-row.active { background: var(--ox-accent-soft); box-shadow: inset 2px 0 0 var(--ox-accent-fg); }
 .ls-list-name { display: flex; align-items: center; gap: var(--ox-sp-1); font-size: var(--ox-fs-sm); color: var(--ox-text); }
 .ls-badge {
   font-size: var(--ox-fs-2xs); color: var(--ox-text-3); border: 1px solid var(--ox-line-2);

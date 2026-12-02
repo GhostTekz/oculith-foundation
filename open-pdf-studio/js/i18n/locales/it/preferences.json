@@ -18,6 +18,7 @@
     "applicationTheme": "Tema dell'applicazione",
     "startup": "Avvio",
     "restoreLastSession": "Ripristina l'ultima sessione all'avvio dell'applicazione",
+    "checkForUpdatesOnStart": "Controlla gli aggiornamenti all'avvio dell'applicazione",
     "author": "Autore",
     "defaultAuthorName": "Nome autore",
     "language": "Lingua",

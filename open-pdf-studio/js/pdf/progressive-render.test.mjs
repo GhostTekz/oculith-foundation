@@ -203,3 +203,14 @@ test('interactive coverage does not cap zoom above its support range', () => {
     regionHpt: 400,
   }), 6);
 });
+
+test('a page the scene engine would refuse for its pictures goes to PDFium at once, still pinned', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { SCENE_IMAGE_BYTES } = await import('./progressive-render.js');
+  // The limit is the scene engine's own (render_tile_scene_region).
+  const native = readFileSync(new URL('../../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+  assert.match(native, new RegExp(`scene\\.image_bytes > ${SCENE_IMAGE_BYTES.toLocaleString('en-US').replace(/,/g, '_')}`));
+  const src = readFileSync(new URL('./progressive-render.js', import.meta.url), 'utf8');
+  assert.match(src, /const sceneWorthIt = sceneCandidate && !\(await pageImagesRefuseScene\(/);
+  assert.match(src, /spread: shouldSpreadPdfiumFallback\(sceneCandidate\)/);
+});

@@ -18,6 +18,7 @@
     "applicationTheme": "アプリケーションテーマ",
     "startup": "起動",
     "restoreLastSession": "アプリケーション起動時に前回のセッションを復元する",
+    "checkForUpdatesOnStart": "アプリの起動時に更新を確認する",
     "author": "著者",
     "defaultAuthorName": "著者名",
     "language": "言語",

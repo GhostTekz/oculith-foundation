@@ -2,7 +2,7 @@
 
 This guide describes Oculith Draw Foundation: what each part of the window does, and how to use each tool. For how the app is built, see [Architecture](ARCHITECTURE.md). For what is saved in the PDF, see [File format](FILE-FORMAT.md).
 
-Everything you do is saved in the PDF itself, as standard annotations. Nothing is uploaded, and no account is needed.
+Everything you do is saved in the PDF itself, as standard annotations. Nothing is uploaded, no account is needed, and there is no telemetry. The only network request the app makes on its own is the [update check](#updates) of a signed release, which you can turn off.
 
 ## Contents
 
@@ -60,18 +60,25 @@ The menus are:
 - **Oculith**: About, Preferences (Ctrl+,), Profiles, Keyboard Shortcuts, Exit.
 - **File**: New, Open, Open Recent, Combine, Close, Close All, Save, Save As, Import, Export (PDF export, Raster PDF, To CAD, IFC Report), Email, Annotate Screenshot, Print.
 - **Edit**: Undo, Redo, Undo History; Cut, Copy, Paste, Paste in Place, Duplicate, Move, Multiply, Offset; Delete, Clear Page Markups, Clear All Markups; Pan, Select, Select Area, Lasso, Select All, Deselect, selection cycling; Snapshot, Screenshot, Vector Snippet, Format Painter, Group and Ungroup; Arrange, Format, Image; PDF Content (Edit Text, Add Text); Redaction; Find.
-- **View**: zoom and fit, page modes, Rotate View, Go To, Previous and Next View, split views and Sync, grid and snaps, Dark Mode, Dimmer, Theme, Disable Line Weights, Reader Mode, Show Keystrokes, Workflow (one entry per workflow tab), and the bars.
+- **View**: zoom and fit, page modes, Rotate View, Go To, Previous and Next View, split views and Sync, grid and snaps, Dark Drawing, Dimmer, Theme (Dark, Light, Theme Preferences…), Disable Line Weights, Reader Mode, Show Keystrokes, Workflow (one entry per workflow tab), and the bars.
 - **Document**: Document Properties, Page Setup, Rotate Pages, Insert, Extract, Delete and Reorder Pages, Crop, Shift Page, Deskew, Page Labels, Headers & Footers, Watermark, Compare Documents, OCR, Reduce File Size, Flatten, Unflatten.
 - **Batch**: Combine and the batch operations (see [Batch operations](#batch-operations)).
 - **Tools**: Markup, Stamp, Measure, Raceway, Sketch to Scale, Form, Signature, Hyperlink, File Attachment, Attach Photo, View Photos, File Attachments panel, Visual Search, Toolbars, Reuse, Line Styles.
 - **Window**: Panels (each panel, checked when shown), Navigation Panel, Hide Panels, Auto-Hide Panel Access, Full Screen.
-- **Help**: Find Tools + Commands, Keyboard Shortcuts, Extensions, File Associations, Startup Diagnostics, About.
+- **Help**: Find Tools + Commands, Show Tour Again, Basics Tour, Keyboard Shortcuts, Extensions, AI connections, File Associations, Startup Diagnostics, Check for Updates, About.
 
-Alt plus the first letter opens a menu (Alt+O, F, E, V, D, W, H). F9 shows or hides the menu bar.
+Alt plus the first letter opens a menu: Alt+O, F, E, V, D, W and H. Alt+B and Alt+T open the Bookmarks and Thumbnails panels instead, so to open **Batch** or **Tools** from the keyboard, press and release Alt (the menu bar takes the focus), then B or T. That way works for every menu, and the arrow keys and Enter move through the bar. F9 shows or hides the menu bar.
 
 **Help ▸ Find Tools + Commands** (Ctrl+K, Cmd+K on macOS, or Ctrl+Shift+P) opens the command palette: one search box over every command, tool, panel and workflow tab (an add-on's commands too), the pages of the open drawing (type a page number or a sheet label such as E-101), the other open documents, recent files and add-on tools. Each row shows where the command lives and its shortcut. With an empty box the commands you used last come first; commands you use often rise in the results. The search forgives a skipped letter and matches initials ("ep" finds Extract Pages). Arrow keys move, Enter runs, Alt+Enter (or the pin button) adds the command to Quick Access, Esc closes.
 
-**Help ▸ Extensions** installs, reloads and removes `.oppx` extension packages, a mechanism inherited from Open PDF Studio.
+### Extensions and add-ons
+
+**Help ▸ Extensions** has two parts.
+
+- **Local add-ons** installs, lists and removes add-on packages for this editor. **Install add-on file…** takes an add-on file (`.ocaddon`, or a `.zip` with the same contents); **Install package folder…** takes an unpacked package. Every package is checked before anything is installed: its editor and interface versions, its platform, and the SHA-256 of every file. Each installed package is listed with its version; an independent package can be disabled, enabled or removed. Opening an `.ocaddon` file with the app (for example by double-clicking it) asks for confirmation and installs it the same way.
+- **Extensions** installs, reloads and uninstalls `.oppx` extension packages, the older plug-in mechanism inherited from Open PDF Studio. Installed extensions load when the app starts; **Reload** loads a changed one again.
+
+An add-on is installed, updated, disabled or removed when the app next starts; the panel offers **Restart now**. The editor does not download or update add-ons by itself: to update one, install the newer add-on file over it. Add-on code runs with the editor's own rights, so install add-ons only from a source you trust. The public installers include no add-on. For package authors, see [Add-ons](ADDONS.md).
 
 ### Profiles
 
@@ -79,14 +86,14 @@ A profile restores a full workspace: which panels are open and where, their size
 
 | Profile | Layout | Workflow tabs |
 |---|---|---|
-| Oculith (default) | Tool Chest open on the left, markup and measure toolbars on the right, Markups List at the bottom | All; opens on Markup |
+| Oculith (default) | Tool Chest open on the left, markup and measure toolbars on the right, bottom panel folded to its tabs (Markups List) | All; opens on Markup |
 | Basic | Thumbnails on the left, no side toolbars, bottom panel collapsed | Sheets, Review, Markup, Measure, Output, View |
-| Reviewer | Thumbnails on the left, Properties panel on the right, Markups List at the bottom | Sheets, Review, Markup, Compare, Output, View |
-| Oculith Advanced | Thumbnails on the left, Properties panel on the right, Markups List at the bottom | All; opens on Review |
-| Quantity Takeoff | Measurements on the left, Measure toolbar on the right, Markups List and Quantities at the bottom | All; opens on Takeoff |
-| Document | Thumbnails on the left, bottom panel collapsed | Sheets, Review, Compare, Output, View (no add-on tabs) |
+| Reviewer | Thumbnails on the left, Properties panel on the right, Markups List at the bottom | Sheets, Review, Markup, Output, View |
+| Oculith Advanced | Thumbnails on the left, Properties panel on the right, bottom panel folded to its tabs (Markups List) | All; opens on Review |
+| Quantity Takeoff | Measurements on the left, Measure toolbar on the right, Markups List and Quantities at the bottom | All; opens on Measure & Takeoff |
+| Document | Thumbnails on the left, bottom panel collapsed | Sheets, Review, Output, View (no add-on tabs) |
 
-Panel sizes are remembered per profile.
+Panel sizes are remembered per profile. A folded bottom panel keeps its tab strip: click a tab, or use the panel's command, to open it. A layout saved while the bottom panel was open on the Markups List under the Oculith or Oculith Advanced profile opens with it folded once; open it again and it stays open.
 
 ### Toolbars
 
@@ -102,26 +109,24 @@ The workflow toolbar groups the tools by the job at hand. Its top row holds the 
 
 | Tab | Groups |
 |---|---|
-| Sheets | Set (Open, Open Recent, Combine, Import, Go to Sheet), Navigate (Thumbnails, Drawing Set, Bookmarks), Pages, Prepare (Page Labels, Crop, Page Setup, Shift, Deskew, OCR), Links |
-| Review | Select, Comment (Note, Text Box, Callout, Highlight, Cloud, Stamp, Flag), Attach, Find |
-| Markup | Shapes, Freehand, Text, Style (Format Painter, Line Styles, Reuse, Tool Chest), Sketch to Scale |
-| Measure | Scale (Calibrate, Set Scale, Detect Scales, Viewport), Length, Area, Angles, Results (Measurements, Quantities, Quantity Schedule) |
-| Takeoff | Count (Count, Parametric Symbol, Visual Search, Tool Chest), Runs (Conduit, Cable Tray, Polylength), Areas (Spaces, Area, Dynamic Fill), Results |
-| Compare | Compare (Compare Documents, Slip Sheet, Layers), Split View and Sync |
+| Sheets | Set (Open, Open Recent, Combine, Import, Go to Sheet, Compare Documents, Slip Sheet), Navigate (Thumbnails, Drawing Set, Bookmarks), Pages, Prepare (Page Labels, Crop, Page Setup, Shift, Deskew, OCR), Links |
+| Review | Select, Comment (Note, Highlight, Cloud, Stamp, Flag), Attach, Find |
+| Markup | Shapes, Freehand, Text (Typewriter, Text Box, Callout), Style (Format Painter, Line Styles, Reuse, Tool Chest), Sketch to Scale |
+| Measure & Takeoff | Scale (Calibrate, Set Scale, Detect Scales, Viewport), Length and Angle, Area (Area, Volume, Dynamic Fill, Spaces), Count and Runs (Count, Parametric Symbol, Visual Search, Conduit, Cable Tray), Results (Measurements, Quantities, Quantity Schedule) |
 | Output | File (Save, Save As, Print, Print Set), Export (incl. Markup Summary), Finish (Flatten, Reduce, Watermark, Headers & Footers), Redact |
-| View | Zoom, Page Layout, Display (Dark Mode, Dimmer, Thin Lines, Reader Mode), Grid and Snap, Window |
+| View | Zoom, Page Layout, Split View and Sync, Display (Dark Drawing, Dimmer, Thin Lines, Reader Mode, Layers, Hide Panels, Full Screen), Grid and Snap |
 
-The tabs follow the job from left to right: open the set, review and mark it up, measure and count, then compare revisions and send the result out.
+The tabs follow the job from left to right: open the set and compare its revisions, review and mark it up, measure and count, then send the result out. Each command is on one tab. (Measure and Takeoff were one tab's worth of tools and are now one tab; Compare's tools went to Sheets and View. A layout or a Quick Access pin saved with the old tabs opens the tab they went to.)
 
 While markups are selected, a **Selection** tab appears in the accent colour with Edit, Style, Arrange and Group; while an image is selected, an **Image** tab. Their properties stay in the properties bar below. When the row is too narrow, the last groups show their icons only, and then the last tools move into **More**. Hover a tool for its name and shortcut. The fold button at the right hides the tool row and keeps the tabs.
 
 **Quick Access**, at the right end of the tab row, holds the commands you pin: right-click any tool on the workflow toolbar or the vertical toolbars and choose **Add to Quick Access**, or press Alt+Enter in the command palette. Right-click a Quick Access button to remove it or move it; the ▾ menu lists them and resets the default set (Open, Save, Undo, Redo, Print). Next to it, the search box opens the command palette.
 
-An add-on can add its own workflow tab (and a matching submenu in **Tools**); it sits after Takeoff. The Document profile leaves add-on tabs out.
+An add-on can add its own workflow tab (and a matching submenu in **Tools**); it sits after Measure & Takeoff. A command the add-on's tab holds is not repeated on a built-in tab. The Document profile leaves add-on tabs out.
 
 ### Panel hosts
 
-Panels live in three hosts: left, right and bottom. Each host has an access bar of 20 px icons. Click an icon to open its panel; click the active icon again to collapse the host.
+Panels live in three hosts: left, right and bottom. Each host has an access bar of 20 px icons. Click an icon to open its panel; click the active icon again to collapse the host. When a bar has more panels than fit the window, the last ones go into **More** (the chevron with a count), whose menu names them. An add-on can gather its panels under one button whose menu names them.
 
 - Right-click a panel tab for **Show** (any panel), **Hide** and **Attach ▸ Left / Right / Bottom**. The layout is kept between sessions.
 - Click the outer edge of a host to collapse or expand it. Drag the edge to resize it.
@@ -161,7 +166,7 @@ The navigation bar (F4) runs along the bottom of the work area.
 
 - **Left**: Unsplit, Split Vertical, Split Horizontal; single page and continuous; Pan, Select, Select Text.
 - **Centre**: First, Previous, the page field, Next, Last; Previous View and Next View. Type a page number or a page label in the page field and press Enter. A long page label is shortened in the field so the page count stays visible; hover the field for the full label.
-- **Right**: zoom field, page size, page scale (click to set the scale), Document Properties, Dimmer, Dark Mode and Profile.
+- **Right**: zoom field, page size, page scale (click to set the scale), Document Properties, Dimmer, Dark Drawing and Profile.
 
 The page field, zoom field, page size and page scale keep a fixed width, so First, Previous, Next and Last stay in the same place from page to page: you can click Next repeatedly without moving the mouse. Quick clicks are never lost; each one counts, and the view draws the page you end on.
 
@@ -228,7 +233,7 @@ Drawing aids:
 
 ### Display options
 
-- **Dark Mode** (Ctrl+3) darkens the drawing content, not the app.
+- **Dark Drawing** (Ctrl+3; it was called Dark Mode) darkens the drawing content, not the app. The app's theme is under View ▸ Theme.
 - **Dimmer** (Ctrl+F5) fades the drawing from 0 to 100 %, so markups stand out.
 - **Disable Line Weights** (Ctrl+5) draws every line at 1 px.
 - **Reader Mode** remembers this PDF's page, scroll position and zoom in a small file beside it, so the document reopens where you left it.
@@ -238,6 +243,18 @@ Drawing aids:
 ### Find
 
 **Edit ▸ Find** (Ctrl+F) opens the find bar. Enter goes to the next match, Shift+Enter to the previous one, F3 repeats. Options: Match case, Whole words, Highlight all. The **Search** panel (Alt+1) lists every hit in the text, in annotations, or both.
+
+### Selecting text
+
+**Select Text** (the I-beam on the navigation bar) selects the text of the page by where it sits on the sheet, so a drag never takes text from elsewhere on the drawing with it.
+
+- **Drag over text** to select within that block of text: a note, a paragraph, one cell or one column of a schedule. The selection runs from character to character and stops at the end of the block.
+- **Drag from beside the text** to draw a box; everything inside it is selected, across blocks. Hold **Alt** to draw a box when the drag starts on text. A run that sticks out of the box is cut at the box.
+- **Double-click** selects a word, **triple-click** a line, **Shift+click** extends the selection, **Ctrl+A** (Cmd+A on macOS) selects the page, **Esc** clears it.
+- **Ctrl+C** copies. Lines are separated by line breaks and the cells of one row by tabs, so a selection out of a schedule pastes into a spreadsheet as a table.
+- Right-click the selection to copy it, or to highlight, underline or strike it through, or to put a callout on it.
+
+Text that stands upright or upside down on the sheet is selected along its own reading direction. The selection stays in place when you zoom. The Select tool (the arrow) still selects text by dragging over it, in the order the PDF stores it.
 
 ## Sheets, sets and revisions
 
@@ -910,31 +927,41 @@ Markups on hidden or non-printing layers are left out.
 
 ### Themes
 
-**View ▸ Theme** switches between **Oculith Dark** and **Oculith Light**. The PDF sheet stays white in both. Dark Mode and Dimmer change the drawing, not the app.
+**View ▸ Theme** switches between **Oculith Dark** and **Oculith Light**; **Theme Preferences…** there opens Preferences ▸ General, where every theme is. The PDF sheet stays white in both. Dark Drawing and Dimmer change the drawing, not the app.
 
 ### Preferences
 
 **Oculith ▸ Preferences** (Ctrl+,) has these tabs:
 
-- **General**: theme, interface language, author name, restore last session, PrtScn screenshot capture, and the **AI link (MCP)** switch and port.
-- **Annotations**: default colour, line width, font size, highlight opacity, and defaults for text boxes, callouts, highlights, notes, shapes, drawing and measurements.
+- **General**: theme, interface language, author name, restore last session, **Check for updates when the app starts** (signed release builds only; see [Updates](#updates)), and PrtScn screenshot capture. **View ▸ Theme ▸ Theme Preferences…** opens this tab.
+- **Annotations**: default colour, line width, font size, highlight opacity, and defaults for text boxes, callouts, highlights, notes, shapes, drawing and measurements. Its **Measurement** page also holds how measurements are shown (the unit, or the scale's own; metric and imperial side by side), rounding and the Ctrl snap; the status bar's unit button lists the units for a quick switch and ends with **Measurement Preferences…**, which opens this page.
 - **Drawing** and **Shapes**: defaults for freehand, lines, arrows, polylines, rectangles, ellipses, polygons and clouds.
 - **Markup**: redaction and measurement defaults.
 - **Behavior**: angle snap, grid spacing, polar tracking (F10) with its increment and tolerance, object snaps (end points, midpoints, centres, edges, intersections, perpendicular, quadrant, tangent, nearest) and snap radius, auto-select after creation, confirm before deleting, mouse-wheel zoom without Ctrl, whether the mouse wheel changes page (Never, the default, or At page edge; see [Turning pages and the mouse wheel](#turning-pages-and-the-mouse-wheel)), and auto-scale markups.
 - **Page Display**: thin lines, progressive rendering for heavy drawings, original appearance for imported markups until edited, canvas scrollbars, and which panels show by default.
-- **File Association**: make Oculith Draw the default PDF app.
+- **File Association**: make Oculith Draw the default PDF app (**Help ▸ File Associations** opens this tab).
+- **AI link**: the **AI link (MCP)** switch and port, the AI tool log, and the AI connections panel (**Help ▸ AI connections** opens this tab).
 - **Virtual Printer** (Windows): install a printer that sends PDFs printed from any program to this app.
 
 **Reset to Defaults** resets all preferences.
 
 The **AI link (MCP)** lets an AI assistant or a test tool on the same computer operate the app: open, measure, mark up and save documents. It listens only on 127.0.0.1. Turn it off if you do not use it. See [Architecture](ARCHITECTURE.md#automation-mcp-bridge).
 
-**AI connections...** (under the AI link, and **Help ▸ AI connections**) links AI clients on this computer to the AI link without editing their settings by hand: Claude Desktop, Claude Code, VS Code (GitHub Copilot), Cursor, the Codex CLI and OpenCode. It shows which clients are installed and linked, and offers **Connect**, **Disconnect** and **Repair** (for a link to another port). Each change is shown as a diff before it is written; only the app's own entry changes, a file that does not parse is left alone, and the first change keeps a `.bak` copy beside the file. **Test connection** checks that the AI link answers, and **Other clients** has the address and settings to copy for any other client. The panel only edits these settings files and asks the app's own AI link; it contacts nothing else.
+**AI connections** (on the AI link tab; **Help ▸ AI connections** opens it) links AI clients on this computer to the AI link without editing their settings by hand: Claude Desktop, Claude Code, VS Code (GitHub Copilot), Cursor, the Codex CLI and OpenCode. It shows which clients are installed and linked, and offers **Connect**, **Disconnect** and **Repair** (for a link to another port). Each change is shown as a diff before it is written; only the app's own entry changes, a file that does not parse is left alone, and the first change keeps a `.bak` copy beside the file. **Test connection** checks that the AI link answers, and **Other clients** has the address and settings to copy for any other client. The panel only edits these settings files and asks the app's own AI link; it contacts nothing else.
 
 ### Help tools
 
-- **Help ▸ File Associations** checks and sets the PDF file association.
+- **Help ▸ File Associations** opens Preferences ▸ File Association, which checks and sets the PDF file association.
 - **Help ▸ Startup Diagnostics** shows the start-up log file in your file manager, for support.
+- **Help ▸ Check for Updates** looks for a newer release now; see [Updates](#updates).
+
+### Updates
+
+A signed release build, such as the installers on the public [releases page](https://github.com/GhostTekz/oculith-foundation/releases), looks for a newer version once, about eight seconds after the app starts. It downloads one small file that describes the latest release (`latest.json`) from that public release page. Nothing about you or your drawings is sent; as with any download, the server sees the computer's address. If there is no newer version, or the computer is offline, nothing is shown. If there is one, a window shows the new version and its notes and offers **Download & Install**, **Remind Me Later** or **Skip This Version**. The download is verified against the update signing key built into the app before it is installed, and the app then restarts.
+
+- To stop the check at start, clear **Oculith ▸ Preferences ▸ General ▸ Check for updates when the app starts**. It is on by default.
+- **Help ▸ Check for Updates** checks at any time, whatever that setting says, and also reports when you already have the latest version.
+- A build you make yourself from source has no update channel: it never checks, the preference is not shown, and **Check for Updates** says that updates are not configured.
 
 ## Keyboard shortcuts
 

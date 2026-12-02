@@ -1,3 +1,5 @@
+import { activateSelectTextTool, deactivateSelectTextTool } from '../text/select-text-tool.js';
+import { requestTextLayers } from '../text/text-layer.js';
 import { state, getActiveDocument, clearSelection } from '../core/state.js';
 import { clearMeasureReadout } from './measure-readout.js';
 import { viewportsZichtbaarBij } from '../annotations/viewport-zichtbaarheid.js';
@@ -25,7 +27,7 @@ import { isGRotateModeActive } from './g-rotate-mode.js';
 import { clearRegionSelection } from './region-selection.js';
 
 // Tools that are always allowed (view-only, non-modifying)
-const READONLY_ALLOWED_TOOLS = new Set(['select', 'hand']);
+const READONLY_ALLOWED_TOOLS = new Set(['select', 'selectText', 'hand']);
 let toolDefaultsRequestToken = 0;
 
 // Get cursor for a given tool
@@ -37,6 +39,7 @@ export function getCursorForTool(tool = state.currentTool) {
       return 'grab';
     case 'text':
     case 'editText':
+    case 'selectText':
       return 'text';
     default: {
       const typeHandler = getAnnotationType(tool);
@@ -370,9 +373,14 @@ export function setTool(tool) {
   if (state.currentTool === 'editText' && tool !== 'editText') {
     import('./text-edit-tool.js').then(m => m.deactivateEditTextTool());
   }
+  // The Select Text tool listens on the document only while it is current.
+  if (state.currentTool === 'selectText' && tool !== 'selectText') deactivateSelectTextTool();
 
   const viewportsWaren = viewportsZichtbaarBij(state.currentTool);
   state.currentTool = tool;
+  // Select Text and Edit Text use the text of the pages on screen: build
+  // what was deferred (text-layer.js).
+  requestTextLayers();
   if (hadRegion && getActiveDocument()) {
     if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous(); else redrawAnnotations();
   }
@@ -476,6 +484,9 @@ export function setTool(tool) {
   if (tool !== 'editText') {
     setTextSelectionEnabled(tool === 'select');
   }
+
+  // Select Text: selection by position on the sheet (js/text/select-text-tool.js).
+  if (tool === 'selectText') activateSelectTextTool();
 
   // Activate edit text tool layer management
   if (tool === 'editText') {

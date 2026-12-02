@@ -361,11 +361,11 @@
 }
 
 .recent-file-action-btn:hover {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 .recent-file-action-btn.pinned {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 .recent-file-action-btn.remove:hover {

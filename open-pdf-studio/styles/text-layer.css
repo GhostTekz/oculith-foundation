@@ -179,3 +179,45 @@
 .linkLayer .pdf-link:hover {
   background: rgba(255, 255, 0, 0.3);
 }
+
+/* Select Text tool (js/text/select-text-tool.js): its own highlight, drawn in
+   the layer's coordinates. The three probes mark the layer's origin and axes
+   so the tool can read the screen-to-layer mapping off them. */
+.textLayer > .ocu-text-selection {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  z-index: 0;
+  font-size: 0;
+  transform: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.textLayer > .ocu-text-selection > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+}
+
+.textLayer > .ocu-text-selection > i[data-probe="x"] { left: 100px; }
+.textLayer > .ocu-text-selection > i[data-probe="y"] { top: 100px; }
+
+.textLayer > .ocu-text-selection > div {
+  position: absolute;
+  pointer-events: none;
+}
+
+.ocu-text-selection-run {
+  background: var(--ox-selection, rgba(255, 122, 0, 0.28));
+}
+
+.ocu-text-selection-box {
+  border: 1px dashed var(--ox-accent, #ff7a00);
+  background: rgba(255, 122, 0, 0.06);
+  box-sizing: border-box;
+}

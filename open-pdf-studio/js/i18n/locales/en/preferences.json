@@ -9,7 +9,8 @@
     "behavior": "Behavior",
     "fileAssociation": "File Association",
     "virtualPrinter": "Virtual Printer",
-    "pageDisplay": "Page Display"
+    "pageDisplay": "Page Display",
+    "aiLink": "AI link"
   },
   "resetToDefaults": "Reset to Defaults",
   "resetConfirm": "Reset all preferences to default values?",
@@ -18,6 +19,7 @@
     "applicationTheme": "Application Theme",
     "startup": "Startup",
     "restoreLastSession": "Restore last session when application starts",
+    "checkForUpdatesOnStart": "Check for updates when the app starts",
     "author": "Author",
     "defaultAuthorName": "Author Name",
     "language": "Language",
@@ -115,7 +117,8 @@
     "butt": "Butt",
     "openArrowReversed": "Open Arrow (reversed)",
     "closedArrowReversed": "Closed Arrow (reversed)",
-    "slash": "Slash"
+    "slash": "Slash",
+    "displayUnit": "Show measurements in"
   },
   "drawing": {
     "freehandDefaults": "Freehand Defaults",

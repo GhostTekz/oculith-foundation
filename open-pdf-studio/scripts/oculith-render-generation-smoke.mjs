@@ -50,15 +50,32 @@ try {
       const pdfPage = await originalGetPage(number);
       if (number === 1 && !delayed) {
         delayed = true;
+        // Page 1's text was read when the file opened: read it again.
+        (await import('/js/pdf/page-text-content.js')).forgetPageTextContent(pdfPage);
         const originalText = pdfPage.getTextContent.bind(pdfPage);
         pdfPage.getTextContent = async (...args) => {
           reachedSlowText();
           await slowText;
           return originalText(...args);
         };
+        // The text layer reads the same text as a stream it can cancel.
+        const originalStream = pdfPage.streamTextContent.bind(pdfPage);
+        pdfPage.streamTextContent = (...args) => {
+          reachedSlowText();
+          const reader = slowText.then(() => originalStream(...args).getReader());
+          return new ReadableStream({
+            async pull(controller) {
+              const { value, done } = await (await reader).read();
+              if (done) controller.close(); else controller.enqueue(value);
+            },
+            async cancel(reason) { await (await reader).cancel(reason); },
+          });
+        };
       }
       return pdfPage;
     };
+    // Each shown page builds its text now, as with a text tool.
+    globalThis.__ocudrawTextLayerEager = true;
     doc.currentPage = 1;
     document.querySelector('#canvas-container .textLayer')?.remove();
     const older = renderPage(1);
@@ -67,6 +84,11 @@ try {
     await renderPage(2);
     releaseSlowText();
     await older;
+    // The new page's text arrives after its render.
+    for (let waited = 0; waited < 10000; waited += 50) {
+      if (document.querySelector('#canvas-container .textLayer:not([data-text-pending])')) break;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     const textLayers = [...document.querySelectorAll('#canvas-container .textLayer')];
     const textResult = { pages: textLayers.map(layer => layer.dataset.page),
       text: textLayers.map(layer => layer.textContent) };

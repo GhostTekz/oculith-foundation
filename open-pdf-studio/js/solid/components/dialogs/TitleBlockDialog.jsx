@@ -1,6 +1,7 @@
 import { createSignal, For } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
+import { useTranslation } from '../../../i18n/useTranslation.js';
 
 const FIELDS = [
   { key: 'tbOnderwerp', label: 'Onderwerp' },
@@ -19,6 +20,7 @@ const FIELDS = [
 ];
 
 export default function TitleBlockDialog(props) {
+  const { t: tCommon } = useTranslation('common');
   const data = props.data || {};
   const ann = data.annotation;
 
@@ -66,7 +68,7 @@ export default function TitleBlockDialog(props) {
       </div>
       <div class="title-block-buttons">
         <button class="confirm-dialog-btn" onClick={close}>Cancel</button>
-        <button class="confirm-dialog-btn confirm-dialog-btn-yes" onClick={handleSave}>OK</button>
+        <button class="confirm-dialog-btn confirm-dialog-btn-yes" onClick={handleSave}>{tCommon('save')}</button>
       </div>
     </Dialog>
   );

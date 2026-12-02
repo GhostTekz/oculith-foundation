@@ -5,9 +5,12 @@
 // reading and writing the clients' settings files is native
 // (src-tauri/src/ai_connections.rs). Every change is shown as a diff and
 // written only after Apply. Loaded on demand (DialogHost lazy import).
+//
+// The panel lives in Settings ▸ AI link (preferences/AiLinkTab.jsx), the one
+// place for the AI link; the 'ai-connections' dialog id (Help ▸ AI
+// Connections, older links) opens that page.
 import { createMemo, createSignal, For, lazy, onCleanup, onMount, Show } from 'solid-js';
-import Dialog from '../Dialog.jsx';
-import { closeDialog } from '../../stores/dialogStore.js';
+import { closeDialog, openDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { invoke, isTauri } from '../../../core/platform.js';
 import { state } from '../../../core/state.js';
@@ -24,7 +27,17 @@ const sectionComponent = (section) => {
   return sectionComponents.get(section);
 };
 
+/** The old dialog id: opens Settings ▸ AI link instead (one place for the setting). */
 export default function AiConnectionsDialog() {
+  onMount(() => {
+    closeDialog('ai-connections');
+    openDialog('preferences', { tab: 'ai' });
+  });
+  return null;
+}
+
+/** The AI connections panel (Settings ▸ AI link). */
+export function AiConnectionsBody() {
   const { t } = useTranslation('dialogs');
   const k = (key, opts) => t(`aiConnections.${key}`, opts);
   const [scan, setScan] = createSignal(null);
@@ -58,8 +71,6 @@ export default function AiConnectionsDialog() {
     }
   }
   onMount(() => { if (isTauri()) refresh(); });
-
-  const close = () => closeDialog('ai-connections');
 
   function propose(p, label, note = '') {
     setNotice(null);
@@ -112,15 +123,11 @@ export default function AiConnectionsDialog() {
   };
 
   return (
-    <Dialog title={k('title')} dialogClass="ai-connections-dialog" onClose={close}
-      footer={
-        <div style="display:flex;gap:6px;justify-content:flex-end;width:100%">
-          <button class="pref-btn pref-btn-secondary" onClick={refresh} disabled={busy()}>{k('refresh')}</button>
-          <button class="pref-btn pref-btn-primary" onClick={close}>{k('close')}</button>
-        </div>
-      }>
       <div class="ai-conn">
-        <div class="ai-conn-hint">{k('hint', { url: mcpUrl(port()) })}</div>
+        <div class="ai-conn-row">
+          <div class="ai-conn-hint">{k('hint', { url: mcpUrl(port()) })}</div>
+          <button class="pref-btn pref-btn-secondary" id="ai-conn-refresh" onClick={refresh} disabled={busy()}>{k('refresh')}</button>
+        </div>
         <Show when={!isTauri()}><div class="ai-conn-msg ai-conn-err">{k('desktopOnly')}</div></Show>
         <Show when={scanError()}><div class="ai-conn-msg ai-conn-err">{scanError()}</div></Show>
 
@@ -207,6 +214,5 @@ export default function AiConnectionsDialog() {
           return <div class="ai-conn-edition-section" data-section={section.id}><Section api={sectionApi} /></div>;
         }}</For>
       </div>
-    </Dialog>
   );
 }

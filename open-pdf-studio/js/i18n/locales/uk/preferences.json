@@ -18,6 +18,7 @@
     "applicationTheme": "Тема застосунку",
     "startup": "Запуск",
     "restoreLastSession": "Відновлювати останню сесію при запуску застосунку",
+    "checkForUpdatesOnStart": "Перевіряти наявність оновлень під час запуску застосунку",
     "author": "Автор",
     "defaultAuthorName": "Ім'я автора",
     "language": "Мова",

@@ -56,7 +56,7 @@ export default function PagePropertiesDialog(props) {
       bodyClass="doc-props-content"
       footerClass="doc-props-footer"
       onClose={close}
-      footer={<button onClick={close}>{tCommon('ok')}</button>}
+      footer={<button class="pref-btn pref-btn-primary" onClick={close}>{tCommon('close')}</button>}
     >
       {pageData() ? (
         <>

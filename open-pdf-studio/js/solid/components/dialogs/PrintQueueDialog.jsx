@@ -9,6 +9,11 @@ import { printQueueJobs, refreshPrintQueue, deletePrintJob } from '../../stores/
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { state } from '../../../core/state.js';
 import { isTauri, invoke, readBinaryFile, saveFileDialog, writeBinaryFile } from '../../../core/platform.js';
+
+// Captured jobs live in the virtual printer's spool folder, which native code
+// grants (allow_print_spool_scope); job paths come from the native job list.
+let spoolGrant = null;
+const grantSpool = () => (spoolGrant ||= invoke('allow_print_spool_scope').catch(() => { spoolGrant = null; return null; }));
 import { edition } from '../../../editions/active.js';
 
 function fmtTime(ms) {
@@ -80,8 +85,8 @@ export default function PrintQueueDialog() {
   // Open a PDF (path) as a fresh UNTITLED document — same flow as
   // createDocFromTemplate (copy to temp so the spool file stays free).
   async function openAsUntitled(bytes, displayName) {
+    // write_temp_pdf grants the file it writes.
     const tempPath = await invoke('write_temp_pdf', { data: Array.from(bytes) });
-    try { await invoke('allow_fs_scope', { path: tempPath }); } catch {}
     const tabsMod = await import('../../../ui/chrome/tabs.js');
     const loaderMod = await import('../../../pdf/loader.js');
     const { index } = tabsMod.createTab(tempPath);
@@ -95,7 +100,7 @@ export default function PrintQueueDialog() {
     if (!isTauri()) return;
     setBusyMsg(t('printQueue.opening') || 'Openen…');
     try {
-      try { await invoke('allow_fs_scope', { path: job.path }); } catch {}
+      await grantSpool();
       const bytes = await readBinaryFile(job.path);
       await openAsUntitled(new Uint8Array(bytes), job.file);
       close();
@@ -113,7 +118,7 @@ export default function PrintQueueDialog() {
     try {
       const dest = await saveFileDialog(job.file, [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!dest) { setBusyMsg(''); return; }
-      try { await invoke('allow_fs_scope', { path: job.path }); } catch {}
+      await grantSpool();
       const bytes = await readBinaryFile(job.path);
       await writeBinaryFile(dest, new Uint8Array(bytes));
       await deletePrintJob(job.file);
@@ -132,7 +137,7 @@ export default function PrintQueueDialog() {
       const { PDFDocument } = await import('pdf-lib');
       const out = await PDFDocument.create();
       for (const job of targets) {
-        try { await invoke('allow_fs_scope', { path: job.path }); } catch {}
+        await grantSpool();
         const bytes = await readBinaryFile(job.path);
         const src = await PDFDocument.load(new Uint8Array(bytes));
         const pages = await out.copyPages(src, src.getPageIndices());

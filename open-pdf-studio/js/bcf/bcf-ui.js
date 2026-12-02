@@ -77,9 +77,7 @@ export async function exportBcfToFile() {
   if (!savePath) return;
 
   try {
-    if (isTauri()) {
-      try { await window.__TAURI__?.core?.invoke('allow_fs_scope', { path: savePath }); } catch {}
-    }
+    // The save dialog granted savePath.
     await writeBinaryFile(savePath, bytes);
     updateStatusMessage(i18next.t('bcfExported', { count: annotations.length }));
   } catch (e) {

@@ -14,7 +14,7 @@ import { viewportsOpPagina, alleViewports, hernoemViewport, verwijderViewports, 
 import { useTranslation } from '../../../../i18n/useTranslation.js';
 import { sumMeasurements } from '../../../../quantities/measurement-summary.js';
 import { measureKindType, summaryValue, MEASURE_KIND_NAMES } from '../../../../annotations/measure-extras.js';
-import { formatMeasurement } from '../../../../annotations/measurement.js';
+import { formatMeasurement, showSetScaleDialog } from '../../../../annotations/measurement.js';
 import { measurementLegend, legendTotalText, legendTable } from '../../../../quantities/measurement-legend.js';
 import { racewaySchedule, racewayLengthText, racewayBendText, racewayScheduleTable } from '../../../../quantities/raceway-schedule.js';
 import { fittingsText } from '../../../../annotations/raceway.js';
@@ -51,6 +51,7 @@ const typeIcons = {
 
 export default function MeasurementsPanel() {
   const { t } = useTranslation('properties');
+  const { t: tCommon } = useTranslation('common');
 
   // ── Current scale ──
   const currentScale = createMemo(() => {
@@ -296,6 +297,12 @@ export default function MeasurementsPanel() {
           }>
             <span class="measurements-scale-value">{currentScale()}</span>
           </Show>
+        </div>
+        {/* The one Set Scale dialog every scale surface opens. */}
+        <div class="measurements-viewport-actions">
+          <button type="button" class="measurements-viewport-btn" id="measurements-set-scale"
+            disabled={!getActiveDocument()}
+            onClick={() => showSetScaleDialog(getActiveDocument()?.currentPage || undefined)}>{tCommon('commands.tools.setScale')}</button>
         </div>
       </div>
 

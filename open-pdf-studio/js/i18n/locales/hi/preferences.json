@@ -18,6 +18,7 @@
     "applicationTheme": "एप्लिकेशन थीम",
     "startup": "स्टार्टअप",
     "restoreLastSession": "एप्लिकेशन शुरू होने पर अंतिम सत्र पुनर्स्थापित करें",
+    "checkForUpdatesOnStart": "ऐप शुरू होने पर अपडेट की जाँच करें",
     "author": "लेखक",
     "defaultAuthorName": "लेखक का नाम",
     "language": "भाषा",

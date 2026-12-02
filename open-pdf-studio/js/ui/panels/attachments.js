@@ -87,8 +87,8 @@ async function saveAttachmentToDisk(filename, content) {
 async function openAttachmentExternal(filename, content) {
   if (isTauri() && window.__TAURI__?.fs && window.__TAURI__?.path && window.__TAURI__?.shell) {
     try {
-      const tempDir = await window.__TAURI__.path.tempDir();
-      const tempPath = tempDir + filename;
+      // A private copy in the app cache, granted natively.
+      const tempPath = await window.__TAURI__.core.invoke('create_attachment_copy', { name: filename });
       await writeBinaryFile(tempPath, content);
       await window.__TAURI__.shell.open(tempPath);
     } catch (e) {

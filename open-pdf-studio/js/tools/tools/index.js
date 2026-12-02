@@ -21,7 +21,7 @@ import { racewayTool } from './raceway-tool.js';
 import { systeemrasterTool, systeemplafondTool } from './systeemraster-tool.js';
 import { measureAngleTool } from './angle-tool.js';
 import { measurePolylengthTool, measureVolumeTool, measureArcTool, measureRadius3Tool } from './measure-extra-tools.js';
-import { commentTool, textTool, stampTool, signatureTool, editTextTool } from './text-tool.js';
+import { commentTool, textTool, stampTool, signatureTool, editTextTool, selectTextTool } from './text-tool.js';
 import { calibrationPickTool } from './calibration-pick-tool.js';
 import { scaleMeasureTool } from './scale-measure-tool.js';
 import { pluginClickTool } from './plugin-tool.js';
@@ -48,6 +48,7 @@ export function registerAllTools() {
   // Navigation / selection
   registerTool('hand', handTool);
   registerTool('select', selectTool);
+  registerTool('selectText', selectTextTool);
 
 
   // Freehand

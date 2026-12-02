@@ -1,5 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist';
-import { invoke, isTauri, readBinaryFile } from '../core/platform.js';
+import { authorizePath, readBinaryFile } from '../core/platform.js';
 import { modelViewport } from '../pdf/region-text.js';
 import { fingerprintPdfBytes } from './pdf-page-import.js';
 import { indexSheetTitleSuggestions } from './index-sheet-titles.js';
@@ -7,7 +7,7 @@ import { indexSheetTitleSuggestions } from './index-sheet-titles.js';
 /** Read one selected, fingerprinted register page without changing any source. */
 export async function readIndexSheetTitles(indexSheet, sheets) {
   if (!indexSheet?.sourceSha256) throw new Error('The selected sheet has no recorded PDF fingerprint.');
-  if (isTauri()) await invoke('allow_fs_scope', { path: indexSheet.filePath });
+  await authorizePath(indexSheet.filePath, { prompt: true });
   const bytes = await readBinaryFile(indexSheet.filePath);
   if (!bytes?.length || await fingerprintPdfBytes(bytes) !== indexSheet.sourceSha256) {
     throw new Error('The selected PDF is missing or changed. Relink or record its source first.');

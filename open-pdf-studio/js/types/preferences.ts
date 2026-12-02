@@ -217,6 +217,7 @@ export interface Preferences {
   // Startup
   restoreLastSession: boolean;
   dontAskDefaultPdf: boolean;
+  checkForUpdatesOnStart: boolean;
 
   // Zoeken: doorzoek de PDF-tekst en/of de tekst in annotaties
   searchInText: boolean;

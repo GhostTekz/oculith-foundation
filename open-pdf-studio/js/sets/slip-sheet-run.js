@@ -12,7 +12,7 @@
 
 import * as pdfjsLib from 'pdfjs-dist';
 import { state } from '../core/state.js';
-import { cacheWebFile, extractFileName, fileExists, invoke, isTauri, readBinaryFile } from '../core/platform.js';
+import { allowNewSibling, authorizePath, authorizePaths, cacheWebFile, extractFileName, fileExists, isTauri, readBinaryFile } from '../core/platform.js';
 import { createTab, updateTabBar, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { ensureAnnotationsForPage, getPdfBytes, loadPDFIfNeeded } from '../pdf/loader.js';
 import { goToPage } from '../pdf/renderer.js';
@@ -56,7 +56,7 @@ export async function inspectRevisionPdf(bytes) {
 }
 
 export async function readRevisionFile(path) {
-  if (isTauri()) await invoke('allow_fs_scope', { path });
+  if (isTauri()) await authorizePath(path, { prompt: true });
   const bytes = await readBinaryFile(path);
   if (!bytes?.length) throw new Error(`${extractFileName(path)} could not be read.`);
   return bytes;
@@ -70,8 +70,7 @@ async function pathTaken(path, register) {
   if (registeredPaths(register).some(item => sheetKey(item) === sheetKey(path))) return true;
   if (state.documents.some(doc => doc?.filePath && sheetKey(doc.filePath) === sheetKey(path))) return true;
   if (!isTauri()) return !!(await readBinaryFile(path));
-  try { await invoke('allow_fs_scope', { path }); } catch { /* the check below decides */ }
-  return await fileExists(path) || await invoke('file_exists', { path }).catch(() => false);
+  return await fileExists(path);
 }
 
 /** "<dir>/<name>-slip-sheet.pdf", numbered when that file already exists. */
@@ -80,7 +79,14 @@ export async function slipSheetOutputPath(filePath, register) {
   for (let n = 1; n < 1000; n++) {
     const candidate = `${stem}-slip-sheet${n === 1 ? '' : `-${n}`}.pdf`;
     if (outputPathMatchesSource(candidate, filePath, ...registeredPaths(register))) continue;
-    if (!(await pathTaken(candidate, register))) return candidate;
+    if (await pathTaken(candidate, register)) continue;
+    if (!isTauri()) return candidate;
+    // Native code creates and grants only this new file beside the revised
+    // PDF; a name that is taken (even by a file the page cannot see) is refused.
+    try {
+      await allowNewSibling(filePath, extractFileName(candidate));
+      return candidate;
+    } catch { /* taken: try the next number */ }
   }
   throw new Error(`No free output name next to ${extractFileName(filePath)}.`);
 }
@@ -128,10 +134,15 @@ export async function runSlipSheet({ register, rows, pageCounts, revision, align
     // The old revisions' markups first: a revised PDF that receives none is
     // recorded as received, without opening it or writing a copy.
     const carries = [];
+    // One native confirmation for the old revisions the app does not remember.
+    if (isTauri()) {
+      await authorizePaths(matched.map(row => register.sheets.find(item => item.id === row.sheetId)?.filePath).filter(Boolean),
+        { prompt: true });
+    }
     for (const row of matched) {
       const sheet = register.sheets.find(item => item.id === row.sheetId);
       if (!sheet) throw new Error('A matched sheet is no longer in this set.');
-      if (isTauri()) await invoke('allow_fs_scope', { path: sheet.filePath });
+      if (isTauri()) await authorizePath(sheet.filePath);
       else if (!(await readBinaryFile(sheet.filePath))) {
         throw new Error(`${sheet.label}: ${extractFileName(sheet.filePath)} is not available in this browser session. Add it again first.`);
       }

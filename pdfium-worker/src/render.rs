@@ -241,7 +241,11 @@ impl Renderer {
         let entry = &mut self.cache[doc_idx];
         let reuse = matches!(&entry.page, Some((idx, _, _)) if *idx == page_index);
         if !reuse {
+            let had_page = entry.page.is_some();
             entry.close_page(); // oude handle expliciet sluiten vóór de nieuwe opent
+            if had_page {
+                return_free_memory();
+            }
             // Safety: het document zit in een Box (stabiel heap-adres, ook als de
             // cache-Vec verplaatst) en leeft zolang deze entry bestaat; `page`
             // staat vóór `document` in de struct en dropt dus altijd eerder.
@@ -297,60 +301,14 @@ impl Renderer {
         let annot_ready = annot.is_some() && self.cache[idx].annot_applied == annot;
         let result = {
             let page = self.get_or_load_page(idx, page_index)?;
-
-            let w_pt = page.width().value;
-            let h_pt = page.height().value;
-            let target_w = (w_pt * scale).ceil() as i32;
-            let target_h = (h_pt * scale).ceil() as i32;
-
-            // Past de bitmap niet in de SHM-regio, dan meteen een nette fout i.p.v.
-            // eerst volledig rasteren en de uitkomst weggooien. De uitvoer van
-            // set_target_width + set_maximum_height is in elke rotatie
-            // <= target_w x target_h, dus dit is een strakke bovengrens.
-            if let Err(e) = shm::ensure_bitmap_fits(target_w, target_h) {
+            draw_page(page, scale, rotation, annot_appearance, annot_ready, out)
+        };
+        let result = match result {
+            Ok(r) => r,
+            Err(e) => {
                 self.release_other_cheap_pages(idx);
                 return Err(e);
             }
-
-            let rot = match rotation.rem_euclid(360) {
-                0 => PdfPageRenderRotation::None,
-                90 => PdfPageRenderRotation::Degrees90,
-                180 => PdfPageRenderRotation::Degrees180,
-                270 => PdfPageRenderRotation::Degrees270,
-                other => return Err(anyhow!("unsupported rotation {}", other)),
-            };
-
-            // The bitmap is rendered straight into `out` (the shared memory
-            // region), so its size must be known first. full_page_size is the
-            // size the former target-width + maximum-height config produced;
-            // a fixed size of exactly that renders the same page.
-            let (bitmap_w, bitmap_h) = full_page_size(w_pt, h_pt, target_w, target_h, matches!(
-                rot,
-                PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270
-            ));
-            if bitmap_w <= 0 || bitmap_h <= 0 {
-                self.release_other_cheap_pages(idx);
-                return Err(anyhow!("PDFium render: invalid bitmap {}x{}", bitmap_w, bitmap_h));
-            }
-
-            // FPDF_REVERSE_BYTE_ORDER (set_reverse_byte_order) makes PDFium
-            // write RGBA itself, so no channel swap runs afterwards.
-            let config = PdfRenderConfig::new()
-                .set_fixed_size(bitmap_w, bitmap_h)
-                .rotate(rot, true)
-                .render_form_data(true)
-                .render_annotations(annot_appearance.is_some())
-                .use_lcd_text_rendering(true)
-                .set_format(PdfBitmapFormat::BGRA)
-                .set_reverse_byte_order(true);
-
-            if let Some(show) = annot_appearance {
-                if !annot_ready {
-                    apply_annotation_appearance(page, show.names, show.indices)?;
-                }
-            }
-            render_into(page, &config, bitmap_w, bitmap_h, out)
-                .map_err(|e| anyhow!("PDFium render: {}", e))?
         };
         // De getekende pagina blijft open voor de volgende tegel of zoom.
         // Andere documenten met een goedkope parse laten hun handle los.
@@ -459,6 +417,83 @@ impl Renderer {
         self.release_other_cheap_pages(idx);
         Ok(result)
     }
+}
+
+/// Give the memory of closed pages back to the system. PDFium allocates
+/// through the C library's malloc; glibc keeps freed memory in its arenas,
+/// so a closed page's parse (hundreds of megabytes on a dense drawing) stayed
+/// resident in the worker until it exited. Elsewhere this does nothing.
+pub fn return_free_memory() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        extern "C" {
+            fn malloc_trim(pad: usize) -> i32;
+        }
+        // Safety: malloc_trim only returns free heap memory to the system.
+        unsafe {
+            malloc_trim(0);
+        }
+    }
+}
+
+/// The whole page at `scale` into `out` (see [`Renderer::render`]).
+fn draw_page(
+    page: &PdfPage,
+    scale: f32,
+    rotation: i32,
+    annot_appearance: Option<AnnotShow>,
+    annot_ready: bool,
+    out: &mut [u8],
+) -> Result<RenderResult> {
+    let w_pt = page.width().value;
+    let h_pt = page.height().value;
+    let target_w = (w_pt * scale).ceil() as i32;
+    let target_h = (h_pt * scale).ceil() as i32;
+
+    // Past de bitmap niet in de SHM-regio, dan meteen een nette fout i.p.v.
+    // eerst volledig rasteren en de uitkomst weggooien. De uitvoer van
+    // set_target_width + set_maximum_height is in elke rotatie
+    // <= target_w x target_h, dus dit is een strakke bovengrens.
+    shm::ensure_bitmap_fits(target_w, target_h)?;
+
+    let rot = match rotation.rem_euclid(360) {
+        0 => PdfPageRenderRotation::None,
+        90 => PdfPageRenderRotation::Degrees90,
+        180 => PdfPageRenderRotation::Degrees180,
+        270 => PdfPageRenderRotation::Degrees270,
+        other => return Err(anyhow!("unsupported rotation {}", other)),
+    };
+
+    // The bitmap is rendered straight into `out` (the shared memory
+    // region), so its size must be known first. full_page_size is the
+    // size the former target-width + maximum-height config produced;
+    // a fixed size of exactly that renders the same page.
+    let (bitmap_w, bitmap_h) = full_page_size(w_pt, h_pt, target_w, target_h, matches!(
+        rot,
+        PdfPageRenderRotation::Degrees90 | PdfPageRenderRotation::Degrees270
+    ));
+    if bitmap_w <= 0 || bitmap_h <= 0 {
+        return Err(anyhow!("PDFium render: invalid bitmap {}x{}", bitmap_w, bitmap_h));
+    }
+
+    // FPDF_REVERSE_BYTE_ORDER (set_reverse_byte_order) makes PDFium
+    // write RGBA itself, so no channel swap runs afterwards.
+    let config = PdfRenderConfig::new()
+        .set_fixed_size(bitmap_w, bitmap_h)
+        .rotate(rot, true)
+        .render_form_data(true)
+        .render_annotations(annot_appearance.is_some())
+        .use_lcd_text_rendering(true)
+        .set_format(PdfBitmapFormat::BGRA)
+        .set_reverse_byte_order(true);
+
+    if let Some(show) = annot_appearance {
+        if !annot_ready {
+            apply_annotation_appearance(page, show.names, show.indices)?;
+        }
+    }
+    render_into(page, &config, bitmap_w, bitmap_h, out)
+        .map_err(|e| anyhow!("PDFium render: {}", e))
 }
 
 /// Pixel size pdfium-render gives a page scaled to `target_w` px wide and at

@@ -18,6 +18,7 @@
     "applicationTheme": "응용 프로그램 테마",
     "startup": "시작",
     "restoreLastSession": "응용 프로그램 시작 시 마지막 세션 복원",
+    "checkForUpdatesOnStart": "앱을 시작할 때 업데이트 확인",
     "author": "작성자",
     "defaultAuthorName": "작성자 이름",
     "language": "언어",

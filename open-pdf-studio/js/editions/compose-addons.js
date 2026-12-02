@@ -22,7 +22,7 @@ const CORE_SHORTCUTS = new Set(`V Shift+V L A R E C K Q T N P H S I W Shift+H Sh
   Ctrl+Shift+S Ctrl+P Ctrl+W Ctrl+D Ctrl+Shift+M Ctrl+Shift+U Ctrl+Shift+P
   Ctrl+Z Delete Ctrl+A Ctrl+X Ctrl+C Ctrl+V Ctrl+Shift+V Escape Shift+Space
   Ctrl+Shift+H Ctrl+= Ctrl+- Ctrl+0 Ctrl+1 Ctrl+2 Ctrl+5 Ctrl+Shift++ Ctrl+Shift+_
-  Ctrl+F F3 Ctrl+L F1 F4 F7 F8 F9 F10 F11 F12 Shift+F3 Ctrl+Shift+F8
+  Ctrl+F F3 Ctrl+L F1 F4 F6 Shift+F6 F7 F8 F9 F10 F11 F12 Shift+F3 Ctrl+Shift+F8
   Ctrl+Shift+F7 Ctrl+Shift+F9 Shift+F9 Ctrl+4 Ctrl+6 Ctrl+7 Ctrl+3 Ctrl+F5
   Ctrl+Alt+2 Ctrl+H Ctrl+Shift+2 Alt+ArrowLeft Alt+ArrowRight Shift+F4 Ctrl+B
   Alt+X Alt+L Alt+T Alt+P Alt+U Alt+Y Alt+B Alt+N Alt+1 Alt+2 Alt+Q Alt+4
@@ -52,13 +52,13 @@ const CORE_COMMAND_IDS = new Set(`format.applyStyle format.applyStylePreset form
   file.email file.annotateScreenshot view.splitVertical view.splitHorizontal
   view.toggleSplit view.switchPane view.unsplit view.syncDocument view.syncPage
   oculith.about oculith.preferences oculith.keyboardShortcuts oculith.exit
-  help.findCommands help.showTour help.showBasicsTour help.extensions help.fileAssociations help.startupDiagnostics help.aiConnections
+  help.findCommands help.showTour help.showBasicsTour help.extensions help.fileAssociations help.startupDiagnostics help.checkForUpdates help.aiConnections
   file.open file.save file.saveAs file.print edit.undo edit.redo view.fitPage
   view.fitWidth view.zoomIn view.zoomOut batch.setLink document.bookmarksFromLabels
   tools.markup.image tools.markup.removeImage tools.measure.setScale tools.measure.detectScales tools.quantities
   tools.join tools.explode tools.stampEditor tools.parametricSymbol tools.reuse
   view.actualSize view.rotateLeft view.rotateRight view.firstPage view.previousPage
-  view.nextPage view.lastPage view.goToSheet view.thinLines view.readerMode view.keystrokes
+  view.nextPage view.lastPage view.goToSheet view.thinLines view.readerMode view.keystrokes view.themeSettings
   view.menuBar tools.visualSearch window.leftPanel window.hidePanels
   window.autoHidePanelAccess window.fullScreen tools.lineStyles edit.addReply edit.reviewHistory
   edit.lockMarkup edit.markMarkup edit.printableMarkup edit.copyToPages tools.assemblies

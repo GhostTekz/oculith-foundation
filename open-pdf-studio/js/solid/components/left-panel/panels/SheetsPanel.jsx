@@ -4,7 +4,7 @@ import { sheetRegister, saveSheetRegister, userTitleBlockTemplates, saveUserTitl
 import { setTitleBlockTemplates, updateSheet, replaceSheet, relinkSheet, relinkHistoricalSource, removeSheet, parseSheetRegister, filterSheets, sortSheetsByLabel, adjacentSheet, drawingLogCsv } from '../../../../sets/sheet-register.js';
 import { addPdfPages, assertRecordedContentUnchanged, fingerprintPdfBytes, inspectPdfPages, matchingCurrentPdfSource, relinkMatchingPdfSource } from '../../../../sets/pdf-page-import.js';
 import { inspectSheetFile, inspectHistoricalFiles } from '../../../../sets/sheet-file-status.js';
-import { extractFileName, fileExists, isTauri, openFileDialog, readBinaryFile, saveFileDialog, writeBinaryFile, invoke } from '../../../../core/platform.js';
+import { extractFileName, fileExists, isTauri, openFileDialog, readBinaryFile, saveFileDialog, writeBinaryFile, invoke, authorizePath, authorizePaths } from '../../../../core/platform.js';
 import { createTab } from '../../../../ui/chrome/tabs.js';
 import { loadPDFIfNeeded } from '../../../../pdf/loader.js';
 import { goToPage } from '../../../../pdf/renderer.js';
@@ -100,7 +100,11 @@ export default function SheetsPanel() {
   }
 
   function inspectFile(path) {
-    return inspectSheetFile(path, filePath => invoke('allow_fs_scope', { path: filePath }), fileExists);
+    // No prompt while listing: a set file the app does not remember shows as
+    // unavailable until the user opens or reads it (which asks once).
+    return inspectSheetFile(path, async filePath => {
+      if (!(await authorizePath(filePath))) throw new Error('File access was not granted.');
+    }, fileExists);
   }
 
   async function refreshAvailability() {
@@ -208,9 +212,11 @@ export default function SheetsPanel() {
         paths.add(sheet.filePath);
       }
       const observed = new Map();
+      // One native confirmation for set files the app does not remember.
+      await authorizePaths([...paths], { prompt: true });
       for (const path of paths) {
         try {
-          if (isTauri()) await invoke('allow_fs_scope', { path });
+          await authorizePath(path);
           const bytes = await readBinaryFile(path);
           observed.set(path, bytes?.length ? await fingerprintPdfBytes(bytes) : 'missing');
         } catch { observed.set(path, 'missing'); }
@@ -266,8 +272,9 @@ export default function SheetsPanel() {
         if (!sources.has(row.filePath)) sources.set(row.filePath, new Set());
         sources.get(row.filePath).add(row.sourceSha256);
       }
+      await authorizePaths([...sources.keys()], { prompt: true });
       for (const [path, fingerprints] of sources) {
-        if (isTauri()) await invoke('allow_fs_scope', { path });
+        await authorizePath(path);
         const bytes = await readBinaryFile(path);
         if (!bytes?.length || !fingerprints.has(await fingerprintPdfBytes(bytes)) || fingerprints.size !== 1) {
           throw new Error(`The PDF ${extractFileName(path)} changed since review. Review the set again.`);
@@ -339,7 +346,8 @@ export default function SheetsPanel() {
       const skipped = [];
       for (const path of (Array.isArray(picked) ? picked : [picked])) {
         try {
-          if (isTauri()) await invoke('allow_fs_scope', { path });
+          // Picked in the dialog: authorized (and remembered) natively.
+          await authorizePath(path);
           const bytes = await readBinaryFile(path);
           const [{ pageCount, pageLabels }, fingerprint] = await Promise.all([
             inspectPdfPages(bytes), fingerprintPdfBytes(bytes),
@@ -407,7 +415,7 @@ export default function SheetsPanel() {
     try {
       const path = await choosePdf();
       if (!path) return;
-      if (isTauri()) await invoke('allow_fs_scope', { path });
+      await authorizePath(path); // picked in the dialog
       const bytes = await readBinaryFile(path);
       const [{ pageCount, pageLabels }, fingerprint] = await Promise.all([
         inspectPdfPages(bytes), fingerprintPdfBytes(bytes),
@@ -435,7 +443,7 @@ export default function SheetsPanel() {
     try {
       const path = await choosePdf();
       if (!path) return;
-      if (isTauri()) await invoke('allow_fs_scope', { path });
+      await authorizePath(path); // picked in the dialog
       const bytes = await readBinaryFile(path);
       const [{ pageCount }, fingerprint] = await Promise.all([
         inspectPdfPages(bytes), fingerprintPdfBytes(bytes),
@@ -560,7 +568,7 @@ export default function SheetsPanel() {
   function openSheet(sheet) { return openSource(sheet, sheet); }
 
   async function readCompareSource(path) {
-    if (isTauri()) await invoke('allow_fs_scope', { path });
+    await authorizePath(path, { prompt: true });
     return readBinaryFile(path);
   }
 
@@ -792,7 +800,6 @@ export default function SheetsPanel() {
     const { assertSafeSetDestination } = await import('../../../../sets/publish-destination.js');
     await assertSafeSetDestination(path, register, isTauri() ? {
       fileExists: async destination => {
-        await invoke('allow_fs_scope', { path: destination });
         // The plugin stat can report false when scope access is denied;
         // the native check must also confirm that the path is new.
         return await fileExists(destination) || await invoke('file_exists', { path: destination });
@@ -886,8 +893,9 @@ export default function SheetsPanel() {
     try {
       const register = sheetRegister();
       const { buildCurrentSetPdf } = await import('../../../../sets/publish-current-pdf.js');
+      await authorizePaths(register.sheets.map(sheet => sheet.filePath).filter(Boolean), { prompt: true });
       const bytes = await buildCurrentSetPdf(register, async path => {
-        if (isTauri()) await invoke('allow_fs_scope', { path });
+        await authorizePath(path);
         return readBinaryFile(path);
       });
       // A revision recorded while source PDFs were being read must not cause

@@ -59,10 +59,12 @@ mod tests {
 /// regression-test server.
 #[tauri::command]
 pub async fn render_page_to_png(
+    app: tauri::AppHandle,
     path: String,
     page_index: usize,
     target_width: u32,
 ) -> Result<String, String> {
+    crate::fs_authority::require_readable(&app, &path)?;
     if target_width == 0 {
         return Err("target_width must be > 0".to_string());
     }

@@ -26,12 +26,14 @@
   position: relative;
   flex-shrink: 0;
   max-width: calc(100% - 16px);
-  max-height: calc(100% - 16px);
+  /* At most 85 % of the window; the body scrolls inside (header and footer stay). */
+  max-height: min(85vh, calc(100% - 16px));
   transform: none;
   user-select: none;
 }
 .modal-header {
   display: flex;
+  flex-shrink: 0;
   justify-content: space-between;
   align-items: center;
   padding: 0;
@@ -73,10 +75,20 @@
 }
 .modal-body {
   padding: 15px;
+  flex: 1 1 auto;
+  min-height: 0;
 }
+/* Set by Dialog.jsx once the content is taller than the cap. Only then, so
+   a dropdown inside a short dialog is never clipped by a scroll box. */
+.modal-dialog.modal-capped > .modal-body { overflow: auto; }
+/* One order in every footer (Dialog.jsx, dialog-footer.js): other actions
+   at the left, then [Primary] [Cancel] at the right ([Cancel] [Primary] on
+   macOS). */
 .modal-footer {
   display: flex;
-  justify-content: space-between;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  gap: 6px;
   align-items: center;
   padding: 10px 15px;
   border-top: 1px solid var(--theme-border, #d4d4d4);
@@ -229,8 +241,8 @@
 
 .pref-tab.active {
   background: var(--theme-surface, rgba(0, 120, 215, 0.08));
-  color: var(--theme-accent);
-  border-right-color: var(--theme-accent);
+  color: var(--theme-accent-fg);
+  border-right-color: var(--theme-accent-fg);
 }
 
 .pref-tab-icon {
@@ -423,8 +435,8 @@
 }
 
 .pref-subtab.active {
-  color: var(--theme-accent);
-  border-bottom-color: var(--theme-accent);
+  color: var(--theme-accent-fg);
+  border-bottom-color: var(--theme-accent-fg);
   font-weight: 600;
 }
 
@@ -504,7 +516,7 @@
 .pref-combo-suffix {
   display: flex;
   align-items: center;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
   padding-right: 2px;
   user-select: none;
@@ -776,13 +788,13 @@
 }
 
 .bs-about-copyright {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-app-menu-shortcut);
   margin: 0 0 2px 0;
 }
 
 .bs-about-license {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-app-menu-shortcut);
   margin: 0;
 }
@@ -813,7 +825,7 @@
 }
 
 .bs-about-credits a {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 /* Extensions Dialog */
@@ -988,7 +1000,7 @@
 .about-dialog {
   width: 560px;
   max-width: calc(100vw - 16px);
-  max-height: calc(100vh - 24px);
+  max-height: min(85vh, calc(100vh - 24px));
 }
 
 .about-dialog .about-body {
@@ -1182,7 +1194,7 @@
 
 /* Preview */
 .text-annot-preview-label {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1206,7 +1218,7 @@
 }
 
 .text-annot-char-count {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
 }
 
@@ -1266,7 +1278,7 @@
 
 .update-version-new {
   font-weight: 600;
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 .update-notes-section {
@@ -1310,7 +1322,7 @@
 }
 
 .update-progress-text {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
   margin-top: 4px;
   display: block;
@@ -1557,8 +1569,8 @@
 
 .sig-tab.active {
   font-weight: bold;
-  color: var(--theme-accent);
-  border-bottom-color: var(--theme-accent);
+  color: var(--theme-accent-fg);
+  border-bottom-color: var(--theme-accent-fg);
 }
 
 #sig-canvas {
@@ -2015,7 +2027,7 @@
 }
 
 .crop-margins-info {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   line-height: 1.5;
   padding-top: 4px;
@@ -2068,7 +2080,7 @@
 }
 
 .extract-pages-info {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
   padding-left: 88px;
 }
@@ -2240,11 +2252,11 @@
 .merge-pdfs-file-pages {
   flex-shrink: 0;
   color: var(--theme-text-secondary, #888);
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
 }
 
 .merge-pdfs-file-count {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
 }
 
@@ -2355,24 +2367,24 @@
 .print-printer-detail-row { margin-bottom: 2px; }
 .print-printer-status,
 .print-printer-type {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
 }
 .print-printer-sep {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: #bbb;
 }
 /* Reason the printer list is empty — shown instead of leaving the user to
    guess whether the machine has no printers or the query itself failed. */
 .print-printer-error {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: #c42b1c;
   margin-top: 2px;
   word-break: break-word;
 }
 /* Een printer die naar een bestand schrijft: wijs op "Opslaan als PDF". */
 .print-printer-hint {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
   margin-top: 2px;
   word-break: break-word;
@@ -2453,7 +2465,7 @@
 
 .print-preview-header {
   padding: 4px 8px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text, #333);
   border-bottom: 1px solid var(--theme-border, #b0b0b0);
   background: var(--theme-hover, #d8d8d8);
@@ -2489,7 +2501,7 @@
 /* The page sticks out of the sheet at the chosen scale. */
 .print-preview-warning {
   padding: 3px 8px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: #c42b1c;
   border-top: 1px solid var(--theme-border, #b0b0b0);
   background: var(--theme-hover, #d8d8d8);
@@ -2497,7 +2509,7 @@
 
 .print-preview-footer {
   padding: 4px 8px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text, #333);
   border-top: 1px solid var(--theme-border, #b0b0b0);
   background: var(--theme-hover, #d8d8d8);
@@ -2515,7 +2527,7 @@
   border: 1px solid var(--theme-border, #acacac);
   border-radius: 0;
   width: 28px; height: 22px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -2556,10 +2568,10 @@
   justify-content: space-between;
   gap: 8px;
 }
-.print-footer-left { font-size: 10px; color: var(--theme-text-secondary, #666); }
+.print-footer-left { font-size: var(--ox-fs-xs); color: var(--theme-text-secondary, #666); }
 .print-footer-right { display: flex; gap: 6px; justify-content: flex-end; }
 
-.print-page-info { font-size: 10px; color: var(--theme-text-secondary, #666); }
+.print-page-info { font-size: var(--ox-fs-xs); color: var(--theme-text-secondary, #666); }
 
 /* ========================================
    Page Setup Dialog
@@ -2719,8 +2731,8 @@
 }
 
 .watermark-tab.active {
-  color: var(--theme-accent);
-  border-bottom-color: var(--theme-accent);
+  color: var(--theme-accent-fg);
+  border-bottom-color: var(--theme-accent-fg);
 }
 
 .watermark-tab-content {
@@ -3559,7 +3571,7 @@
 
 .ext-card-author {
   margin: 2px 0 0 0;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-app-menu-shortcut);
 }
 
@@ -3603,7 +3615,7 @@
 }
 
 .ext-reload-btn:hover {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
   border-color: var(--theme-accent);
 }
 
@@ -3665,7 +3677,7 @@
 }
 
 .scale-hint {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   margin-top: 4px;
 }
@@ -3820,7 +3832,7 @@
 .cmp-swap-btn:hover {
   background: var(--theme-hover, #e6f1fb);
   border-color: var(--theme-accent);
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 .cmp-swap-btn:active {
@@ -3876,7 +3888,7 @@
 }
 
 .cmp-mode-desc {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #666);
   line-height: 1.2;
 }
@@ -4149,7 +4161,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
   overflow: hidden;
 }
 .pq-tile img { max-width: 100%; max-height: 100%; display: block; }
-.pq-tile-ph { font-size: 10px; color: #999; }
+.pq-tile-ph { font-size: var(--ox-fs-xs); color: #999; }
 /* external file-drop feedback */
 .pq-extdrop { outline: 2px dashed var(--theme-accent); outline-offset: -6px; }
 .pq-drop-overlay {
@@ -4200,7 +4212,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 }
 .stavenreeks-inline-editor .sr-inline-field > span,
 .parametric-label-inline-editor .parametric-label-inline-field > span {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   font-weight: 500;
   white-space: nowrap;
   color: var(--theme-text-secondary, #555);
@@ -4301,7 +4313,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 .addon-tool-log-failed td:last-child { color: var(--ox-danger-ink); }
 
 /* ── AI connections (AiConnectionsDialog.jsx) ── */
-.ai-connections-dialog { width: 780px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); box-sizing: border-box; }
+.ai-connections-dialog { width: 780px; max-width: calc(100vw - 16px); max-height: min(85vh, calc(100vh - 16px)); box-sizing: border-box; }
 .ai-conn { display: flex; flex-direction: column; gap: var(--ox-sp-2); max-height: calc(100vh - 160px); overflow: auto; font-size: var(--ox-fs-sm); }
 .ai-conn-hint, .ai-conn-sub { color: var(--ox-text-2); font-size: var(--ox-fs-xs); }
 .ai-conn-row { display: flex; align-items: center; gap: var(--ox-sp-2); flex-wrap: wrap; }
@@ -4338,7 +4350,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 /* Nooit breder of hoger dan het app-venster (minimaal 800 x 600, of een halve
    schermbreedte): anders vallen de sluitknop en Importeren/Annuleren buiten
    beeld. Wordt het te krap, dan scrollt de inhoud en blijft de voet staan. */
-.cad-dialog { max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); box-sizing: border-box; }
+.cad-dialog { max-width: calc(100vw - 16px); max-height: min(85vh, calc(100vh - 16px)); box-sizing: border-box; }
 .cad-body { padding: 10px 15px 12px; flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .cad-footer { gap: 10px; }
 .cad-tabs {
@@ -4403,7 +4415,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 .cad-input-wide { flex: 1; width: auto; min-width: 0; }
 .cad-select:focus, .cad-input:focus { outline: none; border-color: var(--theme-accent); }
 .cad-note {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #777);
   line-height: 1.5;
 }
@@ -4523,7 +4535,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
   background: var(--theme-surface, #fff);
 }
 .cad-subrow { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--theme-text, #333); min-width: 0; }
-.cad-subhead { padding: 0 5px; font-size: 10px; color: var(--theme-text-secondary, #777); }
+.cad-subhead { padding: 0 5px; font-size: var(--ox-fs-xs); color: var(--theme-text-secondary, #777); }
 .cad-col-font { width: 170px; flex-shrink: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cad-color {
   width: 34px;
@@ -4621,6 +4633,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 .modal-dialog select,
 .modal-dialog textarea {
   box-sizing: border-box;
+  border-color: var(--theme-input-border);
   min-height: 28px;
   font-size: 12px;
   line-height: 18px;
@@ -4633,7 +4646,7 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
   -webkit-appearance: none;
   appearance: none;
   padding: 4px 24px 4px 8px;
-  border: 1px solid var(--theme-border, #c8c8c8);
+  border: 1px solid var(--theme-input-border, #c8c8c8);
   background-color: var(--theme-input-bg, var(--theme-surface, #ffffff));
   color: var(--theme-text, #333);
   background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);

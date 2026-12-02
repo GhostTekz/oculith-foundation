@@ -25,7 +25,7 @@ import { parseBtx, looksLikeBtx } from '../../tools/btx-import.js';
 import { listBtxInZip, MAX_TOOL_PACK_BYTES } from '../../tools/tool-pack.js';
 import {
   isTauri, openFileDialog, saveFileDialog, readBinaryFile, writeBinaryFile, writeBinaryFileAtomic,
-  getUsername, getAppDataDir, extractFileName,
+  getUsername, getAppDataDir, extractFileName, authorizePath, invoke,
 } from '../../core/platform.js';
 
 const LINKS_KEY = 'ocudraw.toolSets.shared.v1';
@@ -56,11 +56,20 @@ function instanceId() {
   }
 }
 
-const allowed = new Set();
-async function allowPath(path) {
-  if (allowed.has(path)) return;
-  try { await globalThis.window.__TAURI__.core.invoke('allow_fs_scope', { path }); allowed.add(path); }
-  catch { /* the dialog may already have granted it */ }
+// A shared tool-set file and its `.lock` beside it. The file was picked in a
+// dialog or remembered natively from an earlier session; a linked file the app
+// does not remember asks once per session. The lock is granted natively, and
+// only as `<file>.lock`.
+const attempted = new Map();
+function allowPath(path) {
+  if (!attempted.has(path)) {
+    attempted.set(path, (async () => {
+      if (!(await authorizePath(path, { prompt: true }))) return false;
+      try { await invoke('allow_lock_companion', { path }); } catch { /* the lock step reports it */ }
+      return true;
+    })());
+  }
+  return attempted.get(path);
 }
 
 /** The Tauri file system as tool-set-share.js wants it. */

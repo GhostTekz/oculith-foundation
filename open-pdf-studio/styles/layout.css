@@ -57,7 +57,7 @@
 }
 
 .ev-panel-reset {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   padding: 2px 6px;
   border: 1px solid var(--theme-panel-border);
   background: var(--theme-panel-toggle-bg, #f0f0f0);
@@ -99,7 +99,7 @@
   grid-template-columns: 1fr 34px 28px 30px;
   gap: 2px;
   padding: 2px 4px 4px;
-  font-size: 9.5px;
+  font-size: var(--ox-fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.3px;
   color: var(--theme-panel-tab-text);
@@ -202,7 +202,7 @@
   align-items: baseline;
   gap: 6px;
   padding: 5px 6px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: var(--ox-tracking-caps, 0.3px);
@@ -237,8 +237,8 @@
 }
 
 .al-tool {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -276,18 +276,17 @@
 .al-column-head,
 .al-row {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 22px 20px 20px 20px;
+  grid-template-columns: 24px minmax(0, 1fr) 22px 24px 24px 24px;
   align-items: center;
   gap: 2px;
 }
 
 .al-column-head {
   padding: 3px 4px;
-  font-size: 9.5px;
+  font-size: var(--ox-fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.3px;
-  color: var(--theme-panel-tab-text);
-  opacity: 0.75;
+  color: var(--theme-text-muted);
   border-bottom: 1px solid var(--theme-panel-border);
 }
 
@@ -312,8 +311,8 @@
 
 /* Zichtbaar / afdrukbaar / vergrendeld: een icoon dat aan of uit staat. */
 .al-flag {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -360,6 +359,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
   margin: 0;
 }
 
@@ -370,15 +371,18 @@
   min-width: 0;
 }
 
+/* A 14 px swatch in a 24 px target (WCAG 2.5.8). */
 .al-swatch {
-  width: 14px;
-  height: 14px;
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
-  padding: 0;
-  border: 1px solid var(--theme-panel-border);
+  padding: 5px;
+  border: 0;
   background: none;
   cursor: default;
 }
+.al-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.al-swatch::-webkit-color-swatch { border: 1px solid var(--theme-panel-border); }
 
 .al-name {
   overflow: hidden;
@@ -487,7 +491,7 @@
 }
 
 .left-panel-more[aria-expanded="true"] {
-  color: var(--theme-panel-accent);
+  color: var(--theme-accent-fg);
 }
 
 .left-panel-tab svg {

@@ -7,7 +7,7 @@ import { setViewMode, fitPage } from './renderer.js';
 import { generateThumbnails, refreshActiveTab } from '../ui/panels/left-panel.js';
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import * as pdfjsLib from 'pdfjs-dist';
-import { isTauri, readBinaryFile, openFileDialog, lockFile, invoke } from '../core/platform.js';
+import { isTauri, readBinaryFile, openFileDialog, lockFile, invoke, authorizePath } from '../core/platform.js';
 import { PDFDocument } from 'pdf-lib';
 import { resetAnnotationStorage } from './form-layer.js';
 import { addRecentFile, getRecentFiles } from '../mobile/recent-files.js';
@@ -29,6 +29,7 @@ import { loadIfNeeded } from './queued-load.js';
 import { pasGelezenLagenToe } from './saver/annotatie-lagen.js';
 import { readCatalogFields } from './pdf-lib-catalog.js';
 import { PdfLibSession, WorkerUnavailable, workersUsable, forgetPdfLibReads } from './pdf-lib-session.js';
+import { readRangeDocument } from './range-document.js';
 import { applyMarkupColumns } from './markup-columns.js';
 import { bewaar as bewaarKnipsel } from '../annotations/vector-snippet-store.js';
 import { writeUntitledBacking } from './untitled-backing.js';
@@ -354,11 +355,13 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     console.log('[PERF] ===== loadPDF START =====', filePath);
     if (isActive()) showLoading('Loading PDF...');
 
-    // App-created backing files already have an exact native grant. Other
-    // entrances retain their current scope path until their own migration.
+    // App-created backing files already have an exact native grant. Any
+    // other path must already be authorized natively (dialog, drop, OS open,
+    // an earlier session); a path from saved data (session, recent files, a
+    // set, a link) asks the user once in a native confirmation.
     if (filePath && window.__TAURI__ && !exactScopeGranted) {
       const _sc0 = performance.now();
-      try { await window.__TAURI__.core.invoke('allow_fs_scope', { path: filePath }); } catch {}
+      await authorizePath(filePath, { prompt: true });
       perfRecord('open.scope', performance.now() - _sc0);
     }
 
@@ -570,8 +573,11 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // The command is synchronous. On a large set it runs after the first
     // paint, a few sheets at a time, so it does not sit in front of the
     // sheet on screen and does not decompress every content stream at once.
+    // Only the vector path (window.__aecVectorPath, renderer.js) reads these
+    // types; PDFium, the viewer, does not. Unasked, the native page analysis
+    // reads and parses the whole file and keeps that parse.
     let warmLargePageTypes = null;
-    if (filePath && isTauri() && doc.pdfDoc.numPages > 0) {
+    if (filePath && isTauri() && doc.pdfDoc.numPages > 0 && window.__aecVectorPath === true) {
       const warmPageTypes = async () => {
         const _abT0 = performance.now();
         const total = doc.pdfDoc.numPages;
@@ -655,6 +661,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       afterFirstPaint(doc).then(() => {
         if (!isClosed() && !doc._deferSharedPdfLib) pdfLibSource(doc);
       });
+    } else {
+      startEarlyPdfLibRead(doc, isClosed);
     }
 
     // UI operations — only if this is the active document
@@ -963,8 +971,9 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // A large set does not extract draw commands for every sheet. That walk
     // keeps the IPC queue busy for as long as the file is open. The sheet
     // on screen still extracts when it is drawn. Tile sheets stay cold:
-    // prefetching their bitmaps blocked thumbnails.
-    if (filePath && isTauri() && !doc._largeOpen) {
+    // prefetching their bitmaps blocked thumbnails. Without the vector path
+    // there is nothing to prefetch, only the page analysis to start.
+    if (filePath && isTauri() && !doc._largeOpen && window.__aecVectorPath === true) {
       (async () => {
         try {
           const vr = await import('./vector-renderer.js');
@@ -1399,6 +1408,7 @@ class PdfLibReads {
   constructor() {
     this.bytes = null;       // the file bytes these reads describe
     this.reader = null;      // or the FileRangeSource they come from
+    this.small = null;       // the worker's small file of the reader (range-document.js)
     this.session = null;     // PdfLibSession, or null when reading in place
     this.catalog = null;     // readCatalogFields() of the file
     this.settled = false;    // the catalog read is done (or failed)
@@ -1409,6 +1419,39 @@ class PdfLibReads {
     this.ownCatalogDoc = null; // Promise<PDFDocument> of ownCatalog.bytes, loaded on first use
   }
 }
+
+// The small file of a range source (range-document.js), read once per
+// source: the source is one opened version of the file.
+const smallDocuments = new WeakMap(); // FileRangeSource -> Promise<{ bytes, ... } | null>
+function smallDocumentOf(rangeSource) {
+  if (!smallDocuments.has(rangeSource)) smallDocuments.set(rangeSource, readRangeDocument(rangeSource));
+  return smallDocuments.get(rangeSource);
+}
+
+/**
+ * A large set opened by range: its pdf-lib read is a small file of a few
+ * megabytes (range-document.js), not the whole file. It starts after the
+ * first paint, as for a smaller file, so the first sheets' markups and
+ * hyperlinks are listed from it rather than by PDF.js (which reads a
+ * sheet's whole text for a hyperlink). A file that reader does not follow
+ * stays deferred, as before. Sets doc._earlyPdfLib: Promise<source|null>.
+ */
+export function startEarlyPdfLibRead(doc, isClosed = () => false) {
+  const rangeSource = doc?._rangeSource;
+  if (!doc?._deferSharedPdfLib || !rangeSource || !workersUsable()) return;
+  doc._earlyPdfLib = (async () => {
+    await afterFirstPaint(doc);
+    if (isClosed() || doc._rangeSource !== rangeSource || !doc._deferSharedPdfLib) return null;
+    const small = await smallDocumentOf(rangeSource);
+    if (!small || isClosed() || doc._rangeSource !== rangeSource) return null;
+    releaseSharedPdfLib(doc);
+    return pdfLibSource(doc);
+  })().catch(() => null);
+}
+
+// How long a sheet's markup read waits for that early read before it asks
+// PDF.js instead.
+const EARLY_PDF_LIB_WAIT_MS = 5000;
 
 /** The document's pdf-lib reads, started on first use: Promise<source|null>. */
 function pdfLibSource(doc) {
@@ -1454,7 +1497,19 @@ async function openPdfLibSource(doc, source) {
   let catalog = null;
   if (workersUsable()) {
     const t0 = performance.now();
-    const session = new PdfLibSession(() => source.bytes || source.reader, {
+    // A file opened by range: the worker reads a small file of the objects
+    // these reads look at (range-document.js), not the pages' content and
+    // images; a file that reader does not follow goes whole, as before.
+    if (!source.bytes && source.reader) {
+      const small = await smallDocumentOf(source.reader);
+      if (small) {
+        source.small = small.bytes;
+        perfRecord('load.rangeDocument', performance.now() - t0);
+        perfRecord('load.rangeDocumentMB', small.bytesRead / (1024 * 1024));
+        console.log(`[PERF] range document: ${small.objects} objects, read ${(small.bytesRead / 1048576).toFixed(1)} MB in ${small.reads} reads, ${(performance.now() - t0).toFixed(0)}ms`);
+      }
+    }
+    const session = new PdfLibSession(() => source.small || source.bytes || source.reader, {
       canIdle: (idleMs) => current() && (allSheetsRead(doc) || idleMs >= PDF_LIB_UNUSED_MS),
       // A parse kept here for stamp images or an edition reader goes too.
       onIdle: () => { if (current() && !doc._sharedPdfLibDocPromise) doc._sharedPdfLibDoc = null; },
@@ -1766,6 +1821,13 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
   // with their colors, and PDF.js is not asked (loader/own-markup-list.js).
   let data = null;
   let annotations = null;
+  // On a large set the early small pdf-lib read may still be under way.
+  if (doc._earlyPdfLib && !ownListSource(doc, page)) {
+    const _ew0 = performance.now();
+    await untilOrAfter(doc._earlyPdfLib, EARLY_PDF_LIB_WAIT_MS);
+    if (!state.documents.includes(doc)) return;
+    perfRecord('load.earlyPdfLibWait', performance.now() - _ew0);
+  }
   const parsedSource = ownListSource(doc, page);
   if (parsedSource) {
     const _ol0 = performance.now();
@@ -2001,6 +2063,10 @@ export function annotationSheetsLoaded(doc = getActiveDocument()) {
 export async function ensureAllAnnotations(doc = getActiveDocument(), { onProgress } = {}) {
   // Every sheet needs the pdf-lib read of a large set now.
   releaseSharedPdfLib(doc);
+  // A sheet of the editor's own markups and hyperlinks is listed from that
+  // read (own-markup-list.js) instead of by PDF.js, which for a hyperlink
+  // reads the whole sheet's text: wait for the read, already started, first.
+  if (workersUsable()) await pdfLibSource(doc).catch(() => null);
   const side = acquireSideReader(doc);
   try {
     for (let p = 1; ; p++) {

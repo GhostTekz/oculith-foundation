@@ -106,6 +106,13 @@ export const signatureTool = {
   },
 };
 
+// Select Text: the tool itself listens on the document
+// (js/text/select-text-tool.js); the canvas has nothing to do for it.
+export const selectTextTool = {
+  name: 'selectText',
+  cursor: 'text',
+};
+
 export const editTextTool = {
   name: 'editText',
   cursor: 'text',

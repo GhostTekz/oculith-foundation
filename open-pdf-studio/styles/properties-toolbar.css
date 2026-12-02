@@ -119,7 +119,7 @@
 
 .ptb-count {
   min-width: 14px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   font-weight: var(--ox-fw-bold, 600);
   font-variant-numeric: tabular-nums;
 }

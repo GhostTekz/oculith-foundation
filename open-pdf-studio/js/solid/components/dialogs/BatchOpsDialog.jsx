@@ -6,6 +6,7 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import { state } from '../../../core/state.js';
 import {
   isTauri, openFileDialog, openFolderDialog, listPdfFiles, readBinaryFile, writeBinaryFile, writeBinaryFileAtomic,
+  authorizePath, authorizePaths, authorizeOutput,
   fileExists, invoke,
 } from '../../../core/platform.js';
 import { runBatch, batchFileList, setFilePaths } from '../../../batch/runner.js';
@@ -138,16 +139,15 @@ export default function BatchOpsDialog(props) {
   };
 
   const readFile = async (path) => {
-    if (desktop) {
-      try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
-    }
+    if (desktop) await authorizePath(path);
     const bytes = await readBinaryFile(path);
     if (!bytes && !desktop) throw new Error(tb('notInBrowser'));
     return bytes;
   };
   const write = async (path, bytes) => {
     if (desktop) {
-      try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
+      // In place, into the picked folder, or a new suffixed file beside its source.
+      await authorizeOutput(path, files().map((f) => f.path));
       await writeBinaryFileAtomic(path, bytes);
     } else {
       await writeBinaryFile(path, bytes);
@@ -193,10 +193,14 @@ export default function BatchOpsDialog(props) {
     try {
       const { batchOpJob } = await import('../../../batch/batch-ops-job.js');
       const list = files();
+      // One native confirmation for inputs the user has not opened before.
+      if (desktop) await authorizePaths(list.map((f) => f.path), { prompt: true });
       const job = batchOpJob({
         op, options: options(), context: await context(),
         output: { mode: outputMode(), dir, suffix: suffix() },
-        write, exists: (path) => fileExists(path).catch(() => false),
+        // The native check also sees a file beside a source that is not in scope.
+        write, exists: async (path) => (await fileExists(path).catch(() => false))
+          || (desktop && await invoke('file_exists', { path }).catch(() => false)),
         sources: list.map((f) => f.path),
         openPaths: openDocumentPaths(state.documents),
         onWritten: (file, path) => setWrittenNow({ ...writtenNow(), [file.path]: path }),

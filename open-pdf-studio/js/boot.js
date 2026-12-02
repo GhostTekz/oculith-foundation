@@ -6,11 +6,15 @@ import { edition as foundation } from './editions/community.js';
 import { composeAddons, resolvePluginEntries } from './editions/compose-addons.js';
 import { bootMark, bootMarkFrame } from './core/boot-timeline.js';
 import { linkModules } from './plugin/module-link.js';
+import { installParentedDialogs } from './core/native-dialog-parent.js';
 
 // The edition's word under the monolith: the last word of its product name.
 const editionWord = (edition) => edition.launchWord || String(edition.productName || '').split(' ').pop();
 const view = new URLSearchParams(location.search).get('view');
 const secondaryWindow = view === 'printqueue';
+
+// Before anything can ask: native boxes open over this window (Linux).
+installParentedDialogs();
 
 async function findPlugins() {
   const tauri = window.__TAURI__?.core;

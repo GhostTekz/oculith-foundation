@@ -37,14 +37,37 @@ Foundation contains the editor and the neutral add-on interface. The startup loa
 
 Add-on code runs with the editor's privileges. Install only packages from a source you trust. The public interface is a compatibility contract, not a security sandbox. Foundation's source and installers contain no optional product implementation.
 
+Packages are installed from **Help ▸ Extensions ▸ Local add-ons** or by opening an `.ocaddon` file (`src-tauri/src/addon_management.rs`, `js/core/addon-file-install.js`); see [Add-ons](ADDONS.md). Selection is fixed for the life of the process, so an install, update or removal takes effect at the next start. The editor never fetches add-ons itself.
+
+### Legacy `.oppx` plug-ins
+
+Beside the add-on host, the editor keeps the plug-in system it inherited from Open PDF Studio. An `.oppx` archive is unpacked by the shell (`install_plugin`, `list_plugins` and `read_plugin_file` in `src-tauri/src/lib.rs`) into a `plugins` folder in the app's local data directory. `js/plugins/plugin-manager.js` loads each installed plug-in at start, and **Help ▸ Extensions** installs, reloads and uninstalls them. A plug-in exports a manifest and `activate(api)`; the API (`js/plugins/plugin-api.js`) registers annotation types, tool palettes, property panels and selection listeners, and offers the opt-in page analysis methods described in [Plugin page analysis](../open-pdf-studio/docs/plugin-page-analysis-api.md). These plug-ins have no version or hash manifest and run with the editor's privileges, like add-ons. New work should use the versioned add-on host.
+
 ## Desktop shell: Tauri 2
 
 The app is a Tauri 2 program. The shell (`open-pdf-studio/src-tauri/`) is Rust and hosts the interface in the system WebView.
 
 - Tauri plugins provide windows, dialogs, the file system, the shell, the clipboard, deep links, single-instance handling and a settings store.
+- On Linux the dialog plugin's message and file boxes are shown by the shell instead (`src-tauri/src/parented_dialog.rs`, installed by `js/core/native-dialog-parent.js`), as GTK dialogs made children of the window that asked, so the compositor opens them over that window. The plugin's own Linux boxes have no parent window and a Wayland compositor may place them on another screen.
 - The shell registers the native commands the interface calls with `invoke`: page renders, cache invalidation, atomic file writes, OCR, CAD import and export, printing and printer queries, URL downloads, file associations and startup diagnostics.
 - File writes go through an atomic write: a temporary file, then a rename. A reader never sees half a file.
 - A document can be detached into its own window. Each window process namespaces its render workers by process id, so they do not collide.
+- A panel can be popped out into a window of its own (`js/ui/panels/panel-popout.js`): the panel is still run by the main page and shown in a related blank window of the app, and it goes back to its place in its host when that window closes. The window's place and size are remembered per panel. The Thumbnails panel has its own floating Pages window (`js/ui/panels/detached-thumbnails.js`).
+
+### Updates
+
+A Foundation release build checks the public release channel for a newer version (`js/ui/chrome/updater.js`, the Tauri updater plugin).
+
+- The channel exists only in a signed release. `scripts/build-community.mjs` stamps the release version and, when the update signing key is in the build environment, makes Tauri produce signed updater artefacts and sets `VITE_OCULITH_UPDATER_ENABLED`. The shell registers the updater plugin only when its configuration names the endpoint (`register_updater` in `src-tauri/src/lib.rs`). Other builds have no updater.
+- The endpoint is `latest.json` on the public repository's latest GitHub release (`plugins.updater` in `src-tauri/tauri.community.conf.json`, with the public key that verifies the signature). No account, identifier or document data is sent.
+- `js/main.js` checks once, quietly, about 8 s after start, unless the user turned off **Check for updates when the app starts** (`checkForUpdatesOnStart` in the preferences; the decision is `js/ui/chrome/update-check-policy.js`). **Help ▸ Check for Updates** asks on demand and reports the result.
+- A newer version opens the update window (`js/solid/components/dialogs/UpdateDialog.jsx`). The plugin downloads the package, verifies its signature and installs it, and the app restarts. **Skip This Version** is remembered and silences only the quiet check.
+
+### Crash recovery
+
+- While a drawing has unsaved changes, the page writes its unsaved markups to a crash-recovery file beside the session file every few seconds when they changed (`js/core/crash-recovery-runtime.js`, model in `js/core/crash-recovery.js`). With nothing unsaved the file is removed.
+- After a start that followed a run which did not close normally, the app asks whether to restore them. The drawings open again with their markups put back and marked as unsaved; nothing is written to a PDF until you save.
+- On Linux the shell also watches the WebView's web process (`src-tauri/src/webview_recovery.rs`). When it ends under the window, the shell logs why, reloads the page (at most three times in five minutes), and the reloaded page reopens the drawings and offers the recovered markups.
 
 ## Interface: SolidJS
 
@@ -136,7 +159,7 @@ Measurements are computed from page geometry and the calibrated scale, with no s
 
 ## Automation: MCP bridge
 
-The shell contains an MCP server (`src-tauri/src/mcp_server.rs`) that speaks JSON-RPC over HTTP on `127.0.0.1` (port 9223 by default). **Preferences ▸ General ▸ AI link (MCP)** turns it on and off and sets the port. It listens only on the local machine.
+The shell contains an MCP server (`src-tauri/src/mcp_server.rs`) that speaks JSON-RPC over HTTP on `127.0.0.1` (port 9223 by default). **Preferences ▸ AI link** turns it on and off and sets the port (Help ▸ AI connections opens the same page). It listens only on the local machine.
 
 - `mcp_app_bridge.rs` forwards each tool call to the WebView as an event; `js/mcp-bridge.js` runs the action in the app and returns the result.
 - The public tools open, navigate and zoom documents, take screenshots of the view, create, list, update and delete annotations, set the measure scale, place schedules, work with layers, snippets, CAD import and export, printing, tabs and saving.
@@ -162,4 +185,4 @@ The shell contains an MCP server (`src-tauri/src/mcp_server.rs`) that speaks JSO
 | `mcpb/` | `manifest.json`: the MCP bundle manifest fixture. |
 | `docs/` | This documentation. |
 
-Every release carries a per-file SHA-256 manifest (`SOURCE-MANIFEST.json`) and a CycloneDX bill of materials (`SBOM.cdx.json`) of every locked Cargo and npm dependency.
+The repository root carries a CycloneDX bill of materials (`SBOM.cdx.json`) of every locked Cargo and npm dependency. The per-file SHA-256 source manifest is checked before the source is published, but it is not part of this repository; see [Building](BUILDING.md#notices-and-bill-of-materials).

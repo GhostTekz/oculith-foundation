@@ -1,13 +1,20 @@
 // A page's markup list read with pdf-lib, in the shape PDF.js
 // `page.getAnnotations()` (display intent) gives it, for pages that hold
 // only the editor's own simple markups: Squares and Circles it wrote (they
-// carry OPS_* keys) and their Text replies (/IRT). On such a page the loader
-// takes this list instead of asking PDF.js, which parses every annotation a
-// second time in its worker and copies the result back to the page.
+// carry OPS_* keys) and their Text replies (/IRT), and hyperlinks (Links to
+// a web address, a page of this file or another file). On such a page the
+// loader takes this list instead of asking PDF.js, which parses every
+// annotation a second time in its worker and copies the result back to the
+// page. For a page with a Link PDF.js also extracts the whole page's text,
+// to give the link the text under it (`overlaidText`, which the editor does
+// not use): on a dense drawing that is seconds and hundreds of megabytes.
 //
 // The fields follow PDF.js 6 (src/core/annotation.js: Annotation,
 // MarkupAnnotation, TextAnnotation, SquareAnnotation, CircleAnnotation,
-// AnnotationBorderStyle; src/core/core_utils.js stringToPDFString). Anything
+// AnnotationBorderStyle, LinkAnnotation; src/core/catalog.js
+// parseDestDictionary; src/core/file_spec.js; src/shared/util.js
+// createValidAbsoluteUrl, _isValidExplicitDest; src/core/core_utils.js
+// stringToPDFString). The list has no `overlaidText`. Anything
 // on the page that this module does not reproduce exactly (another subtype,
 // a CMYK colour, a Popup, rich text, an appearance it would have to build,
 // an encrypted file, a string PDF.js would decode differently) makes it
@@ -18,7 +25,7 @@ import {
 } from 'pdf-lib';
 
 // PDF.js AnnotationType.
-const SUBTYPES = { Text: 1, Square: 5, Circle: 6 };
+const SUBTYPES = { Text: 1, Link: 2, Square: 5, Circle: 6 };
 // PDF.js AnnotationFlag.
 const INVISIBLE = 1;
 const NOROTATE = 16;
@@ -328,13 +335,133 @@ function ownKeys(dict) {
   return false;
 }
 
+// PDF.js createValidAbsoluteUrl(url, null, { addDefaultProtocol: true,
+// tryConvertEncoding: true }): the absolute address, or null.
+const URL_PROTOCOLS = new Set(['http:', 'https:', 'ftp:', 'mailto:', 'tel:']);
+function absoluteUrl(url) {
+  if (!url) return null;
+  if (url.startsWith('www.')) {
+    const dots = url.match(/\./g);
+    if (dots?.length >= 2) url = `http://${url}`;
+  }
+  try { url = decodeURIComponent(escape(url)); } catch { /* kept as it is */ }
+  if (typeof URL.parse !== 'function') fallback();
+  const parsed = URL.parse(url);
+  return parsed && URL_PROTOCOLS.has(parsed.protocol) ? parsed.href : null;
+}
+
+// PDF.js FileSpec.filename.
+function fileSpecName(r, spec) {
+  for (const k of ['UF', 'F', 'Unix', 'Mac', 'DOS']) {
+    if (!has(spec, k)) continue;
+    const raw = rawString(r.get(spec, k));
+    if (raw === undefined) return '';
+    return pdfString(raw).replaceAll('\\\\', '\\').replaceAll('\\/', '/').replaceAll('\\', '/');
+  }
+  return '';
+}
+
+// PDF.js _isValidExplicitDest on the raw array, and the array as the page
+// receives it from the worker (a reference as { num, gen }, a name as
+// { name }); null when PDF.js would not take it.
+function explicitDest(arr) {
+  if (!(arr instanceof PDFArray)) return null;
+  const items = arr.asArray();
+  if (items.length < 2) return null;
+  const [page, zoom, ...args] = items;
+  const out = [];
+  if (page instanceof PDFRef) out.push({ num: page.objectNumber, gen: page.generationNumber });
+  else if (page instanceof PDFNumber && Number.isInteger(page.asNumber())) out.push(page.asNumber());
+  else return null;
+  if (!(zoom instanceof PDFName)) return null;
+  const zoomName = nameOf(zoom);
+  out.push({ name: zoomName });
+  let allowNull = true;
+  switch (zoomName) {
+    case 'XYZ': if (args.length < 2 || args.length > 3) return null; break;
+    case 'Fit': case 'FitB': if (args.length !== 0) return null; break;
+    case 'FitH': case 'FitBH': case 'FitV': case 'FitBV': if (args.length > 1) return null; break;
+    case 'FitR': if (args.length !== 4) return null; allowNull = false; break;
+    default: return null;
+  }
+  for (const arg of args) {
+    if (arg instanceof PDFNumber) out.push(arg.asNumber());
+    else if (allowNull && arg === PDFNull) out.push(null);
+    else return null;
+  }
+  return out;
+}
+
+// PDF.js Catalog.parseDestDictionary for the actions a hyperlink of the
+// editor or a drawing set uses (URI, GoTo, GoToR to a file) and /Dest.
+// Anything else (another action, /AA, a structure destination, a remote
+// destination) is not reproduced.
+function linkTarget(r, dict, data) {
+  if (has(dict, 'AA') || has(dict, 'SE') || has(dict, 'PA')) fallback();
+  const action = r.get(dict, 'A');
+  let url;
+  let dest;
+  if (action instanceof PDFDict) {
+    const s = r.get(action, 'S');
+    if (!(s instanceof PDFName)) fallback();
+    switch (nameOf(s)) {
+      case 'URI': {
+        const u = r.get(action, 'URI');
+        if (u instanceof PDFName) url = `/${nameOf(u)}`;
+        else if (u !== undefined) {
+          url = rawString(u);
+          if (url === undefined) fallback();
+        }
+        break;
+      }
+      case 'GoTo':
+        dest = r.get(action, 'D');
+        break;
+      case 'GoToR': {
+        const f = r.get(action, 'F');
+        if (f instanceof PDFDict) url = fileSpecName(r, f);
+        else {
+          url = rawString(f);
+          if (url === undefined) { if (f !== undefined) fallback(); break; }
+        }
+        if (has(action, 'D')) fallback();
+        const newWindow = r.get(action, 'NewWindow');
+        if (newWindow instanceof PDFBool) data.newWindow = newWindow.asBoolean();
+        break;
+      }
+      default:
+        fallback();
+    }
+  } else {
+    if (action !== undefined) fallback();
+    if (has(dict, 'Dest')) {
+      dest = r.get(dict, 'Dest');
+      if (dest instanceof PDFDict) fallback();
+    }
+  }
+  if (typeof url === 'string') {
+    const absolute = absoluteUrl(url);
+    if (absolute) data.url = absolute;
+    data.unsafeUrl = url;
+  }
+  if (dest !== undefined) {
+    if (dest instanceof PDFName) data.dest = nameOf(dest);
+    else if (dest instanceof PDFString || dest instanceof PDFHexString) data.dest = pdfString(rawString(dest));
+    else if (dest instanceof PDFArray) {
+      const explicit = explicitDest(dest);
+      if (explicit) data.dest = explicit;
+    } else fallback();
+  }
+}
+
 // One annotation dictionary → its PDF.js data, or null when the display
 // intent leaves it out.
 function annotationData(r, ref, dict, structTree) {
   for (const [, v] of dict.entries()) if (v === PDFNull) fallback();
   const subtype = nameOf(r.get(dict, 'Subtype'));
   if (!SUBTYPES[subtype]) fallback();
-  if (subtype === 'Text' ? !(dict.get(key('IRT')) instanceof PDFRef) : !ownKeys(dict)) fallback();
+  if (subtype === 'Text' ? !(dict.get(key('IRT')) instanceof PDFRef) : subtype !== 'Link' && !ownKeys(dict)) fallback();
+  if (subtype === 'Link' && has(dict, 'QuadPoints')) fallback();
   if (has(dict, 'RC') || has(dict, 'Parent')) fallback();
 
   const title = textObj(r.get(dict, 'T'));
@@ -353,7 +480,7 @@ function annotationData(r, ref, dict, structTree) {
   const appearance = hasAppearance(r, dict);
   // Square and Circle without an appearance get one built by PDF.js, which
   // also changes their rect.
-  if (subtype !== 'Text' && !appearance) fallback();
+  if ((subtype === 'Square' || subtype === 'Circle') && !appearance) fallback();
   const oc = optionalContent(r, dict);
   const mk = r.get(dict, 'MK');
   let borderColor = null;
@@ -400,6 +527,14 @@ function annotationData(r, ref, dict, structTree) {
   }
   const it = r.get(dict, 'IT');
   if (it instanceof PDFName) data.it = nameOf(it);
+
+  // LinkAnnotation: not a markup annotation.
+  if (subtype === 'Link') {
+    data.noHTML = false;
+    data.borderColor ||= data.color;
+    linkTarget(r, dict, data);
+    return flags === 0 || !(flags & NOVIEW) ? data : null;
+  }
 
   // MarkupAnnotation.
   let popupRaw;

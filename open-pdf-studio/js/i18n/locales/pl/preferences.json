@@ -18,6 +18,7 @@
     "applicationTheme": "Motyw aplikacji",
     "startup": "Uruchamianie",
     "restoreLastSession": "Przywróć ostatnią sesję przy uruchamianiu aplikacji",
+    "checkForUpdatesOnStart": "Sprawdzaj aktualizacje przy uruchamianiu aplikacji",
     "author": "Autor",
     "defaultAuthorName": "Nazwa autora",
     "language": "Język",

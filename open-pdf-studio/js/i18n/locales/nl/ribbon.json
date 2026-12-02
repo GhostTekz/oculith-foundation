@@ -594,7 +594,9 @@
     "scaleAwareTitle": "Gereedschap in Tekenmodus uit deze set schaalt mee met de gekalibreerde schaal van de pagina waarop het wordt geplaatst, ten opzichte van de referentieschaal van de set",
     "scaleReference": "Referentie {{scale}}",
     "scaleSet": "Referentieschaal {{scale}} overgenomen van de huidige pagina.",
-    "scaleNeedsCalibration": "Kalibreer eerst de huidige pagina of stel de schaal in; die schaal wordt de referentie van de set."
+    "scaleNeedsCalibration": "Kalibreer eerst de huidige pagina of stel de schaal in; die schaal wordt de referentie van de set.",
+    "drawingSettingsTitle": "Tekeninstellingen",
+    "systemTypesTitle": "Systeemtypen beheren"
   },
   "theme": {
     "system": "Systeem (Automatisch)",

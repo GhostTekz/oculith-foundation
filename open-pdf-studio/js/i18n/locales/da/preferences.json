@@ -18,6 +18,7 @@
     "applicationTheme": "Programtema",
     "startup": "Opstart",
     "restoreLastSession": "Gendan sidste session, når programmet starter",
+    "checkForUpdatesOnStart": "Søg efter opdateringer, når programmet starter",
     "author": "Forfatter",
     "defaultAuthorName": "Forfatternavn",
     "language": "Sprog",

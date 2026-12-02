@@ -204,7 +204,7 @@ export default function PageSetupDialog() {
     <div>
       <div></div>
       <div class="page-setup-footer-right">
-        <button class="pref-btn pref-btn-primary" onClick={applyPageSetup}>{tCommon('ok')}</button>
+        <button class="pref-btn pref-btn-primary" onClick={applyPageSetup}>{tCommon('apply')}</button>
         <button class="pref-btn pref-btn-secondary" onClick={close}>{tCommon('cancel')}</button>
       </div>
     </div>

@@ -99,6 +99,13 @@ export function assertEditionContract(edition) {
       }
     }
   }
+  // Optional: access-bar groups of the edition's panels (panelRegistry.js PANEL_GROUPS).
+  if (edition.panelGroups != null && (!Array.isArray(edition.panelGroups)
+      || edition.panelGroups.some((g) => typeof g?.id !== 'string' || !g.id || typeof g.title !== 'string'
+        || (g.icon != null && typeof g.icon !== 'string')
+        || !Array.isArray(g.panels) || g.panels.some((id) => typeof id !== 'string' || !id)))) {
+    throw new Error('Edition panelGroups need an id, a title and panel ids.');
+  }
   const ids = edition.panels.map((panel) => panel?.id);
   if (ids.some((id) => typeof id !== 'string' || !id)) throw new Error('Edition panels need string ids.');
   if (new Set(ids).size !== ids.length ||
@@ -112,7 +119,9 @@ export function assertEditionContract(edition) {
 /**
  * Check the optional commands, workflows and profiles of an edition or
  * add-on: commands { id, label, run }, workflows { id, label, groups: [{ id,
- * label, items: [commandId…] }] }, profiles { id, label }. Throws on a bad shape.
+ * label, items: [commandId…] }] }, workflowGroups { workflow, at?, group }
+ * (a group on a workflow it does not own), profiles { id, label }. Throws on
+ * a bad shape.
  */
 export function validateWorkspaceContributions(source, name = 'Edition') {
   const list = (key) => {
@@ -134,9 +143,21 @@ export function validateWorkspaceContributions(source, name = 'Edition') {
       throw new Error(`${name} workflows need an id, a label and groups of command ids.`);
     }
   }
+  for (const add of list('workflowGroups')) {
+    const group = add?.group;
+    if (typeof add?.workflow !== 'string' || !add.workflow || (add.at != null && !Number.isInteger(add.at))
+        || typeof group?.id !== 'string' || !group.id || typeof group.label !== 'string'
+        || !Array.isArray(group.items) || group.items.some((id) => typeof id !== 'string' || !id)) {
+      throw new Error(`${name} workflowGroups need a workflow id and a group with an id, a label and command ids.`);
+    }
+  }
   for (const profile of list('profiles')) {
     if (typeof profile?.id !== 'string' || !profile.id || typeof profile.label !== 'string' || !profile.label) {
       throw new Error(`${name} profiles need an id and a label.`);
+    }
+    if (profile.hiddenWorkflowItems != null && (!Array.isArray(profile.hiddenWorkflowItems)
+        || profile.hiddenWorkflowItems.some((id) => typeof id !== 'string' || !id))) {
+      throw new Error(`${name} profile hiddenWorkflowItems must be command ids.`);
     }
   }
 }

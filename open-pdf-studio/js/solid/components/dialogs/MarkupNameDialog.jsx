@@ -37,7 +37,7 @@ export default function MarkupNameDialog(props) {
 
   const footer = (
     <div class="message-dialog-footer">
-      <button class="pref-btn pref-btn-primary" id="markup-name-ok" disabled={!naam().trim()} onClick={ok}>{tCommon('ok') || 'OK'}</button>
+      <button class="pref-btn pref-btn-primary" id="markup-name-ok" disabled={!naam().trim()} onClick={ok}>{tCommon('apply') || 'Apply'}</button>
       <button class="pref-btn pref-btn-secondary" onClick={sluit}>{tCommon('cancel') || 'Cancel'}</button>
     </div>
   );
