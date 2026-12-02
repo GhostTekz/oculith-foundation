@@ -126,3 +126,16 @@ export function isSafeLinkUrl(url) {
   }
   return SAFE_LINK_SCHEMES.has(parsed.protocol.toLowerCase());
 }
+
+/**
+ * Hand `url` to `open` only when it is a safe address (isSafeLinkUrl).
+ * Returns whether it was opened.
+ */
+export function openSafeLink(url, open) {
+  if (!isSafeLinkUrl(url)) {
+    console.warn('[links] Unsafe link address ignored:', String(url).slice(0, 80));
+    return false;
+  }
+  open(url);
+  return true;
+}

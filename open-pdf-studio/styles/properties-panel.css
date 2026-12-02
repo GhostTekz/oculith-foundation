@@ -328,7 +328,7 @@
 .prop-date {
   background: var(--theme-panel-tab-bg);
   color: var(--theme-text-secondary);
-  font-size: 10px !important;
+  font-size: var(--ox-fs-xs) !important;
 }
 
 /* Text Style Buttons (Bold, Italic, Underline, Strikethrough) */

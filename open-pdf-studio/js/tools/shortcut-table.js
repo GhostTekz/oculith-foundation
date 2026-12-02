@@ -219,6 +219,9 @@ export const SHORTCUTS = [
   { id: 'showGridF7', keys: 'F7', category: 'view', builtin: true },
   { id: 'statusBar', keys: 'F8', category: 'view', builtin: true, run: 'tools.toolbar.status' },
   { id: 'menuBar', keys: 'F9', category: 'view', builtin: true, run: 'view.menuBar' },
+  // F6 / Shift+F6 (Windows): the next or previous region of the window (js/ui/chrome/region-cycle.js).
+  { id: 'nextRegion', keys: 'F6', category: 'view', builtin: true },
+  { id: 'previousRegion', keys: 'Shift+F6', category: 'view', builtin: true },
   { id: 'polarTracking', keys: 'F10', category: 'view', builtin: true },
   { id: 'markupsList', keys: 'F11', category: 'view', builtin: true },
   { id: 'properties', keys: 'F12', category: 'view', builtin: true },

@@ -260,7 +260,7 @@ export default function AppearanceSection() {
                 {tCommon('cancel')}
               </button>
               <button class="pref-btn pref-btn-primary" disabled={!presetName().trim()} onClick={confirmCreate}>
-                {tCommon('ok')}
+                {tCommon('save')}
               </button>
             </>
           }

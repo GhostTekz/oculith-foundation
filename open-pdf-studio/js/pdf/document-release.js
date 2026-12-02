@@ -236,7 +236,7 @@ export async function geefDocumentVrij(gesloten, overgebleven) {
 // The undo history lives outside the store (core/undo-stacks.js) and is
 // emptied apart.
 const ZWARE_VELDEN = ['annotations', 'selectedAnnotations', 'textEdits', 'ocrResults',
-  '_sharedPdfLibDoc', '_sharedPdfLibDocPromise', '_pdfLibSource', '_extBron', '_pdfLibWaiters', '_saveBaseline', '_rangeSource'];
+  '_sharedPdfLibDoc', '_sharedPdfLibDocPromise', '_pdfLibSource', '_earlyPdfLib', '_extBron', '_pdfLibWaiters', '_saveBaseline', '_rangeSource'];
 async function laatZwareDelenLos(gesloten, overgebleven) {
   if (!gesloten || (overgebleven || []).includes(gesloten)) return;
   try {

@@ -18,6 +18,7 @@
     "applicationTheme": "Motiv aplikace",
     "startup": "Spuštění",
     "restoreLastSession": "Obnovit poslední relaci při spuštění aplikace",
+    "checkForUpdatesOnStart": "Při spuštění aplikace vyhledat aktualizace",
     "author": "Autor",
     "defaultAuthorName": "Jméno autora",
     "language": "Jazyk",

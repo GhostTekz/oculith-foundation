@@ -34,7 +34,7 @@ export default function RepliesSection() {
                 </div>
                 <div style="color: var(--theme-text); margin-top: 2px;">{reply.text}</div>
                 <button
-                  style="border: none; background: none; color: #ef4444; cursor: pointer; font-size: 10px; padding: 2px 0;"
+                  style="border: none; background: none; color: #ef4444; cursor: pointer; font-size: var(--ox-fs-xs); padding: 2px 0;"
                   onClick={() => deleteReply(index())}>
                   {tCommon('delete')}
                 </button>

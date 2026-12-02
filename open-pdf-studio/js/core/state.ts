@@ -170,8 +170,10 @@ export const state = createMutable<AppState>({
   preferences: { ...DEFAULT_PREFERENCES },
   defaultAuthor: 'User',
   shiftKeyPressed: false,
-  statusMessage: 'Ready',
-  statusMessageVisible: true,
+  // No message at start: the status bar shows "Ready" or the active tool by
+  // itself. A message left visible here never expired and hid the tool name.
+  statusMessage: '',
+  statusMessageVisible: false,
   renderEngine: '',
   renderTiming: '',
   // Default to PDFium (Raster) for development — Vector engine has known

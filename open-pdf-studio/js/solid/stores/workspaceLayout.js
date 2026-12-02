@@ -16,6 +16,8 @@
 //     workflows: [workflowId…]|null,    the workflow tabs shown (null = all)
 //     workflowBar: 1,                   marks layouts saved since the workflow
 //                                       toolbar ('standard') renders
+//     bottomFold: 1,                    marks layouts saved since the default
+//                                       profiles fold the bottom area
 //     profileRevision?: n }             the profile's revision it was made from
 //
 // Profiles: the built-in ones below plus any an edition brings
@@ -41,6 +43,7 @@ import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { savePreferences } from '../../core/preferences.js';
 import { edition } from '../../editions/active.js';
+import { workflowId, workflowIds } from '../commands/workflows.js';
 
 export const LAYOUT_VERSION = 1;
 export const HOSTS = Object.freeze(['left', 'right', 'bottom']);
@@ -67,16 +70,22 @@ export const LEGACY_PROFILE_MAP = Object.freeze({
 });
 
 // Edition panels that live in the right host (panel `host: 'right'`, like a
-// chat beside the drawing); every other edition panel goes to the left.
+// chat beside the drawing) or in the full-width bottom area (`host:
+// 'bottom'`, like a wide list); every other edition panel goes to the left.
 const RIGHT_EDITION = (edition.panels || []).filter((p) => p?.host === 'right').map((p) => p.id);
+const BOTTOM_EDITION = (edition.panels || []).filter((p) => p?.host === 'bottom').map((p) => p.id);
 
 // Access-bar order of the left host (spec R5).
 const LEFT_ORDER = [
   'thumbnails', 'sheets', 'bookmarks', 'layers', 'toolChest', 'links',
   'measurements', 'properties', 'formFields', 'signatures', 'attachments',
-  'search', 'tags', 'spaces', ...edition.panelIds.filter((id) => !RIGHT_EDITION.includes(id)),
+  'search', 'tags', 'spaces', ...edition.panelIds.filter((id) => !RIGHT_EDITION.includes(id) && !BOTTOM_EDITION.includes(id)),
 ];
-const BOTTOM_TABS = ['markupsList', 'quantities'];
+const BOTTOM_TABS = ['markupsList', 'quantities', ...BOTTOM_EDITION];
+
+// Layouts saved before the default profiles opened with the bottom area
+// folded carry no `bottomFold`; normalizeLayout folds it once (see there).
+export const BOTTOM_FOLD_REVISION = 1;
 
 const host = (tabs, active, size, collapsed) => ({ tabs: [...tabs], active, size, collapsed });
 const without = (list, id) => list.filter((x) => x !== id);
@@ -97,11 +106,13 @@ function toolbars({ standard = true, markup = true, measure = true } = {}) {
 // Built-in profiles (spec §5 table). Each opens the workflow toolbar on one
 // workflow tab and may limit the tabs it shows (null = every workflow).
 const PROFILES = {
+  // The bottom area starts folded to its tab strip: the drawing gets the
+  // height, and a list opens it when it is asked for.
   oculith: () => ({
     hosts: {
       left: host(LEFT_ORDER, 'toolChest', 300, false),
       right: host([], null, 300, true),
-      bottom: host(BOTTOM_TABS, 'markupsList', 230, false),
+      bottom: host(BOTTOM_TABS, 'markupsList', 230, true),
     },
     toolbars: toolbars(),
     workflow: 'markup',
@@ -128,13 +139,13 @@ const PROFILES = {
     },
     toolbars: toolbars({ markup: false, measure: false }),
     workflow: 'review',
-    workflows: ['review', 'markup', 'compare', 'sheets', 'output', 'view'],
+    workflows: ['review', 'markup', 'sheets', 'output', 'view'],
   }),
   oculithAdvanced: () => ({
     hosts: {
       left: host(without(LEFT_ORDER, 'properties'), 'thumbnails', 260, false),
       right: host(['properties'], 'properties', 300, false),
-      bottom: host(BOTTOM_TABS, 'markupsList', 230, false),
+      bottom: host(BOTTOM_TABS, 'markupsList', 230, true),
     },
     toolbars: toolbars({ standard: true }),
     workflow: 'review',
@@ -147,7 +158,7 @@ const PROFILES = {
       bottom: host(BOTTOM_TABS, 'quantities', 260, false),
     },
     toolbars: toolbars({ standard: true, markup: false }),
-    workflow: 'takeoff',
+    workflow: 'measure',
     workflows: null,
   }),
   document: () => ({
@@ -158,7 +169,7 @@ const PROFILES = {
     },
     toolbars: toolbars({ markup: false, measure: false }),
     workflow: 'sheets',
-    workflows: ['sheets', 'review', 'compare', 'output', 'view'],
+    workflows: ['sheets', 'review', 'output', 'view'],
     // Page work only: no workflow tab an edition or add-on adds.
     addOnWorkflows: false,
   }),
@@ -183,13 +194,24 @@ function editionProfile(def) {
   for (const [id, visible] of Object.entries(def.toolbars || {})) {
     if (base.toolbars[id] && typeof visible === 'boolean') base.toolbars[id].visible = visible;
   }
-  if (typeof def.workflow === 'string') base.workflow = def.workflow;
-  if (Array.isArray(def.workflows)) base.workflows = [...def.workflows];
+  if (typeof def.workflow === 'string') base.workflow = workflowId(def.workflow);
+  if (Array.isArray(def.workflows)) base.workflows = workflowIds(def.workflows);
   if (Number.isInteger(def.revision) && def.revision > 0) base.revision = def.revision;
   delete base.addOnWorkflows;
   return base;
 }
 for (const def of EDITION_PROFILES) PROFILES[def.id] = () => editionProfile(def);
+
+// Built-in tools a profile leaves off the workflow tabs (edition profile
+// `hiddenWorkflowItems`: command ids). They stay in the menus and the
+// command palette; only the tab row does not offer them in that profile.
+const HIDDEN_ITEMS = new Map(EDITION_PROFILES.filter((p) => Array.isArray(p.hiddenWorkflowItems))
+  .map((p) => [p.id, Object.freeze([...p.hiddenWorkflowItems])]));
+
+/** The command ids a profile leaves off the workflow tabs ([] for most). */
+export function profileHiddenWorkflowItems(id) {
+  return HIDDEN_ITEMS.get(id) || [];
+}
 
 const NO_ADDON_WORKFLOWS = new Set(PROFILE_IDS.filter((id) => PROFILES[id]().addOnWorkflows === false));
 
@@ -225,6 +247,12 @@ export function createProfileLayout(name = DEFAULT_PROFILE, profileSizes = {}) {
     // Not the active tab of a folded host: the panel loads when it is opened.
     if (!def.hosts.right.collapsed) def.hosts.right.active ??= id;
   }
+  // A bottom edition panel a profile does not place joins the bottom tabs.
+  for (const id of BOTTOM_EDITION) {
+    if (HOSTS.some((h) => def.hosts[h].tabs.includes(id))) continue;
+    def.hosts.bottom.tabs.push(id);
+    def.hosts.bottom.active ??= id;
+  }
   const sizes = profileSizes?.[profile] || {};
   for (const h of HOSTS) {
     if (sizes[h] !== undefined) def.hosts[h].size = clampHostSize(h, sizes[h]);
@@ -241,6 +269,7 @@ export function createProfileLayout(name = DEFAULT_PROFILE, profileSizes = {}) {
     workflow: def.workflow ?? null,
     workflows: def.workflows ? [...def.workflows] : null,
     workflowBar: 1,
+    bottomFold: BOTTOM_FOLD_REVISION,
     ...(def.revision ? { profileRevision: def.revision } : {}),
   };
 }
@@ -381,15 +410,27 @@ export function normalizeLayout(raw) {
   // Before the workflow toolbar rendered, the 'standard' flag drew nothing;
   // such a layout takes the profile's default for it once.
   if (raw.workflowBar !== 1) base.toolbars.standard.visible = createProfileLayout(base.profile).toolbars.standard.visible;
-  if (typeof raw.workflow === 'string' && raw.workflow) base.workflow = raw.workflow;
+  // Takeoff and Compare were merged into Measure & Takeoff and Sheets
+  // (workflows.js WORKFLOW_ALIASES): a layout naming them gets those tabs.
+  if (typeof raw.workflow === 'string' && raw.workflow) base.workflow = workflowId(raw.workflow);
   // The stored tabs, less any the profile no longer offers: a tab a profile
   // drops leaves layouts saved before too.
   const offered = base.workflows;
   if (raw.workflows === null) base.workflows = null;
   else if (Array.isArray(raw.workflows)) {
-    base.workflows = raw.workflows.filter((id) => typeof id === 'string' && id && (!offered || offered.includes(id)));
+    base.workflows = workflowIds(raw.workflows.filter((id) => typeof id === 'string' && id))
+      .filter((id) => !offered || offered.includes(id));
   }
   base.autoHidePanelAccess = raw.autoHidePanelAccess === true;
+  // The bottom area folded by default (BOTTOM_FOLD_REVISION): a layout saved
+  // before, under a profile that now starts folded, whose bottom area was
+  // open on the Markups List (that profile's old default) is folded once.
+  // Its tabs, size and active tab stay; one click on the strip opens it, and
+  // that choice is kept from then on.
+  if (raw.bottomFold !== BOTTOM_FOLD_REVISION && createProfileLayout(base.profile).hosts.bottom.collapsed
+      && base.hosts.bottom.active === 'markupsList' && !base.hosts.bottom.collapsed) {
+    base.hosts.bottom.collapsed = true;
+  }
   // A panel added since this layout was saved goes where the profile puts
   // it, once; a panel the user closed later stays closed. A layout from
   // before the list was kept gets the edition's panels it does not show.

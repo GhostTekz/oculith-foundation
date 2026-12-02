@@ -198,7 +198,7 @@ test("the layer list is a table for screen readers: header row with column heade
 
 test("the CAD dialogs never grow past the app window: close and footer buttons stay reachable", () => {
   const css = readFileSync(join(HERE, "../../styles/dialogs.css"), "utf8");
-  const dialog = css.match(/\.cad-dialog \{[^}]*max-width: calc\(100vw - \d+px\)[^}]*max-height: calc\(100vh - \d+px\)[^}]*\}/);
+  const dialog = css.match(/\.cad-dialog \{[^}]*max-width: calc\(100vw - \d+px\)[^}]*max-height: min\(85vh, calc\(100vh - \d+px\)\)[^}]*\}/);
   assert.ok(dialog, ".cad-dialog needs a max-width and max-height in viewport units");
   assert.match(css, /\.cad-body \{[^}]*overflow-y: auto[^}]*\}/, "the body scrolls when the dialog is clamped");
   assert.match(css, /\.cad-voorbeeld \{[^}]*flex: 0 1 \d+px[^}]*\}/, "the preview column shrinks");

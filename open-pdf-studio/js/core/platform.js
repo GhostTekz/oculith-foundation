@@ -268,8 +268,11 @@ export async function openFolderDialog(title) {
 
   if (window.__TAURI__.dialog) {
     try {
+      // The folder and everything below it: exports, batch outputs and set
+      // copies write into subfolders of the picked folder.
       const result = await window.__TAURI__.dialog.open({
         directory: true,
+        recursive: true,
         multiple: false,
         title: title || 'Select Folder'
       });
@@ -445,6 +448,75 @@ export async function invoke(cmd, args = {}) {
     return developmentInvokeProbe(cmd, args, () => core.invoke(cmd, args));
   }
   return await core.invoke(cmd, args);
+}
+
+// File access (src-tauri/src/fs_authority.rs). The page cannot widen the
+// filesystem scope to a path of its choosing: a file is usable when a native
+// dialog, a drop, an OS open or a native command brought it in, or when the
+// user opened it in an earlier session. With `prompt`, other existing files
+// are listed in one native confirmation. Resolves to one boolean per path;
+// outside the desktop app every path counts as usable.
+export async function authorizePaths(paths, { prompt = false } = {}) {
+  const list = (Array.isArray(paths) ? paths : [paths]).map(String);
+  if (!isTauri() || !list.length) return list.map(() => true);
+  try {
+    const answers = await invoke('authorize_paths', { paths: list, prompt: !!prompt });
+    return list.map((_, i) => !!answers?.[i]);
+  } catch {
+    return list.map(() => false);
+  }
+}
+
+/**
+ * authorizePaths for one path, with the reason: 'granted', 'declined' (the
+ * user said no), 'missing' (nothing there) or 'refused'.
+ */
+export async function authorizePathState(path, { prompt = false } = {}) {
+  if (!path) return 'refused';
+  if (!isTauri()) return 'granted';
+  try {
+    const [answer] = await invoke('authorize_paths', { paths: [String(path)], prompt: !!prompt, explain: true });
+    return typeof answer === 'string' ? answer : 'refused';
+  } catch {
+    return 'refused';
+  }
+}
+
+/**
+ * Rename an authorized file to `name` in its own folder (a bare file name;
+ * nothing may exist there yet). Returns the new path.
+ */
+export async function renameBeside(path, name) {
+  return await invoke('rename_beside', { path, name });
+}
+
+/** authorizePaths for one path: whether it may be used now. */
+export async function authorizePath(path, options = {}) {
+  if (!path) return false;
+  return (await authorizePaths([path], options))[0];
+}
+
+/**
+ * Create a NEW, empty output file `name` beside an authorized `source` (a
+ * bare file name; nothing may exist there yet) and grant it. Returns its
+ * path; a name that is taken is refused.
+ */
+export async function allowNewSibling(source, name) {
+  return await invoke('allow_new_sibling', { source, name });
+}
+
+/**
+ * Make `path` writable for a batch output: an authorized path as it is, or
+ * a new file beside one of `sources` in the same folder. Resolves to whether
+ * the path may now be written.
+ */
+export async function authorizeOutput(path, sources = []) {
+  if (!isTauri()) return true;
+  if (await authorizePath(path)) return true;
+  const folder = (p) => String(p).replace(/[\\/][^\\/]*$/, '');
+  const source = sources.find((s) => s && folder(s) === folder(path));
+  if (!source) return false;
+  try { await allowNewSibling(source, extractFileName(path)); return true; } catch { return false; }
 }
 
 // App-datamap (kaders, onderhoeken). Gaat via Rust zodat een testinstantie

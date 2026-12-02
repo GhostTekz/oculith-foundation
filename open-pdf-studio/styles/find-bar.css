@@ -108,7 +108,7 @@
 }
 
 .find-count-inline {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   white-space: nowrap;
   padding: 0 6px;
@@ -119,7 +119,7 @@
 }
 
 .find-count-inline.is-searching {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 /* --- Replace input --- */
@@ -260,7 +260,7 @@
 }
 
 .find-sources-hint {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   white-space: nowrap;
 }

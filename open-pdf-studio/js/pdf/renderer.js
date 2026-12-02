@@ -21,7 +21,7 @@ import { updateAllStatus } from '../ui/chrome/status-bar.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
 import { updateActiveThumbnail, pauseThumbnails, resumeThumbnails, isThumbnailPipelineIdle } from '../ui/panels/left-panel.js';
 import { noteActivity } from './pdfjs-idle-cleanup.js';
-import { createSinglePageTextLayer, clearSinglePageTextLayer, createTextLayer, clearTextLayers, releaseTextLayerForPage, createTextLayerFromRust } from '../text/text-layer.js';
+import { createSinglePageTextLayer, clearSinglePageTextLayer, createTextLayer, clearTextLayers, releaseTextLayerForPage, createTextLayerFromRust, isTextLayerBuilt } from '../text/text-layer.js';
 import { createSinglePageLinkLayer, clearSinglePageLinkLayer, createLinkLayer, clearLinkLayers, releaseLinkLayerForPage, applyOverlayPointerEvents } from './link-layer.js';
 import { createSinglePageFormLayer, clearSinglePageFormLayer, createFormLayer, clearFormLayers, releaseFormLayerForPage, hideFormFieldsBar } from './form-layer.js';
 import { clearPdfVectorCache, prefetchPdfVectorGeometry } from '../tools/pdf-snap-extractor.js';
@@ -286,6 +286,13 @@ let _foregroundRenderGen = 0;
 // Bumped each time the single-page text, link and form layers are rebuilt:
 // a deferred build of an older render gives way to the newer one.
 let _pageLayersToken = 0;
+// A text layer built on demand (text-layer.js) is put on the page by the
+// viewport's next frame, like one built with its page.
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('ocu:text-layer-built', () => {
+    if (typeof window !== 'undefined' && window.__pdfViewport) window.__pdfViewport.dirty = true;
+  });
+}
 // How long the page layers wait for the sheet's markups and bitmap, and for
 // an idle moment after that.
 const LAYER_WAIT_MS = 5000;
@@ -343,6 +350,9 @@ function _startJankDetector() {
     }
     _jankLast = now;
   }, 500);
+  // Outside the app (unit tests under Node) the watch must not keep the
+  // process alive once the work is done.
+  _jankTimer.unref?.();
 }
 _startJankDetector();
 
@@ -848,16 +858,24 @@ async function _renderPageImpl(pageNum) {
       && sourceRenderCurrent(doc.filePath, sourceRevision)
       // The PDF.js path draws the layers at this render's scale.
       && (_skipBitmapRender || !_isStaleGen());
+    // The text layer is placed now, empty, and gets its text when a text
+    // tool asks for it (text-layer.js); a build waits as described above.
+    // Its text depends only on the PDF.js document and the page, so it
+    // stays valid across a source revision of the same document.
+    const textCurrent = () => !_isStaleDoc(doc)
+      && doc.pdfDoc === pdfDoc
+      && doc.currentPage === pageNum
+      && (_skipBitmapRender || !_isStaleGen());
     const _tl0 = performance.now();
-    const textLayerDone = (async () => {
+    const textLayerReady = async () => {
       await _untilOrAfter([annotationsRead(doc, pageNum), _bitmapKlaar], LAYER_WAIT_MS);
       await _whenIdle(LAYER_IDLE_MS);
-      if (!layersCurrent()) return;
-      perfRecord('page.textLayerWait', performance.now() - _tl0);
-      const _tb0 = performance.now();
-      await createSinglePageTextLayer(page, lagenViewport, layersCurrent);
-      if (!layersCurrent()) return;
-      perfRecord('page.textLayer', performance.now() - _tb0);
+      if (textCurrent()) perfRecord('page.textLayerWait', performance.now() - _tl0);
+    };
+    const textLayerDone = (async () => {
+      const layer = await createSinglePageTextLayer(page, lagenViewport, textCurrent, { ready: textLayerReady });
+      if (!layersCurrent() || !isTextLayerBuilt(layer)) return;
+      perfRecord('page.textLayer', performance.now() - _tl0);
       console.log(`[PERF] renderPage(${pageNum}) text layer: ${(performance.now() - _tl0).toFixed(0)}ms`);
       if (window.__pdfViewport) window.__pdfViewport.dirty = true;
     })().catch((e) => console.warn('Failed to create text layer:', e));

@@ -95,7 +95,7 @@ The native compile decision uses the PR merge commit and its first parent, so it
 | Cargo files, Rust crates, `src-tauri/` resources/config/icons, package manifests, runtime/build scripts, workflows, or any unknown path | Required |
 | Push to `main` | Required |
 
-The separate `Foundation installers` workflow builds Linux DEB and AppImage, Windows NSIS, and macOS app packages. It also starts the AppImage on Debian and Fedora and installs and removes the Windows package. It runs weekly on `main`, on manual dispatch, or once when a maintainer adds the `ci:installers` label to a pull request. If the label is already present, marking a draft ready for review runs it again. New commits do **not** rerun the installer matrix. After a candidate changes, remove and reapply the label to test the new head; check that all three installer jobs succeeded for the final candidate before merging or shipping. Manual dispatch becomes available after the workflow exists on the default branch; select the candidate branch and verify its commit in the run. A release also runs its release build workflow as required by the release process.
+The separate `Foundation installers` workflow builds Linux DEB and AppImage, Windows NSIS, and macOS app packages. It also starts the AppImage on Debian and Fedora and installs and removes the Windows package. It runs on every push to `main`, on manual dispatch, or once when a maintainer adds the `ci:installers` label to a pull request. If the label is already present, marking a draft ready for review runs it again. New commits do **not** rerun the installer matrix. After a candidate changes, remove and reapply the label to test the new head; check that all three installer jobs succeeded for the final candidate before merging or shipping. Manual dispatch becomes available after the workflow exists on the default branch; select the candidate branch and verify its commit in the run. There is no separate release workflow: a push to `main` runs this workflow as the release build, described in [Release builds and updates](#release-builds-and-updates).
 
 If branch protection is configured, require the always-running `Foundation CI / source-and-editor` check. The installer matrix is a review and release gate, so do not make its conditional jobs required on every pull request. A skipped installer workflow is not evidence that a package passed.
 
@@ -105,6 +105,17 @@ The Rust crates have their own tests:
 cargo test -p open-pdf-cad
 cargo test -p open-pdf-render
 ```
+
+## Release builds and updates
+
+A push to `main` makes the `Foundation installers` workflow (`.github/workflows/installers.yml`) build a release. A pull request or manual run builds the same installers without these steps.
+
+1. **Version.** The workflow sets `OCUDRAW_RELEASE_VERSION` to `<major>.<minor>.<run number>`, taking major and minor from `open-pdf-studio/package.json`. `scripts/build-community.mjs` passes it to Tauri as the app version, so every release has a new, higher version. It accepts only three numeric parts.
+2. **Signing key.** The repository's Actions secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` are given to the build on a push to `main` only. With the key present, the build turns on `bundle.createUpdaterArtifacts`, so Tauri writes a `.sig` signature beside the Windows installer, the AppImage and the macOS `.app.tar.gz`, and it sets `VITE_OCULITH_UPDATER_ENABLED=true`, which turns on the app's update check. The matching public key and the endpoint are in `plugins.updater` of `src-tauri/tauri.community.conf.json`. The private key is never in the repository.
+3. **Release.** After all installer jobs pass, the release job writes `latest.json` (version, notes, date, and for each of `windows-x86_64`, `linux-x86_64` and `darwin-aarch64` the asset URL and its signature) and creates the GitHub release `v<version>` as the latest release, with the installers, the updater artefacts and `latest.json`.
+4. **Update check.** Installed release builds fetch `https://github.com/GhostTekz/oculith-foundation/releases/latest/download/latest.json`, and install a newer version only if its signature matches the built-in public key. See [Updates](GUIDE.md#updates) for what the user sees and how to turn the check off.
+
+A fork that publishes its own releases needs its own key pair: generate one with `npx tauri signer generate`, put the public key and the fork's own endpoint in `tauri.community.conf.json`, and store the private key and its password as Actions secrets. A build without the private key is unchanged: no updater artefacts and no update check. The installers are not code-signed for Windows SmartScreen or macOS Gatekeeper; the update signature only proves that an update comes from the holder of the update key.
 
 ## Optional: GEOS geometry
 

@@ -682,7 +682,9 @@ function buildAnnotationsList(filterValue) {
   }
 
   if (filteredAnnotations.length === 0) {
-    setEmptyMessage('No annotations found');
+    // Nothing drawn yet, or everything filtered away: say which.
+    const anyMarkup = annotations.some(a => a.type !== 'scaleRegion');
+    setEmptyMessage(i18next.t(anyMarkup ? 'common:markupsList.emptyFiltered' : 'common:markupsList.empty'));
     setItems([]);
     toonSelectieInLijst(doc, []);
     return;

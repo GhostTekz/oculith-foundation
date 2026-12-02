@@ -189,7 +189,7 @@
   white-space: nowrap;
 }
 .command-palette-row.active { background: var(--ox-accent-soft); }
-.command-palette-row.active .command-palette-icon { color: var(--ox-accent); }
+.command-palette-row.active .command-palette-icon { color: var(--ox-accent-fg); }
 .command-palette-row.disabled { color: var(--ox-text-disabled); }
 .command-palette-icon { display: inline-flex; width: 16px; height: 16px; color: var(--theme-ribbon-icon-stroke); }
 .command-palette-icon svg { width: 16px; height: 16px; }
@@ -214,7 +214,7 @@
 }
 .command-palette-pin svg { width: 14px; height: 14px; }
 .command-palette-row.active .command-palette-pin, .command-palette-pin.pinned { visibility: visible; }
-.command-palette-pin.pinned { color: var(--ox-accent); }
+.command-palette-pin.pinned { color: var(--ox-accent-fg); }
 .command-palette-pin:hover { background: var(--ox-surface-3); color: var(--theme-text); }
 .command-palette-empty { padding: 14px 12px; color: var(--ox-text-3); font-size: var(--ox-fs-sm); text-align: center; }
 .command-palette-footer {

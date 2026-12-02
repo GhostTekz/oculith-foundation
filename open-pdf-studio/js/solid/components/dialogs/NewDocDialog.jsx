@@ -276,7 +276,7 @@ export default function NewDocDialog() {
     <div>
       <div></div>
       <div class="new-doc-footer-right">
-        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('ok')}</button>
+        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('create')}</button>
         <button class="pref-btn pref-btn-secondary" onClick={close}>{tCommon('cancel')}</button>
       </div>
     </div>

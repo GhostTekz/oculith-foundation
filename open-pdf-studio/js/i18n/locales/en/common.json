@@ -299,6 +299,7 @@
   "add": "Add",
   "edit": "Edit",
   "apply": "Apply",
+  "create": "Create",
   "reset": "Reset",
   "update": "Update",
   "yes": "Yes",
@@ -511,6 +512,8 @@
     "collapseHost": "Collapse or expand the panel",
     "resizeHost": "Resize the {{host}} panel (click to collapse)",
     "hideAll": "Hide Panels",
+    "morePanels": "More panels ({{count}})",
+    "groupPanels": "{{group}}: {{panels}}",
     "toggleBottom": "Collapse or expand the bottom panel",
     "collapseLeft": "Collapse the left panel",
     "expandLeft": "Expand the left panel",
@@ -923,6 +926,7 @@
     "extensions": "Extensions…",
     "fileAssociations": "File Associations…",
     "startupDiagnostics": "Startup Diagnostics",
+    "checkForUpdates": "Check for Updates",
     "showTour": "Show Tour Again",
     "showBasicsTour": "Basics Tour",
     "profiles": {
@@ -1071,7 +1075,9 @@
     "unsplit": "Unsplit",
     "syncDocument": "Synchronize Document",
     "syncPage": "Synchronize Page",
-    "aiConnections": "AI connections"
+    "aiConnections": "AI connections",
+    "themeSettings": "Theme Preferences…",
+    "measurementSettings": "Measurement Preferences…"
   },
   "flattenMarkups": {
     "command": "Flatten…",
@@ -1537,7 +1543,7 @@
   "workflow": {
     "review": "Review",
     "markup": "Markup",
-    "measure": "Measure",
+    "measure": "Measure & Takeoff",
     "takeoff": "Takeoff",
     "sheets": "Sheets",
     "compare": "Compare",
@@ -1546,6 +1552,8 @@
     "selection": "Selection",
     "image": "Image",
     "groups": {
+      "lengths": "Length and Angle",
+      "countRuns": "Count and Runs",
       "set": "Set",
       "prepare": "Prepare",
       "areas": "Areas",
@@ -1600,6 +1608,10 @@
     "resetQuickAccess": "Reset Quick Access",
     "quickAccessEmpty": "Right-click any tool and choose Add to Quick Access.",
     "moreShort": "More"
+  },
+  "markupsList": {
+    "empty": "No markups on this document yet. Draw one with a tool from the Markup or Measure tab.",
+    "emptyFiltered": "No markups match the search or filter."
   },
   "toolSetSharing": {
     "manage": "Manage Tool Sets…",

@@ -39,6 +39,10 @@ pub struct WorkerPool {
     text_cache: tokio::sync::Mutex<page_text::TextCache>,
     /// Pages whose render broke a worker (see [`CrashedPages`]).
     crashed_pages: std::sync::Mutex<CrashedPages>,
+    /// The page of the newest foreground render (the sheet on screen): the
+    /// worker that draws it keeps it open for its tiles and zooms, so
+    /// background renders (sidebar thumbnails) go to another worker.
+    on_screen: std::sync::Mutex<Option<(String, u32)>>,
 }
 
 /// Start of the error returned while no worker can take a request because a
@@ -359,6 +363,32 @@ impl WorkerPool {
             supersede: supersede::SupersedeTable::default(),
             text_cache: tokio::sync::Mutex::new(page_text::TextCache::default()),
             crashed_pages: std::sync::Mutex::new(CrashedPages::default()),
+            on_screen: std::sync::Mutex::new(None),
+        }
+    }
+
+    fn note_on_screen(&self, path: &str, page_index: u32) {
+        if let Ok(mut on_screen) = self.on_screen.lock() {
+            if on_screen.as_ref().map_or(true, |(p, i)| p != path || *i != page_index) {
+                *on_screen = Some((path.to_string(), page_index));
+            }
+        }
+    }
+
+    /// The worker for a render of `path` page `page_index`: its page's own
+    /// worker, except that a background render of another page than the one
+    /// on screen does not go to the worker that holds the page on screen.
+    fn slot_for(&self, path: &str, page_index: u32, depths: &[usize], priority: Priority) -> usize {
+        let slot = routing::pick_worker(path, page_index, depths, true);
+        if !matches!(priority, Priority::Background) {
+            return slot;
+        }
+        let on_screen = self.on_screen.lock().ok().and_then(|g| g.clone());
+        match on_screen {
+            Some((p, i)) if p != path || i != page_index => {
+                routing::away_from(slot, routing::pick_worker(&p, i, depths, true), depths)
+            }
+            _ => slot,
         }
     }
 
@@ -649,7 +679,10 @@ impl WorkerPool {
         if depths.iter().all(|&depth| depth == usize::MAX) {
             return Err(self.no_worker_error(anyhow!("PDFium worker pool has no ready workers")));
         }
-        let slot = routing::pick_worker(path, page_index, &depths, true);
+        if !matches!(priority, Priority::Background) {
+            self.note_on_screen(path, page_index);
+        }
+        let slot = self.slot_for(path, page_index, &depths, priority);
         let worker = self.workers[slot].clone();
         // Set to the process that served the exchange: the slot may be
         // respawned while this request waits for its turn.
@@ -815,6 +848,10 @@ impl WorkerPool {
         // Zonder spread pinnen we op de affinity-worker (geen overflow-
         // uitwijk): één worker draagt de dure parse-state en serialiseert de
         // tegels à ~0,4 s. Met spread is uitwijken juist gewenst.
+        // A pinned tile is of the sheet on screen: its worker keeps that page.
+        if !spread {
+            self.note_on_screen(path, page_index);
+        }
         let slot = routing::pick_worker(path, page_index ^ salt, &depths, !spread);
         let worker = self.workers[slot].clone();
         // Updated to the process that served the exchange once the request

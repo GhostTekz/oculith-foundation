@@ -172,7 +172,7 @@
   transition: color 0.15s;
 }
 .send-feedback-btn:hover {
-  color: var(--theme-accent);
+  color: var(--theme-accent-fg);
 }
 
 /* Window Controls */

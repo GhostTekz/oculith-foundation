@@ -1,12 +1,12 @@
 import * as pdfjsLib from 'pdfjs-dist';
-import { invoke, isTauri, readBinaryFile } from '../core/platform.js';
+import { authorizePath, readBinaryFile } from '../core/platform.js';
 import { modelViewport } from '../pdf/region-text.js';
 import { fingerprintPdfBytes } from './pdf-page-import.js';
 import { suggestSheetDetails } from './sheet-title-suggest.js';
 
 /** Read one registered source page without changing the PDF or drawing set. */
 export async function suggestDetailsForSheet(sheet) {
-  if (isTauri()) await invoke('allow_fs_scope', { path: sheet.filePath });
+  await authorizePath(sheet.filePath, { prompt: true });
   const bytes = await readBinaryFile(sheet.filePath);
   if (!bytes?.length) throw new Error('The registered PDF could not be read.');
   if (sheet.sourceSha256 && await fingerprintPdfBytes(bytes) !== sheet.sourceSha256) {
@@ -54,7 +54,7 @@ export async function readRegisteredPages(sheets, read) {
       }
       const verified = group.filter(sheet => sheet.sourceSha256);
       if (!verified.length) continue;
-      if (isTauri()) await invoke('allow_fs_scope', { path });
+      await authorizePath(path, { prompt: true });
       const bytes = await readBinaryFile(path);
       if (!bytes?.length) throw new Error('The registered PDF could not be read.');
       const fingerprint = await fingerprintPdfBytes(bytes);

@@ -4,7 +4,7 @@ This directory contains the Oculith Draw Tauri and SolidJS application. Start wi
 
 ## Run locally
 
-Use Node.js 22, Rust, and the platform dependencies required by Tauri 2.
+Use Node.js 26 (pdfjs-dist 6.3 needs Node 25 or later; CI uses 26), stable Rust, and the platform dependencies required by Tauri 2.
 
 ```bash
 npm ci

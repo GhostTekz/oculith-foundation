@@ -5,7 +5,7 @@ import { generateThumbnails, clearThumbnailCache } from '../ui/panels/left-panel
 import { markDocumentModified } from '../ui/chrome/tabs.js';
 import { updateAllStatus } from '../ui/chrome/status-bar.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
-import { saveFileDialog, writeBinaryFile, readBinaryFile, isTauri, unlockFile } from '../core/platform.js';
+import { saveFileDialog, writeBinaryFile, readBinaryFile, isTauri, unlockFile, authorizePath } from '../core/platform.js';
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { recordPageStructure } from '../core/undo-manager.js';
 import { withHistoryLock } from '../core/history-lock.js';
@@ -223,10 +223,8 @@ export async function reloadFromBytes(newBytes, annotations, rotations, targetPa
   if (isTauri() && window.__TAURI__?.path && window.__TAURI__?.fs) {
     const invoke = window.__TAURI__?.core?.invoke;
     try {
-      const tempDir = await window.__TAURI__.path.tempDir();
-      const sep = (tempDir.endsWith('/') || tempDir.endsWith('\\')) ? '' : '/';
-      renderPath = `${tempDir}${sep}opds-edit-${Date.now()}.pdf`;
-      try { await invoke?.('allow_fs_scope', { path: renderPath }); } catch {}
+      // Native code reserves the copy in the app cache and grants that file.
+      renderPath = await invoke('create_edit_working_copy');
       await writeBinaryFile(renderPath, newBytes.slice());
 
       const prevPath = oldPath;
@@ -561,8 +559,8 @@ async function insertPagesFromFileNu(refPage, position, sourcePath = null, { sti
   showLoading('Inserting pages...');
   let inserted = false;
   try {
-    // Ensure the picked source file is inside the fs allowlist scope.
-    try { await window.__TAURI__?.core?.invoke?.('allow_fs_scope', { path: filePath }); } catch {}
+    // The picked (or MCP-supplied) source file is authorized natively.
+    await authorizePath(filePath);
     const fileData = await readBinaryFile(filePath);
     const srcBytes = new Uint8Array(fileData);
     const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
@@ -1065,8 +1063,8 @@ async function mergeFilesNu(filePaths, position) {
     let totalInserted = 0;
     for (const filePath of filePaths) {
       try {
-        // Ensure the picked source file is inside the fs allowlist scope.
-        try { await window.__TAURI__?.core?.invoke?.('allow_fs_scope', { path: filePath }); } catch {}
+        // The picked (or MCP-supplied) source file is authorized natively.
+        await authorizePath(filePath);
         const fileData = await readBinaryFile(filePath);
         const srcBytes = new Uint8Array(fileData);
         const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });

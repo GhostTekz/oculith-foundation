@@ -178,6 +178,14 @@ for (const [id, value, key, icon] of [
   });
 }
 
+// The theme setting itself (with every theme) is in Settings ▸ General; the
+// two quick switches above stay, and the submenu ends with the way there.
+registerCommand({
+  id: 'view.themeSettings', label: 'common:commands.themeSettings', icon: lucide('settings'), category: C,
+  keywords: ['theme', 'appearance', 'colour', 'color', 'settings', 'preferences', 'dark', 'light', 'high contrast'],
+  run: () => import('../../core/preferences.js').then((m) => m.showPreferencesDialog('general')),
+});
+
 // --- Menu bar (F9, the external editor) -------------------------------------------------------
 
 registerCommand({

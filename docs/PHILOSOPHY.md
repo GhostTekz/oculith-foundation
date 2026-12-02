@@ -4,14 +4,16 @@ How Oculith Draw Foundation should grow. Foundation is the drawing tool. It
 is also the base: a complete editor that optional add-ons can extend, and
 that still reviews a drawing when no add-on is installed.
 
-_Verified against `main` `910d443`, 31 October 2026._
+_Verified against the source of 28 November 2026._
 
 ## The file is the product
 
 A person opens a PDF on their own machine, marks it, measures it, and saves.
 The saved file is the record. Markups are standard PDF annotations. The app
 does not need a network connection, and it does not require an add-on, to do
-that job.
+that job. It has no accounts and no telemetry. The one request it makes on
+its own is a signed release's check for a newer version, which the user can
+turn off.
 
 An add-on may add commands, panels, and a native helper. Removing it and
 restarting leaves this editor. Foundation’s licence stays LGPL-3.0-or-later
@@ -44,8 +46,10 @@ The next change should make this path more trustworthy before it adds a tool:
 
 An uncalibrated measurement stays in page points and says the scale is not
 set. A feature that cannot preserve unknown annotation data refuses the save
-instead of dropping it. Native PDF layer toggles stay unavailable until the
-selected state is honoured on every render path.
+instead of dropping it. Native PDF layer toggles shipped only once every
+output route either honoured the selected view, refused with a choice, or was
+listed as unaffected ([PDF layers](PDF-LAYERS.md)); a new output route joins
+that list before it ships.
 
 ## How a change is judged
 

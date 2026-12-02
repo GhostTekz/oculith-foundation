@@ -18,6 +18,7 @@
     "applicationTheme": "سمة التطبيق",
     "startup": "بدء التشغيل",
     "restoreLastSession": "استعادة الجلسة الأخيرة عند بدء التطبيق",
+    "checkForUpdatesOnStart": "التحقق من وجود تحديثات عند بدء تشغيل التطبيق",
     "author": "المؤلف",
     "defaultAuthorName": "اسم المؤلف",
     "language": "اللغة",

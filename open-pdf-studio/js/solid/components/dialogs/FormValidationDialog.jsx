@@ -17,7 +17,7 @@ export default function FormValidationDialog(props) {
 
   const footer = (
     <div class="form-validation-footer">
-      <button class="form-validation-ok-btn" onClick={handleClose}>{tCommon('ok')}</button>
+      <button class="form-validation-ok-btn" onClick={handleClose}>{tCommon('close')}</button>
     </div>
   );
 

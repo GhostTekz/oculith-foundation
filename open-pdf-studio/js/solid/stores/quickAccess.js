@@ -9,11 +9,17 @@ import { savePreferences } from '../../core/preferences.js';
 export const DEFAULT_QUICK_ACCESS = Object.freeze(['file.open', 'file.save', 'edit.undo', 'edit.redo', 'file.print']);
 export const MAX_QUICK_ACCESS = 16;
 
+// Commands renamed since a list was saved: a pin keeps working.
+// (The Takeoff and Compare workflow tabs were merged into Measure & Takeoff
+// and Sheets.)
+const RENAMED = Object.freeze({ 'view.workflow.takeoff': 'view.workflow.measure', 'view.workflow.compare': 'view.workflow.sheets' });
+
 /** Normalise a stored list: unique non-empty strings, at most MAX (pure). */
 export function normalizeQuickAccess(list) {
   if (!Array.isArray(list)) return [...DEFAULT_QUICK_ACCESS];
   const out = [];
-  for (const id of list) {
+  for (const raw of list) {
+    const id = RENAMED[raw] || raw;
     if (typeof id === 'string' && id && !out.includes(id)) out.push(id);
     if (out.length === MAX_QUICK_ACCESS) break;
   }

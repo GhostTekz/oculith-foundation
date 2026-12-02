@@ -97,8 +97,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: 0;
   border-radius: var(--ox-r-xs, 3px);
@@ -195,7 +195,7 @@
   transform: translateX(-50%);
   top: 4px;
   padding: 2px 10px;
-  background: var(--theme-tab-active-accent, var(--theme-accent));
+  background: var(--theme-accent);
   color: var(--theme-app-menu-on-accent, var(--theme-file-tab-text));
   font-size: 11px;
   white-space: nowrap;

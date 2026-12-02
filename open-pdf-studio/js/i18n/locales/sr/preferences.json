@@ -18,6 +18,7 @@
     "applicationTheme": "Тема апликације",
     "startup": "Покретање",
     "restoreLastSession": "Врати последњу сесију при покретању апликације",
+    "checkForUpdatesOnStart": "Провери ажурирања при покретању апликације",
     "author": "Аутор",
     "defaultAuthorName": "Име аутора",
     "language": "Језик",

@@ -190,7 +190,7 @@
 .tp-dock-target-left { left: 6px; }
 .tp-dock-target-right { right: 6px; }
 .tp-dock-target-icon { color: var(--theme-text-secondary); display: flex; }
-.tp-dock-target.active .tp-dock-target-icon { color: var(--theme-accent); }
+.tp-dock-target.active .tp-dock-target-icon { color: var(--theme-accent-fg); }
 
 /* --- Dock preview strips (highlight where palette will land) --- */
 .tp-dock-preview {

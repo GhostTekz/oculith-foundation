@@ -90,3 +90,22 @@ test('laat alleen veilige schema\'s naar buiten', () => {
   assert.equal(isSafeLinkUrl(''), false);
   assert.equal(isSafeLinkUrl(null), false);
 });
+
+test('openSafeLink opens a web, mail or phone address and nothing else', async () => {
+  const { openSafeLink } = await import('./link-destination.js');
+  const opened = [];
+  const open = (u) => opened.push(u);
+  for (const url of ['https://example.com/spec.pdf', 'http://example.com/', 'mailto:pm@example.com', 'tel:+15551234567']) {
+    assert.equal(openSafeLink(url, open), true, url);
+  }
+  assert.equal(opened.length, 4);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    for (const url of ['file:///C:/Windows/System32/calc.exe', 'C:\\Windows\\System32\\calc.exe', '/usr/bin/xterm',
+      'javascript:alert(1)', 'ms-msdt:/id PCWDiagnostic', 'search-ms:query=x', '', null, undefined, 7]) {
+      assert.equal(openSafeLink(url, open), false, String(url));
+    }
+  } finally { console.warn = warn; }
+  assert.equal(opened.length, 4);
+});

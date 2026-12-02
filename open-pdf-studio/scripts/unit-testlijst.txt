@@ -42,6 +42,7 @@ js/pdf/saver/doorzichtigheid-ap.test.mjs
 js/pdf/saver/lijn-uiterlijk.test.mjs
 js/ongedefinieerde-namen.test.mjs
 js/unit-testlijst.test.mjs
+js/text/geo-selection.test.mjs
 js/text/mcp-page-text.test.mjs
 js/text/mcp-text-color.test.mjs
 js/text/mcp-text-font.test.mjs
@@ -62,6 +63,7 @@ js/pdf/tile-cache.test.mjs
 js/ui/panels/markup-virtual-rows.test.mjs
 js/core/atomic-write.test.mjs
 js/core/system-clipboard.test.mjs
+js/core/native-dialog-parent.test.mjs
 scripts/test-nen-ifc-map.mjs
 scripts/test-systeemraster.mjs
 js/drafting/tekeningtype.test.mjs
@@ -420,6 +422,7 @@ js/solid/stores/workspaceRightPanels.test.mjs
 js/solid/components/panels/panelHosts.test.mjs
 js/core/view-history.test.mjs
 js/ui/chrome/navigation-format.test.mjs
+js/ui/chrome/update-check-policy.test.mjs
 js/solid/components/navigation-status-app.test.mjs
 js/solid/commands/menus.test.mjs
 js/solid/commands/workflows.test.mjs
@@ -549,7 +552,11 @@ js/core/undo-saved-identity.test.mjs
 js/pdf/form-layer-signature-notice.test.mjs
 js/plugin/host-serial-start.test.mjs
 js/pdf/native-page-text.test.mjs
+js/pdf/page-text-content.test.mjs
 js/pdf/own-catalog.test.mjs
+js/pdf/range-document.test.mjs
+js/pdf/range-document-open.test.mjs
+js/pdf/loader/own-markup-list-links.test.mjs
 js/pdf/large-open-deferred-read.test.mjs
 js/core/document-lifecycle.test.mjs
 js/pdf/continuous-page-events.test.mjs
@@ -558,3 +565,7 @@ js/tools/modal-keys.test.mjs
 js/ui/chrome/global-key-wiring.test.mjs
 js/ui/panels/thumbnail-doc-current.test.mjs
 js/ui/chrome/commit-focused-field.test.mjs
+js/solid/components/dialog-footer.test.mjs
+js/ui/chrome/region-cycle.test.mjs
+styles/ox-tokens.test.mjs
+js/solid/components/preferences/settings-one-place.test.mjs

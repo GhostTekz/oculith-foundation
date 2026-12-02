@@ -4,7 +4,8 @@ import { closeDialog } from '../../stores/dialogStore.js';
 import { sheetRegister } from '../../stores/sheetRegisterStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import {
-  isTauri, openFileDialog, openFolderDialog, listPdfFiles, readBinaryFile, writeBinaryFile, fileExists, invoke,
+  isTauri, openFileDialog, openFolderDialog, listPdfFiles, readBinaryFile, writeBinaryFile, fileExists,
+  authorizePath, authorizePaths,
 } from '../../../core/platform.js';
 import { runBatch, writeBatchOutputs, batchFileList, setFilePaths } from '../../../batch/runner.js';
 import { SUMMARY_FORMATS, SUMMARY_SORT_KEYS } from '../../../batch/summary-output.js';
@@ -58,9 +59,7 @@ export default function BatchSummaryDialog() {
   };
 
   const readFile = async (path) => {
-    if (isTauri()) {
-      try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
-    }
+    if (isTauri()) await authorizePath(path);
     const bytes = await readBinaryFile(path);
     if (!bytes && !isTauri()) throw new Error(tb('notInBrowser'));
     return bytes;
@@ -93,6 +92,8 @@ export default function BatchSummaryDialog() {
       }
       const job = batchSummaryJob({ pdfjs, sortBy: sortBy(), formats: formats(), fontBytes });
       const list = files();
+      // One native confirmation for inputs the user has not opened before.
+      if (isTauri()) await authorizePaths(list.map((f) => f.path), { prompt: true });
       const result = await runBatch({
         files: list, readFile, job, signal,
         onProgress: (p) => {
@@ -107,10 +108,8 @@ export default function BatchSummaryDialog() {
       setProgress({ phase: 'writing' });
       await writeBatchOutputs(outputs, {
         dir, sources: list.map((f) => f.path), exists: (path) => fileExists(path).catch(() => false),
+        // Into the picked output folder, which the dialog granted.
         write: async (path, bytes) => {
-          if (isTauri()) {
-            try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
-          }
           await writeBinaryFile(path, bytes);
         },
       });

@@ -24,7 +24,7 @@ const TEST_PDF = String.raw`C:\3BM\50_projecten\3_3BM_bouwtechniek\3059 Woonhuis
   const openResult = await page.evaluate(async (path) => {
     try {
       // First, grant FS scope access for this path
-      await window.__TAURI__.core.invoke('allow_fs_scope', { path });
+      await window.__TAURI__.core.invoke('dev_allow_fs_scope', { path });
 
       // Import the app's tab + loader modules
       const { createTab } = await import('/js/ui/chrome/tabs.js');

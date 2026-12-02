@@ -18,6 +18,7 @@
     "applicationTheme": "Tema de l'aplicació",
     "startup": "Inici",
     "restoreLastSession": "Restaura l'última sessió en iniciar l'aplicació",
+    "checkForUpdatesOnStart": "Cerca actualitzacions en iniciar l'aplicació",
     "author": "Autor",
     "defaultAuthorName": "Nom d'autor",
     "language": "Idioma",

@@ -101,7 +101,7 @@ export default function TextAnnotationDialog(props) {
       </div>
       <div class="text-annot-footer-right">
         <button class="pref-btn pref-btn-secondary" onClick={close}>{tCommon('cancel')}</button>
-        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('ok')}</button>
+        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('save')}</button>
       </div>
     </div>
   );

@@ -266,7 +266,7 @@ export default function NavigationBar() {
           <span class="nav-sep" />
           <Btn id="nav-tool-pan" icon={ICON.pan} title={t('navbar.pan')} active={state.currentTool === 'hand'} onClick={() => setTool('hand')} />
           <Btn id="nav-tool-select" icon={ICON.select} title={t('navbar.select')} active={state.currentTool === 'select'} onClick={() => setTool('select')} />
-          <Btn id="nav-tool-select-text" icon={ICON.selectText} title={t('navbar.selectText')} onClick={() => setTool('select')} />
+          <Btn id="nav-tool-select-text" icon={ICON.selectText} title={t('navbar.selectText')} active={state.currentTool === 'selectText'} onClick={() => setTool('selectText')} />
         </div>
 
         <div class="nav-bar-section nav-bar-center">
