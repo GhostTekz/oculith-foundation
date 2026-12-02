@@ -37,7 +37,7 @@ export default function OffsetDialog(props) {
           <button class="ai-plan-btn" style="width:auto;padding:5px 16px;background:var(--theme-bg,#e0e0e0);color:var(--theme-text,#333);border-color:var(--theme-border,#ccc)"
             onClick={cancel}>{t('cancel')}</button>
           <button class="ai-plan-btn" id="offset-ok" style="width:auto;padding:5px 16px"
-            disabled={!valid()} onClick={ok}>{t('ok')}</button>
+            disabled={!valid()} onClick={ok}>{t('apply')}</button>
         </div>
       }
     >

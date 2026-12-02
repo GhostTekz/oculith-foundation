@@ -11,7 +11,7 @@
 
 const STUBS = {
   'js/core/state.js': ['getActiveDocument', 'getNextUntitledName'],
-  'js/core/platform.js': ['saveFileDialog', 'writeBinaryFile', 'readBinaryFile', 'isTauri', 'invoke', 'openFileDialog', 'openFolderDialog', 'lockFile', 'unlockFile'],
+  'js/core/platform.js': ['saveFileDialog', 'writeBinaryFile', 'readBinaryFile', 'isTauri', 'invoke', 'openFileDialog', 'openFolderDialog', 'lockFile', 'unlockFile', 'authorizePath'],
   'js/core/undo-manager.js': ['recordPageStructure'],
   'js/pdf/loader.js': ['getCachedPdfBytes', 'getPdfBytes', 'forgetPdfRangeSource', 'setCachedPdfBytes', 'clearCachedPdfBytes', 'cancelAnnotationLoading', 'markAnnotationPagesLoaded', 'loadPDF',
     // What a listener of page changes may read the document's catalog with.

@@ -636,7 +636,9 @@
     "setNameTaken": "Choose a unique tool set name.",
     "copiedToMyTools": "{{count}} tools added to My Tools.",
     "chestFull": "The Tool Chest is full (50 tools).",
-    "saveFailed": "Could not save this selected markup."
+    "saveFailed": "Could not save this selected markup.",
+    "drawingSettingsTitle": "Drawing settings",
+    "systemTypesTitle": "Manage system types"
   },
   "theme": {
     "system": "System (Auto Detect)",

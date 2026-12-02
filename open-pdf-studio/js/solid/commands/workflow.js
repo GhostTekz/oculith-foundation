@@ -17,7 +17,7 @@ for (const wf of WORKFLOWS) {
   if (wf.contextual) continue;
   registerCommand({
     id: `view.workflow.${wf.id}`, label: wf.label, icon: wf.icon, category: 'view',
-    keywords: ['workflow', 'tab', 'toolbar'],
+    keywords: ['workflow', 'tab', 'toolbar', ...(wf.keywords || [])],
     checked: () => activeWorkflow() === wf.id,
     run: () => {
       if (!isToolbarVisible('standard')) setToolbarVisible('standard', true);

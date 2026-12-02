@@ -52,7 +52,8 @@ function _toolCursor(tool) {
     case 'selectComments': return 'text';
     case 'hand':           return 'grab';
     case 'text':
-    case 'editText':       return 'text';
+    case 'editText':
+    case 'selectText':     return 'text';
     default: {
       const t = getAnnotationType(tool);
       return (t && t.cursor) || 'crosshair';

@@ -13,39 +13,42 @@ import { WALL_MATERIALS, ISOLATIE_MATERIALEN } from '../../../annotations/render
 export default function WallSection() {
   const { t } = useTranslation('properties');
   const locked = () => annotProps.locked === true || annotProps.locked === 'mixed';
+  // A material's name in the interface language; the list's own (Dutch) label
+  // is the fallback for a material without a translation.
+  const naam = (key, fallback) => { const s = t(key); return s === key ? fallback : s; };
   // Checked = join allowed (the default). The model only carries the
   // exception: noJoinStart / noJoinEnd === true; switching back removes it.
   const zetJoin = (sleutel, toegestaan) => updateAnnotProp(sleutel, toegestaan ? undefined : true);
   return (
     <Show when={annotProps.annotationType === 'wall'}>
-      <CollapsibleSection title="Wand" name="wall" id="prop-wall-section">
+      <CollapsibleSection title={t('wall.title')} name="wall" id="prop-wall-section">
         <div class="property-group">
-          <label>Dikte (mm)</label>
+          <label>{t('wall.thickness')}</label>
           <input type="number" min="10" max="1000" step="5"
             value={annotProps.dikteMm ?? 100}
             onChange={(e) => updateAnnotProp('dikteMm', Math.max(10, parseFloat(e.target.value) || 100))}
           />
         </div>
         <div class="property-group">
-          <label>Materiaal</label>
+          <label>{t('wall.material')}</label>
           <select
             value={(annotProps.hatchPattern || '').startsWith('iso-') ? 'isolatie' : (annotProps.hatchPattern || 'nen47-metselwerk-baksteen')}
             onChange={(e) => updateAnnotProp('hatchPattern', e.target.value)}
           >
             <For each={WALL_MATERIALS}>{(m) => (
-              <option value={m.id}>{m.label}</option>
+              <option value={m.id}>{naam(`wall.materials.${m.id}`, m.label)}</option>
             )}</For>
           </select>
         </div>
         <Show when={annotProps.hatchPattern === 'isolatie' || (annotProps.hatchPattern || '').startsWith('iso-')}>
           <div class="property-group">
-            <label>Isolatiemateriaal</label>
+            <label>{t('wall.insulationMaterial')}</label>
             <select
               value={annotProps.isolatieType || ((annotProps.hatchPattern || '').startsWith('iso-') ? annotProps.hatchPattern.slice(4) : 'steenwol')}
               onChange={(e) => updateAnnotProp('isolatieType', e.target.value)}
             >
               <For each={ISOLATIE_MATERIALEN}>{(m) => (
-                <option value={m.id}>{m.label}</option>
+                <option value={m.id}>{naam(`wall.insulation.${m.id}`, m.label)}</option>
               )}</For>
             </select>
           </div>

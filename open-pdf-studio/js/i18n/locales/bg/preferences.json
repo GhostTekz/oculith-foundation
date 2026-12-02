@@ -18,6 +18,7 @@
     "applicationTheme": "Тема на приложението",
     "startup": "Стартиране",
     "restoreLastSession": "Възстановяване на последната сесия при стартиране на приложението",
+    "checkForUpdatesOnStart": "Проверка за актуализации при стартиране на приложението",
     "author": "Автор",
     "defaultAuthorName": "Име на автора",
     "language": "Език",

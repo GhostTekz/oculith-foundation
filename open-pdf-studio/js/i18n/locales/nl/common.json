@@ -298,6 +298,7 @@
   "add": "Toevoegen",
   "edit": "Bewerken",
   "apply": "Toepassen",
+  "create": "Maken",
   "reset": "Herstellen",
   "update": "Bijwerken",
   "yes": "Ja",
@@ -506,6 +507,8 @@
     "collapseHost": "Paneel in- of uitklappen",
     "resizeHost": "Grootte van het paneel {{host}} (klik om in te klappen)",
     "hideAll": "Panelen verbergen",
+    "morePanels": "Meer panelen ({{count}})",
+    "groupPanels": "{{group}}: {{panels}}",
     "toggleBottom": "Onderste paneel in- of uitklappen",
     "collapseLeft": "Linker paneel inklappen",
     "expandLeft": "Linker paneel uitklappen",
@@ -913,6 +916,7 @@
     "extensions": "Extensies…",
     "fileAssociations": "Bestandskoppelingen…",
     "startupDiagnostics": "Opstartdiagnose",
+    "checkForUpdates": "Controleren op updates",
     "showTour": "Rondleiding opnieuw tonen",
     "showBasicsTour": "Rondleiding basis",
     "profiles": {
@@ -1061,7 +1065,9 @@
     "unsplit": "Splitsing opheffen",
     "syncDocument": "Document synchroniseren",
     "syncPage": "Pagina synchroniseren",
-    "aiConnections": "AI-koppelingen"
+    "aiConnections": "AI-koppelingen",
+    "themeSettings": "Themavoorkeuren…",
+    "measurementSettings": "Meetvoorkeuren…"
   },
   "flattenMarkups": {
     "command": "Platslaan…",
@@ -1573,7 +1579,7 @@
   "workflow": {
     "review": "Beoordelen",
     "markup": "Markeren",
-    "measure": "Meten",
+    "measure": "Meten en opname",
     "takeoff": "Opname",
     "sheets": "Bladen",
     "compare": "Vergelijken",
@@ -1582,6 +1588,8 @@
     "selection": "Selectie",
     "image": "Afbeelding",
     "groups": {
+      "lengths": "Lengte en hoek",
+      "countRuns": "Tellen en leidingen",
       "set": "Tekeningenset",
       "prepare": "Voorbereiden",
       "areas": "Oppervlakken",
@@ -1636,6 +1644,10 @@
     "resetQuickAccess": "Snelle toegang herstellen",
     "quickAccessEmpty": "Klik met rechts op gereedschap en kies Toevoegen aan Snelle toegang.",
     "moreShort": "Meer"
+  },
+  "markupsList": {
+    "empty": "Nog geen markeringen in dit document. Teken er een met een gereedschap van het tabblad Markering of Meten.",
+    "emptyFiltered": "Geen markeringen voldoen aan de zoekopdracht of het filter."
   },
   "toolSetSharing": {
     "manage": "Gereedschapssets beheren…",

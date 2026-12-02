@@ -76,7 +76,7 @@
 
 .ribbon-more-tab span {
   margin-left: 5px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
 }
 
 .ribbon-more-menu {
@@ -187,7 +187,7 @@
 }
 
 .ribbon-group-label {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-group-label);
   text-align: center;
   font-weight: 500;
@@ -278,7 +278,7 @@
 }
 
 .ribbon-btn-label {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text);
   text-align: center;
   line-height: 1.15;
@@ -417,7 +417,7 @@
 }
 
 .ribbon-dropdown-btn {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text, var(--theme-text-secondary));
 }
 
@@ -473,7 +473,7 @@
 }
 
 .ribbon-transform-unit {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text, var(--theme-text-secondary));
   margin-right: 4px;
 }
@@ -526,7 +526,7 @@
 }
 
 .ribbon-style-label {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text);
   text-align: center;
   margin-top: 2px;
@@ -1066,7 +1066,7 @@
 }
 
 .ribbon-input-label {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-input-label);
   font-weight: 500;
   text-transform: uppercase;
@@ -1137,18 +1137,18 @@
 }
 
 .measure-hint-text {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   height: 12px;
   color: var(--theme-ribbon-text-secondary, var(--theme-text-secondary, #888));
 }
 
 .measure-label-text {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text-secondary, var(--theme-text-secondary, #888));
 }
 
 .measure-value-text {
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-ribbon-text, var(--theme-text, #333));
 }
 
@@ -1163,7 +1163,7 @@
 
 .measure-apply-btn {
   height: 20px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   cursor: default;
   background: var(--theme-accent);
   color: var(--theme-app-menu-on-accent, var(--theme-file-tab-text));
@@ -1182,17 +1182,17 @@
 }
 
 .measure-status-success {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: #16a34a;
 }
 
 .measure-status-error {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: #dc2626;
 }
 
 .measure-status-warning {
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-accent, #d97706);
 }
 

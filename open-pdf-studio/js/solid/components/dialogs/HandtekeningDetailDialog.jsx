@@ -91,7 +91,7 @@ export default function HandtekeningDetailDialog(props) {
       bodyClass="doc-props-content"
       footerClass="doc-props-footer"
       onClose={close}
-      footer={<button onClick={close}>{tCommon('ok')}</button>}
+      footer={<button class="pref-btn pref-btn-primary" onClick={close}>{tCommon('close')}</button>}
     >
       <div class="doc-props-section">
         <Rij label={v('detail.status')} value={status()} />

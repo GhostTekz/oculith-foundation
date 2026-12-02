@@ -49,7 +49,7 @@ export default function HyperlinkDialog(props) {
           <button class="ai-plan-btn" style="width:auto;padding:5px 16px;background:var(--theme-bg,#e0e0e0);color:var(--theme-text,#333);border-color:var(--theme-border,#ccc)"
             onClick={close}>{tCommon('cancel') || 'Cancel'}</button>
           <button class="ai-plan-btn" id="hyperlink-ok" style="width:auto;padding:5px 16px"
-            disabled={!target()} onClick={ok}>{tCommon('ok') || 'OK'}</button>
+            disabled={!target()} onClick={ok}>{tCommon('apply') || 'Apply'}</button>
         </div>
       }
     >

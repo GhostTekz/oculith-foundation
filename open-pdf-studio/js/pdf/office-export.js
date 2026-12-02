@@ -1,5 +1,5 @@
 import { state, getActiveDocument } from '../core/state.js';
-import { saveFileDialog, writeBinaryFileAtomic } from '../core/platform.js';
+import { saveFileDialog, writeBinaryFileAtomic, allowNewSibling, extractFileName, isTauri } from '../core/platform.js';
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { showMessage } from '../bridge.js';
 import i18next from '../i18n/config.js';
@@ -70,6 +70,11 @@ export async function exportOffice({ format, pages, includeImages = false, decim
     const options = { title: doc.fileName || base, decimal, pageLabel: t('officePage'), tableLabel: t('officeTable'), textLabel: t('officeText') };
     const bytes = format === 'odt' ? buildOdt(output, options) : buildXlsx(output, options);
     ensureSource();
+    // The dialog granted `path`; a name it returned without the extension
+    // becomes a new file beside it, which native code grants on its own.
+    if (outputPath !== path && isTauri()) {
+      try { await allowNewSibling(path, extractFileName(outputPath)); } catch { /* the write reports it */ }
+    }
     await writeBinaryFileAtomic(outputPath, bytes);
     return true;
   } catch (error) {

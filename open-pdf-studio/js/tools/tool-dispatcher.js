@@ -320,7 +320,7 @@ export function handlePointerDown(e) {
   }
 
   // Block annotation tools when PDF/A read-only
-  if (isPdfAReadOnly() && !['hand', 'select', 'editText'].includes(state.currentTool)) {
+  if (isPdfAReadOnly() && !['hand', 'select', 'selectText', 'editText'].includes(state.currentTool)) {
     return;
   }
 

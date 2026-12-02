@@ -1,6 +1,6 @@
 # Oculith Draw Foundation documentation
 
-Oculith Draw Foundation is a free, open-source desktop app for reviewing construction drawings. Open PDF sheets, mark them up, measure them and compare revisions, on your own machine. It is licensed under the LGPL-3.0 and needs no account and no network connection.
+Oculith Draw Foundation is a free, open-source desktop app for reviewing construction drawings. Open PDF sheets, mark them up, measure them and compare revisions, on your own machine. It is licensed under the LGPL-3.0. It needs no account, has no telemetry and works fully offline. When the computer is online, a signed release build checks the public release page once at start for a newer version; you can turn that off in the preferences ([Updates](GUIDE.md#updates)).
 
 Oculith Draw Foundation is made by [Oculith](https://oculith.io). The source is at [github.com/GhostTekz/oculith-foundation](https://github.com/GhostTekz/oculith-foundation).
 
@@ -11,7 +11,8 @@ Oculith Draw Foundation is made by [Oculith](https://oculith.io). The source is 
 3. Save reusable tools in the [Tool Chest](GUIDE.md#tool-chest), and review your work in the [Markups List](GUIDE.md#markups-list).
 4. To build the app yourself, follow [Building from source](BUILDING.md).
 5. To work on the code, read the [architecture](ARCHITECTURE.md), [add-on interface](ADDONS.md), and [file format](FILE-FORMAT.md).
-6. For where this commit stands, read [Status](STATUS.md). The [development baseline](DEVELOPMENT-BASELINE.md) is the 30 October check record.
+6. For the published releases and what has been verified, read [Status](STATUS.md). The [development baseline](DEVELOPMENT-BASELINE.md) is the 30 October check record.
+7. To report a security problem, read [Security](SECURITY.md).
 
 ## Documents
 
@@ -41,7 +42,19 @@ Showing and hiding the drawing's own layers (optional content groups) from the L
 
 ### [Status](STATUS.md)
 
-Where `main` stands: the latest continuous-integration result, the last installer run, and a readiness scorecard. Scores are a self-assessment with a written basis.
+The commit and date it was checked at, the published releases, and what is verified and what is not.
+
+### [Performance](PERFORMANCE.md)
+
+How to see where time goes on a real drawing: the timings the app records, and the repeatable performance check.
+
+### [Plugin page analysis API](../open-pdf-studio/docs/plugin-page-analysis-api.md)
+
+The opt-in plugin methods for drawing analysis: page information, the scale at a point, page text and line work, and persistent annotations written in one batch.
+
+### [Security](SECURITY.md)
+
+How to report a vulnerability privately, and what is in scope.
 
 ### [Development philosophy](PHILOSOPHY.md)
 

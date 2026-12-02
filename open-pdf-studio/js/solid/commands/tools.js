@@ -32,6 +32,19 @@ export function toolShortcut(tool) {
 /** Command id → canvas tool, for every command that only selects a tool. */
 export const TOOL_OF_COMMAND = {};
 
+// Tools whose command is registered elsewhere (commands/edit.js).
+const TOOL_COMMANDS_ELSEWHERE = { select: 'edit.select', hand: 'edit.pan', editText: 'edit.editText' };
+
+/**
+ * The command that selects a canvas tool, or null. The status bar names the
+ * active tool with this command's label, so a tool has one name everywhere.
+ */
+export function commandIdForTool(tool) {
+  if (!tool) return null;
+  for (const [id, name] of Object.entries(TOOL_OF_COMMAND)) if (name === tool) return id;
+  return TOOL_COMMANDS_ELSEWHERE[tool] || null;
+}
+
 function toolCommand(id, tool, key, icon, category, extra = {}) {
   TOOL_OF_COMMAND[id] = tool;
   registerCommand({

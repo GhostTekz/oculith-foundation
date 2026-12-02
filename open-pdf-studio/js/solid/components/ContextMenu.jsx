@@ -1152,8 +1152,8 @@ function PageMenuContent() {
       <Separator />
 
       <MenuItem icon={handToolIcon} label={t('page.handTool')} checkbox={true} checked={isCurrentTool('hand')} onClick={() => setTool('hand')} />
-      {/* Text selection lives in the Select tool (text-layer.js enables it there). */}
-      <MenuItem icon={selectTextPageIcon} label={t('page.selectText')} checkbox={true} checked={isCurrentTool('select')} onClick={() => setTool('select')} />
+      {/* The Select Text tool: selection by position on the sheet (js/text/select-text-tool.js). */}
+      <MenuItem icon={selectTextPageIcon} label={t('page.selectText')} checkbox={true} checked={isCurrentTool('selectText')} onClick={() => setTool('selectText')} />
       <MenuItem icon={snapshotIcon} label={t('page.snapshotTool')} onClick={() => {
         import('../../tools/screenshot.js').then(m => m.startRegionScreenshot());
       }} />

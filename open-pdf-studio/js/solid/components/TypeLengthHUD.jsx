@@ -49,7 +49,7 @@ export default function TypeLengthHUD() {
       >
         <span>{typeLengthBuffer()}</span>
         <Show when={_hintFor(typeLengthFormat()).text}>
-          <span style={{ color: _hintFor(typeLengthFormat()).color, 'font-size': '10px' }}>
+          <span style={{ color: _hintFor(typeLengthFormat()).color, 'font-size': 'var(--ox-fs-xs)' }}>
             {_hintFor(typeLengthFormat()).text}
           </span>
         </Show>

@@ -285,6 +285,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // Startup
   restoreLastSession: false,
   dontAskDefaultPdf: false,
+  // A signed release looks for a newer version once, 8 s after start
+  // (ui/chrome/update-check-policy.js). On by default; Help ▸ Check for
+  // Updates works either way.
+  checkForUpdatesOnStart: true,
 
   // Screenshot annotate: intercept the system PrtScn key as a global hotkey
   // (opt-in; off by default because a global hotkey is intrusive).

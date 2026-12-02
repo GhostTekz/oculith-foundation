@@ -88,16 +88,23 @@ registerCommand({
   run: () => openDialog('extensions'),
 });
 registerCommand({
-  // Settings ▸ General ▸ AI link (MCP) opens the same panel.
+  // A shortcut to Settings ▸ AI link, where the AI link and the AI connections panel are.
   id: 'help.aiConnections', label: 'common:commands.aiConnections', icon: lucide('cable'), category: 'help',
   enabled: () => isTauri(),
-  keywords: ['ai', 'mcp', 'assistant', 'claude', 'copilot', 'vs code', 'cursor', 'codex', 'opencode', 'openai', 'link'],
-  run: () => openDialog('ai-connections'),
+  keywords: ['ai', 'mcp', 'assistant', 'claude', 'copilot', 'vs code', 'cursor', 'codex', 'opencode', 'openai', 'link', 'settings'],
+  run: () => import('../../core/preferences.js').then((m) => m.showPreferencesDialog('ai')),
 });
 registerCommand({
   id: 'help.fileAssociations', label: 'common:commands.fileAssociations', icon: fileAssocIcon, category: 'help',
   enabled: () => isTauri(), keywords: ['default', 'pdf', 'application'],
   run: () => import('../../core/preferences.js').then((m) => m.showPreferencesDialog('fileassoc')),
+});
+registerCommand({
+  // Asks the release channel now, whatever the startup preference says; a
+  // build without an update channel says so (ui/chrome/updater.js).
+  id: 'help.checkForUpdates', label: 'common:commands.checkForUpdates', icon: updatesIcon, category: 'help',
+  enabled: () => isTauri(), keywords: ['update', 'upgrade', 'version', 'release', 'new version'],
+  run: () => import('../../ui/chrome/updater.js').then((m) => m.checkForUpdates(false)),
 });
 registerCommand({
   id: 'help.startupDiagnostics', label: 'common:commands.startupDiagnostics', icon: updatesIcon, category: 'help',

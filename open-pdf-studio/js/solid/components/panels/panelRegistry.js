@@ -82,6 +82,23 @@ export const PANEL_REGISTRY = Object.freeze(Object.fromEntries(ENTRIES.map((e) =
 /** Panel ids in Window ▸ Panels order. */
 export const PANEL_ORDER = Object.freeze(ENTRIES.map((e) => e.id));
 
+/**
+ * Panel groups an edition brings (edition.panelGroups: [{ id, title: 'ns:key',
+ * icon: '<svg…>', panels: [panelId…] }]): the access bar shows one hub button
+ * per group that names its panels in a menu (panelHostLogic accessBarEntries).
+ * Unknown panel ids are dropped.
+ */
+export const PANEL_GROUPS = Object.freeze((edition.panelGroups || []).map((g) => Object.freeze({
+  id: g.id, title: g.title, icon: g.icon || '', panels: Object.freeze((g.panels || []).filter((id) => PANEL_REGISTRY[id])),
+})));
+
+/** The translated title of a panel group. */
+export function panelGroupTitle(id, t) {
+  const g = PANEL_GROUPS.find((x) => x.id === id);
+  if (!g) return String(id ?? '');
+  return typeof t === 'function' ? t(g.title) : g.title.split(/[:.]/).pop();
+}
+
 /** The registry entry of a panel id, or null. */
 export function getPanelEntry(id) {
   return PANEL_REGISTRY[id] || null;

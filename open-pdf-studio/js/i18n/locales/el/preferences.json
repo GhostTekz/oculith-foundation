@@ -18,6 +18,7 @@
     "applicationTheme": "Θέμα εφαρμογής",
     "startup": "Εκκίνηση",
     "restoreLastSession": "Επαναφορά τελευταίας συνεδρίας κατά την εκκίνηση της εφαρμογής",
+    "checkForUpdatesOnStart": "Έλεγχος για ενημερώσεις κατά την εκκίνηση της εφαρμογής",
     "author": "Συγγραφέας",
     "defaultAuthorName": "Όνομα συγγραφέα",
     "language": "Γλώσσα",

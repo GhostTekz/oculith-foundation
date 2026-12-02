@@ -63,6 +63,15 @@ pub fn spawn_window_with_pdf(
     if pdf_path.is_empty() {
         return Err("Cannot detach an unsaved document — save it first.".to_string());
     }
+    // The new process admits its argument into the shared file registry, so
+    // only a PDF this session may already use can be handed to it.
+    crate::fs_authority::require_readable(&_app, &pdf_path)?;
+    if !std::path::Path::new(&pdf_path)
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+    {
+        return Err("Only a PDF can open in a new window".to_string());
+    }
 
     let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
 

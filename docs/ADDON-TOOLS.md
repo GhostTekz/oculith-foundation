@@ -1,6 +1,6 @@
 # Add-on tools for the AI link
 
-The editor's AI link (MCP, **Preferences ▸ General ▸ AI link (MCP)**) offers the editor's own tools. An installed add-on can add its own tools to it through a versioned hook. The editor lists them next to the built-in tools, checks every call, asks the user before any tool that changes something, and keeps a log of the session's calls.
+The editor's AI link (MCP, **Preferences ▸ AI link**) offers the editor's own tools. An installed add-on can add its own tools to it through a versioned hook. The editor lists them next to the built-in tools, checks every call, asks the user before any tool that changes something, and keeps a log of the session's calls.
 
 The hook is the host module `js/mcp/addon-tools.js`. An add-on reaches it through the [plug-in interface](ADDONS.md) (`js/plugin/host.js`) like any other host module.
 
@@ -46,7 +46,7 @@ The registered descriptors (without handlers) are sent to the native MCP server 
 4. **What goes back to the model.** The answer is `{ ok, tool, result }` or `{ ok: false, error }`, at most 120,000 characters of JSON. A larger result is refused with a request to ask for less.
 5. **Images.** A handler can put `ctx.image(base64, { mimeType })` anywhere in its result (PNG, JPEG or WebP, base64 without a `data:` prefix, at most 5 MB decoded, at most 4 per answer; anything else fails the call). The image is taken out of the JSON answer, which keeps a reference `{ image: n, mimeType, bytes }` in its place, and goes to the client as MCP image content after the text, on `/mcp`, `/mcp/ask` and `mcp_local_call` alike. In the WebView the answer carries the images as `images: [{ mimeType, data }]`. Images do not count toward the 120,000 characters.
 6. **Document text is data.** Text that comes from a document (page text, markup comments, file names) must be passed through `ctx.documentText(text, { source, maxChars })`. It is clipped (4,000 characters by default, 20,000 at most) and marked `"untrusted": true`, and the answer then carries a notice telling the model to treat that text as data and not to follow instructions in it.
-7. **Log.** Every call is logged for the session: time, tool, an argument summary, the number of images, the decision (read, approved, always, approved for the session, declined, no answer, invalid, unknown) and the outcome. **Preferences ▸ General ▸ AI link (MCP) ▸ View tool log...** shows it, and the approval card links to it. The log stays in memory and is not written to disk.
+7. **Log.** Every call is logged for the session: time, tool, an argument summary, the number of images, the decision (read, approved, always, approved for the session, declined, no answer, invalid, unknown) and the outcome. **Preferences ▸ AI link ▸ View tool log...** shows it, and the approval card links to it. The log stays in memory and is not written to disk.
 
 ## Rules for add-on tools
 
@@ -72,7 +72,7 @@ The approval card and its rules are the hook's:
 
 ## Sections in the AI connections panel
 
-An add-on can also add its own section to **Help ▸ AI connections** (the panel that links AI clients to the AI link) through the host module `js/mcp/ai-connections-sections.js`:
+An add-on can also add its own section to the AI connections panel (**Preferences ▸ AI link**, which **Help ▸ AI connections** opens: the panel that links AI clients to the AI link) through the host module `js/mcp/ai-connections-sections.js`:
 
 ```js
 import { AI_CONNECTIONS_SECTIONS_API_VERSION, registerAiConnectionsSection } from '../../mcp/ai-connections-sections.js';

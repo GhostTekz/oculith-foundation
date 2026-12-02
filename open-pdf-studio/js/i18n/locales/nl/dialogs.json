@@ -1069,6 +1069,8 @@
       "undoHistory": "Geschiedenis ongedaan maken",
       "myToolsSlot": "Mijn gereedschap, plek N (1-9, 0 = plek 10)",
       "menuBar": "Menubalk tonen of verbergen",
+      "nextRegion": "Volgend deel van het venster (tabs, panelen, tekening, balken)",
+      "previousRegion": "Vorig deel van het venster",
       "commandPalette": "Gereedschap en opdrachten zoeken",
       "singlePage": "Enkele pagina",
       "sideBySide": "Naast elkaar",

@@ -18,6 +18,7 @@
     "applicationTheme": "Tema Aplikasi",
     "startup": "Permulaan",
     "restoreLastSession": "Pulihkan sesi terakhir apabila aplikasi dimulakan",
+    "checkForUpdatesOnStart": "Semak kemas kini apabila aplikasi bermula",
     "author": "Pengarang",
     "defaultAuthorName": "Nama Pengarang",
     "language": "Bahasa",

@@ -19,9 +19,9 @@
 
 ---
 
-**Oculith Draw Foundation** is the free edition of the desktop drawing tool from [Oculith](https://oculith.io). It is the full drawing and review tool, licensed under the LGPL-3.0. It needs no account, no subscription and no network connection. It is built on [Open PDF Studio](https://github.com/OpenAEC-Foundation/open-pdf-studio), the open-source PDF editor by the [OpenAEC Foundation](https://github.com/OpenAEC-Foundation), and uses [GEOS](https://libgeos.org) for its area geometry: polygon unions, holes and offsets.
+**Oculith Draw Foundation** is the free edition of the desktop drawing tool from [Oculith](https://oculith.io). It is the full drawing and review tool, licensed under the LGPL-3.0. It needs no account and no subscription, has no telemetry, and works fully offline. When the computer is online, a signed release build checks the public [release page](https://github.com/GhostTekz/oculith-foundation/releases) once, a few seconds after start, for a newer version; turn that off under **Preferences ▸ General ▸ Startup**. It is built on [Open PDF Studio](https://github.com/OpenAEC-Foundation/open-pdf-studio), the open-source PDF editor by the [OpenAEC Foundation](https://github.com/OpenAEC-Foundation), and uses [GEOS](https://libgeos.org) for its area geometry: polygon unions, holes and offsets.
 
-This repository, [GhostTekz/oculith-foundation](https://github.com/GhostTekz/oculith-foundation), is its published source. Each release carries a CycloneDX bill of materials (`SBOM.cdx.json`) of every locked dependency.
+This repository, [GhostTekz/oculith-foundation](https://github.com/GhostTekz/oculith-foundation), is its published source. Its root holds a CycloneDX bill of materials (`SBOM.cdx.json`) of every locked dependency. Installers are on the [releases page](https://github.com/GhostTekz/oculith-foundation/releases). To report a security problem, see [Security](docs/SECURITY.md).
 
 ## Documentation
 
@@ -32,6 +32,8 @@ This repository, [GhostTekz/oculith-foundation](https://github.com/GhostTekz/ocu
 | [Add-ons](docs/ADDONS.md) | The versioned local add-on interface, including independent packages and their build and install tools |
 | [File format](docs/FILE-FORMAT.md) | What Oculith Draw stores in a PDF and how other readers see it |
 | [Building](docs/BUILDING.md) | Building from source on Linux, Windows and macOS |
+| [Status](docs/STATUS.md) | The published releases and what has and has not been verified |
+| [Security](docs/SECURITY.md) | How to report a vulnerability privately |
 | [Credits](docs/CREDITS.md) | The open-source projects it is built on |
 | [All documents](docs/README.md) | The documentation index |
 | [Contributing](CONTRIBUTING.md) | Issues, pull requests and how releases reach this repository |
@@ -66,7 +68,7 @@ For teams, the [Oculith platform](https://oculith.io) connects drawings to the w
   - PDFium runs in a separate worker process, so a broken PDF can't take down the app.
 - **Page coordinates everywhere.** Geometry is stored in PDF page space. Crop box and rotation conversions are part of the save/reopen contract, so a markup lands in the same place on a rotated or cropped sheet.
 - **Exact measuring.** Measurements are computed from page geometry and the calibrated scale, with no snapping or silent rounding. Display units and precision only change how a value is shown.
-- **Reproducible source.** Every release carries an SBOM of every locked Cargo and npm dependency.
+- **Inspectable source.** The repository carries an SBOM of every locked Cargo and npm dependency, and the About dialog of a release names the public commit it was built from.
 - **A considered design.** Oculith's design tokens give small radii, a dark and a warm-light theme, and Lucide icons. The PDF sheet stays neutral white.
 
 ```mermaid

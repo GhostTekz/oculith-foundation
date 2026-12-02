@@ -5,7 +5,7 @@ import { showProperties } from '../ui/panels/properties-panel.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { visibleCenterOnPage } from './clipboard.js';
-import { readBinaryFile } from '../core/platform.js';
+import { readBinaryFile, authorizePath } from '../core/platform.js';
 import i18next from '../i18n/config.js';
 import { layerForNewAnnotation } from './annotatie-lagen.js';
 
@@ -152,7 +152,7 @@ export async function addImageFromFile(filePath, opts = {}) {
 
   try {
     // This entry point is reached only from a picker or a native drop event.
-    try { await window.__TAURI__?.core?.invoke('allow_fs_scope', { path: filePath }); } catch { /* dialog scope may already cover it */ }
+    await authorizePath(filePath);
     const { img, dataUrl } = await _loadImageFromPath(filePath);
 
     const imageId = generateImageId();

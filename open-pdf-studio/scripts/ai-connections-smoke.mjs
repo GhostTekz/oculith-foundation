@@ -57,10 +57,9 @@ try {
   await page.waitForFunction(() => document.title === 'Oculith Draw Foundation', null, { timeout: 60_000 });
   const shot = async (name) => { if (shots) await page.screenshot({ path: join(shots, `${name}.png`) }); };
 
-  // Settings ▸ General ▸ AI link (MCP) ▸ AI connections...
-  await page.evaluate(() => import('/js/core/preferences.js').then((m) => m.showPreferencesDialog('general')));
-  await page.locator('#prefs-mcp-connections').click();
-  const panel = page.locator('.ai-connections-dialog');
+  // Settings ▸ AI link: the AI link and the AI connections panel, in one place.
+  await page.evaluate(() => import('/js/core/preferences.js').then((m) => m.showPreferencesDialog('ai')));
+  const panel = page.locator('#prefs-ai-connections');
   await panel.locator('tr[data-client="cursor"][data-state="stale"]').waitFor();
   const state = async () => Object.fromEntries(await panel.locator('tr[data-client]').evaluateAll((rows) => rows.map((r) => [r.dataset.client, r.dataset.state])));
   assert.deepEqual(await state(), {
@@ -140,8 +139,8 @@ try {
   assert.equal(await panel.locator('#ai-conn-models').count(), 0);
   assert.equal(await panel.locator('[data-section]').count(), 0);
 
-  // The command palette opens the same single panel.
-  await page.evaluate(() => import('/js/solid/stores/dialogStore.js').then((m) => m.closeDialog('ai-connections')));
+  // The command palette (Help ▸ AI Connections) opens the same single panel.
+  await page.evaluate(() => import('/js/solid/stores/dialogStore.js').then((m) => m.closeDialog('preferences')));
   await panel.waitFor({ state: 'detached' });
   await page.evaluate(() => import('/js/solid/commands/index.js').then((m) => m.getCommand('help.aiConnections').run()));
   await panel.locator('tr[data-client="claude-code"][data-state="linked"]').waitFor();

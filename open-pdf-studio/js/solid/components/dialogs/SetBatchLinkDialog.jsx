@@ -4,7 +4,8 @@ import { closeDialog } from '../../stores/dialogStore.js';
 import { sheetRegister } from '../../stores/sheetRegisterStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import {
-  isTauri, openFileDialog, openFolderDialog, listPdfFiles, readBinaryFile, writeBinaryFile, fileExists, invoke,
+  isTauri, openFileDialog, openFolderDialog, listPdfFiles, readBinaryFile, writeBinaryFile, fileExists,
+  authorizePath, authorizePaths,
 } from '../../../core/platform.js';
 import { runBatch, batchFileList, setFilePaths } from '../../../batch/runner.js';
 import { BATCH_LINK_DEFAULTS } from '../../../pdf/batch-link.js';
@@ -12,9 +13,11 @@ import { ask } from '../../commands/util.js';
 
 const NAME = 'set-batch-link';
 
+// Sources: picked, listed from a picked folder, or remembered set files.
+// Outputs: inside the picked output folder (granted with its subfolders).
 async function grant(path) {
   if (!isTauri()) return;
-  try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
+  await authorizePath(path);
 }
 
 /**
@@ -110,6 +113,8 @@ export default function SetBatchLinkDialog(props) {
         return measurers.get(family);
       };
       const list = files();
+      // One native confirmation for set files the user has not opened before.
+      if (isTauri()) await authorizePaths(list.map((f) => f.path), { prompt: true });
       const register = sheetRegister();
       const useRegister = !!indexSource || registeredTargets();
       const registerSnapshot = useRegister ? setLink.registeredSetLinkSnapshot(register) : null;

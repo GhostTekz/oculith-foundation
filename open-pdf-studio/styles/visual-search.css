@@ -58,7 +58,7 @@
   border: 0;
   padding: 0;
   background: transparent;
-  color: var(--ox-accent);
+  color: var(--ox-accent-fg);
   cursor: pointer;
   font-size: inherit;
 }

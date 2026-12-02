@@ -95,10 +95,11 @@ import App from './solid/App.jsx';
 import { addRecentFile } from './mobile/recent-files.js';
 
 // Tauri API
-import { setWindowTitle, isTauri, isMobile, isDevMode, getOpenedFiles, loadSession, saveSession, fileExists, isDefaultPdfApp, openDefaultAppsSettings, extractFileName } from './core/platform.js';
+import { setWindowTitle, isTauri, isMobile, isDevMode, getOpenedFiles, loadSession, saveSession, fileExists, authorizePaths, isDefaultPdfApp, openDefaultAppsSettings, extractFileName } from './core/platform.js';
 import { sessieHerstelBeleid } from './core/sessie-herstel.js';
 import { clearCrashRecovery, offerCrashRecovery, startCrashRecoveryAutosave, takeWebviewTermination } from './core/crash-recovery-runtime.js';
 import { setupAddonFileOpen } from './core/addon-file-install.js';
+import { startupUpdateCheckWanted, updaterConfigured } from './ui/chrome/update-check-policy.js';
 
 assertEditionContract(edition);
 for (const template of edition.symbolTemplates) registerTemplate(template);
@@ -426,9 +427,11 @@ async function init() {
       setTimeout(() => checkDefaultPdfApp(), 3000);
     }
     // A signed Foundation release checks its public release channel once,
-    // quietly: the update window opens only when a newer build exists.
+    // quietly: the update window opens only when a newer build exists. The
+    // user can turn this off (Preferences ▸ General ▸ Startup).
     if (import.meta.env.VITE_OCULITH_UPDATER_ENABLED === 'true') {
       setTimeout(() => {
+        if (!startupUpdateCheckWanted(state.preferences, updaterConfigured())) return;
         import('./ui/chrome/updater.js')
           .then(({ checkForUpdates }) => checkForUpdates(true))
           .catch((e) => console.warn('update check unavailable:', e));
@@ -564,6 +567,9 @@ async function restoreLastSession({ afterCrash = false } = {}) {
     const sessionData = await loadSession();
 
     if (sessionData && sessionData.openFiles && sessionData.openFiles.length > 0) {
+      // Files from the last session are granted again natively when the app
+      // remembers them; any others are listed in one native confirmation.
+      if (isTauri()) await authorizePaths(sessionData.openFiles, { prompt: true });
       // Filter to files that still exist — checked in parallel (was a
       // sequential for-await loop, one IPC round-trip at a time).
       const existenceChecks = await Promise.all(

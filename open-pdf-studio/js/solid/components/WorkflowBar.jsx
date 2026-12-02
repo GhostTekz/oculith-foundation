@@ -18,7 +18,7 @@ import {
 } from '../commands/registry.js';
 import { getWorkflow } from '../commands/workflows.js';
 import { shortcutParts } from '../commands/shortcut-display.js';
-import { isToolbarVisible } from '../stores/workspaceLayout.js';
+import { activeProfile, isToolbarVisible, profileHiddenWorkflowItems } from '../stores/workspaceLayout.js';
 import {
   activeWorkflow, setActiveWorkflow, shownWorkflowIds, contextualWorkflowIds,
   workflowBarCollapsed, setWorkflowBarCollapsed,
@@ -54,7 +54,12 @@ export default function WorkflowBar() {
   let tabsEl;
 
   const workflow = () => getWorkflow(activeWorkflow());
-  const items = createMemo(() => { commandsVersion(); return workflowItems(workflow()); });
+  // Registered tools, less those the active profile leaves off the tabs.
+  const items = createMemo(() => {
+    commandsVersion();
+    const hidden = new Set(profileHiddenWorkflowItems(activeProfile()));
+    return workflowItems(workflow(), (id) => !!getCommand(id) && !hidden.has(id));
+  });
   const overflow = () => items().slice(visibleCount());
 
   // Fit: labels on every tool when the row has room; else the last groups
@@ -163,6 +168,9 @@ export default function WorkflowBar() {
   const ToolButton = (props) => {
     const cmd = () => getCommand(props.item.id);
     const label = () => commandLabel(cmd(), t);
+    // A command may carry a shorter label for the tool row (shortLabel); the
+    // tooltip and the accessible name keep the full one.
+    const rowLabel = () => (cmd().shortLabel ? t(cmd().shortLabel) : label());
     const checked = () => isCommandChecked(cmd());
     return (
       <button
@@ -180,7 +188,7 @@ export default function WorkflowBar() {
         onContextMenu={(e) => toolMenu(e, props.item.id)}
       >
         <span class="wf-tool-icon" innerHTML={cmd().icon || ''} />
-        <Show when={!props.compact}><span class="wf-tool-label">{label()}</span></Show>
+        <Show when={!props.compact}><span class="wf-tool-label">{rowLabel()}</span></Show>
       </button>
     );
   };

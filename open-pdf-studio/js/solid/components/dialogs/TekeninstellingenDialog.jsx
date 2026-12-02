@@ -109,7 +109,7 @@ export default function TekeninstellingenDialog() {
   };
   const catLabel = (cat) => cat === 'default'
     ? tt('defaultCategory', 'Overig (default)')
-    : `${cat}${IFC_LABELS[cat] ? ` — ${IFC_LABELS[cat]}` : ''}`;
+    : `${cat}${IFC_LABELS[cat] ? ` — ${t(`ifcLabels.${cat}`, { defaultValue: IFC_LABELS[cat] })}` : ''}`;
   const lineWidthOf = (cat) => {
     const table = current()?.lineWidthsMm?.[cat] || {};
     const v = table[DEFAULT_SCALE_KEY] ?? Object.values(table)[0];
@@ -189,7 +189,7 @@ export default function TekeninstellingenDialog() {
               <input type="text" class="ribbon-input" style="flex:1;box-sizing:border-box"
                 value={renameValue()} onInput={e => setRenameValue(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') handleRename(); }} />
-              <button class="ai-plan-btn" style="width:auto;padding:4px 10px" onClick={handleRename}>OK</button>
+              <button class="ai-plan-btn" style="width:auto;padding:4px 10px" onClick={handleRename}>{tt('renameApply', 'Toepassen')}</button>
             </div>
           </Show>
           <Show when={current() && current().id !== data().defaultId}>

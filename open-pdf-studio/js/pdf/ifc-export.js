@@ -140,7 +140,7 @@ export async function exportIfcReport() {
       filters: [{ name: 'IFC report', extensions: ['ifcreport'] }],
     });
     if (!target) return;
-    try { await window.__TAURI__.core.invoke('allow_fs_scope', { path: target }); } catch {}
+    // The save dialog granted target.
     await window.__TAURI__.fs.writeTextFile(target, JSON.stringify(report));
     console.log('[ifc-export] geschreven:', target, `(${entities.length} entiteiten)`);
   } catch (e) {

@@ -22,7 +22,7 @@
 .sheets-package-details input, .sheets-package-details textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs, 3px); padding: 4px 5px; background: var(--theme-panel-bg); color: var(--theme-text); font: inherit; font-weight: 400; }
 .sheets-package-details textarea { min-height: 48px; resize: vertical; }
 .sheets-package-details input:focus-visible, .sheets-package-details textarea:focus-visible { outline: 2px solid var(--theme-panel-accent); outline-offset: 1px; }
-.sheets-package-manifest { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 10px; }
+.sheets-package-manifest { max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ox-fs-xs); }
 .sheets-summary-row { border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs, 3px); padding: 6px; margin: 5px 0; line-height: 1.45; overflow-wrap: anywhere; }
 .sheets-summary-heading { display: flex; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
 .sheets-summary-heading span { color: var(--theme-panel-tab-text); text-align: right; }
@@ -59,7 +59,7 @@
 .sheets-templates { border-top: 1px solid var(--theme-panel-border); margin-top: 12px; padding-top: 8px; }
 
 /* Slip Sheet confirmation (SlipSheetDialog.jsx) */
-.slip-sheet-dialog { width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.slip-sheet-dialog { width: min(860px, calc(100vw - 32px)); max-height: min(85vh, calc(100vh - 48px)); display: flex; flex-direction: column; }
 .slip-sheet-body { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: auto; font-size: 11px; color: var(--theme-text); }
 .slip-sheet-intro { margin: 0; line-height: 1.45; color: var(--theme-panel-tab-text); }
 .slip-sheet-revision { display: flex; align-items: center; gap: 8px; font-weight: 600; }

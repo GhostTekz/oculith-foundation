@@ -1,12 +1,9 @@
-import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { Show } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { mcpStatus } from '../../../core/mcp-koppeling.js';
 import { isTauri } from '../../../core/platform.js';
 import { meldLegeStart, WEB_SESSIE_SLEUTEL } from '../../../core/sessie-herstel.js';
-import { knopUitInBrowser, meldingTekst } from '../../../core/webfuncties.js';
 import { LANGUAGES } from '../../../i18n/config.js';
-import { openDialog } from '../../stores/dialogStore.js';
-import { addonToolsFailures, subscribe as onAddonToolsChange } from '../../../mcp/addon-tools.js';
+import { updaterConfigured } from '../../../ui/chrome/update-check-policy.js';
 import PrefSelect from './PrefSelect.jsx';
 import LanguageSelect from './LanguageSelect.jsx';
 
@@ -15,25 +12,7 @@ export default function GeneralTab(props) {
   const { t: tRibbon } = useTranslation('ribbon');
   const { t: tCommon } = useTranslation('common');
   const { t: tDialogs } = useTranslation('dialogs');
-  const mcpUit = () => knopUitInBrowser('prefs-mcp', isTauri());
   const p = props.prefs;
-  // Add-ons whose AI tools could not be registered (mcp/addon-tools.js).
-  const [toolFailures, setToolFailures] = createSignal(addonToolsFailures());
-  onCleanup(onAddonToolsChange(() => setToolFailures(addonToolsFailures())));
-
-  // Status van de AI-koppeling zoals die nu draait (niet zoals ingevuld).
-  const [status, setStatus] = createSignal(null);
-  onMount(() => { mcpStatus().then(setStatus); });
-  const statusTekst = () => {
-    const s = status();
-    if (!s) return '';
-    const adres = s.poort ? `127.0.0.1:${s.poort}` : '';
-    if (s.actief && s.bron === 'startvlag') return t('general.aiLinkViaFlag', { adres });
-    if (s.actief) return t('general.aiLinkActive', { adres });
-    if (s.fout) return t('general.aiLinkError', { fout: s.fout });
-    return t('general.aiLinkOff');
-  };
-
   const languageOptions = LANGUAGES.map(lang => ({
     value: lang.code,
     label: lang.code === 'auto' ? 'Auto-detect' : `${lang.englishName} (${lang.name})`
@@ -76,6 +55,17 @@ export default function GeneralTab(props) {
         <Show when={meldLegeStart({ inTauri: isTauri() })}>
           <div class="pref-row"><span class="pref-hint">{tCommon(WEB_SESSIE_SLEUTEL)}</span></div>
         </Show>
+        {/* Only a signed release has an update channel; elsewhere the box
+            would do nothing, so it is not shown (update-check-policy.js). */}
+        <Show when={isTauri() && updaterConfigured()}>
+          <div class="pref-row pref-checkbox-row">
+            <label class="pref-checkbox-label">
+              <input type="checkbox" id="prefs-check-updates-on-start"
+                checked={p.checkForUpdatesOnStart[0]()} onChange={e => p.checkForUpdatesOnStart[1](e.target.checked)} />
+              <span>{t('general.checkForUpdatesOnStart')}</span>
+            </label>
+          </div>
+        </Show>
       </fieldset>
       <fieldset class="pref-fieldset">
         <legend>{t('general.screenshot')}</legend>
@@ -85,37 +75,6 @@ export default function GeneralTab(props) {
             <span>{t('general.interceptPrintScreen')}</span>
           </label>
         </div>
-      </fieldset>
-      {/* De MCP-server draait op de Rust-kant; in de webversie is er niets om
-          aan of uit te zetten (#456). */}
-      <fieldset class="pref-fieldset" id="prefs-mcp" disabled={mcpUit()}
-        title={mcpUit() ? meldingTekst(tCommon, t('general.aiLink')) : undefined}>
-        <legend>{t('general.aiLink')}</legend>
-        <div class="pref-row pref-checkbox-row">
-          <label class="pref-checkbox-label">
-            <input type="checkbox" checked={p.mcpEnabled[0]()} onChange={e => p.mcpEnabled[1](e.target.checked)} />
-            <span>{t('general.aiLinkAllow')}</span>
-          </label>
-        </div>
-        <div class="pref-row">
-          <label>{t('general.aiLinkPort')}</label>
-          <input type="number" min="1024" max="65535" style={{ width: '90px' }}
-            value={p.mcpPort[0]()}
-            onInput={e => { const n = parseInt(e.target.value, 10); if (n >= 1024 && n <= 65535) p.mcpPort[1](n); }} />
-          <span style={{ 'margin-left': '8px', color: '#666' }}>{statusTekst()}</span>
-        </div>
-        <div class="pref-row" style={{ color: '#666', 'font-size': '11px' }}>{t('general.aiLinkHint')}</div>
-        <div class="pref-row">
-          <button type="button" class="pref-btn pref-btn-secondary" id="prefs-mcp-tool-log"
-            onClick={() => openDialog('addon-tool-log')}>{tDialogs('addonTools.openLog')}</button>
-          <button type="button" class="pref-btn pref-btn-secondary" id="prefs-mcp-connections" style={{ 'margin-left': '6px' }}
-            onClick={() => openDialog('ai-connections')}>{tDialogs('aiConnections.openPanel')}</button>
-        </div>
-        <For each={toolFailures()}>{(f) => (
-          <div class="pref-row" role="status" style={{ color: 'var(--ox-warn-ink)', 'font-size': '11px' }}>
-            {tDialogs('addonTools.failed', { id: f.addonId, message: f.message })}
-          </div>
-        )}</For>
       </fieldset>
       <fieldset class="pref-fieldset">
         <legend>{t('general.author')}</legend>

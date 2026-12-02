@@ -23,8 +23,9 @@ app version and operating system, and the PDF features involved (for example
 CropBox, rotation, layers or forms). A small synthetic PDF and a screenshot
 help. Share real project drawings only when you have permission to.
 
-For a suspected security issue, contact the maintainers privately instead of
-posting details or sensitive files in an issue.
+For a suspected security issue, report it privately through GitHub's private
+vulnerability reporting instead of posting details or sensitive files in an
+issue; see [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Send a change
 
@@ -39,7 +40,8 @@ user-visible result, the PDF paths exercised, and the checks you ran.
 - Save, reopen and save again to check that markups and measurements do not
   drift or duplicate.
 - The application works offline. It has no accounts, no user identities and no
-  telemetry; changes that add them are out of scope.
+  telemetry; changes that add them are out of scope. Its only request of its
+  own is a signed release's update check, which the user can turn off.
 
 ## Build and check
 

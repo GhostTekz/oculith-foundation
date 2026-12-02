@@ -1479,6 +1479,24 @@ pub fn addon_resultaat(mut antwoord: Value) -> Value {
     json!({ "content": inhoud, "isError": mislukt })
 }
 
+/// The files an external MCP client names in `path` or `paths`.
+pub fn client_paths(arguments: &Value) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Some(path) = arguments.get("path").and_then(Value::as_str) {
+        paths.push(path.to_string());
+    }
+    if let Some(list) = arguments.get("paths").and_then(Value::as_array) {
+        paths.extend(list.iter().filter_map(Value::as_str).map(str::to_string));
+    }
+    paths
+}
+
+fn admit_client_paths(app: &AppHandle, arguments: &Value) {
+    for path in client_paths(arguments) {
+        crate::fs_authority::admit_native_file(app, std::path::Path::new(&path));
+    }
+}
+
 /// Generic dispatch for the `app_*` tools that drive the LIVE WebView via
 /// the [`mcp_app_bridge`]. Emits `event_name` with `arguments` as the
 /// payload's `params`, awaits the WebView's response, and wraps it in the
@@ -1498,6 +1516,12 @@ async fn tool_app_request(
             jsonrpc_error::INTERNAL_ERROR,
             "AppHandle unavailable — MCP server not started from inside Tauri::setup()".to_string(),
         ))?;
+    // An external client (the loopback server, never the app's own
+    // assistant, which runs on port 0) names files by path: they enter the
+    // fs scope here, natively, exactly as given (`path`, `paths`).
+    if state.poort != 0 {
+        admit_client_paths(app, arguments);
+    }
     let bridge = app.state::<McpAppBridge>();
     let response = mcp_app_bridge::request(app, &bridge, event_name, arguments.clone(), timeout)
         .await

@@ -206,8 +206,8 @@ export async function openAttachedFile(ann) {
   if (!isOpenableAttachment(name)) return saveBytesAs(bytes, name);
   if (isTauri() && window.__TAURI__?.path && window.__TAURI__?.shell) {
     try {
-      // The temp folder, as the Attachments panel does; the name is sanitised.
-      const target = await window.__TAURI__.path.join(await window.__TAURI__.path.tempDir(), `ocudraw-${name}`);
+      // A private copy in the app cache, as the Attachments panel does; granted natively.
+      const target = await window.__TAURI__.core.invoke('create_attachment_copy', { name });
       await writeBinaryFile(target, bytes);
       await window.__TAURI__.shell.open(target);
       return true;

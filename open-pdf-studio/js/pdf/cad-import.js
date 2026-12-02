@@ -3,7 +3,7 @@
 // De rekenregels staan in cad-import-logica.js (unit-getest), het venster in
 // CadImportDialog.jsx.
 
-import { invoke, isTauri, openFileDialog, openFolderDialog } from '../core/platform.js';
+import { invoke, isTauri, openFileDialog, openFolderDialog, authorizePath } from '../core/platform.js';
 import { state, getNextUntitledName, getActiveDocument } from '../core/state.js';
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import { loadPDF } from './loader.js';
@@ -201,9 +201,8 @@ export async function tijdelijkPdfPad(bron) {
   const naam = pdfNaamVoor(bron);
   const map = await importMap();
   if (map) {
-    const pad = `${map}opds-import-${Date.now()}-${naam}`;
-    try { await invoke('allow_fs_scope', { path: pad }); } catch { /* buiten het bereik, de schrijver doet het zelf */ }
-    return pad;
+    // De importmap staat al natively in de scope (cad_import_dir).
+    return `${map}opds-import-${Date.now()}-${naam}`;
   }
   return `${mapVan(bron)}${naam}`;
 }
@@ -215,7 +214,7 @@ export async function tijdelijkPdfPad(bron) {
  * @param {string} tekening   pad van de tekening (voor de naam op de tab)
  */
 export async function openImportAlsNieuwDocument(pad, tekening) {
-  try { await invoke('allow_fs_scope', { path: pad }); } catch { /* best effort */ }
+  await authorizePath(pad);
   const { index } = createTab(pad);
   const doc = state.documents[index];
   if (doc) doc.isUntitled = true;

@@ -3,6 +3,7 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import PrefColorPicker from './PrefColorPicker.jsx';
 import PrefComboBox from './PrefComboBox.jsx';
 import PrefSelect from './PrefSelect.jsx';
+import { DISPLAY_UNIT_LABELS } from '../../../annotations/measure-display-setting.js';
 
 const SUB_TABS = [
   { id: 'general', key: 'annotations.subtabGeneral' },
@@ -16,8 +17,10 @@ const SUB_TABS = [
 export default function AnnotationsTab(props) {
   const { t } = useTranslation('preferences');
   const { t: tCommon } = useTranslation('common');
+  const { t: tRibbon } = useTranslation('ribbon');
   const p = props.prefs;
-  const [subTab, setSubTab] = createSignal('general');
+  const displayUnitOpts = Object.entries(DISPLAY_UNIT_LABELS).map(([value, key]) => ({ value, label: tRibbon(`measure.${key}`) }));
+  const [subTab, setSubTab] = createSignal(props.subTab || 'general');
 
   const borderStyleOpts = [
     { value: 'solid', label: tCommon('solid') },
@@ -442,6 +445,17 @@ export default function AnnotationsTab(props) {
           <Match when={subTab() === 'measurement'}>
             <fieldset class="pref-fieldset">
               <legend>{t('measurement.global')}</legend>
+              {/* How measurements are shown (the status bar's unit button opens this page). */}
+              <div class="pref-row" id="prefs-measure-display">
+                <label>{t('measurement.displayUnit')}</label>
+                <PrefSelect value={p.measureDisplayUnit[0]} setValue={p.measureDisplayUnit[1]} options={displayUnitOpts} />
+              </div>
+              <div class="pref-row pref-checkbox-row">
+                <label class="pref-checkbox-label">
+                  <input type="checkbox" checked={!!p.measureDualUnits[0]()} onChange={e => p.measureDualUnits[1](e.target.checked)} />
+                  <span>{tRibbon('measure.dualUnits')}</span>
+                </label>
+              </div>
               <div class="pref-row">
                 <label>{t('measurement.rounding')}</label>
                 <PrefSelect value={p.measureRounding[0]} setValue={p.measureRounding[1]} options={roundingOpts} />

@@ -2,6 +2,7 @@ import i18next from '../../i18n/config.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { goToPage } from '../../pdf/renderer.js';
 import { isTauri, saveFileDialog, writeBinaryFile, openExternal } from '../../core/platform.js';
+import { openSafeLink } from '../../pdf/link-destination.js';
 import {
   setLinkGroups as setGroups, setLinkCountText as setCountText,
   setLinkEmptyMessage as setEmptyMessage, setLinkSelectedIndex as setSelectedIndex,
@@ -235,13 +236,17 @@ export function filterLinks(filterValue) {
 
 // --- Navigation helpers ---
 
+// A link's address comes from the PDF: only a web, mail or phone address
+// leaves the app, the rule a link clicked on the page follows (link-layer.js).
+const openLinkUrl = (url) => openSafeLink(url, openExternal);
+
 export async function navigateToLink(index) {
   if (index < 0 || index >= allLinks.length) return;
   const link = allLinks[index];
   const isExternal = !!link.url;
 
   if (isExternal && link.url) {
-    openExternal(link.url);
+    openLinkUrl(link.url);
   } else if (link.destPage !== null) {
     goToPage(link.destPage);
   } else if (link.destName) {
@@ -271,7 +276,7 @@ export function gotoSelectedLink() {
 export function openSelectedLink() {
   const link = getSelectedLink();
   if (link && link.url) {
-    openExternal(link.url);
+    openLinkUrl(link.url);
   }
 }
 

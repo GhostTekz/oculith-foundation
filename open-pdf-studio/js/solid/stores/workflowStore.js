@@ -10,7 +10,7 @@ import { state } from '../../core/state.js';
 import { savePreferences } from '../../core/preferences.js';
 import { workspaceLayout, profileShowsAddOnWorkflows } from './workspaceLayout.js';
 import { imageSelected } from './imageEditStore.js';
-import { WORKFLOWS, getWorkflow, visibleWorkflowIds } from '../commands/workflows.js';
+import { WORKFLOWS, getWorkflow, visibleWorkflowIds, workflowId } from '../commands/workflows.js';
 
 const [contextualPick, setContextualPick] = createSignal(null);
 
@@ -41,9 +41,10 @@ export function contextualWorkflowIds() {
 /** The non-contextual workflow shown (or shown again after a contextual one). */
 export function baseWorkflow() {
   const shown = shownWorkflowIds();
-  const pick = state.preferences?.activeWorkflow;
+  // A tab saved before Takeoff and Compare were merged opens the tab they went to.
+  const pick = workflowId(state.preferences?.activeWorkflow);
   if (pick && shown.includes(pick)) return pick;
-  const def = workspaceLayout().workflow;
+  const def = workflowId(workspaceLayout().workflow);
   if (def && shown.includes(def)) return def;
   return shown[0] || null;
 }
@@ -59,6 +60,7 @@ export function activeWorkflow() {
 export function setActiveWorkflow(id, { persist = true } = {}) {
   const wf = getWorkflow(id);
   if (!wf) return false;
+  id = wf.id;
   if (wf.contextual) {
     setContextualPick(id);
     return true;

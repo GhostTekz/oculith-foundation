@@ -161,7 +161,7 @@ export const MENUS = [
       'view.showGrid', 'view.snapToGrid', 'view.snapToContent', 'view.snapToMarkup',
       SEP,
       'view.darkMode', 'view.dimmer',
-      sub('theme', ['view.themeDark', 'view.themeLight']),
+      sub('theme', ['view.themeDark', 'view.themeLight', '-', 'view.themeSettings']),
       'view.thinLines', 'view.readerMode', 'view.keystrokes',
       SEP,
       sub('workflow', WORKFLOW_ITEMS),
@@ -264,7 +264,7 @@ export const MENUS = [
       SEP,
       'help.extensions', 'help.aiConnections', 'help.fileAssociations', 'help.startupDiagnostics',
       SEP,
-      'oculith.about',
+      'help.checkForUpdates', 'oculith.about',
     ],
   },
 ];

@@ -18,6 +18,7 @@
     "applicationTheme": "Uygulama Teması",
     "startup": "Başlangıç",
     "restoreLastSession": "Uygulama başlatıldığında son oturumu geri yükle",
+    "checkForUpdatesOnStart": "Uygulama başlarken güncellemeleri denetle",
     "author": "Yazar",
     "defaultAuthorName": "Yazar Adı",
     "language": "Dil",

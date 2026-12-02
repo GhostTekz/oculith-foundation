@@ -18,6 +18,7 @@
     "applicationTheme": "Alkalmazás témája",
     "startup": "Indítás",
     "restoreLastSession": "Utolsó munkamenet visszaállítása az alkalmazás indításakor",
+    "checkForUpdatesOnStart": "Frissítések keresése az alkalmazás indításakor",
     "author": "Szerző",
     "defaultAuthorName": "Szerzőnév",
     "language": "Nyelv",

@@ -4,6 +4,9 @@ import { applyBandRestriction, clearBandRestriction } from './selection-guard.js
 import { weergaveRectNaarPagina } from '../pdf/weergave-ruimte.js';
 import { selectionTextDir } from './leesrichting.js';
 import { bindPagePaintLive } from './page-paint-live.js';
+import {
+  clearGeoSelection, geoSelectionAnchorSpan, geoSelectionRects, getGeoSelection,
+} from './select-text-tool.js';
 
 /**
  * Text Selection Module
@@ -44,6 +47,8 @@ export function initTextSelection() {
  * Handles selection change events
  */
 function handleSelectionChange() {
+  // The Select Text tool keeps state.textSelection itself.
+  if (getGeoSelection()) return;
   const selection = window.getSelection();
 
   if (!selection || selection.isCollapsed) {
@@ -258,6 +263,8 @@ function isClickInSelection(e, selection) {
  * @returns {string} The selected text
  */
 export function getSelectedText() {
+  const geo = getGeoSelection();
+  if (geo) return geo.text;
   if (state.textSelection.selectedText) return state.textSelection.selectedText;
   // Asked mid-drag (the text is only read when the drag ends).
   if (!state.textSelection.hasSelection) return '';
@@ -269,6 +276,7 @@ export function getSelectedText() {
  * @returns {DOMRect[]} Array of DOMRect objects
  */
 export function getSelectionRects() {
+  if (getGeoSelection()) return geoSelectionRects();
   const selection = window.getSelection();
   if (!selection || selection.rangeCount === 0) return [];
 
@@ -281,15 +289,17 @@ export function getSelectionRects() {
  * @returns {Array<{x: number, y: number, width: number, height: number, page: number}>}
  */
 export function getSelectionRectsForAnnotation() {
+  const geo = getGeoSelection();
   const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return [];
+  if (!geo && (!selection || selection.rangeCount === 0)) return [];
 
-  const range = selection.getRangeAt(0);
-  const rects = range.getClientRects();
+  // The Select Text tool gives one rectangle per selected line; the browser's
+  // selection gives its own client rectangles.
+  const rects = geo ? geoSelectionRects() : selection.getRangeAt(0).getClientRects();
   const result = [];
 
   // Find the text layer to get page info and coordinate conversion
-  const textLayer = findParentTextLayer(selection.anchorNode);
+  const textLayer = geo ? geo.layer : findParentTextLayer(selection.anchorNode);
   if (!textLayer) return [];
 
   const pageNum = parseInt(textLayer.dataset.page) || (getActiveDocument()?.currentPage || 1);
@@ -324,9 +334,11 @@ export function getSelectionRectsForAnnotation() {
  * @returns {number|null}
  */
 export function getSelectionTextDir() {
-  const selection = window.getSelection();
-  if (!selection || selection.rangeCount === 0) return null;
-  const textLayer = findParentTextLayer(selection.anchorNode);
+  const geo = getGeoSelection();
+  // selectionTextDir only reads the anchor and focus nodes.
+  const selection = geo ? { anchorNode: geoSelectionAnchorSpan(), focusNode: null } : window.getSelection();
+  if (!geo && (!selection || selection.rangeCount === 0)) return null;
+  const textLayer = geo ? geo.layer : findParentTextLayer(selection.anchorNode);
   if (!textLayer) return null;
   const doc = getActiveDocument();
   const pageNum = parseInt(textLayer.dataset.page) || (doc?.currentPage || 1);
@@ -338,6 +350,7 @@ export function getSelectionTextDir() {
  * Clears the current text selection
  */
 export function clearTextSelection() {
+  clearGeoSelection();
   const selection = window.getSelection();
   if (selection) {
     selection.removeAllRanges();

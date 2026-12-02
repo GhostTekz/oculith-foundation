@@ -1,8 +1,9 @@
 // One tooltip for the shell's toolbars: any element with data-tip (the
 // label), optional data-tip-key (its shortcut, shown as keys) and
 // data-tip-desc (a line of help) gets a token-styled tooltip after a short
-// hover, below it (above near the bottom edge). No animation; it hides on
-// leave, press, scroll and Esc. Mounted once in App.jsx.
+// hover, or when it gets the keyboard focus (:focus-visible), below it (above
+// near the bottom edge). No animation; it hides on leave, blur, press, scroll
+// and Esc. Mounted once in App.jsx.
 
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { Portal } from 'solid-js/web';
@@ -30,8 +31,15 @@ export default function TooltipLayer() {
     current = null;
     setTip(null);
   };
-  const onOver = (e) => {
+  const onOver = (e) => show(e.target.closest?.('[data-tip]'));
+  // Keyboard focus shows the same label (NN/g: "support both mouse and
+  // keyboard hover"); a click's focus does not.
+  const onFocusIn = (e) => {
     const target = e.target.closest?.('[data-tip]');
+    if (target && target.matches?.(':focus-visible')) show(target);
+  };
+  const onFocusOut = (e) => { if (current && e.target === current) hide(); };
+  const show = (target) => {
     if (target === current) return;
     hide();
     if (!target || !target.dataset.tip) return;
@@ -48,12 +56,16 @@ export default function TooltipLayer() {
 
   onMount(() => {
     document.addEventListener('pointerover', onOver, true);
+    document.addEventListener('focusin', onFocusIn, true);
+    document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('pointerdown', hide, true);
     document.addEventListener('scroll', hide, true);
     document.addEventListener('keydown', onKey, true);
     window.addEventListener('blur', hide);
     onCleanup(() => {
       document.removeEventListener('pointerover', onOver, true);
+      document.removeEventListener('focusin', onFocusIn, true);
+      document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('pointerdown', hide, true);
       document.removeEventListener('scroll', hide, true);
       document.removeEventListener('keydown', onKey, true);

@@ -113,23 +113,23 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .sp-tool-set-transfer button { flex: 1; }
 .sp-tool-set-message { margin: 5px 0 0; color: var(--theme-panel-tab-text); font-size: var(--ox-fs-2xs); }
 .sp-my-tool-move { width: 70px; padding: 2px; }
-.sp-tool-set-error { margin: 5px 0 0; color: var(--theme-accent); font-size: var(--ox-fs-2xs); }
+.sp-tool-set-error { margin: 5px 0 0; color: var(--theme-accent-fg); font-size: var(--ox-fs-2xs); }
 .sp-my-tools-list { max-height: 126px; overflow-y: auto; margin-top: 6px; }
 .sp-my-tool-row { display: flex; align-items: stretch; gap: 2px; }
 .sp-my-tool-use { min-width: 0; flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid transparent; border-radius: var(--ox-r-xs); background: transparent; color: var(--theme-text); padding: 5px; text-align: left; cursor: pointer; }
 .sp-my-tool-use:hover, .sp-my-tool-use.active { background: var(--theme-hover); border-color: var(--theme-accent); }
 .sp-my-tool-swatch { flex: 0 0 12px; width: 12px; height: 12px; border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs); }
 .sp-my-tool-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ox-fs-xs); }
-.sp-my-tool-type { margin-left: auto; color: var(--theme-panel-tab-text); font-size: 9px; }
-.sp-my-tool-mode { border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs); background: var(--theme-tab-active-bg); color: var(--theme-text); padding: 2px 4px; font-size: 9px; cursor: pointer; }
+.sp-my-tool-type { margin-left: auto; color: var(--theme-panel-tab-text); font-size: var(--ox-fs-xs); }
+.sp-my-tool-mode { border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs); background: var(--theme-tab-active-bg); color: var(--theme-text); padding: 2px 4px; font-size: var(--ox-fs-xs); cursor: pointer; }
 .sp-my-tool-mode[aria-pressed="true"] { border-color: var(--theme-accent); color: var(--theme-ribbon-btn-active-text); }
 .sp-my-tool-mode:disabled { opacity: .45; cursor: default; }
 .sp-my-tool-mode:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
-.sp-my-tool-update { border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs); background: var(--theme-tab-active-bg); color: var(--theme-text); padding: 2px 4px; font-size: 9px; cursor: pointer; }
+.sp-my-tool-update { border: 1px solid var(--theme-panel-border); border-radius: var(--ox-r-xs); background: var(--theme-tab-active-bg); color: var(--theme-text); padding: 2px 4px; font-size: var(--ox-fs-xs); cursor: pointer; }
 .sp-my-tool-update:hover:not(:disabled) { border-color: var(--theme-accent); }
 .sp-my-tool-update:disabled { opacity: .45; cursor: default; }
 .sp-my-tool-update:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 1px; }
-.sp-my-tool-slot { flex: 0 0 14px; align-self: center; color: var(--theme-panel-tab-text); font-size: 9px; font-variant-numeric: tabular-nums; text-align: center; }
+.sp-my-tool-slot { flex: 0 0 14px; align-self: center; color: var(--theme-panel-tab-text); font-size: var(--ox-fs-xs); font-variant-numeric: tabular-nums; text-align: center; }
 .sp-my-tool-order { display: inline-flex; align-items: center; justify-content: center; width: 16px; border: 1px solid transparent; border-radius: var(--ox-r-xs); background: transparent; color: var(--theme-panel-tab-text); padding: 0; cursor: pointer; }
 .sp-my-tool-order:hover:not(:disabled) { border-color: var(--theme-accent); color: var(--theme-text); }
 .sp-my-tool-order:disabled { opacity: .35; cursor: default; }
@@ -139,7 +139,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
    under the tool name instead of squeezing the name away. */
 .sp-my-tools .sp-my-tool-row { flex-wrap: wrap; row-gap: 2px; }
 .sp-my-tools .sp-my-tool-row .sp-my-tool-use { flex: 1 1 110px; min-width: 110px; }
-.sp-my-tool-order.sp-my-tool-sequenced { color: var(--theme-accent); }
+.sp-my-tool-order.sp-my-tool-sequenced { color: var(--theme-accent-fg); }
 .sp-my-tools-list:has(.sp-sequence-editor) { max-height: 320px; }
 .sp-tool-set-scale { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; color: var(--theme-panel-tab-text); font-size: var(--ox-fs-2xs); }
 .sp-tool-set-scale label { display: flex; align-items: center; gap: 5px; }
@@ -155,7 +155,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 .sp-sequence-actions button:hover:not(:disabled) { border-color: var(--theme-accent); }
 .sp-sequence-actions button:disabled { opacity: .5; cursor: default; }
 .sp-my-tool-delete { border: 0; background: transparent; color: var(--theme-panel-tab-text); cursor: pointer; }
-.sp-my-tool-delete:hover { color: var(--theme-accent); }
+.sp-my-tool-delete:hover { color: var(--theme-accent-fg); }
 .sp-search { padding: 7px 10px 9px; background: var(--theme-panel-bg); }
 .sp-search input { height: 32px; background: var(--theme-hover); border-color: var(--theme-border); font-size: var(--ox-fs-sm); }
 .sp-scale { padding: 8px 10px; background: var(--theme-panel-bg); border-bottom: 1px solid var(--theme-panel-border); }
@@ -258,7 +258,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 #annotations-panel .ml-toolbar .annotations-toolbar-btn:disabled { opacity: .45; cursor: default; }
 #annotations-panel .ml-btn-icon { display: flex; }
 #annotations-panel .ml-btn-icon svg { width: 15px; height: 15px; }
-#annotations-panel .annotations-filters-btn { min-width: 16px !important; width: 16px; padding: 0 !important; margin-left: -4px; }
+#annotations-panel .annotations-filters-btn { min-width: 24px !important; width: 24px; padding: 0 !important; }
 #annotations-panel .annotations-filters-btn svg { width: 12px !important; height: 12px !important; }
 #annotations-panel .ml-search {
   position: relative;
@@ -282,6 +282,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 #annotations-panel .ml-search .annotations-search::-webkit-search-cancel-button { display: none; }
 #annotations-panel .ml-search .annotations-search:focus { outline: none; border-color: var(--ox-accent); }
+#annotations-panel .ml-search .annotations-search:focus-visible { box-shadow: var(--ox-focus-ring); }
 #annotations-panel .ml-search-icon {
   position: absolute;
   left: 7px;
@@ -492,7 +493,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 #annotations-panel .annotation-eye svg { display: block; width: 14px; height: 14px; }
 #annotations-panel .annotation-eye:hover { color: var(--theme-text); background: var(--theme-hover); }
 #annotations-panel .annotation-eye:focus-visible { outline: 2px solid var(--ox-accent); outline-offset: -2px; }
-#annotations-panel .annotation-eye.is-hidden { color: var(--ox-accent); }
+#annotations-panel .annotation-eye.is-hidden { color: var(--ox-accent-fg); }
 /* Hidden by its layer: dimmed, the tooltip names the layer. */
 #annotations-panel .annotation-eye.by-layer { color: var(--theme-text-secondary); opacity: 0.45; cursor: default; }
 #annotations-panel .annotation-eye.by-layer:hover { background: transparent; }
@@ -505,7 +506,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 /* Section and Group row eyes (docs/reference/editor/markups-list.md): some markups hidden =
    a half eye; a category whose layers hide it all is dimmed like a row. */
-#annotations-panel .annotation-eye.is-mixed { color: var(--ox-accent); opacity: 0.7; }
+#annotations-panel .annotation-eye.is-mixed { color: var(--ox-accent-fg); opacity: 0.7; }
 #annotations-panel .annotation-eye.is-mixed svg { clip-path: inset(0 50% 0 0); }
 /* Group rows: the group's name, members indented under it. */
 #annotations-panel .annotation-group-row .annotation-cell-subject-label { font-weight: 600; }
@@ -965,5 +966,5 @@ body { font-size: var(--ox-fs-md); line-height: var(--ox-lh); }
 .measurements-empty {
   font-style: normal;
   color: var(--ox-text-3);
-  font-size: var(--ox-fs-sm);
+  font-size: var(--ox-fs-md);
 }

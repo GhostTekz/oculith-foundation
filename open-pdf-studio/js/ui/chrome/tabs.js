@@ -9,7 +9,7 @@ import { updateAllStatus } from './status-bar.js';
 import { generateThumbnails, clearThumbnails, clearThumbnailCache, refreshActiveTab, refreshAllTabs, saveThumbnailScrollPosition } from '../panels/left-panel.js';
 import { cancelAnnotationLoading, hidePdfABar } from '../../pdf/loader.js';
 import { savePDF, unlockIfUnused } from '../../pdf/saver.js';
-import { unlockFile, lockFile, renameFile, fileExists, setWindowTitle } from '../../core/platform.js';
+import { unlockFile, lockFile, fileExists, setWindowTitle, renameBeside } from '../../core/platform.js';
 import { cancelPendingZoom } from '../setup/navigation-events.js';
 import { closeAllPopups } from '../../bridge.js';
 import { persistReaderPosition, restoreReaderPosition } from '../../pdf/reader-mode-view.js';
@@ -451,7 +451,7 @@ export async function renameDocument(index, newName) {
   // Same name — no-op
   if (newPath === oldPath) return true;
 
-  // Check if target already exists
+  // A file the page can see; one it cannot is refused by the native rename.
   const exists = await fileExists(newPath);
   if (exists) {
     const { showMessage } = await import('../../solid/stores/dialogStore.js');
@@ -461,9 +461,10 @@ export async function renameDocument(index, newName) {
   }
 
   try {
-    // Unlock old file, rename, lock new file
+    // Unlock old file, rename natively (never over an existing file; the
+    // new name is granted and remembered), lock new file
     await unlockFile(oldPath);
-    await renameFile(oldPath, newPath);
+    await renameBeside(oldPath, finalName);
     await lockFile(newPath);
 
     // Update PDF byte cache

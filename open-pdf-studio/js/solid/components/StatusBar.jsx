@@ -12,6 +12,8 @@ import {
 } from '../../ui/chrome/navigation-format.js';
 import { isToolbarVisible } from '../stores/workspaceLayout.js';
 import { lucide } from '../data/lucideIcons.js';
+import { commandIdForTool } from '../commands/tools.js';
+import { commandLabel, getCommand } from '../commands/registry.js';
 import { scaleChip, openScaleChip } from '../../ui/chrome/scale-chip.js';
 import { ensurePageScanned } from '../../annotations/scale-proposals.js';
 
@@ -69,6 +71,7 @@ function openSyncMenu(e, t) {
 export default function StatusBar() {
   const { t, language } = useTranslation('statusbar');
   const { t: tRibbon } = useTranslation('ribbon');
+  const { t: tCommon } = useTranslation('common');
   // Display units for measurements: the scale's own unit, or one chosen here.
   const [unitsShown, setUnitsShown] = createUnitsSignal(measureDisplay());
   const SHORT = { auto: '', 'ft-in': `ft-in`, in: 'in', ft: 'ft', mm: 'mm', cm: 'cm', m: 'm' };
@@ -80,10 +83,17 @@ export default function StatusBar() {
   onMount(installCursorTracker);
 
   const doc = () => state.documents[state.activeDocumentIndex];
+  // The active tool by the name its command has in the menus and tabs. A
+  // `tools.<id>` string here is only for a tool without a command, or for an
+  // instruction shown while the tool is active (calibration).
   const toolName = () => {
-    const key = `tools.${state.currentTool}`;
-    const translated = t(key);
-    return translated !== key ? translated : state.currentTool;
+    const tool = state.currentTool;
+    const key = `tools.${tool}`;
+    const own = t(key);
+    if (own !== key) return own;
+    const command = getCommand(commandIdForTool(tool));
+    if (command) return commandLabel(command, t);
+    return tool;
   };
   // the external editor's command hint: a passing status message, else the active tool,
   // else "Ready".
@@ -238,6 +248,10 @@ export default function StatusBar() {
                   { separator: true },
                   { label: tRibbon('measure.dualUnits'), checked: current.dual,
                     run: () => { setMeasureDisplay({ dual: !current.dual }); setUnitsShown(measureDisplay()); } },
+                  // The setting itself, with rounding and Ctrl snap: Settings ▸ Annotations ▸ Measurement.
+                  { separator: true },
+                  { label: tCommon('commands.measurementSettings'),
+                    run: () => import('../stores/dialogStore.js').then((m) => m.openDialog('preferences', { tab: 'annotations', subTab: 'measurement' })) },
                 ]);
               }}>
               {unitsLabel()}

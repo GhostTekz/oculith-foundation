@@ -22,7 +22,7 @@
 .schedule-header-btn {
   height: 100%;
   padding: 0 8px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   font-weight: 600;
   background: transparent;
   color: var(--theme-text-secondary, #666);
@@ -55,7 +55,7 @@
 .schedule-btn-sm {
   height: 20px;
   padding: 0 8px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   background: var(--theme-bg, #e8e8e8);
   color: var(--theme-text, #333);
   border: 1px solid var(--theme-border, #ccc);
@@ -66,7 +66,7 @@
 
 .schedule-btn-xs {
   width: 16px; height: 16px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   background: transparent;
   color: var(--theme-text-secondary, #999);
   border: none;
@@ -88,7 +88,7 @@
 
 .schedule-select {
   height: 22px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   background: var(--theme-surface, #fff);
   color: var(--theme-text, #333);
   border: 1px solid var(--theme-border, #ccc);
@@ -97,7 +97,7 @@
 
 .schedule-input {
   height: 22px;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   background: var(--theme-surface, #fff);
   color: var(--theme-text, #333);
   border: 1px solid var(--theme-border, #ccc);
@@ -132,7 +132,7 @@
   padding: 4px 10px;
   background: var(--theme-bg, #f8f8f8);
   font-weight: 600;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #555);
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -152,7 +152,7 @@
 .schedule-table th {
   text-align: left;
   padding: 3px 8px;
-  font-size: 9px;
+  font-size: var(--ox-fs-xs);
   font-weight: 600;
   color: var(--theme-text-secondary, #888);
   text-transform: uppercase;
@@ -185,7 +185,7 @@
   padding: 4px 10px;
   border-top: 1px solid var(--theme-border, #ddd);
   background: var(--theme-bg, #f5f5f5);
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   color: var(--theme-text-secondary, #888);
   flex-shrink: 0;
 }
@@ -209,7 +209,7 @@
 .q-group-row td {
   background: var(--theme-bg, #eef2f7);
   font-weight: 600;
-  font-size: 10px;
+  font-size: var(--ox-fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.4px;
   color: var(--theme-text-secondary, #556);
@@ -304,7 +304,7 @@
 .q-and { text-align: right; color: var(--theme-text-secondary, #777); }
 .q-sep { height: 1px; background: var(--theme-border, #ddd); margin: 8px 0; }
 .q-format-table { width: 100%; border-collapse: collapse; }
-.q-format-table th { text-align: left; font-size: 9px; text-transform: uppercase; color: var(--theme-text-secondary, #888); padding: 2px 4px; border-bottom: 1px solid var(--theme-border, #eee); }
+.q-format-table th { text-align: left; font-size: var(--ox-fs-xs); text-transform: uppercase; color: var(--theme-text-secondary, #888); padding: 2px 4px; border-bottom: 1px solid var(--theme-border, #eee); }
 .q-format-table td { padding: 2px 4px; }
 .q-format-table .schedule-input { width: 100%; }
 .q-narrow { width: 48px !important; }

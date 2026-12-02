@@ -14,6 +14,7 @@
 
 import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
 import { closeBitmap } from './bitmap-lifetime.js';
+import { pageImageBytes } from './range-document.js';
 
 // Zware-pagina drempel: gecomprimeerde content-stream > 1 MB. Gevalideerd door
 // de all-PDF-test zodat geen normale pagina onterecht als zwaar telt.
@@ -191,8 +192,11 @@ export async function invokeTileRegion(args) {
   const laneArgs = lane && Number.isSafeInteger(renderGeneration) ? { renderLane: lane, renderGeneration } : {};
   args = sceneArgs;
   const key = `${args.path}|${args.pageIndex}|${args.rotation || 0}`;
-  const sceneWorthIt = !args.ocgVisibility.length && !annotAppearance
+  const sceneCandidate = !args.ocgVisibility.length && !annotAppearance
     && (await pageContentBytes(args.path, args.pageIndex + 1)) > SCENE_CONTENT_BYTES;
+  // A page the scene engine refuses for its pictures goes to PDFium at once,
+  // pinned to one worker as a refused scene is.
+  const sceneWorthIt = sceneCandidate && !(await pageImagesRefuseScene(args.path, args.pageIndex + 1));
   if (sceneWorthIt) {
     const res = await _sceneAttempts.tryRegion(
       key,
@@ -218,7 +222,7 @@ export async function invokeTileRegion(args) {
   const res = await invoke('render_pdf_page_region', {
     ...args,
     ...laneArgs,
-    spread: shouldSpreadPdfiumFallback(sceneWorthIt),
+    spread: shouldSpreadPdfiumFallback(sceneCandidate),
   });
   try {
     const { reportActiveEngine } = await import('../solid/stores/engineStatusStore.js');
@@ -274,6 +278,53 @@ export function forgetContentBytes(filePath) {
   for (const k of Array.from(_contentBytesCache.keys())) {
     if (k.startsWith(prefix)) _contentBytesCache.delete(k);
   }
+  for (const k of Array.from(_imageBytesCache.keys())) {
+    if (k.startsWith(prefix)) _imageBytesCache.delete(k);
+  }
+}
+
+// The scene engine refuses a page whose pictures come to more than this
+// (render_tile_scene_region in src-tauri/src/lib.rs: `scene.image_bytes`),
+// but only after it has read and parsed the whole file and built the page's
+// scene: seconds and gigabytes on a set of scanned or tiled sheets. A page
+// that names more stored image bytes than this in its resources goes to
+// PDFium at once. A page whose named pictures are not all drawn may lose a
+// scene it could have had; PDFium draws it the same.
+export const SCENE_IMAGE_BYTES = 2_000_000;
+const _imageBytesCache = new Map();
+const _memorySources = new WeakMap();
+
+// The open document's file as a range source: its own (a large file opened
+// by range) or its bytes in memory. Null when neither is here.
+async function fileSourceOf(filePath) {
+  const { state } = await import('../core/state.js');
+  const doc = (state.documents || []).find((d) => d?.filePath === filePath);
+  if (doc?._rangeSource) return doc._rangeSource;
+  const { getCachedPdfBytes } = await import('./loader.js');
+  const bytes = getCachedPdfBytes(filePath);
+  if (!bytes) return null;
+  if (!_memorySources.has(bytes)) {
+    _memorySources.set(bytes, { length: bytes.length, read: async (a, b) => bytes.subarray(a, Math.min(bytes.length, b)) });
+  }
+  return _memorySources.get(bytes);
+}
+
+/** Does the scene engine refuse page `pageNum` for its pictures? Cached per (filePath, pageNum). */
+export async function pageImagesRefuseScene(filePath, pageNum) {
+  if (!filePath) return false;
+  const key = `${filePath}:${pageNum}`;
+  if (_imageBytesCache.has(key)) return _imageBytesCache.get(key) > SCENE_IMAGE_BYTES;
+  let bytes = 0;
+  try {
+    const source = await fileSourceOf(filePath);
+    const t0 = performance.now();
+    bytes = (source && await pageImageBytes(source, pageNum - 1)) || 0;
+    perfMark(`page_image_bytes p${pageNum} ${Math.round(performance.now() - t0)}ms (${(bytes / 1048576).toFixed(1)}MB)`);
+  } catch {
+    bytes = 0;
+  }
+  _imageBytesCache.set(key, bytes);
+  return bytes > SCENE_IMAGE_BYTES;
 }
 
 /**

@@ -82,12 +82,13 @@ test('host rendering: access bars, open hosts and active tabs per profile', () =
   assert.equal(logic.isAccessBarVisible(l, 'left'), true);
   assert.equal(logic.isAccessBarVisible(l, 'right'), false, 'no right bar without right tabs');
   assert.equal(logic.isAccessBarVisible(l, 'bottom'), true);
-  assert.deepEqual(['left', 'right', 'bottom'].map((h) => logic.isHostOpen(l, h)), [true, false, true]);
+  // The bottom area starts folded to its tab strip (the drawing gets the height).
+  assert.deepEqual(['left', 'right', 'bottom'].map((h) => logic.isHostOpen(l, h)), [true, false, false]);
   const items = logic.accessBarItems(l, 'left');
   assert.equal(items.length, 14);
   assert.equal(items.at(-1).id, 'spaces', 'Spaces is the last Community left tab');
   assert.deepEqual(items.filter((i) => i.active).map((i) => i.id), ['toolChest']);
-  assert.deepEqual(logic.accessBarItems(l, 'bottom'), [{ id: 'markupsList', active: true }, { id: 'quantities', active: false }]);
+  assert.deepEqual(logic.accessBarItems(l, 'bottom'), [{ id: 'markupsList', active: false }, { id: 'quantities', active: false }]);
   assert.equal(logic.isPanelShown(l, 'toolChest'), true);
   assert.equal(logic.isPanelShown(l, 'properties'), false, 'Properties is a left tab, not shown by default');
 
@@ -113,6 +114,8 @@ test('clicking a tab: the open active tab collapses its host, others activate an
   assert.equal(logic.withTabClicked(l, 'left', 'markupsList'), l, 'a tab of another host is ignored');
 
   reset();
+  actions.clickAccessTab('bottom', 'markupsList');
+  assert.equal(wl.getHost('bottom').collapsed, false, 'a folded bottom area opens on its tab');
   actions.clickAccessTab('bottom', 'markupsList');
   assert.equal(wl.getHost('bottom').collapsed, true);
   actions.clickAccessTab('bottom', 'quantities');
@@ -239,6 +242,8 @@ test('the old left-panel API works on the hosts', () => {
   assert.equal(left.toPanelId('nope'), null);
   assert.equal(left.toLegacyId('markupsList'), 'annotations');
   assert.equal(left.activeTab(), 'toolChest', 'the left host active panel by default');
+  assert.equal(left.panelShown('annotations'), false, 'the Markups List is in the folded bottom host');
+  wl.setHostCollapsed('bottom', false);
   assert.equal(left.panelShown('annotations'), true, 'the Markups List is open in the bottom host');
   left.setActiveTab('annotations');
   assert.equal(left.activeTab(), 'annotations');
@@ -296,4 +301,28 @@ test('App puts the hosts and the right toolbar in the content row; no rail, dock
     }
     for (const p of wl.PROFILE_IDS) assert.equal(typeof ph.profile[p], 'string', `${lang} profile ${p}`);
   }
+});
+
+test('access bar: an edition group is one hub entry; More holds what does not fit, never the lit entry', () => {
+  let l = wl.createProfileLayout('oculith');
+  const groups = [{ id: 'g', panels: ['links', 'measurements', 'nowhere'] }, { id: 'solo', panels: ['tags'] }];
+  const entries = logic.accessBarEntries(l, 'left', groups);
+  assert.equal(entries.length, 13, '14 tabs, two gathered under one hub');
+  const hub = entries.find((e) => e.kind === 'group');
+  assert.deepEqual([hub.id, hub.panels, hub.active], ['g', ['links', 'measurements'], false]);
+  assert.equal(entries.indexOf(hub), 5, 'the hub stands where its first member was');
+  assert.ok(entries.some((e) => e.kind === 'panel' && e.id === 'tags'), 'a group of one is the panel itself');
+  l = wl.withActivePanel(l, 'left', 'measurements');
+  const lit = logic.accessBarEntries(l, 'left', groups).find((e) => e.kind === 'group');
+  assert.deepEqual([lit.active, lit.activeId], [true, 'measurements']);
+
+  const fit = logic.fitAccessBar(entries, 36 * 13);
+  assert.deepEqual([fit.shown.length, fit.overflow.length], [13, 0], 'all fit: no More');
+  const tight = logic.fitAccessBar(entries, 36 * 6);
+  assert.deepEqual([tight.shown.length, tight.overflow.length], [5, 8], 'room for More');
+  const active = entries.map((e) => ({ ...e, active: e.id === 'spaces' }));
+  const kept = logic.fitAccessBar(active, 36 * 6);
+  assert.equal(kept.shown.at(-1).id, 'spaces', 'the lit entry stays on the bar');
+  assert.equal(kept.overflow.length, 8);
+  assert.ok(!kept.overflow.some((e) => e.id === 'spaces'));
 });

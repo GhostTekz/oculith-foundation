@@ -14,6 +14,7 @@ import MarkupsDock from './components/MarkupsDock.jsx';
 import PropertiesToolbar from './components/PropertiesToolbar.jsx';
 import WorkflowBar from './components/WorkflowBar.jsx';
 import TooltipLayer from './components/TooltipLayer.jsx';
+import { installRegionCycle } from '../ui/chrome/region-cycle.js';
 import MultiViewPanes from './components/MultiViewPanes.jsx';
 import { isSplitView, splitOrientation, activePaneIndex } from './stores/multiViewStore.js';
 import AppMenu from './components/app-menu/AppMenu.jsx';
@@ -40,7 +41,7 @@ import { isTauri } from '../core/platform.js';
 import { state } from '../core/state.js';
 import { edition } from '../editions/active.js';
 import { meldLegeStart, WEB_SESSIE_SLEUTEL } from '../core/sessie-herstel.js';
-import { For, ErrorBoundary, Show, createEffect, createSignal, lazy } from 'solid-js';
+import { For, ErrorBoundary, Show, createEffect, createSignal, lazy, onCleanup, onMount } from 'solid-js';
 import { compareActive, compareFocused } from '../compare/compare-store.js';
 
 // Compare mode is rare: its view (and the compare engine it pulls in) loads
@@ -83,6 +84,8 @@ function DesktopApp() {
   const { t } = useTranslation('common');
   const extPalettes = () => getRegisteredPalettes();
   createEffect(() => { if (compareActive()) setCompareUsed(true); });
+  // F6 / Shift+F6 move between the window's regions.
+  onMount(() => onCleanup(installRegionCycle(document)));
 
   return (
     <div class="desktop-workspace" classList={{ 'comparison-focused': compareFocused() }}>
