@@ -9,7 +9,7 @@ export default function MessageDialog(props) {
 
   const footer = (
     <div class="message-dialog-footer">
-      <button class="pref-btn pref-btn-primary" onClick={close}>{t('ok')}</button>
+      <button class="pref-btn pref-btn-primary" onClick={close}>{t('close')}</button>
     </div>
   );
 

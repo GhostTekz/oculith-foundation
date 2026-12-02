@@ -1825,7 +1825,7 @@ function ChangeListPanel(props) {
           Export all detected regions on this pair
         </button>
         <Show when={props.markupNotice}>
-          <div role="status" style="color:var(--theme-accent); font-size:11px; margin-top:4px;">{props.markupNotice}</div>
+          <div role="status" style="color:var(--theme-accent-fg); font-size:11px; margin-top:4px;">{props.markupNotice}</div>
         </Show>
         <Show when={props.reportError}>
           <div role="alert" class="compare-report-error">{props.reportError}</div>

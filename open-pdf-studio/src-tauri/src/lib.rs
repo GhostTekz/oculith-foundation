@@ -41,6 +41,8 @@ mod standaard_app;
 pub mod print_windows;
 pub mod render_to_png;
 mod remote_pdf;
+mod open_target;
+pub mod parented_dialog;
 mod ocr_font_scope;
 pub mod window_mgmt;
 pub mod startup_diagnostics;
@@ -48,7 +50,9 @@ pub mod webview_recovery;
 mod generated_backing;
 mod template_scope;
 mod reader_position_scope;
+mod fs_authority;
 mod file_range;
+mod content_sizes;
 pub mod worker_pool;
 mod single_flight;
 
@@ -1502,22 +1506,25 @@ fn editor_context() -> tauri::Context<tauri::Wry> {
 // Fallback commands for when plugins aren't available via global API
 
 #[tauri::command(async)]
-fn read_file(path: String) -> Result<Vec<u8>, String> {
+fn read_file(app: tauri::AppHandle, path: String) -> Result<Vec<u8>, String> {
+    fs_authority::native_path_allowed(&app, std::path::Path::new(&path))?;
     fs::read(&path).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
-fn write_file(path: String, data: String) -> Result<bool, String> {
+fn write_file(app: tauri::AppHandle, path: String, data: String) -> Result<bool, String> {
+    fs_authority::native_path_allowed(&app, std::path::Path::new(&path))?;
     let bytes = BASE64.decode(&data).map_err(|e| e.to_string())?;
     atomic_file::write(std::path::Path::new(&path), &bytes).map_err(|e| e.to_string())?;
     Ok(true)
 }
 
 #[tauri::command]
-async fn write_file_atomic(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+async fn write_file_atomic(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let header = request.headers().get("x-opds-path")
         .ok_or("Missing destination path")?.to_str().map_err(|e| e.to_string())?;
     let path = urlencoding::decode(header).map_err(|e| e.to_string())?.into_owned();
+    fs_authority::native_path_allowed(&app, std::path::Path::new(&path))?;
     let bytes = match request.body() {
         tauri::ipc::InvokeBody::Raw(bytes) => bytes.clone(),
         // Android cannot transport a raw IPC body.
@@ -1537,13 +1544,14 @@ async fn write_file_atomic(request: tauri::ipc::Request<'_>) -> Result<(), Strin
 /// the lengths travel in headers. Errors with "append-mismatch" when the file
 /// changed on disk, so the caller can write the whole file instead.
 #[tauri::command]
-async fn append_file_atomic(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+async fn append_file_atomic(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let header = |name: &str| -> Result<String, String> {
         let raw = request.headers().get(name).ok_or(format!("Missing {name}"))?
             .to_str().map_err(|e| e.to_string())?;
         Ok(urlencoding::decode(raw).map_err(|e| e.to_string())?.into_owned())
     };
     let path = header("x-opds-path")?;
+    fs_authority::native_path_allowed(&app, std::path::Path::new(&path))?;
     let parse = |v: String| v.parse::<u64>().map_err(|e| e.to_string());
     let expected_len = parse(header("x-opds-expected-len")?)?;
     let head_len = parse(header("x-opds-head-len")?)? as usize;
@@ -1567,13 +1575,17 @@ async fn append_file_atomic(request: tauri::ipc::Request<'_>) -> Result<(), Stri
 }
 
 #[tauri::command(async)]
-fn file_exists(path: String) -> bool {
-    std::path::Path::new(&path).exists()
+fn file_exists(app: tauri::AppHandle, path: String) -> bool {
+    let file = std::path::Path::new(&path);
+    // No oracle for the rest of the disk: false for a path the page may not use.
+    fs_authority::may_check_exists(&app, file) && file.exists()
 }
 
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
-    open::that(&url).map_err(|e| e.to_string())
+    // Only a web, mail or phone address: never a path or a program.
+    let target = open_target::openable_url(&url)?;
+    open::that(target.as_str()).map_err(|e| e.to_string())
 }
 
 #[tauri::command(async)]
@@ -2150,7 +2162,7 @@ fn sanitize_temp_pdf_name(name: &str) -> String {
 /// jobnaam, dus zo heet de printjob naar het pdf-bestand in plaats van naar
 /// een timestamp.
 #[tauri::command(async)]
-fn write_temp_pdf(data: Vec<u8>, name: Option<String>) -> Result<String, String> {
+fn write_temp_pdf(app: tauri::AppHandle, data: Vec<u8>, name: Option<String>) -> Result<String, String> {
     let temp_dir = std::env::temp_dir();
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -2173,20 +2185,35 @@ fn write_temp_pdf(data: Vec<u8>, name: Option<String>) -> Result<String, String>
         None => temp_dir.join(format!("openstudio_print_{}.pdf", timestamp)),
     };
     fs::write(&path, &data).map_err(|e| format!("Failed to write temp file: {}", e))?;
+    // The page opens, prints and removes the file it was given, and only it.
+    app.fs_scope().allow_file(&path).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().to_string())
 }
 
 /// Delete a file at the given path.
 #[tauri::command(async)]
-fn delete_file(path: String) -> Result<bool, String> {
+fn delete_file(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    fs_authority::native_path_allowed(&app, std::path::Path::new(&path))?;
     fs::remove_file(&path).map_err(|e| format!("Failed to delete file: {}", e))?;
     Ok(true)
 }
 
 /// Rename (move) a file from old_path to new_path.
 #[tauri::command(async)]
-fn rename_file(old_path: String, new_path: String) -> Result<bool, String> {
-    fs::rename(&old_path, &new_path).map_err(|e| format!("Failed to rename file: {}", e))?;
+fn rename_file(app: tauri::AppHandle, old_path: String, new_path: String) -> Result<bool, String> {
+    let (from, to) = (std::path::Path::new(&old_path), std::path::Path::new(&new_path));
+    fs_authority::native_path_allowed(&app, from)?;
+    fs_authority::native_path_allowed(&app, to)?;
+    // Never over an existing file, and the scope follows the file.
+    fs_authority::rename_no_replace(from, to)?;
+    if app.fs_scope().is_allowed(from) {
+        let _ = app.fs_scope().allow_file(to);
+    }
+    if let Some((canonical, false)) = fs_authority::existing(to) {
+        if let Some(authority) = app.try_state::<fs_authority::FsAuthority>() {
+            authority.remember_all(vec![canonical], fs_authority::Kind::Opened);
+        }
+    }
     Ok(true)
 }
 
@@ -2564,6 +2591,17 @@ fn get_printer_spool_dir() -> Result<String, String> {
     }
 }
 
+/// The virtual printer's spool folder (`<local data>/OpenPDFPrinter/spool`),
+/// created and granted to the fs plugin non-recursively: the print-queue
+/// window reads the captured jobs and adds dropped PDFs there.
+#[tauri::command]
+fn allow_print_spool_scope(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = vp_spool_dir()?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Failed to create spool dir: {e}"))?;
+    app.fs_scope().allow_directory(&dir, false).map_err(|e| e.to_string())?;
+    Ok(dir.to_string_lossy().into_owned())
+}
+
 /// List PDFs currently waiting in the printer spool directory. The collection
 /// dialog calls this on open and after each `printer:job-arrived` event so
 /// the user sees a live list of "PDFs the printer has captured but not yet
@@ -2614,6 +2652,25 @@ fn discard_spool_pdf(path: String) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Only an authorized, local, regular `.pdf` file goes to the OS: it would
+/// run a program, a shortcut or a script just as readily.
+fn default_viewer_target(
+    file: &std::path::Path,
+    allowed: impl FnOnce(&std::path::Path) -> Result<(), String>,
+) -> Result<(), String> {
+    if fs_authority::is_remote_text(&file.to_string_lossy(), true) {
+        return Err("A network path cannot be opened in another app".into());
+    }
+    allowed(file)?;
+    if !file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf")) {
+        return Err("Only a PDF file can be opened in the default viewer".into());
+    }
+    if !file.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err(format!("File not found: {}", file.display()));
+    }
+    Ok(())
+}
+
 /// Open a file in the system's default PDF viewer. Used by the auto-open
 /// hook after a successful Save As so the user immediately sees their
 /// freshly-saved file in their preferred reader.
@@ -2625,10 +2682,8 @@ fn discard_spool_pdf(path: String) -> Result<bool, String> {
 /// macOS: `open "<path>"` honours `LSHandlerContentType` for .pdf.
 /// Linux: `xdg-open "<path>"` honours the `application/pdf` MIME default.
 #[tauri::command]
-fn open_pdf_in_default_viewer(path: String) -> Result<bool, String> {
-    if !std::path::Path::new(&path).exists() {
-        return Err(format!("File not found: {}", path));
-    }
+fn open_pdf_in_default_viewer(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+    default_viewer_target(std::path::Path::new(&path), |file| fs_authority::native_path_allowed(&app, file))?;
     // Niet-desktop-platforms (mobile): geen externe-viewer-concept — nette
     // fout i.p.v. een cfg-if zonder else (compileerfout E0317 op Android).
     #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
@@ -2755,7 +2810,9 @@ async fn download_pdf_from_url(app: tauri::AppHandle, url: String) -> Result<Str
 /// List PDF files in a directory.
 /// Returns a list of full file paths for .pdf files found.
 #[tauri::command(async)]
-fn list_pdf_files(dir: String) -> Result<Vec<String>, String> {
+fn list_pdf_files(app: tauri::AppHandle, dir: String) -> Result<Vec<String>, String> {
+    // A folder the user picked (or allowed) in this session.
+    fs_authority::require_listable(&app, std::path::Path::new(&dir))?;
     let entries = fs::read_dir(&dir).map_err(|e| format!("Failed to read directory: {}", e))?;
     let mut pdf_files: Vec<String> = Vec::new();
 
@@ -3000,11 +3057,51 @@ fn list_plugins() -> Result<Vec<serde_json::Value>, String> {
     Ok(plugins)
 }
 
+/// The `id` and `name` in an add-on archive's manifest, for the native
+/// confirmation before it is installed.
+fn plugin_archive_identity(path: &std::path::Path) -> Result<(String, String), String> {
+    use std::io::Read;
+    let file = fs::File::open(path).map_err(|e| format!("Failed to open plugin archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid plugin archive: {e}"))?;
+    let entry = archive.by_name("plugin.json").map_err(|_| "Plugin archive must contain plugin.json")?;
+    if entry.size() > MAX_PLUGIN_MANIFEST_BYTES {
+        return Err("Plugin manifest is too large".into());
+    }
+    let mut bytes = Vec::new();
+    entry.take(MAX_PLUGIN_MANIFEST_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    let manifest: serde_json::Value = serde_json::from_slice(&bytes).map_err(|e| format!("Invalid plugin.json: {e}"))?;
+    let text = |key: &str| manifest.get(key).and_then(|v| v.as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(120).collect::<String>();
+    let id = text("id");
+    if id.is_empty() {
+        return Err("plugin.json must have an 'id' field".into());
+    }
+    let name = text("name");
+    Ok((id.clone(), if name.is_empty() { id } else { name }))
+}
+
 #[tauri::command]
-fn install_plugin(path: String) -> Result<serde_json::Value, String> {
-    let _guard = PLUGIN_INSTALL_LOCK.lock().map_err(|e| e.to_string())?;
-    let plugins_dir = get_plugins_dir();
-    install_plugin_archive(std::path::Path::new(&path), &plugins_dir)
+async fn install_plugin(app: tauri::AppHandle, window: tauri::WebviewWindow, path: String) -> Result<serde_json::Value, String> {
+    let archive = std::path::PathBuf::from(&path);
+    // A file the user picked, and an install the user confirms natively:
+    // the page cannot install code on its own.
+    fs_authority::native_path_allowed(&app, &archive)?;
+    if !archive.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err("Plugin archive not found".into());
+    }
+    let (id, name) = plugin_archive_identity(&archive)?;
+    let message = format!(
+        "Install the add-on \"{name}\" ({id})?\n\nFrom: {}\n\nAn add-on runs inside the app with its permissions. Install only add-ons you trust.",
+        archive.display()
+    );
+    if !fs_authority::confirm(&window, "Install add-on", message).await {
+        return Err("Install cancelled".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = PLUGIN_INSTALL_LOCK.lock().map_err(|e| e.to_string())?;
+        install_plugin_archive(&archive, &get_plugins_dir())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -3039,6 +3136,34 @@ mod legacy_plugin_install_tests {
     fn write_manifest(zip: &mut zip::ZipWriter<fs::File>, id: &str) {
         zip.start_file("plugin.json", zip::write::SimpleFileOptions::default()).unwrap();
         zip.write_all(format!(r#"{{"id":"{id}"}}"#).as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn the_install_confirmation_names_the_add_on() {
+        let root = std::env::temp_dir().join(format!("ocudraw-plugin-identity-{:016x}", rand::random::<u64>()));
+        fs::create_dir_all(&root).unwrap();
+        let named = root.join("named.oppx");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&named).unwrap());
+        zip.start_file("plugin.json", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(br#"{"id":"com.example.tool","name":"Example\u0007 Tool"}"#).unwrap();
+        zip.finish().unwrap();
+        assert_eq!(
+            plugin_archive_identity(&named).unwrap(),
+            ("com.example.tool".to_string(), "Example Tool".to_string()),
+            "control characters are dropped from the shown name"
+        );
+        let bare = root.join("bare.oppx");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&bare).unwrap());
+        write_manifest(&mut zip, "com.example.bare");
+        zip.finish().unwrap();
+        assert_eq!(plugin_archive_identity(&bare).unwrap().1, "com.example.bare");
+        let none = root.join("none.oppx");
+        let mut zip = zip::ZipWriter::new(fs::File::create(&none).unwrap());
+        zip.start_file("index.js", zip::write::SimpleFileOptions::default()).unwrap();
+        zip.finish().unwrap();
+        assert!(plugin_archive_identity(&none).is_err());
+        assert!(plugin_archive_identity(&root.join("missing.oppx")).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     fn archive(path: &std::path::Path, id: &str, script: Option<&str>) {
@@ -3180,18 +3305,6 @@ mod legacy_plugin_install_tests {
     }
 }
 
-// ─── Allow FS access to a path (for testing / programmatic file opens) ────
-#[tauri::command(async)]
-fn allow_fs_scope(app: tauri::AppHandle, path: String) -> Result<bool, String> {
-    app.fs_scope().allow_file(&path)
-        .map_err(|e| format!("{}", e))?;
-    // Also allow the directory for related files
-    if let Some(parent) = std::path::Path::new(&path).parent() {
-        let _ = app.fs_scope().allow_directory(parent, false);
-    }
-    Ok(true)
-}
-
 // ─── PDF rendering via open-pdf-render (pure Rust) ────────────────────────
 use open_pdf_render::{DocumentHandle, PdfRenderer};
 
@@ -3315,6 +3428,7 @@ fn inproc_render_document(
 /// read with that disclaimer until the regression suite reports green.
 #[tauri::command(async)]
 fn render_pdf_page_skia(
+    app: tauri::AppHandle,
     path: String,
     page_index: u32,
     scale: f32,
@@ -3323,6 +3437,7 @@ fn render_pdf_page_skia(
     bytes_cache: tauri::State<PdfBytesCache>,
     handle_cache: tauri::State<DocHandleCache>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     if !visibility.is_empty() {
@@ -3660,6 +3775,7 @@ async fn render_pdf_page(
     pixmap_cache: tauri::State<'_, pdfium_renderer::PixmapCacheState>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     // Untouched imported markups (by /NM) rastered from their own /AP
@@ -3778,6 +3894,7 @@ async fn ocr_pdf_page(
     pixmap_cache: tauri::State<'_, pdfium_renderer::PixmapCacheState>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<Vec<ocr::OcrWord>, String> {
+    fs_authority::require_readable(&app, &path)?;
     refuse_inproc_after_crash(&pool, &path, page_index)?;
     let render_generation = pixmap_cache.snapshot_generation(&path);
 
@@ -3823,11 +3940,13 @@ async fn ocr_pdf_page() -> Result<(), String> {
 /// caller reads the page itself.
 #[tauri::command]
 async fn pdf_page_text_native(
+    app: tauri::AppHandle,
     path: String,
     page_index: u32,
     expect_len: Option<u64>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let pool = pool.get().ok_or("page text: the worker pool is not ready")?;
     if !pool.reads_page_text() {
         return Err("page text: the workers do not read text".into());
@@ -3856,6 +3975,7 @@ async fn render_pdf_page_region(
     pixmap_cache: tauri::State<'_, pdfium_renderer::PixmapCacheState>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     let annot_show = pdfium_renderer::AnnotShow::from_request(annot_appearance, annot_appearance_index);
@@ -3989,6 +4109,7 @@ async fn render_tile_scene_region(
     handle_cache: tauri::State<'_, DocHandleCache>,
     scene_cache: tauri::State<'_, TileSceneCache>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     if !visibility.is_empty() {
@@ -4195,15 +4316,31 @@ fn page_content_sizes(path: &str) -> Result<std::sync::Arc<Vec<u64>>, String> {
 /// Gebruikt door het progressieve render-pad om alleen echt-zware pagina's tegel-
 /// voor-tegel te renderen. Async en in spawn_blocking: een synchrone command
 /// draait op de hoofdthread en bevroor het venster tijdens het inlezen.
+/// The page is read on its own first (content_sizes.rs: the cross-reference
+/// table, the page tree and the page's streams, through a memory map), so a
+/// large set is not parsed whole for one page's number; a file that reader
+/// does not follow is loaded whole as before.
 #[tauri::command]
-async fn page_content_size(path: String, page_index: u32) -> Result<u64, String> {
-    let sizes = tauri::async_runtime::spawn_blocking(move || page_content_sizes(&path))
+async fn page_content_size(app: tauri::AppHandle, path: String, page_index: u32) -> Result<u64, String> {
+    fs_authority::require_readable(&app, &path)?;
+    let sizes = tauri::async_runtime::spawn_blocking(move || {
+        if let Some(size) = one_page_content_size(&path, page_index as usize) {
+            return Ok(Ok(size));
+        }
+        page_content_sizes(&path).map(|sizes| sizes.get(page_index as usize).copied()
+            .ok_or_else(|| format!("page {} out of range", page_index)))
+    })
         .await
         .map_err(|e| format!("join: {}", e))??;
     sizes
-        .get(page_index as usize)
-        .copied()
-        .ok_or_else(|| format!("page {} out of range", page_index))
+}
+
+fn one_page_content_size(path: &str, page_index: usize) -> Option<u64> {
+    let file = std::fs::File::open(path).ok()?;
+    // SAFETY: read-only map of the file for the duration of this call; the
+    // app replaces files it saves by rename, which leaves this mapping intact.
+    let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+    content_sizes::page_content_size(&map, page_index)
 }
 
 #[tauri::command]
@@ -4219,6 +4356,7 @@ async fn render_thumbnail(
     thumb_cache: tauri::State<'_, ThumbnailCache>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<String, String> {
+    fs_authority::require_readable(&app, &path)?;
     refuse_inproc_after_crash(&pool, &path, page_index)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
@@ -4271,6 +4409,7 @@ async fn analyze_page_type(
     handle_cache: tauri::State<'_, DocHandleCache>,
     page_type_cache: tauri::State<'_, PageTypeCache>,
 ) -> Result<String, String> {
+    fs_authority::require_readable(&app, &path)?;
     let key = (path.clone(), page_index);
     let generation = handle_cache.0.lock()
         .map_err(|e| format!("Handle cache lock: {}", e))?.generation();
@@ -4315,6 +4454,7 @@ async fn analyze_page_type_batch(
     handle_cache: tauri::State<'_, DocHandleCache>,
     page_type_cache: tauri::State<'_, PageTypeCache>,
 ) -> Result<Vec<String>, String> {
+    fs_authority::require_readable(&app, &path)?;
     let generation = handle_cache.0.lock()
         .map_err(|e| format!("Handle cache lock: {}", e))?.generation();
     // Pre-fill: copy already-cached results out of the lock; remaining indices
@@ -4381,6 +4521,7 @@ async fn extract_draw_commands(
     rotation: Option<i32>,
     ocg_visibility: Option<Vec<ocg_render_copy::LayerVisibility>>,
 ) -> Result<tauri::ipc::Response, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     if !visibility.is_empty() {
@@ -4401,11 +4542,13 @@ async fn extract_draw_commands(
 
 #[tauri::command(async)]
 fn extract_page_text(
+    app: tauri::AppHandle,
     path: String,
     page_index: u32,
     bytes_cache: tauri::State<PdfBytesCache>,
     handle_cache: tauri::State<DocHandleCache>,
 ) -> Result<String, String> {
+    fs_authority::require_readable(&app, &path)?;
     let doc = get_or_load_doc(&path, &bytes_cache, &handle_cache)?;
     doc.extract_text_positions(page_index as usize).map_err(|e| format!("{}", e))
 }
@@ -4425,6 +4568,7 @@ async fn extract_draw_commands_batch(
     rotations: Option<Vec<i32>>,
     ocg_visibility: Option<Vec<ocg_render_copy::LayerVisibility>>,
 ) -> Result<Vec<Vec<u8>>, String> {
+    fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
     if !visibility.is_empty() {
@@ -4666,10 +4810,12 @@ fn clear_pdf_cache(
 
 #[tauri::command(async)]
 fn get_page_dimensions(
+    app: tauri::AppHandle,
     path: String,
     bytes_cache: tauri::State<PdfBytesCache>,
     handle_cache: tauri::State<DocHandleCache>,
 ) -> Result<Vec<(f32, f32)>, String> {
+    fs_authority::require_readable(&app, &path)?;
     let doc = get_or_load_doc(&path, &bytes_cache, &handle_cache)?;
     // Parallelized via rayon inside open-pdf-render — much faster than the
     // old sequential loop on multi-page documents.
@@ -4935,6 +5081,7 @@ pub fn run(opts: StartupOpts) {
         .manage(OpenedFiles(Mutex::new(opened_files)))
         .manage(OpenedAddonFiles(Mutex::new(opened_addon_files)))
         .manage(LockedFiles(Mutex::new(HashMap::new())))
+        .manage(fs_authority::FsAuthority::default())
         .manage(file_range::FileRanges::default())
         .manage(print_instelling::PrinterDevmodes::default())
         .manage(PdfBytesCache::default())
@@ -4986,7 +5133,7 @@ pub fn run(opts: StartupOpts) {
                         .cloned()
                         .collect();
                     for path in &files {
-                        let _ = app.fs_scope().allow_file(path);
+                        fs_authority::admit_native_file(app, std::path::Path::new(path));
                     }
                     if !files.is_empty() {
                         let _ = app.emit("open-files", &files);
@@ -5085,6 +5232,11 @@ pub fn run(opts: StartupOpts) {
             // Voorbeeld-PDF's van het importvenster voor DWG en DXF die van een
             // vorige keer zijn blijven staan (#400). De import kiest zijn map
             // zelf, op een plek (cad_import::voorbeeldmap).
+            if let Ok(cache) = datamap::tauri_map(app.handle(), datamap::TauriMap::Cache) {
+                std::thread::spawn(move || {
+                    generated_backing::sweep_edit_copies(&cache, std::time::Duration::from_secs(7 * 24 * 3600));
+                });
+            }
             if let Ok(voorbeelden) = cad_import::voorbeeldmap(app.handle()) {
                 std::thread::spawn(move || {
                     cad_import::sweep_previews(&voorbeelden, cad_import::PREVIEW_MAX_AGE);
@@ -5092,8 +5244,9 @@ pub fn run(opts: StartupOpts) {
             }
 
             // Grant FS plugin scope for command-line files (file association)
+            fs_authority::attach(app.handle());
             for path in app.state::<OpenedFiles>().0.lock().unwrap().iter() {
-                let _ = app.fs_scope().allow_file(path);
+                fs_authority::admit_native_file(app.handle(), std::path::Path::new(path));
             }
 
             // OPDS_DEVTOOLS=1 opens the web inspector at start, for profiling
@@ -5339,7 +5492,15 @@ pub fn run(opts: StartupOpts) {
             cad_import::discard_cad_preview,
             cad_import::cad_import_limits,
             cad_import::cad_import_dir,
-            allow_fs_scope,
+            fs_authority::authorize_paths,
+            fs_authority::allow_new_sibling,
+            fs_authority::allow_lock_companion,
+            #[cfg(debug_assertions)]
+            fs_authority::dev_allow_fs_scope,
+            fs_authority::rename_beside,
+            generated_backing::create_edit_working_copy,
+            generated_backing::create_attachment_copy,
+            allow_print_spool_scope,
             ocr_font_scope::allow_ocr_font_scope,
             generated_backing::create_untitled_pdf_backing,
             generated_backing::create_vector_snippet_backing,
@@ -5370,6 +5531,9 @@ pub fn run(opts: StartupOpts) {
             webview_recovery::crash_recovery_save,
             webview_recovery::crash_recovery_load,
             webview_recovery::crash_recovery_clear,
+            parented_dialog::parented_message,
+            parented_dialog::parented_dialogs_available,
+            parented_dialog::parented_file_dialog,
             datamap::app_data_dir_effectief,
             read_clipboard_image_png,
             write_clipboard_image_png,
@@ -5425,7 +5589,7 @@ pub fn run(opts: StartupOpts) {
                     .collect();
                 if !files.is_empty() {
                     for path in &files {
-                        let _ = _app.fs_scope().allow_file(path);
+                        fs_authority::admit_native_file(_app, std::path::Path::new(path));
                     }
                     {
                         let state = _app.state::<OpenedFiles>();
@@ -5477,8 +5641,23 @@ mod file_shell_tests {
     }
 
     #[test]
-    fn default_viewer_refuses_a_missing_file() {
-        assert!(open_pdf_in_default_viewer("/nonexistent/opds/missing.pdf".into()).is_err());
+    fn default_viewer_takes_only_an_authorized_local_pdf_file() {
+        let ok = |_: &std::path::Path| Ok(());
+        assert!(default_viewer_target(std::path::Path::new("/nonexistent/opds/missing.pdf"), ok).is_err());
+        let pdf = temp_file("viewer");
+        assert!(default_viewer_target(&pdf, ok).is_ok());
+        assert!(default_viewer_target(&pdf, |_| Err("outside".into())).is_err(), "an unauthorized path");
+        let dir = pdf.parent().unwrap();
+        for name in ["run.exe", "run.bat", "link.lnk", "run.command", "a.pdf.exe"] {
+            let other = dir.join(name);
+            fs::write(&other, b"x").unwrap();
+            assert!(default_viewer_target(&other, ok).is_err(), "{name}");
+        }
+        let folder = dir.join("folder.pdf");
+        fs::create_dir_all(&folder).unwrap();
+        assert!(default_viewer_target(&folder, ok).is_err(), "a folder");
+        assert!(default_viewer_target(std::path::Path::new(r"\\server\share\a.pdf"), ok).is_err());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

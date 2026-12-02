@@ -53,7 +53,7 @@ export default function InsertPageDialog() {
     <div>
       <div></div>
       <div class="insert-page-footer-right">
-        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('ok')}</button>
+        <button class="pref-btn pref-btn-primary" onClick={handleOk}>{tCommon('add')}</button>
         <button class="pref-btn pref-btn-secondary" onClick={close}>{tCommon('cancel')}</button>
       </div>
     </div>

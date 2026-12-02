@@ -18,6 +18,7 @@
     "applicationTheme": "پوسته برنامه",
     "startup": "راه‌اندازی",
     "restoreLastSession": "بازیابی آخرین نشست هنگام راه‌اندازی برنامه",
+    "checkForUpdatesOnStart": "بررسی به‌روزرسانی‌ها هنگام شروع برنامه",
     "author": "نویسنده",
     "defaultAuthorName": "نام نویسنده",
     "language": "زبان",

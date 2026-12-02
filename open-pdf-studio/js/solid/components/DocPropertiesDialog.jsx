@@ -28,7 +28,7 @@ export default function DocPropertiesDialog(props) {
       bodyClass="doc-props-content"
       footerClass="doc-props-footer"
       onClose={close}
-      footer={<button onClick={close}>{tCommon('ok')}</button>}
+      footer={<button class="pref-btn pref-btn-primary" onClick={close}>{tCommon('close')}</button>}
     >
       <div class="doc-props-section">
         <h3>{t('docProperties.file')}</h3>

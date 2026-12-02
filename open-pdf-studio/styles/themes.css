@@ -19,6 +19,9 @@
   --theme-text-secondary: var(--ox-text-2);
   --theme-text-muted: var(--ox-text-3);
   --theme-accent: var(--ox-accent);
+  /* The accent as an icon, state mark or link on a surface (a fill keeps
+     --theme-accent with --theme-on-active text). */
+  --theme-accent-fg: var(--ox-accent-fg);
   --theme-accent-hover: var(--ox-accent-hover);
   --theme-accent-soft: var(--ox-accent-soft);
   --theme-hover: var(--ox-surface-3);
@@ -26,7 +29,7 @@
   --theme-on-active: var(--ox-on-accent);
   --theme-focus: var(--ox-focus);
   --theme-input-bg: var(--ox-surface-2);
-  --theme-input-border: var(--ox-line-3);
+  --theme-input-border: var(--ox-line-control);
   --theme-pref-border: var(--ox-line-2);
   --theme-danger: var(--ox-danger-ink);
   --theme-error: var(--ox-danger-ink);
@@ -79,7 +82,7 @@
   --theme-ribbon-group-border: var(--ox-line);
   --theme-ribbon-separator: var(--ox-line);
   --theme-ribbon-input-bg: var(--ox-surface-2);
-  --theme-ribbon-input-border: var(--ox-line-2);
+  --theme-ribbon-input-border: var(--ox-line-control);
   --theme-ribbon-input-text: var(--ox-text);
   --theme-ribbon-input-focus-border: var(--ox-focus);
   --theme-ribbon-input-focus-bg: var(--ox-surface-2);
@@ -87,7 +90,7 @@
   --theme-ribbon-dropdown-arrow: var(--ox-text-3);
 
   /* Contextual ribbon tabs */
-  --theme-ctx-tab-border: var(--ox-accent);
+  --theme-ctx-tab-border: var(--ox-accent-fg);
   --theme-ctx-tab-text: var(--ox-accent-ink);
   --theme-ctx-tab-hover-bg: var(--ox-accent-soft);
   --theme-ctx-tab-active-text: var(--ox-accent-ink);
@@ -114,7 +117,7 @@
   --theme-tab-border: var(--ox-line);
   --theme-tab-hover: var(--ox-surface-2);
   --theme-tab-active-bg: var(--ox-surface-2);
-  --theme-tab-active-accent: var(--ox-accent);
+  --theme-tab-active-accent: var(--ox-accent-fg);
   --theme-tab-text: var(--ox-text-2);
   --theme-tab-active-text: var(--ox-text);
   --theme-tab-close-color: var(--ox-text-3);
@@ -136,7 +139,7 @@
   --theme-panel-tab-hover-text: var(--ox-text);
   --theme-panel-tab-active-bg: var(--ox-surface-2);
   --theme-panel-tab-active-text: var(--ox-accent-ink);
-  --theme-panel-accent: var(--ox-accent);
+  --theme-panel-accent: var(--ox-accent-fg);
   --theme-panel-header-text: var(--ox-text);
   --theme-panel-toggle-bg: var(--ox-surface-3);
   --theme-panel-toggle-hover: var(--ox-surface-4);
@@ -148,7 +151,7 @@
   --theme-thumbnail-bg: var(--ox-surface-0);
   --theme-thumbnail-hover: var(--ox-surface-3);
   --theme-thumbnail-active-bg: var(--ox-surface-2);
-  --theme-thumbnail-active-border: var(--ox-accent);
+  --theme-thumbnail-active-border: var(--ox-accent-fg);
   --theme-thumbnail-selected-bg: var(--ox-accent-soft);
   --theme-thumbnail-selected-border: var(--ox-accent-line);
   --theme-thumbnail-selected-label: var(--ox-accent-ink);
@@ -168,7 +171,7 @@
   --theme-status-active: var(--ox-surface-4);
   --theme-status-input-bg: var(--ox-surface-2);
   --theme-status-input-focus-bg: var(--ox-surface-2);
-  --theme-status-input-border: var(--ox-line-3);
+  --theme-status-input-border: var(--ox-line-control);
   --theme-status-accent-ink: var(--ox-accent-ink);
   --theme-status-ok-ink: var(--ox-ok-ink);
   --theme-status-ok-soft: var(--ox-ok-soft);
@@ -214,6 +217,7 @@
   --theme-text: #eaeaea;
   --theme-text-secondary: #8b8b8b;
   --theme-accent: #a82d6e;
+  --theme-accent-fg: var(--theme-accent);
   --theme-accent-hover: #922560;
   --theme-hover: #334155;
   --theme-active: #3b82f6;
@@ -379,6 +383,7 @@
   --theme-text: #e0e1dd;
   --theme-text-secondary: #98c1d9;
   --theme-accent: #0077b6;
+  --theme-accent-fg: var(--theme-accent);
   --theme-accent-hover: #005f8a;
   --theme-hover: #3d5a80;
   --theme-active: #0077b6;
@@ -532,6 +537,7 @@
   --theme-text: #C4B199;
   --theme-text-secondary: rgba(196, 177, 153, 0.6);
   --theme-accent: #D97706;
+  --theme-accent-fg: var(--theme-accent);
   --theme-accent-hover: #B45309;
   --theme-hover: rgba(217, 119, 6, 0.1);
   --theme-active: #D97706;
@@ -683,6 +689,7 @@
   --theme-text: #F5F0EB;
   --theme-text-secondary: rgba(245, 240, 235, 0.6);
   --theme-accent: #D97706;
+  --theme-accent-fg: var(--theme-accent);
   --theme-accent-hover: #B45309;
   --theme-hover: rgba(217, 119, 6, 0.1);
   --theme-active: #D97706;
@@ -834,6 +841,7 @@
   --theme-text: #ffffff;
   --theme-text-secondary: #cccccc;
   --theme-accent: #ffff00;
+  --theme-accent-fg: var(--theme-accent);
   --theme-accent-hover: #ffcc00;
   --theme-hover: #333333;
   --theme-active: #ffff00;

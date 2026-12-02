@@ -60,7 +60,8 @@ test('no command is lost: every command from before the workflow toolbar still e
 });
 
 test('every workflow tool is a registered command with an icon and en/nl labels', () => {
-  assert.deepEqual(wf.WORKFLOW_IDS, ['sheets', 'review', 'markup', 'measure', 'takeoff', 'compare', 'output', 'view']);
+  // Seven tabs at most (Microsoft's ribbon guidance); Takeoff and Compare were merged in.
+  assert.deepEqual(wf.WORKFLOW_IDS, ['sheets', 'review', 'markup', 'measure', 'output', 'view']);
   for (const workflow of wf.WORKFLOWS) {
     for (const lang of ['en', 'nl']) {
       assert.equal(typeof translate(lang, workflow.label), 'string', `${lang} ${workflow.label}`);
@@ -81,28 +82,50 @@ test('every workflow tool is a registered command with an icon and en/nl labels'
     assert.ok(reg.getCommand(`view.workflow.${id}`), id);
     assert.deepEqual(menuPathOf(`view.workflow.${id}`), ['common:menu.view', 'common:menu.workflow']);
   }
-  assert.equal(paletteResults('takeoff', tEn)[0].cmd.id, 'view.workflow.takeoff');
+  const takeoff = paletteResults('takeoff', tEn).map((r) => r.cmd.id);
+  assert.ok(takeoff.indexOf('view.workflow.measure') >= 0 && takeoff.indexOf('view.workflow.measure') < 5, `Measure & Takeoff is found as takeoff: ${takeoff.length} ${takeoff.indexOf('view.workflow.measure')}`);
 });
 
-test('the workflows group the jobs: counting in Takeoff, scale in Measure, pages in Sheets, export in Output', () => {
+test('the workflows group the jobs: scale, measuring and counting in Measure & Takeoff, pages and revisions in Sheets, export in Output', () => {
   const has = (workflowId, id) => wf.getWorkflow(workflowId).groups.some((g) => g.items.includes(id));
-  assert.ok(has('takeoff', 'tools.measure.count') && has('takeoff', 'window.panel.quantities'));
+  assert.ok(has('measure', 'tools.measure.count') && has('measure', 'window.panel.quantities'));
   assert.ok(has('measure', 'tools.measure.calibrate') && has('measure', 'tools.measure.length'));
   assert.ok(has('sheets', 'document.extractPages') && has('sheets', 'window.panel.thumbnails'));
-  assert.ok(has('compare', 'document.compare') && has('compare', 'view.splitVertical'));
+  assert.ok(has('sheets', 'document.compare') && has('view', 'view.splitVertical') && has('view', 'window.panel.layers'));
+  // The old ids still name the tab their tools went to.
+  assert.equal(wf.getWorkflow('takeoff').id, 'measure');
+  assert.equal(wf.getWorkflow('compare').id, 'sheets');
   assert.ok(has('output', 'file.print') && has('output', 'file.export'));
   assert.ok(has('selection', 'arrange.bringToFront') && wf.getWorkflow('selection').contextual === 'selection');
   // Opening the set is the first step: Sheets ▸ Set.
   const set = wf.getWorkflow('sheets').groups[0];
   assert.equal(set.id, 'set');
-  assert.deepEqual(set.items, ['file.open', 'file.openRecent', 'batch.combine', 'file.import', 'view.goToSheet']);
+  assert.deepEqual(set.items, ['file.open', 'file.openRecent', 'batch.combine', 'file.import', 'view.goToSheet', 'document.compare', 'batch.slipSheet']);
   // Page preparation, not page setup, holds OCR; Spaces and Area are areas, not runs or finds.
   const groupOf = (workflowId, id) => wf.getWorkflow(workflowId).groups.find((g) => g.items.includes(id))?.id;
   assert.equal(groupOf('sheets', 'document.ocr'), 'prepare');
-  assert.equal(groupOf('takeoff', 'window.panel.spaces'), 'areas');
-  assert.equal(groupOf('takeoff', 'tools.measure.area'), 'areas');
-  assert.equal(groupOf('takeoff', 'tools.visualSearch'), 'count');
+  assert.equal(groupOf('measure', 'window.panel.spaces'), 'area');
+  assert.equal(groupOf('measure', 'tools.measure.area'), 'area');
+  assert.equal(groupOf('measure', 'tools.visualSearch'), 'countRuns');
   assert.equal(groupOf('output', 'batch.combine'), undefined, 'Combine opens a set (Sheets)');
+});
+
+test('every command is on one tab only (Microsoft: "Present each command on only one tab")', () => {
+  const seen = new Map();
+  for (const workflow of wf.WORKFLOWS) {
+    if (workflow.contextual) continue;
+    for (const id of workflow.groups.flatMap((g) => g.items)) {
+      assert.ok(!seen.has(id) || seen.get(id) === workflow.id, `${id} on ${seen.get(id)} and ${workflow.id}`);
+      seen.set(id, workflow.id);
+    }
+  }
+  // An edition's own tab is the one home of the commands it holds.
+  const edition = { id: 'trade', label: 'x', icon: '<svg/>', after: 'measure', groups: [{ id: 'g', label: 'x', items: ['tools.measure.setScale', 'file.open'] }] };
+  const composed = wf.composeWorkflows(wf.BUILTIN_WORKFLOWS, [edition]);
+  const where = (id) => composed.filter((w) => w.groups.some((g) => g.items.includes(id))).map((w) => w.id);
+  assert.deepEqual(where('tools.measure.setScale'), ['trade']);
+  assert.deepEqual(where('file.open'), ['trade']);
+  assert.ok(composed.find((w) => w.id === 'measure').groups.some((g) => g.id === 'scale'), 'the rest of the group stays');
 });
 
 test('workflow groups hold 2 to 8 tools, a tab at most 5 groups, and a tool once per tab', () => {
@@ -120,14 +143,16 @@ test('workflow groups hold 2 to 8 tools, a tab at most 5 groups, and a tool once
 });
 
 test('an edition workflow goes after the tab it names, a taken id is ignored, Tools gets its submenu', () => {
+  // (after: 'takeoff', the old tab, goes after the tab it was merged into)
   const extra = { id: 'trade', label: 'common:workflow.takeoff', icon: '<svg/>', after: 'takeoff', groups: [{ id: 'g', label: 'x', items: ['file.open'] }] };
   const composed = wf.composeWorkflows(wf.BUILTIN_WORKFLOWS, [extra, { ...extra, id: 'review' }]);
   assert.deepEqual(composed.filter((w) => !w.contextual).map((w) => w.id),
-    ['sheets', 'review', 'markup', 'measure', 'takeoff', 'trade', 'compare', 'output', 'view']);
+    ['sheets', 'review', 'markup', 'measure', 'trade', 'output', 'view']);
   const noAfter = wf.composeWorkflows(wf.BUILTIN_WORKFLOWS, [{ ...extra, after: 'nope' }]);
   assert.equal(noAfter.findIndex((w) => w.id === 'trade'), noAfter.findIndex((w) => w.contextual) - 1, 'before the contextual tabs');
   // Profiles limit the tabs; an edition's tab shows unless the list names its own.
   assert.deepEqual(wf.visibleWorkflowIds(['view', 'review']), ['review', 'view']);
+  assert.deepEqual(wf.visibleWorkflowIds(['takeoff', 'compare', 'measure']), ['sheets', 'measure'], 'old ids name their new tabs');
   assert.deepEqual(wf.visibleWorkflowIds(null), wf.WORKFLOW_IDS);
   // A profile can leave the edition and add-on tabs out (Document does).
   assert.deepEqual(wf.visibleWorkflowIds(null, { addOns: false }), wf.WORKFLOW_IDS);
@@ -163,6 +188,8 @@ test('Quick Access: default set, pin, unpin, move, reset; kept in preferences', 
   assert.equal(qa.unpinCommand('file.open'), true);
   assert.ok(!qa.quickAccessIds().includes('file.open'));
   assert.deepEqual(qa.normalizeQuickAccess(['a', 'a', '', 3, 'b']), ['a', 'b']);
+  // A pinned tab that was merged keeps working.
+  assert.deepEqual(qa.normalizeQuickAccess(['view.workflow.takeoff', 'view.workflow.compare', 'view.workflow.measure']), ['view.workflow.measure', 'view.workflow.sheets']);
   assert.equal(qa.normalizeQuickAccess(Array.from({ length: 40 }, (_, i) => `c${i}`)).length, qa.MAX_QUICK_ACCESS);
   qa.resetQuickAccess();
   assert.equal(state.preferences.quickAccess, null);
@@ -176,12 +203,15 @@ test('the workflow tab follows the profile; a picked tab is remembered until the
   assert.equal(store.activeWorkflow(), 'measure');
   assert.equal(state.preferences.activeWorkflow, 'measure');
   profiles.applyWorkspaceProfile('quantityTakeoff', false);
-  assert.equal(store.activeWorkflow(), 'takeoff');
+  assert.equal(store.activeWorkflow(), 'measure');
+  // A tab saved before the merge opens the tab it went to.
+  state.preferences.activeWorkflow = 'takeoff';
+  assert.equal(store.activeWorkflow(), 'measure');
   profiles.applyWorkspaceProfile('basic', false);
   assert.deepEqual(store.shownWorkflowIds(), ['sheets', 'review', 'markup', 'measure', 'output', 'view']);
   assert.equal(store.activeWorkflow(), 'review');
   // A tab the profile does not show falls back to the profile's own.
-  state.preferences.activeWorkflow = 'compare';
+  state.preferences.activeWorkflow = 'nope';
   assert.equal(store.activeWorkflow(), 'review');
   // A contextual tab shows only while its condition holds.
   assert.equal(store.setActiveWorkflow('selection'), true);
@@ -205,4 +235,19 @@ test('Oculith ▸ Profiles lists every profile, with labels in en and nl', () =>
   for (const id of wl.PROFILE_IDS) {
     for (const lang of ['en', 'nl']) assert.equal(typeof translate(lang, reg.getCommand(`oculith.profile.${id}`).label), 'string', `${lang} ${id}`);
   }
+});
+
+test('an edition can put a group on a workflow it does not own (workflowGroups)', async () => {
+  const { withWorkflowGroups, BUILTIN_WORKFLOWS } = await import('./workflows.js');
+  const out = withWorkflowGroups(BUILTIN_WORKFLOWS, [
+    { workflow: 'takeoff', at: 0, group: { id: 'first', label: 'x', items: ['a.b'] } },
+    { workflow: 'takeoff', group: { id: 'last', label: 'x', items: ['c.d'] } },
+    { workflow: 'nope', group: { id: 'lost', label: 'x', items: ['e.f'] } },
+    { workflow: 'takeoff', group: { id: 'scale', label: 'x', items: ['g.h'] } },
+  ]);
+  const takeoff = out.find((w) => w.id === 'measure');
+  assert.equal(takeoff.groups[0].id, 'first');
+  assert.equal(takeoff.groups.at(-1).id, 'last');
+  assert.equal(takeoff.groups.filter((g) => g.id === 'scale').length, 1, 'a taken group id is ignored');
+  assert.equal(BUILTIN_WORKFLOWS.find((w) => w.id === 'measure').groups[0].id, 'scale', 'the built-in list is not changed');
 });

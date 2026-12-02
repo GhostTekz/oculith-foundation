@@ -120,10 +120,11 @@ export async function showLaunchActions(actions, copy = {}) {
       slot.close();
       resolve();
     };
-    for (const { action, label } of available) {
+    // One default action: the first is filled, any others are secondary.
+    for (const [i, { action, label }] of available.entries()) {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'ls-addon-action';
+      button.className = i === 0 ? 'ls-addon-action' : 'ls-addon-action ls-addon-secondary';
       button.textContent = label;
       button.addEventListener('click', async () => {
         button.disabled = true;

@@ -12,9 +12,10 @@ import AnnotationsTab from './AnnotationsTab.jsx';
 import BehaviorTab from './BehaviorTab.jsx';
 import PageDisplayTab from './PageDisplayTab.jsx';
 import FileAssocTab from './FileAssocTab.jsx';
+import AiLinkTab from './AiLinkTab.jsx';
 import VirtualPrinterTab from './VirtualPrinterTab.jsx';
 
-const DESKTOP_ONLY_TABS = ['fileassoc', 'vprinter'];
+const DESKTOP_ONLY_TABS = ['fileassoc', 'vprinter', 'ai'];
 
 const TAB_IDS = [
   { id: 'general', key: 'tabs.general' },
@@ -22,6 +23,8 @@ const TAB_IDS = [
   { id: 'behavior', key: 'tabs.behavior' },
   { id: 'pageDisplay', key: 'tabs.pageDisplay' },
   { id: 'fileassoc', key: 'tabs.fileAssociation' },
+  // The AI link and the AI connections panel (Help ▸ AI Connections opens it).
+  { id: 'ai', key: 'tabs.aiLink' },
   { id: 'vprinter', key: 'tabs.virtualPrinter' },
 ];
 
@@ -49,6 +52,11 @@ const TAB_ICONS = {
   pageDisplay: (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <rect x="3" y="3" width="18" height="18" rx="1"/><path d="M7 8h10M7 12h10M7 16h10"/>
+    </svg>
+  ),
+  ai: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2m16 0h2M15 13v2m-6-2v2"/>
     </svg>
   ),
   vprinter: (
@@ -83,6 +91,7 @@ export default function PreferencesDialog(props) {
     const prevThinLines = state.preferences.thinLines;
     const prevApWeergave = state.preferences.originalMarkupAppearance;
     const prevPdfiumWeb = state.preferences.pdfiumWebRender;
+    const prevMeasureDisplay = `${state.preferences.measureDisplayUnit}|${state.preferences.measureDualUnits}`;
     for (const key of Object.keys(DEFAULT_PREFERENCES)) {
       state.preferences[key] = prefs[key][0]();
     }
@@ -107,6 +116,10 @@ export default function PreferencesDialog(props) {
     // bevat de motor, dus geen hergebruik van de oude pixels).
     if (state.preferences.pdfiumWebRender !== prevPdfiumWeb) {
       import('../../../pdf/renderer.js').then(m => m.renderPage(getActiveDocument()?.currentPage || 1));
+    }
+    // Measurements shown in another unit: relabel them (measure-display-setting.js).
+    if (`${state.preferences.measureDisplayUnit}|${state.preferences.measureDualUnits}` !== prevMeasureDisplay) {
+      import('../../../annotations/measure-display-setting.js').then(m => m.setMeasureDisplay({}));
     }
     if (state.preferences.originalMarkupAppearance !== prevApWeergave) {
       import('../../../pdf/ap-render-state.js').then(m => m.apVoorkeurGewijzigd());
@@ -178,7 +191,7 @@ export default function PreferencesDialog(props) {
               <GeneralTab prefs={prefs} />
             </Match>
             <Match when={activeTab() === 'annotations'}>
-              <AnnotationsTab prefs={prefs} />
+              <AnnotationsTab prefs={prefs} subTab={initialTab === 'annotations' ? props.data?.subTab : undefined} />
             </Match>
             <Match when={activeTab() === 'behavior'}>
               <BehaviorTab prefs={prefs} />
@@ -188,6 +201,9 @@ export default function PreferencesDialog(props) {
             </Match>
             <Match when={activeTab() === 'fileassoc'}>
               <FileAssocTab />
+            </Match>
+            <Match when={activeTab() === 'ai'}>
+              <AiLinkTab prefs={prefs} />
             </Match>
             <Match when={activeTab() === 'vprinter'}>
               <VirtualPrinterTab />

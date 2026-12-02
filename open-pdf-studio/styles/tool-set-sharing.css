@@ -27,7 +27,7 @@
 .mts-table tr { cursor: pointer; }
 .mts-table tr.selected td { background: var(--ox-accent-soft, #dbeafe); }
 .mts-count { margin-left: 4px; color: var(--theme-text-secondary, #777); }
-.mts-profile { margin-left: 6px; padding: 0 4px; border: 1px solid var(--theme-border, #ccc); border-radius: 3px; background: transparent; color: inherit; font-size: 10px; cursor: pointer; }
+.mts-profile { margin-left: 6px; padding: 0 4px; border: 1px solid var(--theme-border, #ccc); border-radius: 3px; background: transparent; color: inherit; font-size: var(--ox-fs-xs); cursor: pointer; }
 .mts-location-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mts-status { white-space: nowrap; }
 .mts-status-icon { display: inline-flex; vertical-align: middle; margin-right: 4px; }

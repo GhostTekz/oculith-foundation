@@ -7,17 +7,21 @@ import { isTauri } from '../../core/platform.js';
 import { check } from '@tauri-apps/plugin-updater';
 import { openDialog } from '../../bridge.js';
 import { edition } from '../../editions/active.js';
+import { updaterConfigured } from './update-check-policy.js';
 
 let checking = false;
 
 /**
  * Check for updates using the Tauri updater plugin.
+ * Used quietly once after start (main.js, when the user has not turned it off
+ * in Preferences) and on demand from Help ▸ Check for Updates.
  * @param {boolean} silent - If true, don't show "no update" or error messages
  */
 export async function checkForUpdates(silent = true) {
-  // This local fork has no signing key or release endpoint yet. Never consult
-  // the upstream application's updater for a differently identified product.
-  if (import.meta.env.VITE_OCULITH_UPDATER_ENABLED !== 'true') {
+  // Only a signed release build (scripts/build-community.mjs, with the update
+  // signing key) has a release endpoint and the key to verify its updates.
+  // Other builds never consult an updater.
+  if (!updaterConfigured()) {
     if (!silent && window.__TAURI__?.dialog?.message) {
       window.__TAURI__.dialog.message(
         `Updates are not configured for this ${edition.productName} build.`,

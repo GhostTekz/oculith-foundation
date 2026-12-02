@@ -75,10 +75,10 @@
 }
 .ws-access-tab.active {
   background: color-mix(in srgb, var(--ox-accent) 24%, transparent);
-  color: var(--ox-accent);
-  box-shadow: inset 2px 0 0 var(--ox-accent);
+  color: var(--ox-accent-fg);
+  box-shadow: inset 2px 0 0 var(--ox-accent-fg);
 }
-.ws-access-right .ws-access-tab.active { box-shadow: inset -2px 0 0 var(--ox-accent); }
+.ws-access-right .ws-access-tab.active { box-shadow: inset -2px 0 0 var(--ox-accent-fg); }
 .ws-access-tab:focus-visible,
 .ws-access-toggle:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: -2px; }
 .ws-host-bottom.collapsed .ws-access-bottom {
@@ -212,7 +212,7 @@
   background: var(--theme-panel-bg);
   color: var(--theme-text-secondary);
 }
-.ws-panel-footer input[type='range'] { flex: 1; min-width: 0; accent-color: var(--ox-accent); }
+.ws-panel-footer input[type='range'] { flex: 1; min-width: 0; height: 24px; margin: 0; accent-color: var(--ox-accent); }
 .ws-panel-footer-icon { display: flex; }
 .ws-panel-footer-icon svg { width: 14px; height: 14px; }
 .ws-panel-footer-icon.small svg { width: 11px; height: 11px; }
@@ -291,7 +291,7 @@
 .ws-menu-item.disabled { opacity: 0.45; cursor: default; }
 .ws-menu-icon { display: flex; width: 16px; height: 16px; flex: 0 0 16px; }
 .ws-menu-icon svg { width: 16px; height: 16px; }
-.ws-menu-check { width: 12px; flex: 0 0 12px; color: var(--ox-accent); }
+.ws-menu-check { width: 12px; flex: 0 0 12px; color: var(--ox-accent-fg); }
 .ws-menu-label { flex: 1; }
 .ws-menu-arrow { margin-left: 12px; color: var(--theme-text-secondary); }
 .ws-menu-sep { height: 1px; margin: 4px 0; background: var(--theme-border); }
@@ -349,3 +349,29 @@ body.ws-popout { margin: 0; height: 100vh; overflow: hidden; background: var(--t
 .ws-popout-root, .ws-popout-root > div { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .ws-popout-panel { display: flex; flex: 1; min-height: 0; }
 .ws-popout-title { cursor: default; }
+
+/* --- Panel groups and the visible More (AccessBar.jsx) ------------------- */
+.ws-access-group,
+.ws-access-more { position: relative; }
+.ws-access-icon { display: flex; }
+.ws-access-icon svg { width: 20px; height: 20px; stroke-width: 1.5; }
+/* A hub opens a menu: a small corner mark says so. */
+.ws-access-group-mark {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-bottom: 4px solid currentColor;
+  opacity: 0.7;
+}
+.ws-access-more-count {
+  position: absolute;
+  right: 3px;
+  bottom: 2px;
+  font-size: var(--ox-fs-2xs);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--theme-text-secondary);
+}

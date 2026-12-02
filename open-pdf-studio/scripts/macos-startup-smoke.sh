@@ -56,12 +56,39 @@ if [[ -z "$pid" ]]; then
 fi
 
 # A live process is insufficient: verify that WindowServer reports a sizeable,
-# on-screen layer-zero window for this exact process.
-swift - "$pid" <<'SWIFT'
+# on-screen layer-zero window for this exact process. That needs a user
+# session that owns the console, is unlocked and has a display; a runner on a
+# headless or locked Mac has none, and no window is ever on screen there. The
+# check exits 2 in that case and says why. With MACOS_SMOKE_ALLOW_NO_GUI=1
+# (CI on a self-hosted Mac) the window check is then skipped with a warning
+# and the readiness and survival checks below still run; otherwise it fails.
+window_status=0
+window_result="visible window"
+swift - "$pid" <<'SWIFT' || window_status=$?
 import CoreGraphics
 import Foundation
 
 let expectedPid = Int(CommandLine.arguments[1])!
+
+var displayCount: UInt32 = 0
+CGGetActiveDisplayList(0, nil, &displayCount)
+let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+let onConsole = (session?["kCGSSessionOnConsoleKey"] as? Bool) ?? false
+let locked = (session?["CGSSessionScreenIsLocked"] as? Bool) ?? false
+var noGui: String? = nil
+if session == nil {
+  noGui = "no window server session for this user (the runner does not run in a GUI user session)"
+} else if !onConsole {
+  noGui = "the user session does not own the console"
+} else if locked {
+  noGui = "the screen is locked"
+} else if displayCount == 0 {
+  noGui = "no active display"
+}
+if let reason = noGui {
+  print("No usable GUI session: \(reason)")
+  exit(2)
+}
 for _ in 0..<30 {
   let windows = CGWindowListCopyWindowInfo(
     [.optionOnScreenOnly, .excludeDesktopElements],
@@ -79,9 +106,17 @@ for _ in 0..<30 {
   if visible { exit(0) }
   Thread.sleep(forTimeInterval: 1)
 }
-fputs("No visible application window found\n", stderr)
+let own = (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]] ?? [])
+  .filter { ($0[kCGWindowOwnerPID as String] as? NSNumber)?.intValue == expectedPid }
+fputs("No visible application window found (\(own.count) windows owned by the process, \(displayCount) displays)\n", stderr)
 exit(1)
 SWIFT
+if [[ "$window_status" == 2 && "${MACOS_SMOKE_ALLOW_NO_GUI:-}" == 1 ]]; then
+  echo "::warning::macOS startup smoke: visible-window check skipped, this runner has no usable GUI session"
+  window_result="no window check (no GUI session)"
+elif [[ "$window_status" != 0 ]]; then
+  exit "$window_status"
+fi
 
 diagnostics=""
 ready=false
@@ -114,4 +149,4 @@ for ((second = 0; second < survival_seconds; second += 1)); do
 done
 assert_process_healthy
 
-echo "macOS startup smoke passed: visible window, frontend-ready, and ${survival_seconds}s survival"
+echo "macOS startup smoke passed: ${window_result}, frontend-ready, and ${survival_seconds}s survival"

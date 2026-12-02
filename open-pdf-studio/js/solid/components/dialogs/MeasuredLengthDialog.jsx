@@ -113,7 +113,7 @@ export default function MeasuredLengthDialog(props) {
             onClick={handleCancel}>{tCommon('cancel') || 'Cancel'}</button>
           <button class="ai-plan-btn" style="width:auto;padding:5px 16px"
             disabled={!computedScale()}
-            onClick={handleOk}>{tCommon('ok') || 'OK'}</button>
+            onClick={handleOk}>{tCommon('apply') || 'Apply'}</button>
         </div>
       }
     >

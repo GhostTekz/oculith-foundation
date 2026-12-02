@@ -14,6 +14,7 @@
 import { createSignal, createEffect, For, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
+import { useTranslation } from '../../../i18n/useTranslation.js';
 import { state, getActiveDocument } from '../../../core/state.js';
 import {
   migrateSysteemTypen, findSysteemType, normalizeSysteemType,
@@ -88,6 +89,8 @@ function tekenPreview(canvas, typeDef) {
 }
 
 export default function SysteemtypenDialog() {
+  const { t: tProps } = useTranslation('properties');
+  const tr = (key, opts) => tProps(`systeemtypen.${key}`, opts);
   // KOPIE van de registry-data — pas bij OK/Toepassen naar de registry.
   const [werk, setWerk] = createSignal(
     migrateSysteemTypen(JSON.parse(JSON.stringify(getSysteemTypenData()))));
@@ -123,9 +126,9 @@ export default function SysteemtypenDialog() {
 
   function handleNieuw() {
     const basis = current() || normalizeSysteemType({
-      id: newSysteemTypeId(), naam: 'Systeemtype', celXMm: 600, celYMm: 600,
+      id: newSysteemTypeId(), naam: tr('defaultTypeName'), celXMm: 600, celYMm: 600,
     });
-    const copy = duplicateSysteemType(basis, 'Nieuw systeemtype');
+    const copy = duplicateSysteemType(basis, tr('newTypeName'));
     werk().typen.push(copy);
     setSelectedId(copy.id);
     setRev(rev() + 1);
@@ -174,33 +177,33 @@ export default function SysteemtypenDialog() {
 
   return (
     <Dialog
-      title="Systeemtypen beheren"
+      title={tr('title')}
       dialogClass="systeemtypen-dialog"
       onClose={() => closeDialog('systeemtypen')}
       footer={
         <div style="display:flex;gap:6px;justify-content:flex-end;width:100%">
-          <button class="ai-plan-btn" style="width:auto;padding:5px 16px" id="st-btn-ok"
-            onClick={() => { toepassen(); closeDialog('systeemtypen'); }}>OK</button>
+          <button class="ai-plan-btn" style="width:auto;padding:5px 16px" id="st-btn-ok" data-dialog-action="primary"
+            onClick={() => { toepassen(); closeDialog('systeemtypen'); }}>{tr('ok')}</button>
           <button class="ai-plan-btn" style="width:auto;padding:5px 16px" id="st-btn-toepassen"
-            onClick={toepassen}>Toepassen</button>
-          <button class="ai-plan-btn" style="width:auto;padding:5px 16px" id="st-btn-annuleren"
-            onClick={() => closeDialog('systeemtypen')}>Annuleren</button>
+            onClick={toepassen}>{tr('apply')}</button>
+          <button class="ai-plan-btn" style="width:auto;padding:5px 16px" id="st-btn-annuleren" data-dialog-action="cancel"
+            onClick={() => closeDialog('systeemtypen')}>{tr('cancel')}</button>
         </div>
       }
     >
       <div style="display:flex;gap:12px;font-size:12px;max-height:70vh">
         {/* LINKS: live preview via de echte teken-pipeline */}
         <div style="display:flex;flex-direction:column;gap:4px">
-          <label style="font-weight:bold">Voorbeeld (3,6 × 2,4 m)</label>
+          <label style="font-weight:bold">{tr('preview')}</label>
           <canvas ref={canvasRef} width={PREVIEW_W} height={PREVIEW_H}
             style="border:1px solid #d4d4d4;background:#fff" />
-          <div style="opacity:.7">Met voorbeeldpanelen: ventilatie (kruis) en licht (arcering).</div>
+          <div style="opacity:.7">{tr('previewNote')}</div>
         </div>
 
         {/* RECHTS: typenlijst + instellingen van het geselecteerde type */}
         <div style="min-width:300px;display:flex;flex-direction:column;gap:8px;overflow-y:auto">
           <div class="ai-form-field">
-            <label>Typen in dit document</label>
+            <label>{tr('types')}</label>
             <select size="5" id="st-typen-lijst" style={FIELD_STYLE}
               value={current()?.id || ''}
               onChange={(e) => { setSelectedId(e.target.value); setVerwijderVraag(null); }}>
@@ -210,20 +213,19 @@ export default function SysteemtypenDialog() {
             </select>
             <div style="display:flex;gap:4px;margin-top:4px">
               <button class="ai-plan-btn" style="width:auto;padding:4px 8px" id="st-btn-nieuw"
-                onClick={handleNieuw}>Nieuw</button>
+                onClick={handleNieuw}>{tr('new')}</button>
               <button class="ai-plan-btn" style="width:auto;padding:4px 8px" id="st-btn-dupliceer"
-                onClick={handleDupliceer}>Dupliceren</button>
+                onClick={handleDupliceer}>{tr('duplicate')}</button>
               <button class="ai-plan-btn" style="width:auto;padding:4px 8px" id="st-btn-verwijder"
                 disabled={typen().length <= 1}
-                onClick={handleVerwijder}>Verwijderen</button>
+                onClick={handleVerwijder}>{tr('delete')}</button>
             </div>
           </div>
 
           <Show when={verwijderVraag()}>
             <div style="border:1px solid #d4a017;background:#fff8e1;padding:6px">
               <div style="margin-bottom:4px">
-                Dit type wordt door {verwijderVraag().count} instantie(s) gebruikt.
-                Zet ze om naar een ander type, of annuleer.
+                {tr('inUse', { count: verwijderVraag().count })}
               </div>
               <div style="display:flex;gap:4px;align-items:center">
                 <select style="flex:1" id="st-omzet-doel"
@@ -234,35 +236,35 @@ export default function SysteemtypenDialog() {
                   </For>
                 </select>
                 <button class="ai-plan-btn" style="width:auto;padding:4px 8px" id="st-btn-omzetten"
-                  onClick={handleOmzettenEnVerwijderen}>Omzetten en verwijderen</button>
+                  onClick={handleOmzettenEnVerwijderen}>{tr('moveAndDelete')}</button>
                 <button class="ai-plan-btn" style="width:auto;padding:4px 8px"
-                  onClick={() => setVerwijderVraag(null)}>Annuleren</button>
+                  onClick={() => setVerwijderVraag(null)}>{tr('cancel')}</button>
               </div>
             </div>
           </Show>
 
           <Show when={current()}>
             <div class="ai-form-field">
-              <label>Naam</label>
+              <label>{tr('name')}</label>
               <input type="text" class="ribbon-input" id="st-naam" style={FIELD_STYLE}
                 value={current().naam}
                 onChange={(e) => muteer({ naam: e.target.value })} />
             </div>
 
             <div class="ai-form-field">
-              <label>Categorie</label>
+              <label>{tr('category')}</label>
               <select id="st-categorie" style={FIELD_STYLE}
                 value={current().categorie}
                 onChange={(e) => muteer({ categorie: e.target.value })}>
-                <option value="plafond">Plafond</option>
-                <option value="vloer">Vloer</option>
-                <option value="wand">Wand</option>
-                <option value="overig">Overig</option>
+                <option value="plafond">{tr('cat_plafond')}</option>
+                <option value="vloer">{tr('cat_vloer')}</option>
+                <option value="wand">{tr('cat_wand')}</option>
+                <option value="overig">{tr('cat_overig')}</option>
               </select>
             </div>
 
             <div class="ai-form-field">
-              <label>IFC-categorie</label>
+              <label>{tr('ifcCategory')}</label>
               <select id="st-ifc" style={FIELD_STYLE}
                 value={current().ifcCategory}
                 onChange={(e) => muteer({ ifcCategory: e.target.value })}>
@@ -278,7 +280,7 @@ export default function SysteemtypenDialog() {
               <select id="st-ifc-pre" style={FIELD_STYLE}
                 value={current().ifcPredefinedType || ''}
                 onChange={(e) => muteer({ ifcPredefinedType: e.target.value || undefined })}>
-                <option value="">(geen)</option>
+                <option value="">{tr('none')}</option>
                 <option value="CEILING">CEILING</option>
                 <option value="FLOORING">FLOORING</option>
                 <option value="FLOOR">FLOOR</option>
@@ -292,15 +294,15 @@ export default function SysteemtypenDialog() {
               <select id="st-layout" style={FIELD_STYLE}
                 value={current().layout || 'raster'}
                 onChange={(e) => muteer({ layout: e.target.value })}>
-                <option value="raster">Raster (cellen in twee richtingen)</option>
-                <option value="strook">Strook (kanaalplaat — één richting)</option>
+                <option value="raster">{tr('layoutRaster')}</option>
+                <option value="strook">{tr('layoutStrook')}</option>
               </select>
             </div>
 
             <Show when={(current().layout || 'raster') === 'strook'}
               fallback={
                 <div class="ai-form-field">
-                  <label>Celmaat (mm)</label>
+                  <label>{tr('cellSize')}</label>
                   <div style="display:flex;gap:8px;align-items:center">
                     <span>X</span>
                     <input type="number" class="ribbon-input" id="st-cel-x" style={NUM_STYLE}
@@ -314,7 +316,7 @@ export default function SysteemtypenDialog() {
                 </div>
               }>
               <div class="ai-form-field">
-                <label>Strookbreedte (mm)</label>
+                <label>{tr('stripWidth')}</label>
                 <input type="number" class="ribbon-input" id="st-strook-b" style={NUM_STYLE}
                   min="50" max="20000" step="50" value={current().strookBreedteMm}
                   onChange={(e) => muteer({ strookBreedteMm: e.target.value,
@@ -323,9 +325,9 @@ export default function SysteemtypenDialog() {
             </Show>
 
             <div class="ai-form-field">
-              <label>Sparingsregels (grootste zijde, mm)</label>
+              <label>{tr('openings')}</label>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <span>klein t/m</span>
+                <span>{tr('smallUpTo')}</span>
                 <input type="number" class="ribbon-input" id="st-sparing-klein" style={NUM_STYLE}
                   min="10" step="50"
                   value={current().sparingRegels?.kleineSparingMaxMm ?? 400}
@@ -333,7 +335,7 @@ export default function SysteemtypenDialog() {
                     ...current().sparingRegels,
                     kleineSparingMaxMm: parseFloat(e.target.value),
                   } })} />
-                <span>raveel vanaf</span>
+                <span>{tr('trimmerFrom')}</span>
                 <input type="number" class="ribbon-input" id="st-sparing-raveel" style={NUM_STYLE}
                   min="10" step="50"
                   value={current().sparingRegels?.raveelVanafMm ?? 800}
@@ -342,17 +344,17 @@ export default function SysteemtypenDialog() {
                     raveelVanafMm: parseFloat(e.target.value),
                   } })} />
               </div>
-              <div style="opacity:.7;margin-top:2px">Tussenmaten krijgen een verzwaarde randlijn.</div>
+              <div style="opacity:.7;margin-top:2px">{tr('openingsNote')}</div>
             </div>
 
             <div class="ai-form-field">
-              <label>Randprofiel</label>
+              <label>{tr('edgeProfile')}</label>
               <select id="st-randprofiel" style={FIELD_STYLE}
                 value={current().edgeProfiel}
                 onChange={(e) => muteer({ edgeProfiel: e.target.value })}>
-                <option value="geen">Geen</option>
-                <option value="hoeklijn">Hoeklijn</option>
-                <option value="schaduwvoeg">Schaduwvoeg</option>
+                <option value="geen">{tr('edge_geen')}</option>
+                <option value="hoeklijn">{tr('edge_hoeklijn')}</option>
+                <option value="schaduwvoeg">{tr('edge_schaduwvoeg')}</option>
               </select>
             </div>
 
@@ -360,7 +362,7 @@ export default function SysteemtypenDialog() {
                 render-stijl. 'tegel' is de default/reset-waarde van elke
                 cel en kan niet weg. */}
             <div class="ai-form-field">
-              <label>Paneeltypes (assortiment)</label>
+              <label>{tr('panelTypes')}</label>
               <For each={current().paneelTypen || []}>
                 {(pt, i) => (
                   <div style="display:flex;gap:4px;align-items:center;margin:2px 0">
@@ -378,13 +380,13 @@ export default function SysteemtypenDialog() {
                         lijst[i()] = { ...pt, renderStijl: e.target.value };
                         muteer({ paneelTypen: lijst });
                       }}>
-                      <option value="tegel">vlak (tegel)</option>
-                      <option value="ventilatie">kruis (ventilatie)</option>
-                      <option value="licht">arcering (licht)</option>
+                      <option value="tegel">{tr('style_tegel')}</option>
+                      <option value="ventilatie">{tr('style_ventilatie')}</option>
+                      <option value="licht">{tr('style_licht')}</option>
                     </select>
                     <button class="ai-plan-btn" style="width:auto;padding:2px 7px"
                       disabled={pt.id === 'tegel'}
-                      title={pt.id === 'tegel' ? 'Default-paneeltype kan niet weg' : 'Verwijderen'}
+                      title={pt.id === 'tegel' ? tr('panelFixed') : tr('remove')}
                       onClick={() => {
                         muteer({ paneelTypen: current().paneelTypen.filter(q => q.id !== pt.id) });
                       }}>×</button>
@@ -395,8 +397,8 @@ export default function SysteemtypenDialog() {
                 id="st-paneeltype-toevoegen"
                 onClick={() => {
                   muteer({ paneelTypen: [...(current().paneelTypen || []),
-                    { id: newPaneelTypeId(), naam: 'Nieuw paneeltype', renderStijl: 'tegel' }] });
-                }}>Paneeltype toevoegen</button>
+                    { id: newPaneelTypeId(), naam: tr('newPanelType'), renderStijl: 'tegel' }] });
+                }}>{tr('addPanelType')}</button>
             </div>
           </Show>
         </div>

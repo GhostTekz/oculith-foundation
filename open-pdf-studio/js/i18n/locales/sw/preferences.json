@@ -18,6 +18,7 @@
     "applicationTheme": "Mandhari ya Programu",
     "startup": "Kuanza",
     "restoreLastSession": "Rejesha kipindi cha mwisho programu inapoanza",
+    "checkForUpdatesOnStart": "Angalia masasisho programu inapoanza",
     "author": "Mwandishi",
     "defaultAuthorName": "Jina la Mwandishi",
     "language": "Lugha",

@@ -1,6 +1,12 @@
 import { onMount, onCleanup } from 'solid-js';
 import { nudgeOntoDevicePixels, snapDevice } from '../snap-device.js';
 import { isTopmostDialog } from './dialog-stack.js';
+import { orderFooter } from './dialog-footer.js';
+import i18next from '../../i18n/config.js';
+
+// The safe button's label in the current language (and in English, for
+// dialogs that do not translate theirs).
+const dismissLabels = () => [i18next.t('common:cancel'), i18next.t('common:close'), 'Cancel', 'Close'];
 
 // Track when the window last gained focus (shared across all Dialog instances)
 let lastFocusTime = 0;
@@ -10,6 +16,10 @@ window.addEventListener('focus', onWindowFocus);
 export default function Dialog(props) {
   let overlayRef;
   let dialogRef;
+  let bodyRef;
+  let footerRef;
+  let footerObserver;
+  let sizeObserver;
   let returnFocus;
   let isDragging = false;
   let pinned = false;
@@ -162,10 +172,25 @@ export default function Dialog(props) {
     window.addEventListener('resize', placeOnDevicePixels);
     // Place after first layout (content height is only known then), before paint.
     requestAnimationFrame(placeOnDevicePixels);
+    // Taller than the cap (85 % of the window): the body scrolls inside.
+    const capIfTall = () => {
+      if (bodyRef && bodyRef.scrollHeight > bodyRef.clientHeight + 1) dialogRef.classList.add('modal-capped');
+    };
+    sizeObserver = new ResizeObserver(capIfTall);
+    sizeObserver.observe(dialogRef);
+    if (bodyRef) sizeObserver.observe(bodyRef);
+    // One button order in every footer; again when the footer's buttons change.
+    if (footerRef) {
+      orderFooter(footerRef, dismissLabels());
+      footerObserver = new MutationObserver(() => orderFooter(footerRef, dismissLabels()));
+      footerObserver.observe(footerRef, { childList: true, subtree: true, characterData: true });
+    }
   });
 
   onCleanup(() => {
     const hadFocus = dialogRef?.contains(document.activeElement);
+    footerObserver?.disconnect();
+    sizeObserver?.disconnect();
     document.removeEventListener('mousemove', onMouseMove);
     document.removeEventListener('mouseup', onMouseUp);
     document.removeEventListener('keydown', onKeyDown);
@@ -212,11 +237,11 @@ export default function Dialog(props) {
             <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2"/><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2"/></svg>
           </button>
         </div>
-        <div class={`modal-body ${props.bodyClass || ''}`}>
+        <div ref={bodyRef} class={`modal-body ${props.bodyClass || ''}`}>
           {props.children}
         </div>
         {props.footer && (
-          <div class={`modal-footer ${props.footerClass || ''}`}>
+          <div ref={footerRef} class={`modal-footer ${props.footerClass || ''}`}>
             {props.footer}
           </div>
         )}

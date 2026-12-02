@@ -33,7 +33,9 @@ test('default layout is the Oculith profile', () => {
   ]);
   assert.deepEqual([l.hosts.left.active, l.hosts.left.size, l.hosts.left.collapsed], ['toolChest', 300, false]);
   assert.deepEqual(l.hosts.right, { tabs: [], active: null, size: 300, collapsed: true });
-  assert.deepEqual(l.hosts.bottom, { tabs: ['markupsList', 'quantities'], active: 'markupsList', size: 230, collapsed: false });
+  // Folded to its tab strip: the drawing gets the height until a list is opened.
+  assert.deepEqual(l.hosts.bottom, { tabs: ['markupsList', 'quantities'], active: 'markupsList', size: 230, collapsed: true });
+  assert.equal(l.bottomFold, wl.BOTTOM_FOLD_REVISION);
   // The workflow toolbar ('standard') shows by default, on the Markup tab.
   assert.equal(l.toolbars.standard.visible, true);
   assert.deepEqual([l.workflow, l.workflows, l.workflowBar], ['markup', null, 1]);
@@ -79,7 +81,7 @@ test('every profile: panels unique and known, active inside its host, sizes in l
   assert.deepEqual([basic.workflow, basic.toolbars.markup.visible, basic.hosts.left.active], ['review', false, 'thumbnails']);
   // Reviewer: review workflows and the Properties panel at the right.
   const reviewer = wl.createProfileLayout('reviewer');
-  assert.ok(reviewer.workflows.includes('compare') && !reviewer.workflows.includes('takeoff'));
+  assert.ok(reviewer.workflows.includes('sheets') && !reviewer.workflows.includes('measure'));
   assert.deepEqual(reviewer.hosts.right.tabs, ['properties']);
   // The right side toolbar repeats the workflow toolbar's markup and measure
   // tools: hidden in Basic and Reviewer (an edition's Field profile keeps it).
@@ -99,10 +101,11 @@ test('workflow fields: kept when stored, and the old never-rendered standard fla
   const migrated = wl.normalizeLayout(old);
   assert.deepEqual([migrated.toolbars.standard.visible, migrated.workflow, migrated.workflowBar], [true, 'markup', 1]);
   assert.equal(wl.profileLabelKey('basic'), 'common:panelHost.profile.basic');
-  // A tab the profile no longer offers leaves a layout saved with it.
-  const basic = { ...wl.createProfileLayout('basic'), workflow: 'takeoff', workflows: ['review', 'takeoff', 'markup'] };
+  // A tab the profile no longer offers leaves a layout saved with it (Takeoff
+  // is Measure & Takeoff now, which Basic offers).
+  const basic = { ...wl.createProfileLayout('basic'), workflow: 'takeoff', workflows: ['review', 'takeoff', 'markup', 'electrical'] };
   const trimmed = wl.normalizeLayout(JSON.parse(JSON.stringify(basic)));
-  assert.deepEqual(trimmed.workflows, ['review', 'markup']);
+  assert.deepEqual(trimmed.workflows, ['review', 'measure', 'markup']);
 });
 
 test('movePanel between hosts, show/hide, active neighbour', () => {
@@ -156,9 +159,9 @@ test('size clamping, collapse toggle, toolbars, auto-hide', () => {
   assert.equal(wl.getHost('left').size, 200);
   assert.equal(wl.getHost('bottom').size, 520);
   wl.toggleHostCollapsed('bottom');
-  assert.equal(wl.getHost('bottom').collapsed, true);
-  wl.toggleHostCollapsed('bottom');
   assert.equal(wl.getHost('bottom').collapsed, false);
+  wl.toggleHostCollapsed('bottom');
+  assert.equal(wl.getHost('bottom').collapsed, true);
   wl.setToolbarVisible('standard', true);
   assert.equal(wl.isToolbarVisible('standard'), true);
   assert.equal(wl.setToolbarVisible('ribbon', true), false);
@@ -313,4 +316,40 @@ test('a panel added after a layout was saved is placed once; a closed one stays 
   // Known and closed: it stays closed.
   const closed = { ...saved, hosts: { ...saved.hosts, left: { ...saved.hosts.left, tabs: saved.hosts.left.tabs.filter((id) => id !== 'spaces') } } };
   assert.ok(!wl.normalizeLayout(JSON.parse(JSON.stringify(closed))).hosts.left.tabs.includes('spaces'));
+});
+
+test('a layout saved before the bottom area folded by default is folded once, nothing else changes', () => {
+  // The old default: Oculith profile, bottom area open on the Markups List, no bottomFold mark.
+  const old = wl.createProfileLayout('oculith');
+  delete old.bottomFold;
+  old.hosts.bottom = { tabs: ['quantities', 'markupsList'], active: 'markupsList', size: 300, collapsed: false };
+  old.hosts.left.active = 'bookmarks';
+  const l = wl.normalizeLayout(JSON.parse(JSON.stringify(old)));
+  assert.deepEqual(l.hosts.bottom, { tabs: ['quantities', 'markupsList'], active: 'markupsList', size: 300, collapsed: true });
+  assert.equal(l.hosts.left.active, 'bookmarks', 'other choices kept');
+  assert.equal(l.bottomFold, wl.BOTTOM_FOLD_REVISION);
+  // Opened again by the user (saved with the mark): it stays open.
+  const reopened = { ...l, hosts: { ...l.hosts, bottom: { ...l.hosts.bottom, collapsed: false } } };
+  assert.equal(wl.normalizeLayout(JSON.parse(JSON.stringify(reopened))).hosts.bottom.collapsed, false);
+  // Open on another list (the user chose it): not folded.
+  const quantities = JSON.parse(JSON.stringify(old));
+  quantities.hosts.bottom.active = 'quantities';
+  assert.equal(wl.normalizeLayout(quantities).hosts.bottom.collapsed, false);
+  // A profile whose default keeps the bottom area open (Reviewer): not folded.
+  const reviewer = wl.createProfileLayout('reviewer');
+  delete reviewer.bottomFold;
+  assert.equal(reviewer.hosts.bottom.collapsed, false);
+  assert.equal(wl.normalizeLayout(JSON.parse(JSON.stringify(reviewer))).hosts.bottom.collapsed, false);
+});
+
+test('a layout saved with the Takeoff or Compare tab names the tab they were merged into', () => {
+  const old = wl.createProfileLayout('quantityTakeoff');
+  old.workflow = 'takeoff';
+  old.workflows = ['review', 'takeoff', 'compare', 'measure'];
+  const l = wl.normalizeLayout(JSON.parse(JSON.stringify(old)));
+  assert.equal(l.workflow, 'measure');
+  assert.deepEqual(l.workflows, ['review', 'measure', 'sheets']);
+  const reviewer = wl.createProfileLayout('reviewer');
+  reviewer.workflows = ['review', 'markup', 'compare', 'sheets', 'output', 'view'];
+  assert.deepEqual(wl.normalizeLayout(JSON.parse(JSON.stringify(reviewer))).workflows, ['review', 'markup', 'sheets', 'output', 'view']);
 });

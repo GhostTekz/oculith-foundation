@@ -137,6 +137,9 @@ geos = ["dep:open-pdf-geos"]
 tesseract-rs = { version = "0.4", default-features = false, features = ["use-system-tesseract"] }
 # The main window's WebKit setting for opening a panel's window (the one wry uses).
 webkit2gtk = "2.0"
+# Message and file boxes made transient for their window (parented_dialog.rs).
+# Already in Cargo.lock (the window toolkit Tauri uses); no new crate.
+gtk = "0.18"
 
 [target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
 tesseract-rs = { version = "0.4", default-features = false, features = ["build-tesseract"] }

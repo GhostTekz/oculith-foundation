@@ -18,6 +18,7 @@
     "applicationTheme": "Anwendungsdesign",
     "startup": "Start",
     "restoreLastSession": "Letzte Sitzung beim Starten der Anwendung wiederherstellen",
+    "checkForUpdatesOnStart": "Beim Start der Anwendung nach Updates suchen",
     "author": "Autor",
     "defaultAuthorName": "Autorname",
     "language": "Sprache",

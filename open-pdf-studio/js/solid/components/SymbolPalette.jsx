@@ -886,9 +886,9 @@ function SymbolContent(props) {
           </Show>
           <Show when={section().kind === 'lib' && section().category.id === 'nl-ifc-bouw'}>
             {/* Tekeninstellingen and Systeemtypen of the NL IFC Bouw group (fixed ids for the rig). */}
-            <button id="btn-tekeninstellingen" type="button" class="tc-gear" title="Tekeninstellingen"
+            <button id="btn-tekeninstellingen" type="button" class="tc-gear" title={t('toolChest.drawingSettingsTitle')}
               onClick={(e) => { e.stopPropagation(); openDialog('tekeninstellingen'); }} innerHTML={settingsSvg} />
-            <button id="btn-systeemtypen" type="button" class="tc-gear" title="Systeemtypen beheren"
+            <button id="btn-systeemtypen" type="button" class="tc-gear" title={t('toolChest.systemTypesTitle')}
               onClick={(e) => { e.stopPropagation(); openDialog('systeemtypen'); }}
               innerHTML={`<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2"><rect x="1" y="1" width="10" height="10"/><line x1="4.3" y1="1" x2="4.3" y2="11"/><line x1="7.6" y1="1" x2="7.6" y2="11"/><line x1="1" y1="4.3" x2="11" y2="4.3"/><line x1="1" y1="7.6" x2="11" y2="7.6"/></svg>`} />
           </Show>
@@ -1287,9 +1287,9 @@ export function SymbolSettingsDialog() {
                       <span class="sp-settings-group-badge">Saved locally</span>
                     </Show>
                     <Show when={!cat.builtin}>
-                      <button class="sp-settings-btn-add" style={{ height: '20px', 'font-size': '9px', padding: '0 6px' }}
+                      <button class="sp-settings-btn-add" style={{ height: '20px', 'font-size': 'var(--ox-fs-xs)', padding: '0 6px' }}
                         onClick={() => handleUploadClick(cat.id)}>+ Add Symbol</button>
-                      <button class="sp-settings-btn-add" style={{ height: '20px', 'font-size': '9px', padding: '0 6px' }}
+                      <button class="sp-settings-btn-add" style={{ height: '20px', 'font-size': 'var(--ox-fs-xs)', padding: '0 6px' }}
                         onClick={() => handleExportGroup(cat)}>Export</button>
                       <button class="sp-settings-btn-remove" onClick={() => removeCustomGroup(cat.id)}>Remove</button>
                     </Show>
@@ -1302,7 +1302,7 @@ export function SymbolSettingsDialog() {
                       )}
                     </For>
                     <Show when={cat.symbols.length === 0}>
-                      <span style={{ 'font-size': '10px', color: '#999' }}>No symbols yet</span>
+                      <span style={{ 'font-size': 'var(--ox-fs-xs)', color: '#999' }}>No symbols yet</span>
                     </Show>
                   </div>
                 </div>

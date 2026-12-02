@@ -18,6 +18,7 @@
     "applicationTheme": "应用程序主题",
     "startup": "启动",
     "restoreLastSession": "启动时恢复上次会话",
+    "checkForUpdatesOnStart": "应用启动时检查更新",
     "author": "作者",
     "defaultAuthorName": "作者姓名",
     "language": "语言",

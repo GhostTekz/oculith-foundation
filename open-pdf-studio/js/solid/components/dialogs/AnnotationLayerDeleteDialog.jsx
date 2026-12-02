@@ -12,6 +12,7 @@ import { deleteAnnotationLayer } from '../../stores/annotationLayersStore.js';
 export default function AnnotationLayerDeleteDialog(props) {
   const data = props.data || {};
   const { t } = useTranslation('ribbon');
+  const { t: tCommon } = useTranslation('common');
   const [keuze, setKeuze] = createSignal('move');
   const [doel, setDoel] = createSignal(DEFAULT_LAYER_ID);
 
@@ -26,7 +27,7 @@ export default function AnnotationLayerDeleteDialog(props) {
 
   const footer = (
     <div class="message-dialog-footer">
-      <button class="pref-btn pref-btn-primary" onClick={bevestig}>{t('annotationLayers.ok')}</button>
+      <button class="pref-btn pref-btn-primary" onClick={bevestig}>{tCommon('delete')}</button>
       <button class="pref-btn pref-btn-secondary" onClick={sluit}>{t('annotationLayers.cancel')}</button>
     </div>
   );

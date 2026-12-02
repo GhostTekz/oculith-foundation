@@ -7,7 +7,12 @@
 // merge a selection into one PDF. Polls the spool so new prints appear live.
 import { createSignal, createEffect, For, Show, onMount, onCleanup } from 'solid-js';
 import { printQueueJobs as queueJobs, refreshPrintQueue, deletePrintJob } from '../stores/printQueueStore.js';
-import { isTauri, invoke, readBinaryFile, writeBinaryFile, saveFileDialog } from '../../core/platform.js';
+import { isTauri, invoke, readBinaryFile, writeBinaryFile, saveFileDialog, authorizePath } from '../../core/platform.js';
+
+// Captured jobs live in the virtual printer's spool folder, which native code
+// grants (allow_print_spool_scope); job paths come from the native job list.
+let spoolGrant = null;
+const grantSpool = () => (spoolGrant ||= invoke('allow_print_spool_scope').catch(() => { spoolGrant = null; return null; }));
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { edition } from '../../editions/active.js';
 
@@ -74,7 +79,7 @@ export default function PrintQueueWindow() {
   async function ensureThumb(job) {
     if (thumbs()[job.file]) return;
     try {
-      try { await invoke('allow_fs_scope', { path: job.path }); } catch (_) {}
+      await grantSpool();
       const bytes = await readBinaryFile(job.path);
       const lib = await getPdfjs();
       const doc = await lib.getDocument({ data: new Uint8Array(bytes) }).promise;
@@ -147,13 +152,11 @@ export default function PrintQueueWindow() {
     setOrder(prev => { const a = prev.slice(); a.splice(a.indexOf(src), 1); a.splice(a.indexOf(f), 0, src); return a; });
   }
 
-  // Resolve the spool dir: reuse an existing job's folder, else %LOCALAPPDATA%.
+  // The spool dir (<local data>/OpenPDFPrinter/spool), created and granted natively.
   async function spoolDir() {
-    const j = queueJobs()[0];
-    if (j?.path) { const m = /^(.*)[\\/][^\\/]+$/.exec(j.path); if (m) return m[1]; }
-    const P = window.__TAURI__?.path;
-    const base = await P.localDataDir();
-    return P.join(base, 'OpenPDFPrinter', 'spool');
+    const dir = await grantSpool();
+    if (!dir) throw new Error('The print queue folder is not available.');
+    return dir;
   }
   // Add/drop external PDFs into the queue, named after the real file.
   async function ingestPaths(paths) {
@@ -163,14 +166,13 @@ export default function PrintQueueWindow() {
     try {
       const dir = await spoolDir();
       const P = window.__TAURI__?.path;
-      try { await invoke('allow_fs_scope', { path: dir }); } catch (_) {}
       let i = 0;
       for (const src of pdfs) {
-        try { await invoke('allow_fs_scope', { path: src }); } catch (_) {}
+        // Picked in the dialog or dropped on the window: granted natively.
+        if (!(await authorizePath(src))) continue;
         const bytes = await readBinaryFile(src);
         const baseName = (src.split(/[\\/]/).pop() || 'bestand.pdf').replace(/[\\/:*?"<>|]/g, '_');
         const target = await P.join(dir, `job_${Date.now() + (i++)}__${baseName}`);
-        try { await invoke('allow_fs_scope', { path: target }); } catch (_) {}
         await writeBinaryFile(target, new Uint8Array(bytes));
       }
       await refreshPrintQueue();
@@ -196,7 +198,7 @@ export default function PrintQueueWindow() {
     try {
       const dest = await saveFileDialog(displayName(job), [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!dest) { setBusyMsg(''); return; }
-      try { await invoke('allow_fs_scope', { path: job.path }); } catch (_) {}
+      await grantSpool();
       const bytes = await readBinaryFile(job.path);
       await writeBinaryFile(dest, new Uint8Array(bytes));
       await deletePrintJob(job.file);
@@ -212,7 +214,7 @@ export default function PrintQueueWindow() {
       const { PDFDocument } = await import('pdf-lib');
       const out = await PDFDocument.create();
       for (const job of targets) {
-        try { await invoke('allow_fs_scope', { path: job.path }); } catch (_) {}
+        await grantSpool();
         const bytes = await readBinaryFile(job.path);
         const src = await PDFDocument.load(new Uint8Array(bytes));
         const pages = await out.copyPages(src, src.getPageIndices());
@@ -235,7 +237,7 @@ export default function PrintQueueWindow() {
       const { PDFDocument } = await import('pdf-lib');
       const out = await PDFDocument.create();
       for (const job of targets) {
-        try { await invoke('allow_fs_scope', { path: job.path }); } catch (_) {}
+        await grantSpool();
         const bytes = await readBinaryFile(job.path);
         const src = await PDFDocument.load(new Uint8Array(bytes));
         const pages = await out.copyPages(src, src.getPageIndices());

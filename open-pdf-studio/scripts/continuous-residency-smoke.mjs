@@ -64,6 +64,9 @@ try {
   assert.ok(sheetSizes[0][1] > sheetSizes[0][0] && sheetSizes[1][0] > sheetSizes[1][1],
     `mixed portrait and landscape sheet dimensions changed: ${JSON.stringify(sheetSizes)}`);
 
+  // Page text is built on demand: the Select Text tool asks for it on every
+  // page that comes back into view.
+  await page.evaluate(async () => (await import('/js/tools/manager.js')).setTool('selectText'));
   const samples = [];
   for (const fraction of [0, .25, .5, .75, 1, .5, 0]) {
     await page.locator('#pdf-container').evaluate((el, position) => {

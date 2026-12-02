@@ -3,7 +3,7 @@ import { closeAppMenu } from '../../stores/appMenuStore.js';
 import { openPDFFile, loadPDFIfNeeded } from '../../../pdf/loader.js';
 import { getRecentFiles, removeRecentFile, pinRecentFile, unpinRecentFile } from '../../../mobile/recent-files.js';
 import { createTab } from '../../../ui/chrome/tabs.js';
-import { isTauri, fileExists, openFolderDialog, downloadPdfFromUrl, listPdfFiles } from '../../../core/platform.js';
+import { isTauri, fileExists, openFolderDialog, downloadPdfFromUrl, listPdfFiles, authorizePath, authorizePathState } from '../../../core/platform.js';
 import { useTranslation, localizeNumber } from '../../../i18n/useTranslation.js';
 import { getSavedSessions, saveCurrentSession, deleteSession, restoreSession } from '../../../stores/sessions.js';
 import { getSavedPlaces, addPlace, removePlace } from '../../../stores/places.js';
@@ -70,10 +70,11 @@ export default function OpenPanel() {
     closeAppMenu();
     if (isTauri()) {
       try {
-        // Grant FS scope FIRST — fileExists needs it to access the path
-        await window.__TAURI__.core.invoke('allow_fs_scope', { path: file.path });
-        const exists = await fileExists(file.path);
-        if (!exists) {
+        // Authorize FIRST — fileExists needs it to access the path. A file
+        // from an earlier session the app does not remember asks once.
+        const access = await authorizePathState(file.path, { prompt: true });
+        if (access === 'declined' || access === 'refused') return;
+        if (access === 'missing' || !(await fileExists(file.path))) {
           removeRecentFile(file.path);
           refreshFiles();
           return;
@@ -187,6 +188,9 @@ export default function OpenPanel() {
     setPlaceFiles([]);
 
     try {
+      // A saved place is a folder picked in an earlier session: allowed again
+      // (without its subfolders) after one native confirmation.
+      await authorizePath(place.path, { prompt: true });
       const files = await listPdfFiles(place.path);
       setPlaceFiles(files || []);
     } catch (e) {
@@ -200,7 +204,7 @@ export default function OpenPanel() {
   async function handleOpenPlaceFile(filePath) {
     closeAppMenu();
     if (isTauri() && window.__TAURI__) {
-      try { await window.__TAURI__.core.invoke('allow_fs_scope', { path: filePath }); } catch {}
+      if (!(await authorizePath(filePath, { prompt: true }))) return;
     }
     const { index } = createTab(filePath);
     await loadPDFIfNeeded(filePath, index);

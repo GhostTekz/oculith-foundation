@@ -21,7 +21,7 @@ const TEST_PDF = String.raw`C:\3BM\50_projecten\3_3BM_bouwtechniek\3059 Woonhuis
   console.log('1. Opening PDF...');
   const t0 = Date.now();
   await page.evaluate(async (path) => {
-    await window.__TAURI__.core.invoke('allow_fs_scope', { path });
+    await window.__TAURI__.core.invoke('dev_allow_fs_scope', { path });
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
     const { state } = await import('/js/core/state.ts');

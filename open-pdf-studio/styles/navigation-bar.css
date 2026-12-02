@@ -72,7 +72,7 @@
 }
 
 .nav-caret {
-  width: 14px;
+  width: 24px;
 }
 
 .nav-icon {
@@ -134,7 +134,7 @@
 }
 
 .nav-page-input {
-  width: 200px;
+  width: 176px;
   flex: 0 0 auto;
   margin: 0 4px;
   text-overflow: ellipsis;

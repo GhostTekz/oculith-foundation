@@ -256,14 +256,6 @@ export function ensureEndOfContent(textLayerDiv) {
   textLayerDiv.appendChild(end);
 }
 
-/**
- * Creates a text layer for a PDF page using PDF.js built-in TextLayer
- * @param {Object} page - PDF.js page object
- * @param {Object} viewport - PDF.js viewport
- * @param {HTMLElement} container - Container element to append text layer to
- * @param {number} pageNum - Page number for tracking
- * @returns {Promise<HTMLElement>} The created text layer element
- */
 // A sheet with thousands of text items (a dense schedule sheet has
 // 6,000) costs PDF.js a canvas font switch and a text measure per item: in
 // WebKitGTK about 2 ms each, so 10+ s in one go, with the window frozen and
@@ -317,23 +309,208 @@ function textLayerSource(textContent, isCurrent) {
   });
 }
 
-export async function createTextLayer(page, viewport, container, pageNum, isCurrent = () => true) {
-  const _t0 = performance.now();
-  // Shared with the other readers of the page (page-text-content.js).
-  const textContent = await pageTextContent(page);
-  const _t1 = performance.now();
+// ── On demand ──
+//
+// PDF.js builds the selectable text of a sheet from getTextContent(), which
+// parses the page's whole content stream in its worker: on a dense keyplan
+// 1.4 to 16 s, during which that worker answers nothing else (the next
+// sheet's getPage, the markups' getAnnotations), and then lays out every
+// item on the window's thread. Only text selection, Edit Text and the
+// Select Text tool use the spans, so a page gets an empty, sized layer when
+// it is shown (find highlights, layout and the page checks of the renderer
+// use the box alone) and its text when one of those asks for it:
+//   - the Select Text or Edit Text tool is current (every placed page);
+//   - with the Select tool, the pointer rests on the page (HOVER_MS) once it
+//     has been shown for SHOWN_MS, so paging through a set builds nothing;
+//   - ensureTextLayer() (select all, a caller that needs the spans);
+//   - `globalThis.__ocudrawTextLayerEager = true` builds every page as before
+//     (assistive software that reads the page text).
+// A page that leaves the view drops its build: the window-side layout stops
+// at once and the PDF.js read is cancelled when no other reader shares it.
+// The text every scan reads (getTextContent, the native page text) is not
+// touched by any of this.
+const SHOWN_MS = 1000;
+const HOVER_MS = 300;
+const CHECK_MS = 200;
+
+/** Placed layers whose text is not built yet (or is being built). */
+const lazyLayers = new Set();
+
+/** Does the current tool or mode use the spans of every shown page? */
+export function textLayerWanted() {
+  if (globalThis.__ocudrawTextLayerEager === true) return true;
+  return state.currentTool === 'selectText' || state.currentTool === 'editText';
+}
+
+/** Is this layer's text built (or never deferred)? */
+export function isTextLayerBuilt(layer) {
+  return !!layer && !layer._lazyText;
+}
+
+function dropLazy(layer) {
+  const lazy = layer?._lazyText;
+  if (!lazy) return;
+  lazy.controller.abort();
+  if (lazy.timer) clearTimeout(lazy.timer);
+  lazyLayers.delete(layer);
+}
+
+function pruneLazyLayers() {
+  for (const layer of lazyLayers) if (!layer.isConnected) dropLazy(layer);
+}
+
+function startBuild(layer) {
+  const lazy = layer?._lazyText;
+  if (!lazy) return Promise.resolve(layer || null);
+  if (lazy.timer) { clearTimeout(lazy.timer); lazy.timer = null; }
+  if (!lazy.promise) {
+    lazy.promise = lazy.run().then((built) => {
+      if (built) {
+        if (layer._lazyText === lazy) delete layer._lazyText;
+        lazyLayers.delete(layer);
+        delete layer.dataset.textPending;
+        try {
+          document.dispatchEvent(new CustomEvent('ocu:text-layer-built', { detail: { layer, pageNum: lazy.pageNum } }));
+        } catch { /* no document */ }
+        return layer;
+      }
+      // Dropped or no longer current: another request may try again while
+      // the layer is still on screen.
+      lazy.promise = null;
+      return null;
+    }, (error) => {
+      lazy.promise = null;
+      console.warn('[text-layer] build failed:', error);
+      return null;
+    });
+  }
+  return lazy.promise;
+}
+
+/**
+ * The text of a placed layer, built now if it was deferred.
+ * @param {HTMLElement|number} layerOrPage  a `.textLayer`, or a page number
+ *   (the layer of that page in the current view)
+ * @returns {Promise<HTMLElement|null>} the layer once its spans are in
+ */
+export function ensureTextLayer(layerOrPage) {
+  let layer = layerOrPage;
+  if (typeof layerOrPage === 'number') {
+    const doc = getActiveDocument();
+    layer = doc?.viewMode === 'continuous'
+      ? document.querySelector(`#continuous-container .page-wrapper[data-page="${layerOrPage}"] .textLayer`)
+      : document.querySelector(`#canvas-container .textLayer[data-page="${layerOrPage}"]`);
+  }
+  if (!layer || !layer.isConnected) return Promise.resolve(null);
+  return startBuild(layer);
+}
+
+/** Build the text of every placed layer when the current tool wants it. */
+export function requestTextLayers() {
+  pruneLazyLayers();
+  if (!textLayerWanted()) return Promise.resolve([]);
+  return Promise.all([...lazyLayers].map(startBuild));
+}
+
+// The Select tool selects page text by dragging over it (tools/manager.js
+// lets the pointer through to the spans). The text of the page under a
+// resting pointer is built, once that page has been shown a moment.
+let lastPointer = null;
+function onPointerMove(e) {
+  lastPointer = { x: e.clientX, y: e.clientY };
+  if (lazyLayers.size === 0 || state.currentTool !== 'select' || (e.buttons || 0) !== 0) return;
+  for (const layer of lazyLayers) {
+    const lazy = layer._lazyText;
+    if (!lazy || lazy.promise || !layer.isConnected) continue;
+    if (!pointInLayer(layer, lastPointer)) continue;
+    if (lazy.timer) clearTimeout(lazy.timer);
+    const wait = Math.max(HOVER_MS, SHOWN_MS - (performance.now() - lazy.placedAt));
+    lazy.timer = setTimeout(() => {
+      lazy.timer = null;
+      if (state.currentTool !== 'select' || !layer.isConnected || !pointInLayer(layer, lastPointer)) return;
+      startBuild(layer);
+    }, wait);
+  }
+}
+function pointInLayer(layer, p) {
+  if (!p) return false;
+  const r = layer.getBoundingClientRect();
+  return r.width > 0 && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
+}
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('mousemove', onPointerMove, { capture: true, passive: true });
+}
+
+/**
+ * Places the text layer of a page: an empty layer of the page's size at
+ * once, its text from PDF.js now when the current tool uses it, otherwise
+ * on demand (see above).
+ * @param {Object} page - PDF.js page object
+ * @param {Object} viewport - PDF.js viewport
+ * @param {HTMLElement} container - Container element to append text layer to
+ * @param {number} pageNum - Page number for tracking
+ * @param {() => boolean} [isCurrent] - false once the page is no longer shown so
+ * @param {{ready?: () => Promise<unknown>}} [options] - ready: what a build
+ *   waits for first (the sheet's own reads)
+ * @returns {Promise<HTMLElement|null>} The layer, after its text when built now
+ */
+export async function createTextLayer(page, viewport, container, pageNum, isCurrent = () => true, options = {}) {
   if (!isCurrent()) return null;
 
   const textLayerDiv = document.createElement('div');
   textLayerDiv.className = 'textLayer';
   textLayerDiv.dataset.page = pageNum;
+  textLayerDiv.dataset.textPending = '1';
 
   // Ensure --total-scale-factor is set (renderer usually sets this on parent)
   if (container) {
     container.style.setProperty('--total-scale-factor', viewport.scale);
   }
+  // The size the PDF.js TextLayer gives it, so find highlights (percent of
+  // the box) sit right before the text is built.
+  try { pdfjsLib.setLayerDimensions(textLayerDiv, viewport); } catch { /* sized by the viewport sync */ }
 
   container.appendChild(textLayerDiv);
+  textLayers.set(pageNum, { element: textLayerDiv, textLayer: null });
+
+  const lazy = {
+    pageNum,
+    placedAt: performance.now(),
+    controller: new AbortController(),
+    promise: null,
+    timer: null,
+    run: null,
+  };
+  const live = () => !lazy.controller.signal.aborted && textLayerDiv.isConnected && isCurrent();
+  lazy.run = async () => {
+    if (options.ready) await options.ready();
+    if (!live()) return false;
+    return buildTextLayer(page, viewport, textLayerDiv, pageNum, live, lazy.controller);
+  };
+  textLayerDiv._lazyText = lazy;
+  lazyLayers.add(textLayerDiv);
+  pruneLazyLayers();
+
+  if (textLayerWanted()) await startBuild(textLayerDiv);
+  return textLayerDiv;
+}
+
+async function buildTextLayer(page, viewport, textLayerDiv, pageNum, isCurrent, controller) {
+  const _t0 = performance.now();
+  // A page that leaves the view while PDF.js reads it drops the read.
+  const watch = setInterval(() => { if (!isCurrent()) controller.abort(); }, CHECK_MS);
+  let textContent;
+  try {
+    // Shared with the other readers of the page (page-text-content.js).
+    textContent = await pageTextContent(page, { signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted) return false;
+    throw error;
+  } finally {
+    clearInterval(watch);
+  }
+  const _t1 = performance.now();
+  if (!isCurrent()) return false;
 
   // Use PDF.js built-in TextLayer for accurate positioning
   let textLayer;
@@ -346,15 +523,14 @@ export async function createTextLayer(page, viewport, container, pageNum, isCurr
     await textLayer.render();
     console.log(`[PERF] text layer p${pageNum}: ${textContent.items.length} items, getTextContent ${(_t1 - _t0).toFixed(0)}ms, render ${(performance.now() - _t1).toFixed(0)}ms`);
   } catch (err) {
-    // Fallback: don't create text layer if TextLayer fails
-    if (!isCurrent()) textLayerDiv.remove();
-    return textLayerDiv;
+    // Fallback: keep the empty layer if TextLayer fails
+    return isCurrent();
   }
   if (!isCurrent()) {
-    textLayerDiv.remove();
-    return null;
+    // Partly laid out: let a later request start over.
+    textLayerDiv.querySelectorAll(':scope > span, :scope > br').forEach(n => n.remove());
+    return false;
   }
-
   // Build font info cache from page.commonObjs
   const fontInfoCache = buildFontInfoCache(textContent, page);
   const styles = textContent.styles || {};
@@ -421,7 +597,7 @@ export async function createTextLayer(page, viewport, container, pageNum, isCurr
   ensureEndOfContent(textLayerDiv);
   console.log(`[PERF] text layer p${pageNum}: spans and breaks ${(performance.now() - _t2).toFixed(0)}ms`);
 
-  return textLayerDiv;
+  return true;
 }
 
 /**
@@ -546,15 +722,15 @@ export function injectSyntheticTextSpans(textLayerDiv, pageNum, pageWidth, pageH
  * @param {Object} page - PDF.js page object
  * @param {Object} viewport - PDF.js viewport
  */
-export async function createSinglePageTextLayer(page, viewport, isCurrent = () => true) {
+export async function createSinglePageTextLayer(page, viewport, isCurrent = () => true, options = {}) {
   const container = document.getElementById('canvas-container');
-  if (!container || !isCurrent()) return;
+  if (!container || !isCurrent()) return null;
 
   // Remove existing text layer for current page
   clearSinglePageTextLayer();
 
   const doc = getActiveDocument();
-  await createTextLayer(page, viewport, container, doc ? doc.currentPage : 1, isCurrent);
+  return createTextLayer(page, viewport, container, doc ? doc.currentPage : 1, isCurrent, options);
 }
 
 /**
@@ -564,10 +740,10 @@ export function clearSinglePageTextLayer() {
   const container = document.getElementById('canvas-container');
   if (!container) return;
 
-  const existingLayer = container.querySelector('.textLayer');
-  if (existingLayer) {
-    existingLayer.remove();
-  }
+  container.querySelectorAll('.textLayer').forEach(layer => {
+    dropLazy(layer);
+    layer.remove();
+  });
 
   // Clear from tracking map
   const clDoc = getActiveDocument();
@@ -579,15 +755,19 @@ export function clearSinglePageTextLayer() {
  */
 export function clearTextLayers() {
   document.querySelectorAll('.textLayer').forEach(layer => {
+    dropLazy(layer);
     layer.remove();
   });
+  for (const layer of lazyLayers) dropLazy(layer);
 
   textLayers.clear();
 }
 
 /** Release the detached PDF.js text objects when a continuous page leaves memory. */
 export function releaseTextLayerForPage(pageNum) {
-  textLayers.get(pageNum)?.element?.remove();
+  const element = textLayers.get(pageNum)?.element;
+  dropLazy(element);
+  element?.remove();
   textLayers.delete(pageNum);
 }
 
@@ -633,6 +813,7 @@ export async function createTextLayerFromRust(container, pageNum, pageWidth, pag
       if (stale) {
         const stalePage = parseInt(stale.dataset.page);
         if (Number.isFinite(stalePage)) textLayers.delete(stalePage);
+        dropLazy(stale);
         stale.remove();
       }
       return false;
@@ -655,6 +836,10 @@ export async function createTextLayerFromRust(container, pageNum, pageWidth, pag
         textLayers.delete(prevPage);
       }
       textLayerDiv.dataset.page = pageNum;
+      // A deferred PDF.js layer is replaced by these spans.
+      dropLazy(textLayerDiv);
+      delete textLayerDiv._lazyText;
+      delete textLayerDiv.dataset.textPending;
     }
     textLayerDiv.innerHTML = '';
 

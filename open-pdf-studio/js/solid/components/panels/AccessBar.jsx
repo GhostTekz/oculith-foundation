@@ -2,15 +2,20 @@
 // Click = activate (the open active tab collapses its host); right-click a
 // tab = Show ▸ / Hide / Attach ▸ (the context menu's panel-tab variant). The bottom bar starts with a » toggle that
 // collapses or expands the bottom host.
+// An edition's panel group (panelRegistry PANEL_GROUPS) is one hub button
+// whose menu names its panels. What does not fit the bar goes into a
+// visible More button (its count on it) whose menu names every hidden panel;
+// the bar never scrolls out of sight.
 
-import { For, Show } from 'solid-js';
+import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { workspaceLayout } from '../../stores/workspaceLayout.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
-import { accessBarItems } from './panelHostLogic.js';
-import { getPanelEntry, panelTitle } from './panelRegistry.js';
+import { ACCESS_BAR_PX, accessBarEntries, accessBarItems, fitAccessBar } from './panelHostLogic.js';
+import { PANEL_GROUPS, getPanelEntry, panelGroupTitle, panelTitle } from './panelRegistry.js';
 import { clickAccessTab, toggleHost } from './panelActions.js';
 import { showPanelTabMenu } from '../../stores/contextMenuStore.js';
+import { openPanelMenu } from './PanelMenu.jsx';
 
 const isRtl = () => document.documentElement.dir === 'rtl';
 
@@ -31,22 +36,71 @@ export default function AccessBar(props) {
   const { t } = useTranslation('common');
   const items = () => accessBarItems(workspaceLayout(), props.host);
   const collapsed = () => !!workspaceLayout().hosts[props.host]?.collapsed;
+  const entries = () => accessBarEntries(workspaceLayout(), props.host, PANEL_GROUPS);
+
+  // Room on the bar (px along it) for entries: measured, less its toggle.
+  let bar;
+  const [room, setRoom] = createSignal(Infinity);
+  const horizontal = () => props.host === 'bottom' && collapsed();
+  const measure = () => {
+    if (!bar) return;
+    const size = horizontal() ? bar.clientWidth : bar.clientHeight;
+    if (!size) return;
+    const toggles = bar.querySelectorAll(':scope > .ws-access-toggle').length;
+    setRoom(size - toggles * ACCESS_BAR_PX);
+  };
+  onMount(() => {
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(bar);
+      onCleanup(() => ro.disconnect());
+    }
+  });
+  const fit = () => fitAccessBar(entries(), room());
+
+  const panelItem = (id) => ({
+    label: panelTitle(id, t) + (getPanelEntry(id)?.shortcut ? `  (${getPanelEntry(id).shortcut})` : ''),
+    icon: getPanelEntry(id)?.icon, checked: items().some((i) => i.id === id && i.active),
+    run: () => clickAccessTab(props.host, id),
+  });
+  // Next to the bar, on the drawing's side.
+  const menuAt = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    if (props.host === 'left') return [r.right + 2, r.top];
+    if (props.host === 'right') return [Math.max(4, r.left - 242), r.top];
+    return [r.left, Math.max(4, r.top - 8)];
+  };
+  const openGroup = (e, entry) => {
+    const [x, y] = menuAt(e);
+    openPanelMenu(x, y, entry.panels.map(panelItem));
+  };
+  const openMore = (e) => {
+    const [x, y] = menuAt(e);
+    openPanelMenu(x, y, fit().overflow.map((entry) => (entry.kind === 'group'
+      ? { label: panelGroupTitle(entry.id, t), icon: PANEL_GROUPS.find((g) => g.id === entry.id)?.icon, checked: entry.active,
+          items: entry.panels.map(panelItem) }
+      : panelItem(entry.id))));
+  };
+  const groupTip = (entry) => t('panelHost.groupPanels', {
+    group: panelGroupTitle(entry.id, t), panels: entry.panels.map((id) => panelTitle(id, t)).join(', '),
+  });
 
   // Right-click: the app context menu's panel-tab variant (Show ▸ / Hide /
   // Attach ▸, ContextMenu.jsx).
-  const menuAt = (e, panelId) => {
+  const tabMenuAt = (e, panelId) => {
     e.preventDefault();
     e.stopPropagation();
     showPanelTabMenu(e.clientX, e.clientY, panelId, { titleOf: (id) => panelTitle(id, t) });
   };
 
   return (
-    <nav class={`ws-access-bar ws-access-${props.host}`} role="tablist"
+    <nav ref={bar} class={`ws-access-bar ws-access-${props.host}`} role="tablist"
       aria-orientation="vertical" aria-label={t('panelHost.accessBar', { host: t(`panelHost.${props.host}`) })}
       onContextMenu={(e) => {
         // Right-click on the empty part: the Show ▸ list of the first tab.
         const first = items()[0]?.id;
-        if (first && e.target === e.currentTarget) menuAt(e, first);
+        if (first && e.target === e.currentTarget) tabMenuAt(e, first);
         else e.preventDefault();
       }}>
       <Show when={props.host === 'bottom'}>
@@ -62,14 +116,34 @@ export default function AccessBar(props) {
           aria-expanded={!collapsed()} onClick={() => toggleHost(props.host)}
           innerHTML={lucide(sideToggleIcon(props.host, collapsed()))} />
       </Show>
-      <For each={items()}>{(item) => (
-        <button type="button" role="tab" class={`ws-access-tab${item.active ? ' active' : ''}`}
-          data-panel={item.id} aria-selected={item.active} aria-label={panelTitle(item.id, t)}
-          data-tip={panelTitle(item.id, t)} data-tip-key={getPanelEntry(item.id)?.shortcut || ''}
-          onClick={() => clickAccessTab(props.host, item.id)}
-          onContextMenu={(e) => menuAt(e, item.id)}
-          innerHTML={getPanelEntry(item.id)?.icon || ''} />
+      <For each={fit().shown}>{(item) => (
+        <Show when={item.kind === 'group'} fallback={
+          <button type="button" role="tab" class={`ws-access-tab${item.active ? ' active' : ''}`}
+            data-panel={item.id} aria-selected={item.active} aria-label={panelTitle(item.id, t)}
+            data-tip={panelTitle(item.id, t)} data-tip-key={getPanelEntry(item.id)?.shortcut || ''}
+            onClick={() => clickAccessTab(props.host, item.id)}
+            onContextMenu={(e) => tabMenuAt(e, item.id)}
+            innerHTML={getPanelEntry(item.id)?.icon || ''} />
+        }>
+          <button type="button" class={`ws-access-tab ws-access-group${item.active ? ' active' : ''}`}
+            data-panel-group={item.id} aria-haspopup="menu" aria-label={panelGroupTitle(item.id, t)}
+            data-tip={groupTip(item)}
+            onClick={(e) => openGroup(e, item)}
+            onContextMenu={(e) => { if (item.activeId) tabMenuAt(e, item.activeId); else e.preventDefault(); }}>
+            <span class="ws-access-icon" innerHTML={PANEL_GROUPS.find((g) => g.id === item.id)?.icon || ''} />
+            <span class="ws-access-group-mark" aria-hidden="true" />
+          </button>
+        </Show>
       )}</For>
+      <Show when={fit().overflow.length}>
+        <button type="button" class={`ws-access-tab ws-access-more${fit().overflow.some((e) => e.active) ? ' active' : ''}`}
+          aria-haspopup="menu" aria-label={t('panelHost.morePanels', { count: fit().overflow.length })}
+          data-tip={t('panelHost.morePanels', { count: fit().overflow.length })}
+          onClick={openMore}>
+          <span class="ws-access-icon" innerHTML={lucide(horizontal() ? 'chevrons-right' : 'chevrons-down')} />
+          <span class="ws-access-more-count" aria-hidden="true">{fit().overflow.length}</span>
+        </button>
+      </Show>
     </nav>
   );
 }

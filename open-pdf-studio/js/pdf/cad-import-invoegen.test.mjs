@@ -170,8 +170,11 @@ test("after a page edit the document renders from a new working file and the old
   globalThis.__pmTest.documents = [o.doc];
   globalThis.__pmTest.impl.writeBinaryFile = async (pad) => { geschreven.push(pad); };
   globalThis.__pmTest.impl.unlockFile = async (pad) => { vergrendeld.delete(pad); return true; };
+  let werkkopie = 0;
   globalThis.window.__TAURI__ = {
     path: { tempDir: async () => "T:/tmp/" },
+    // Native code reserves the working copy in the app cache (create_edit_working_copy).
+    core: { invoke: async (cmd) => (cmd === "create_edit_working_copy" ? `T:/cache/edits/opds-edit-${1700000000000 + ++werkkopie}-0123456789abcdef.pdf` : undefined) },
     fs: {
       remove: async (pad) => {
         if (vergrendeld.has(pad)) throw new Error("in gebruik");
@@ -184,7 +187,7 @@ test("after a page edit the document renders from a new working file and the old
   assert.equal(await pm.insertPagesFromFile(1, "after", "goed.pdf"), true);
   assert.equal(vergrendeld.size, 0, "de vergrendeling van de losgelaten import-PDF is eraf");
   assert.equal(geschreven.length, 1);
-  assert.match(geschreven[0], /^T:\/tmp\/opds-edit-\d+\.pdf$/);
+  assert.match(geschreven[0], /^T:\/cache\/edits\/opds-edit-\d+-[0-9a-f]+\.pdf$/);
   assert.equal(o.doc.filePath, geschreven[0], "het document rendert uit het nieuwe werkbestand");
   assert.ok(verwijderd.includes(importPdf), `het losgelaten werkbestand is verwijderd: ${verwijderd}`);
   assert.deepEqual(o.doc._werkbestanden, [geschreven[0]], "alleen het nieuwe werkbestand is nog onthouden");

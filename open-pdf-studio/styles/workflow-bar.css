@@ -54,7 +54,7 @@
 .wf-tab:hover { color: var(--theme-text); background: var(--ox-surface-2); }
 .wf-tab:hover .wf-tab-icon { color: var(--ox-text-2); }
 .wf-tab[aria-selected="true"] { color: var(--theme-text); background: var(--ox-surface-1); }
-.wf-tab[aria-selected="true"] .wf-tab-icon { color: var(--ox-accent); }
+.wf-tab[aria-selected="true"] .wf-tab-icon { color: var(--ox-accent-fg); }
 /* The selected tab joins the tool row below it: an accent rule on top. */
 .wf-tab[aria-selected="true"]::before {
   content: '';
@@ -64,7 +64,7 @@
   top: 0;
   height: 2px;
   border-radius: 0 0 var(--ox-r-xs) var(--ox-r-xs);
-  background: var(--ox-accent);
+  background: var(--ox-accent-fg);
 }
 .wf-tab[aria-selected="true"]::after {
   content: '';
@@ -79,7 +79,7 @@
 
 .wf-tab-sep { width: 1px; margin: 7px 4px; background: var(--ox-line-2); flex-shrink: 0; }
 .wf-tab-contextual { color: var(--ox-accent-ink); }
-.wf-tab-contextual .wf-tab-icon { color: var(--ox-accent); }
+.wf-tab-contextual .wf-tab-icon { color: var(--ox-accent-fg); }
 .wf-tab-contextual:not([aria-selected="true"]) { background: var(--ox-accent-soft); }
 
 .wf-head-end {
@@ -96,7 +96,7 @@
   align-items: center;
   gap: 6px;
   width: 248px;
-  height: 22px;
+  height: 24px;
   padding: 0 4px 0 8px;
   border: 1px solid var(--ox-line-2);
   border-radius: var(--ox-r-sm);
@@ -119,7 +119,7 @@
   align-items: center;
   justify-content: center;
   width: 24px;
-  height: 22px;
+  height: 24px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--ox-r-xs);
@@ -127,7 +127,7 @@
   color: var(--theme-ribbon-icon-stroke);
   cursor: default;
 }
-.wf-quick-menu { width: 16px; color: var(--ox-text-3); }
+.wf-quick-menu { color: var(--ox-text-3); }
 .wf-quick-btn svg, .wf-fold svg { width: 16px; height: 16px; }
 .wf-quick-menu svg { width: 12px; height: 12px; }
 .wf-quick-btn:hover:not(:disabled), .wf-quick-menu:hover, .wf-fold:hover { background: var(--ox-surface-3); color: var(--theme-text); }
@@ -173,7 +173,7 @@
 .wf-tool:hover:not(:disabled) .wf-tool-icon { color: var(--theme-text); }
 .wf-tool:active:not(:disabled) { background: var(--ox-surface-4); }
 .wf-tool.active { background: var(--ox-accent-soft); border-color: var(--ox-accent-line); color: var(--ox-accent-ink); }
-.wf-tool.active .wf-tool-icon { color: var(--ox-accent); }
+.wf-tool.active .wf-tool-icon { color: var(--ox-accent-fg); }
 .wf-tool:disabled { color: var(--ox-text-disabled); }
 .wf-tool:disabled .wf-tool-icon { color: var(--ox-text-disabled); }
 .wf-tool:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--ox-focus); }

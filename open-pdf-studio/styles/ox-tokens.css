@@ -22,7 +22,8 @@
  * colours a state or a series the same way (ui/status.ts, ui/charts.tsx).
  * Dark is the default. Light applies when <html data-theme="light">, or
  * data-theme="system" and the OS prefers light (src/ui/theme.ts sets it).
- * Text contrast (WCAG AA) is checked in both themes by ui/tokens.test.ts.
+ * Text (WCAG 1.4.3) and control (1.4.11) contrast is checked in both themes
+ * by styles/ox-tokens.test.mjs.
  *
  * Nothing here depends on Bootstrap; Bootstrap's own variables are not read.
  */
@@ -42,7 +43,8 @@
   --ox-font-serif: "Instrument Serif", ui-serif, Georgia, serif;
   /* A workstation scale: 13px body, rem-based so Ctrl +/- (theme.ts) and OS
      scaling (125%, 150%) grow everything together. */
-  --ox-fs-2xs: 0.625rem;  /* 10 */
+  /* 11 px is the floor for text; 2xs stays as a name for old uses. */
+  --ox-fs-2xs: 0.6875rem; /* 11 */
   --ox-fs-xs: 0.6875rem;  /* 11 */
   --ox-fs-sm: 0.75rem;    /* 12 */
   --ox-fs-md: 0.8125rem;  /* 13: body */
@@ -115,6 +117,9 @@
   --ox-line: rgba(214, 224, 240, 0.075);
   --ox-line-2: rgba(214, 224, 240, 0.12);
   --ox-line-3: rgba(214, 224, 240, 0.2);
+  /* The edge of an input, select or outline button: the hairlines above are
+     decoration; a control's only boundary needs 3:1 (WCAG 1.4.11). */
+  --ox-line-control: rgba(214, 224, 240, 0.42);
   --ox-text: #e9edf1;
   --ox-text-2: #9aa3ae;
   --ox-text-3: #848d99;        /* clears AA on --ox-bg … --ox-surface-2 */
@@ -123,6 +128,9 @@
   --ox-accent-hover: #ff8c1a;
   --ox-accent-hi: #ffb066;
   --ox-accent-ink: #ffa04d;    /* accent used as text/icon on dark surfaces */
+  /* The accent as a foreground on a plain surface (an active icon, a state
+     mark, a link): 4.5:1 for text on every surface in both themes. */
+  --ox-accent-fg: #ff7a00;
   --ox-on-accent: #0b0b0c;
   --ox-accent-soft: rgba(255, 122, 0, 0.12);
   --ox-accent-line: rgba(255, 122, 0, 0.42);
@@ -196,7 +204,7 @@
 
 /* ---- colour: light ----
    The web app is dark-only; light is the same cool-slate family, stepped
-   for a white page (every ink re-checked for AA, ui/tokens.test.ts). */
+   for a white page (every ink re-checked for AA, styles/ox-tokens.test.mjs). */
 :root[data-theme="light"] {
   color-scheme: light;
   --ox-bg: #eceef1;
@@ -209,6 +217,7 @@
   --ox-line: rgba(15, 23, 42, 0.08);
   --ox-line-2: rgba(15, 23, 42, 0.13);
   --ox-line-3: rgba(15, 23, 42, 0.22);
+  --ox-line-control: rgba(15, 23, 42, 0.5);
   --ox-text: #14171c;
   --ox-text-2: #4a5260;
   --ox-text-3: #5c6470;
@@ -216,11 +225,12 @@
   --ox-accent: #ff7a00;
   --ox-accent-hover: #f06e00;
   --ox-accent-hi: #c75c00;
-  --ox-accent-ink: #b35200;    /* AA on white */
+  --ox-accent-ink: #a34a00;    /* AA on every light surface, --ox-surface-4 included */
+  --ox-accent-fg: #a34a00;     /* #ff7a00 is 2.1-2.6:1 on these surfaces */
   --ox-on-accent: #0b0b0c;
   --ox-accent-soft: rgba(255, 122, 0, 0.12);
   --ox-accent-line: rgba(214, 98, 0, 0.5);
-  --ox-focus: #d96500;
+  --ox-focus: #b85400;         /* 3:1 on every light surface */
   --ox-ok: #1f9d57;
   --ox-ok-ink: #17703f;
   --ox-ok-soft: rgba(31, 157, 87, 0.12);
@@ -230,7 +240,7 @@
   --ox-serious: #ea580c;
   --ox-serious-ink: #9a3412;
   --ox-serious-soft: rgba(234, 88, 12, 0.11);
-  --ox-danger: #d43c3c;
+  --ox-danger: #b82e2e;        /* 4.5:1 as text on every light surface */
   --ox-danger-ink: #a32424;
   --ox-danger-soft: rgba(212, 60, 60, 0.1);
   --ox-info: #2563eb;

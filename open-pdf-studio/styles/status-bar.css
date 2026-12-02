@@ -121,7 +121,7 @@
 /* Drawing scale of the current page; a click opens Set Scale. Not set or
    only detected (not confirmed) uses the accent ink, never the "ok" look. */
 .status-scale {
-  height: 20px;
+  height: 24px;
   margin: 0 4px;
   padding: 0 8px;
   border: 1px solid var(--theme-status-separator);
@@ -130,7 +130,7 @@
   color: var(--theme-status-nav-text);
   font-size: 11px;
   white-space: nowrap;
-  cursor: pointer;
+  cursor: default;
 }
 
 .status-scale:hover {
@@ -196,8 +196,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 22px;
-  height: 22px;
+  min-width: 24px;
+  height: 24px;
   padding: 0 1px;
   border: 1px solid transparent;
   border-radius: 0;

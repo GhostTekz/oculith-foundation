@@ -135,3 +135,61 @@ export function clampPanelZoom(value) {
   const { min, max } = PANEL_ZOOM_RANGE;
   return Math.round(Math.max(min, Math.min(max, n)) * 10) / 10;
 }
+
+// --- Panel groups and the access-bar overflow -----------------------------
+//
+// An edition can gather its panels under one access-bar button (a hub, for
+// example Electrical): edition.panelGroups [{ id, title, icon, panels: [id…] }].
+// The hub stands where its first member is in the host's tab order and opens
+// a menu that names each member. A group with one member in a host shows
+// that panel's own button there.
+
+/**
+ * The access-bar entries of a host, in tab order: { kind: 'panel', id,
+ * active } or { kind: 'group', id, panels: [id…], active, activeId }.
+ * `groups`: [{ id, panels }]; a panel in no group (or alone from its group in
+ * this host) is its own entry.
+ */
+export function accessBarEntries(layout, host, groups = []) {
+  const items = accessBarItems(layout, host);
+  const inHost = new Set(items.map((i) => i.id));
+  const groupOf = new Map();
+  for (const g of groups || []) {
+    const members = (g.panels || []).filter((id) => inHost.has(id));
+    if (members.length < 2) continue;
+    for (const id of members) if (!groupOf.has(id)) groupOf.set(id, g);
+  }
+  const out = [];
+  const placed = new Set();
+  for (const item of items) {
+    const g = groupOf.get(item.id);
+    if (!g) { out.push({ kind: 'panel', id: item.id, active: item.active }); continue; }
+    if (placed.has(g.id)) continue;
+    placed.add(g.id);
+    const members = items.filter((i) => groupOf.get(i.id) === g);
+    const lit = members.find((i) => i.active);
+    out.push({ kind: 'group', id: g.id, panels: members.map((i) => i.id), active: !!lit, activeId: lit?.id ?? null });
+  }
+  return out;
+}
+
+/**
+ * How many access-bar entries fit `available` px (each `itemPx`), keeping
+ * room for a More button (`morePx`) when some do not. Returns { shown,
+ * overflow }: lists of entries. The lit entry is never in More: when it
+ * would be, it takes the last shown place and the entry there moves to More.
+ */
+export function fitAccessBar(entries, available, { itemPx = ACCESS_BAR_PX, morePx = ACCESS_BAR_PX } = {}) {
+  const list = [...entries];
+  if (!Number.isFinite(available) || list.length * itemPx <= available) return { shown: list, overflow: [] };
+  const room = Math.max(1, Math.floor((available - morePx) / itemPx));
+  const shown = list.slice(0, room);
+  const overflow = list.slice(room);
+  const lit = overflow.findIndex((e) => e.active);
+  if (lit >= 0 && shown.length) {
+    const [entry] = overflow.splice(lit, 1);
+    overflow.unshift(shown.pop());
+    shown.push(entry);
+  }
+  return { shown, overflow };
+}

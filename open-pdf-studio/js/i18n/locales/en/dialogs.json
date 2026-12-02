@@ -1069,6 +1069,8 @@
       "undoHistory": "Undo history",
       "myToolsSlot": "My Tools slot N (1-9, 0 = slot 10)",
       "menuBar": "Show or hide the menu bar",
+      "nextRegion": "Next region of the window (tabs, panels, drawing, bars)",
+      "previousRegion": "Previous region of the window",
       "commandPalette": "Find tools and commands",
       "singlePage": "Single page",
       "sideBySide": "Side-by-side",

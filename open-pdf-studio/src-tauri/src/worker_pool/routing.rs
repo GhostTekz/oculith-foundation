@@ -42,6 +42,18 @@ pub fn pick_worker(path: &str, page_index: u32, depths: &[usize], pin: bool) -> 
     *alive.iter().min_by_key(|&&i| depths[i]).unwrap()
 }
 
+/// `slot`, unless it is `avoid`: then the least busy other live worker
+/// (`slot` again when there is no other).
+pub fn away_from(slot: usize, avoid: usize, depths: &[usize]) -> usize {
+    if slot != avoid {
+        return slot;
+    }
+    depths.iter().enumerate()
+        .filter(|&(i, &d)| i != avoid && d != usize::MAX)
+        .min_by_key(|&(i, &d)| (d, i))
+        .map_or(slot, |(i, _)| i)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +122,18 @@ mod tests {
     fn panics_when_all_dead() {
         let depths = vec![usize::MAX, usize::MAX, usize::MAX];
         pick_worker("foo.pdf", 0, &depths, false);
+    }
+
+    #[test]
+    fn away_from_keeps_another_slot_and_moves_off_the_avoided_one() {
+        assert_eq!(away_from(2, 1, &[0, 0, 0, 0]), 2);
+        // Slot 1 is avoided; of the others slot 3 is the least busy.
+        assert_eq!(away_from(1, 1, &[3, 0, 1, 0]), 3);
+    }
+
+    #[test]
+    fn away_from_skips_dead_workers_and_stays_when_alone() {
+        assert_eq!(away_from(0, 0, &[0, usize::MAX, 2, usize::MAX]), 2);
+        assert_eq!(away_from(0, 0, &[0, usize::MAX]), 0);
     }
 }

@@ -1985,11 +1985,8 @@ async function handleSavePdf(params) {
     // — never acceptable on a headless bridge. The caller must supply a path.
     return { ok: false, error: 'document has no saved file path — pass params.path' };
   }
-  const invoke = tauriInvoke();
-  if (path && invoke) {
-    // Grant FS scope for arbitrary target paths (same mechanism as open).
-    try { await invoke('allow_fs_scope', { path }); } catch { /* best-effort */ }
-  }
+  // The MCP server granted params.path natively before this event
+  // (mcp_server.rs, admit_client_paths); the page cannot widen the scope.
   const saverMod = await import('./pdf/saver.js');
   // Headless: geen dialoog mogelijk, dus geen vraag over handtekeningen. Wel
   // vooraf vaststellen of opslaan ze ongeldig maakt, zodat het antwoord dat meldt.
@@ -3046,10 +3043,7 @@ async function handlePrintToPdf(params) {
   if (doelIsGeopend(opdracht.pad, stateMod.state.documents)) {
     return { ok: false, error: 'params.path is a file that is open in the app', file_path: opdracht.pad };
   }
-  const invoke = tauriInvoke();
-  if (invoke) {
-    try { await invoke('allow_fs_scope', { path: opdracht.pad }); } catch { /* best-effort */ }
-  }
+  // params.path was granted natively by the MCP server (admit_client_paths).
 
   // Eigen tijdgrens, net onder die van de brug (zie TIJDGRENS_MS): daarna
   // wordt er geen bestand meer weggeschreven — de aanroeper heeft dan al

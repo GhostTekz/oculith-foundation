@@ -6,7 +6,7 @@
 // for the rest of the session.
 
 import { state, getActiveDocument } from '../core/state.js';
-import { isTauri, fileExists, readBinaryFile, invoke, extractFileName } from '../core/platform.js';
+import { isTauri, fileExists, readBinaryFile, extractFileName, authorizePathState } from '../core/platform.js';
 import i18next from '../i18n/config.js';
 import {
   resolveRelativePdfPath, directoryOf, isInsideDirectory, commonDirectory,
@@ -55,7 +55,11 @@ async function locate(base, file) {
     const shared = commonDirectory([base, path]);
     if (shared) trustedFolders.add(shared);
   }
-  try { await invoke('allow_fs_scope', { path }); } catch { /* scope already granted */ }
+  // A path from a PDF is not consent: a file the user has not opened before
+  // is granted only after the native confirmation.
+  const access = await authorizePathState(path, { prompt: true });
+  if (access === 'missing') { await status('missing', { path }); return null; }
+  if (access !== 'granted') return null; // declined or refused
   if (!(await fileExists(path).catch(() => false))) { await status('missing', { path }); return null; }
   return path;
 }

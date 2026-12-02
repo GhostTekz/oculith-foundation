@@ -53,7 +53,7 @@ export default function BookmarkDialog(props) {
 
   const footer = (
     <div class="bookmark-dialog-footer">
-      <button class="primary" onClick={handleOk}>{tCommon('ok')}</button>
+      <button class="primary" onClick={handleOk}>{tCommon('save')}</button>
       <button onClick={cancel}>{tCommon('cancel')}</button>
     </div>
   );
