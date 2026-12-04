@@ -248,6 +248,20 @@ export function newPhotoId() {
 }
 
 /** Valid photos of a markup (never throws on a malformed model). */
+/** Whether photos may be added to or removed from `ann`. */
+export function isCaptureEditable(ann) {
+  return !!ann && !ann.locked && !ann.readOnly && ann.type !== 'scaleRegion';
+}
+
+/**
+ * The markup Take Photo and Attach Photo put a photo onto: the one selected
+ * markup when it may be changed. Null: the photo becomes a new photo pin,
+ * placed by a tap (photo-pin.js).
+ */
+export function photoTarget(selected) {
+  return Array.isArray(selected) && selected.length === 1 && isCaptureEditable(selected[0]) ? selected[0] : null;
+}
+
 export function capturePhotos(ann) {
   const list = Array.isArray(ann?.capturePhotos) ? ann.capturePhotos : [];
   return list.filter(p => p && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:'));

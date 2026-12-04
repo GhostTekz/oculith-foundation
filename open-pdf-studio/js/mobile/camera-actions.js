@@ -3,10 +3,13 @@
 // (annotations/capture.js: ann.capturePhotos, saved in the PDF), downscaled
 // to the Capture size preference.
 //
+// With no markup selected the photo is placed by a tap on the sheet as a
+// photo pin (annotations/photo-pin.js).
+//
 // The camera app can run long enough for Android to end the editor. The
-// target (drawing and markup id) is remembered before the camera opens; on
-// the next start the photo the plugin kept is added to that markup once its
-// drawing is open again.
+// target (drawing and markup id, or "place" for a photo pin) is remembered
+// before the camera opens; on the next start the photo the plugin kept is
+// added to that markup, or waits for its tap, once its drawing is open again.
 
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
@@ -43,6 +46,23 @@ export async function photoEntry(native, preparePhoto) {
 }
 
 /**
+ * Opens the camera with `target` remembered for a restart. Resolves to the
+ * native photo, or null on cancel or failure (the user is told why).
+ */
+async function shoot(target) {
+  remember(target);
+  try {
+    const { takePhoto } = await import('./field-bridge.js');
+    return await takePhoto({ maxEdge: captureMaxEdge(state.preferences) });
+  } catch (e) {
+    warn(tr('cameraFailed', { error: e?.message || String(e) }));
+    return null;
+  } finally {
+    remember(null);
+  }
+}
+
+/**
  * Takes a photo and adds it to `ann`. Resolves to the number of photos
  * added (0 on cancel or failure; the user is told why).
  */
@@ -51,17 +71,7 @@ export async function takePhotoOnto(ann) {
   if (!ann || !actions.canEditCapture(ann)) { status(tr('locked')); return 0; }
   if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
   const doc = getActiveDocument();
-  remember({ file: doc?.filePath || '', annotationId: ann.id });
-  let native;
-  try {
-    const { takePhoto } = await import('./field-bridge.js');
-    native = await takePhoto({ maxEdge: captureMaxEdge(state.preferences) });
-  } catch (e) {
-    remember(null);
-    warn(tr('cameraFailed', { error: e?.message || String(e) }));
-    return 0;
-  }
-  remember(null);
+  const native = await shoot({ file: doc?.filePath || '', annotationId: ann.id });
   if (!native) return 0;
   // The markup may have been deleted, or the drawing closed, meanwhile.
   if (!doc || !state.documents.includes(doc) || !doc.annotations?.includes(ann)) return 0;
@@ -73,6 +83,27 @@ export async function takePhotoOnto(ann) {
   } catch (e) {
     warn(e?.message || String(e));
     return 0;
+  }
+}
+
+/**
+ * Take Photo with no markup selected: the photo first, then a tap on the
+ * sheet places it as a photo pin. Resolves true when the photo waits for
+ * its tap.
+ */
+export async function takePhotoToPlace() {
+  const doc = getActiveDocument();
+  if (!doc) return false;
+  const native = await shoot({ file: doc.filePath || '', place: true });
+  if (!native || !state.documents.includes(doc) || getActiveDocument() !== doc) return false;
+  try {
+    const actions = await import('../annotations/capture-actions.js');
+    const photo = await photoEntry(native, actions.preparePhoto);
+    const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
+    return startPhotoPlacement([photo], doc);
+  } catch (e) {
+    warn(e?.message || String(e));
+    return false;
   }
 }
 
@@ -118,6 +149,22 @@ export async function recoverCameraPhoto() {
         try { await openTarget(target.file); } catch (e) { console.warn('camera recovery: drawing did not open', e); }
       }
       const doc = target ? state.documents.find((d) => d?.filePath && d.filePath === target.file) : null;
+      // A photo for a new photo pin waits for its tap once the start's restore
+      // work is done and its drawing is the one in front.
+      if (target?.place && startRestoredNow() && doc && doc.pdfDoc && getActiveDocument() === doc) {
+        done = true;
+        clearInterval(timer);
+        try {
+          const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
+          const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc);
+          if (ok) status(tr('photoRecoveredPlace'));
+          resolve(ok);
+        } catch (e) {
+          warn(e?.message || String(e));
+          resolve(false);
+        }
+        return;
+      }
       const ann = doc?.annotations?.find((a) => a.id === target.annotationId);
       if (ann && actions.canEditCapture(ann)) {
         done = true;
