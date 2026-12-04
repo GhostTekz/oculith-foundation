@@ -223,7 +223,10 @@
     "keepScreenAwakeAfter": "Until idle for",
     "keepScreenAwakeMinutes_one": "{{count}} minute",
     "keepScreenAwakeMinutes_other": "{{count}} minutes",
-    "keepScreenAwakeAlways": "No limit"
+    "keepScreenAwakeAlways": "No limit",
+    "photos": "Photos",
+    "captureKeepLocation": "Keep where photos were taken (GPS location in the photo)",
+    "captureKeepLocationHint": "Off: the location a phone or tablet wrote into a photo is removed when the photo is added to a drawing, so it does not travel with the PDF."
   },
   "pageDisplay": {
     "rendering": "Rendering",

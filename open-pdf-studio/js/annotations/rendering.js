@@ -83,6 +83,7 @@ import { drawEditToolOverlay } from '../tools/edit-tool-overlay.js';
 import { drawRegionSelection } from '../tools/region-selection.js';
 import { drawStampDesign } from './stamp-draw.js';
 import { drawIssuePin } from './issue-pin-draw.js';
+import { drawJustPlaced } from './just-placed.js';
 import { pageNeedsHighlightCanvas } from './highlight-canvas-need.js';
 
 // Re-export everything that external code needs
@@ -1254,7 +1255,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
 
     case 'comment': {
       // Issue pin (issue-pin-draw.js): the numbered pin in its status colour.
-      if (annotation.issue) { drawIssuePin(ctx, annotation); break; }
+      if (annotation.issue) { drawIssuePin(ctx, annotation, { pageAnnotations: getActiveDocument()?.annotations }); break; }
       // Draw comment icon using proper vector icon rendering
       const cSize = annotation.width || 24;
       const iconCX = annotation.x + cSize / 2;
@@ -3505,6 +3506,7 @@ function redrawAnnotationsNow(lightweight = false) {
       drawSelectionHandles(annotationCtx, ann);
     }
   }
+  drawJustPlaced(annotationCtx, curPage);
 
   // Interactive image-crop overlay (contextual "Afbeelding" tab → Croppen).
   // Drawn after selection handles so the crop rectangle sits on top.
@@ -3750,6 +3752,7 @@ function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset
       drawSelectionHandles(ctx, ann);
     }
   }
+  if (lagen.selectie) drawJustPlaced(ctx, pageNum);
 
   // Rubber-band selection marquee on the page the drag started on (continuous).
   if (lagen.bewerkhulp && state.isRubberBanding && state.rubberBandPage === pageNum) {

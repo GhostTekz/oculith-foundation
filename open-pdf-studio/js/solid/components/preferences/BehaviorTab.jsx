@@ -254,6 +254,16 @@ export default function BehaviorTab(props) {
           </label>
         </div>
       </fieldset>
+
+      <fieldset class="pref-fieldset">
+        <legend>{t('behavior.photos')}</legend>
+        <div class="pref-row pref-checkbox-row" title={t('behavior.captureKeepLocationHint')}>
+          <label class="pref-checkbox-label">
+            <input type="checkbox" id="pref-keep-location" checked={p.captureKeepLocation[0]()} onChange={e => p.captureKeepLocation[1](e.target.checked)} />
+            <span>{t('behavior.captureKeepLocation')}</span>
+          </label>
+        </div>
+      </fieldset>
     </>
   );
 }

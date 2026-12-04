@@ -79,6 +79,32 @@ test('one finger: a still short touch is a tap', () => {
   assert.equal(actions[0].x, 103);
 });
 
+test('one finger: a quick touch that rolls 15 px is still a tap (the page follows it by those pixels)', () => {
+  const { g, actions, types } = rig();
+  g.down(1, 100, 100, 0);
+  g.move(1, 108, 104);
+  g.move(1, 112, 109);
+  g.up(1, 112, 109, 130);
+  assert.deepEqual(types(), ['pan-start', 'pan', 'pan', 'pan-end', 'tap']);
+  assert.equal(actions.at(-1).x, 112);
+  assert.ok(TAP_SLOP_PX >= 16 && TAP_SLOP_PX <= 24, 'a finger tap slop of 16-24 dp');
+});
+
+test('one finger: a slow, still tap (450 ms) is still a tap', () => {
+  const { g, types } = rig();
+  g.down(1, 100, 100, 0);
+  g.up(1, 101, 100, 450);
+  assert.deepEqual(types(), ['tap']);
+});
+
+test('one finger: a slow short drag is a pan, not a tap', () => {
+  const { g, types } = rig();
+  g.down(1, 100, 100, 0);
+  g.move(1, 110, 100);
+  g.up(1, 110, 100, 600);
+  assert.ok(!types().includes('tap'));
+});
+
 test('one finger: a drag pans with incremental deltas', () => {
   const { g, actions, types } = rig();
   g.down(1, 100, 100, 0);
@@ -150,11 +176,11 @@ test('pinch: two fingers spreading zoom, and never undo', () => {
   g.down(2, 200, 100, 10);
   g.move(1, 100 - TAP_SLOP_PX, 100);
   g.move(2, 250, 100);
-  g.up(1, 88, 100, 150);
+  g.up(1, 100 - TAP_SLOP_PX, 100, 150);
   g.up(2, 250, 100, 160);
   assert.deepEqual(types(), ['pinch-start', 'pinch', 'pinch', 'pinch-end']);
   const last = actions.filter((a) => a.type === 'pinch').pop();
-  assert.ok(Math.abs(last.scale - 162 / 100) < 1e-9, `scale ${last.scale}`);
+  assert.ok(Math.abs(last.scale - (150 + TAP_SLOP_PX) / 100) < 1e-9, `scale ${last.scale}`);
   assert.ok(!types().includes('undo'));
 });
 
