@@ -202,10 +202,28 @@
     "wheelChangesPage": "Mouse wheel changes page",
     "wheelChangesPageNever": "Never",
     "wheelChangesPageAtEdge": "At page edge",
+    "penAndTouch": "Pen and touch",
+    "fingerDraw": "Draw with finger",
+    "fingerDraw_auto": "Auto (until a pen is used)",
+    "fingerDraw_always": "Always",
+    "fingerDraw_never": "Never (pen only)",
+    "fingerDrawHint": "With a markup or measure tool, a finger draws (Always), only pans and zooms (Never), or draws until a pen is first used on this device (Auto). With Select and Hand a finger always selects and pans; two fingers always pan and zoom.",
+    "touchUndoGestures": "Two-finger tap undoes, three-finger tap redoes",
+    "toolStripSide": "Tool strip",
+    "toolStripRight": "Right-handed (strip on the right)",
+    "toolStripLeft": "Left-handed (strip on the left)",
+    "gloveMode": "Glove mode (larger controls)",
+    "gloveModeHint": "Every button and field becomes at least 10 mm (64 dp) so it can be hit with a work glove on.",
     "wheelChangesPageHint": "Single-page view. Never: the wheel scrolls within the page and stops at its edges; change pages with the Previous / Next buttons, the page field, PageUp / PageDown or the thumbnails. At page edge: a new wheel turn at the top or bottom of the page goes to the previous or next page.",
     "dynamicScaling": "Auto-scale markups",
     "saving": "Saving",
-    "incrementalSave": "Fast save: append changes to the end of the file instead of rewriting it"
+    "incrementalSave": "Fast save: append changes to the end of the file instead of rewriting it",
+    "keepScreenAwake": "Keep the screen on while a drawing is open",
+    "keepScreenAwakeHint": "The tablet does not dim or lock while you work on a drawing. After the time below without a touch it sleeps as usual.",
+    "keepScreenAwakeAfter": "Until idle for",
+    "keepScreenAwakeMinutes_one": "{{count}} minute",
+    "keepScreenAwakeMinutes_other": "{{count}} minutes",
+    "keepScreenAwakeAlways": "No limit"
   },
   "pageDisplay": {
     "rendering": "Rendering",
@@ -246,5 +264,8 @@
     "removalFailed": "Removal failed",
     "failedToInstall": "Failed to install virtual printer:",
     "failedToRemove": "Failed to remove virtual printer:"
+  },
+  "managed": {
+    "setByOrganisation": "Set by your organisation"
   }
 }

@@ -33,7 +33,7 @@ Oculith Draw Foundation has no file format of its own for drawings. It reads and
 | Count | `/Square` | `OPS_Subtype count` |
 | Length | `/Line` | `/IT /LineDimension` with `/Measure` |
 | Area, volume | `/Polygon` | `/IT /PolygonDimension` |
-| Perimeter, polylength, angle, raceway run | `/PolyLine` | `/IT /PolyLineDimension` where it applies |
+| Perimeter, polylength, angle, run (conduit, tray, wireway, pipe, duct) | `/PolyLine` | `/IT /PolyLineDimension` where it applies |
 | Quantity or legend table | `/Square` | `OPS_Subtype scheduleTable` |
 | Parametric symbol | `/Square` | `OPS_Subtype parametricSymbol` |
 
@@ -65,7 +65,8 @@ Every written markup also gets `/P` (its page), `/NM` (a unique name, kept from 
 |---|---|
 | `OPS_MeasureValue`, `OPS_MeasureUnit` | The computed value and its unit |
 | `OPS_Holes` | Hole rings of an area |
-| `OPS_MeasureExtra` | JSON for extra measurement kinds: polylength, volume, arc, raceway settings, fittings, bend totals, conductor fill, and the run id that branches refer to |
+| `OPS_MeasureExtra` | JSON for extra measurement kinds: polylength, volume, arc, run settings (kind, sizes, service, material, marks), fittings, bend totals, conductor fill, supports, slope fall, duct areas, and the run id that branches refer to |
+| `OPS_RunV1` | The same JSON as `OPS_MeasureExtra` for a run that editors from before the pipe, duct and wireway runs cannot read (those kinds, the newer conduit types, tray styles and marks, support spacing, loading depth). Those editors carry an unknown key through a save and show the run as a plain perimeter measurement; this editor reads `OPS_RunV1` first. A run older editors read exactly stays under `OPS_MeasureExtra`. |
 | `OPS_NoLabel` | The measurement draws no label |
 | `OPS_PixelsPerUnit`, `OPS_ScaleRatio`, `OPS_Unit`, `OPS_Divisions`, `OPS_TotalUnits` | Scale regions and scale bars |
 
@@ -162,7 +163,7 @@ A group written by another program that only markups use is adopted as a markup 
 | Item | In another PDF reader |
 |---|---|
 | Markups | Shown and printed from their appearance streams |
-| Line styles, hatches, count symbols, stamps, raceway runs | Shown as drawn: the appearance holds the paths and Helvetica text |
+| Line styles, hatches, count symbols, stamps, runs | Shown as drawn: the appearance holds the paths and Helvetica text |
 | Measurements | Shown with their label; standard `/Measure` data where the reader supports it |
 | Page scale and named viewports | Read from `/VP` by readers that support PDF measure viewports |
 | Markup layers | Listed as layers that switch the markups |

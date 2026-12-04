@@ -30,8 +30,11 @@
 import { nettoVlakOppervlak } from './vlak-ringen.js';
 import {
   normalizeRaceway, racewayGeometry, racewayLabel, fittingsText, bendsText, NEC_MAX_BENDS,
-  branchJunction, junctionKey, validRunId,
+  branchJunction, junctionKey, validRunId, supportCount, slopeRatio, slopeText,
 } from './raceway.js';
+import { pipeService, ductService } from './runs/services.js';
+import { ductPerimeterIn } from './runs/duct-catalog.js';
+import { validFittingKey, fittingKey } from './runs/fittings.js';
 import { conduitFill, fillText } from './conduit-fill.js';
 
 export const BASE_MEASURE_TYPES = Object.freeze(['measureDistance', 'measureArea', 'measurePerimeter']);
@@ -59,7 +62,16 @@ export const MEASURE_KIND_NAMES = Object.freeze({
   measureArc: 'Arc length',
   measureVolume: 'Volume',
   measureRadius: 'Radius',
-  measureRaceway: 'Raceway',
+  measureRaceway: 'Run',
+});
+
+/**
+ * English names of a run by its kind (i18n: properties types.run_<kind>):
+ * a pipe is not a raceway to a plumber, nor a duct to a sheet-metal worker.
+ * The saved type id stays measureRaceway for every kind.
+ */
+export const RUN_KIND_NAMES = Object.freeze({
+  conduit: 'Conduit run', tray: 'Cable tray run', wireway: 'Wireway run', pipe: 'Pipe run', duct: 'Duct run',
 });
 
 /** Derived values the extras computation writes (cleared when unused). */
@@ -68,7 +80,7 @@ export const MEASURE_EXTRA_OUTPUTS = Object.freeze([
   'measureVolumeValue', 'measureVolumeUnit', 'measureWallAreaValue', 'measureWallAreaUnit',
   'measureFittings', 'measureBendTotal', 'measureBendWarning', 'measurePxPerIn', 'measureBendSections',
   'measureFillPercent', 'measureFillLimit', 'measureFillOver',
-  'measureJunction',
+  'measureJunction', 'measureHangers', 'measureFall', 'measureDuctArea', 'measureWrapArea', 'measureAreaUnit',
 ]);
 
 export const SLOPE_MODES = Object.freeze(['degree', 'grade', 'pitch']);
@@ -362,8 +374,28 @@ function computeRaceway(ann, scale, fmt) {
   if (rw.kind === 'conduit' && geom.bendTotal > 0) {
     parts.push(`${bendsText(geom.bendSections)}${bendWarning ? ` ⚠ over ${NEC_MAX_BENDS}°` : ''}`);
   }
+  // A sloped pipe: the slope, and with a scale the fall over the run.
+  const ratio = rw.kind === 'pipe' ? slopeRatio(rw.slope) : 0;
+  const fall = ratio && calibrated ? value * ratio : null;
+  if (ratio) {
+    const fallText = fall != null
+      ? ` · fall ${fmt.formatMeasurement({ value: fall, unit, calibrated: true, ...(scale?.precision != null ? { precision: scale.precision } : {}) })}` : '';
+    parts.push(`Slope ${slopeText(rw.slope)}${fallText}`);
+  }
+  // Duct: the sheet metal surface (perimeter × developed length) and the
+  // outside of the insulation wrap, in the scale's unit squared.
+  let ductArea = null, wrapArea = null;
+  const perimUnit = rw.kind === 'duct' && calibrated ? convertLength(1, 'in', unit) : null;
+  if (perimUnit) {
+    ductArea = ductPerimeterIn(rw) * perimUnit * value;
+    if (Number(rw.insulationIn) > 0) wrapArea = ductPerimeterIn(rw, rw.insulationIn) * perimUnit * value;
+    parts.push(`Area ${fmt.formatMeasurement({ value: ductArea, unit: `${unit}²`, calibrated: true })}`);
+  }
   const fill = racewayFill(rw);
   if (fill.text) parts.push(fill.text);
+  // Supports (hangers, straps) from the spacing: only with a physical length.
+  const lengthFt = calibrated ? convertLength(value, unit, 'ft') : null;
+  const hangers = lengthFt != null ? supportCount(rw, lengthFt) : null;
   return {
     raceway: rw,
     measureUnit: unit,
@@ -379,6 +411,11 @@ function computeRaceway(ann, scale, fmt) {
     measurePxPerIn: pxPerIn || undefined,
     ...fill.out,
     measureJunction: junctionKey(junction) || undefined,
+    measureHangers: hangers ?? undefined,
+    measureFall: fall ?? undefined,
+    measureDuctArea: ductArea ?? undefined,
+    measureWrapArea: wrapArea ?? undefined,
+    measureAreaUnit: ductArea != null ? `${unit}²` : undefined,
     measureSegmentValues: undefined,
     measureSegmentTexts: undefined,
     measureWallAreaValue: undefined, measureWallAreaUnit: undefined,
@@ -431,6 +468,40 @@ export function centroidMarker(ann) {
 
 export const MEASURE_EXTRA_KEY = 'OPS_MeasureExtra';
 
+/**
+ * /OPS_RunV1: the same JSON for a run that editors released before the MEP
+ * runs cannot read. Those editors normalise an unknown run kind, conduit type,
+ * tray style or mark in /OPS_MeasureExtra to EMT, ladder or nothing and write
+ * that back on save (the key is theirs). A key they do not know they carry
+ * through a save untouched (saver/unmodeled-annotation-keys.js), and they show
+ * the run as a plain perimeter measurement meanwhile. So a run is written
+ * under /OPS_MeasureExtra only when an older editor reads it exactly
+ * (legacyRunCompatible), else under /OPS_RunV1 alone.
+ */
+export const RUN_KEY = 'OPS_RunV1';
+
+// What editors before the MEP runs understood: conduit of seven types from
+// 1/2", ladder or basket tray, pull / up / down marks, no support spacing or
+// loading depth.
+const LEGACY_CONDUIT_TYPES = Object.freeze(['EMT', 'RMC', 'IMC', 'PVC40', 'PVC80', 'FMC', 'LFMC']);
+const LEGACY_TRAY_STYLES = Object.freeze(['ladder', 'basket']);
+const LEGACY_MARKS = Object.freeze(['pull', 'up', 'down']);
+
+/** True when an editor from before the MEP runs reads this (normalised) run object unchanged. */
+export function legacyRunCompatible(rw) {
+  if (!rw || typeof rw !== 'object') return false;
+  let ok;
+  if (rw.kind === 'conduit') ok = LEGACY_CONDUIT_TYPES.includes(rw.conduitType) && rw.tradeSize !== '3/8';
+  else if (rw.kind === 'tray') ok = LEGACY_TRAY_STYLES.includes(rw.trayStyle) && rw.loadDepthIn == null;
+  else return false;
+  return ok && rw.hangerFt == null && Object.values(rw.marks || {}).every((m) => LEGACY_MARKS.includes(m));
+}
+
+/** The key a measurement's extras are saved under: RUN_KEY for a run older editors cannot read. */
+export function measureExtrasKey(ann) {
+  return validKind(ann) === 'raceway' && !legacyRunCompatible(normalizeRaceway(ann.raceway)) ? RUN_KEY : MEASURE_EXTRA_KEY;
+}
+
 const NUM = (v) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
 
 /** The JSON stored in /OPS_MeasureExtra, or null when there is nothing to store. */
@@ -467,6 +538,11 @@ export function measureExtrasToJson(ann) {
       fill: NUM(ann.measureFillPercent),
       fillLim: NUM(ann.measureFillLimit),
       fillOver: ann.measureFillOver === true ? true : undefined,
+      hang: Number.isInteger(ann.measureHangers) ? ann.measureHangers : undefined,
+      fall: NUM(ann.measureFall),
+      dArea: NUM(ann.measureDuctArea),
+      wArea: NUM(ann.measureWrapArea),
+      aUnit: typeof ann.measureAreaUnit === 'string' ? ann.measureAreaUnit : undefined,
     },
   };
   return JSON.stringify(data);
@@ -503,9 +579,13 @@ export function measureExtrasFromJson(type, json) {
     props.measureVolumeValue = o.vol; props.measureVolumeUnit = o.volU;
   }
   if (Array.isArray(o.fit) && o.fit.every(f => f && Number.isFinite(f.count))) {
-    props.measureFittings = o.fit.map(f => ({
-      angle: ['custom', 'up', 'down', 'pull', 'tee', 'cross', 'reducer'].includes(f.angle) ? f.angle : Number(f.angle), count: f.count,
-    }));
+    props.measureFittings = o.fit.filter(f => validFittingKey(f.angle)).map(f => ({ angle: fittingKey(f.angle), count: f.count }));
+  }
+  if (Number.isInteger(o.hang) && o.hang >= 0) props.measureHangers = o.hang;
+  if (Number.isFinite(o.fall) && o.fall >= 0) props.measureFall = o.fall;
+  if (Number.isFinite(o.dArea) && o.dArea >= 0 && typeof o.aUnit === 'string') {
+    props.measureDuctArea = o.dArea; props.measureAreaUnit = o.aUnit;
+    if (Number.isFinite(o.wArea) && o.wArea >= 0) props.measureWrapArea = o.wArea;
   }
   if (Number.isFinite(o.bend)) props.measureBendTotal = o.bend;
   if (positive(o.ppi) != null) props.measurePxPerIn = positive(o.ppi);
@@ -563,11 +643,23 @@ export function setMeasureExtraProp(ann, key, value) {
     // the automatic label.
     if (validKind(ann) !== 'raceway' || !value || typeof value !== 'object') return true;
     const before = normalizeRaceway(ann.raceway);
-    const merged = { ...before, ...value };
-    if (value.radiusIn === null || value.radiusIn === '') delete merged.radiusIn;
-    if (value.kind && value.kind !== before.kind) delete merged.radiusIn;
+    let merged = { ...before, ...value };
+    for (const k of ['radiusIn', 'slope', 'insulationIn', 'loadDepthIn', 'hangerFt', 'linerIn', 'material', 'gauge']) {
+      if (k in value && (value[k] === null || value[k] === '')) delete merged[k];
+    }
+    // Another kind starts from that kind's defaults; the tag, marks (those
+    // the new kind has), branch and support spacing stay.
+    if (value.kind && value.kind !== before.kind) {
+      const keep = ['tag', 'marks', 'branchOf', 'hangerFt'];
+      merged = { ...Object.fromEntries(keep.filter((k) => before[k] != null).map((k) => [k, before[k]])), ...value };
+    }
     ann.raceway = normalizeRaceway(merged);
     if (!ann.subject || ann.subject === racewayLabel(before)) ann.subject = racewayLabel(ann.raceway);
+    // A pipe in its service's colour takes the new service's colour.
+    const auto = (rw) => (rw.kind === 'pipe' ? pipeService(rw.service).color
+      : rw.kind === 'duct' ? ductService(rw.service).color : null);
+    const was = auto(before), now = auto(ann.raceway);
+    if (now && was && now !== was && (ann.strokeColor || ann.color) === was) { ann.strokeColor = now; ann.color = now; }
   } else if (key === 'measureCaption') {
     const allowed = CAPTION_KEYS[ann.type] || [];
     ann.measureCaption = Array.isArray(value) ? allowed.filter(k => value.includes(k)) : undefined;

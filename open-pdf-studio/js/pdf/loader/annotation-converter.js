@@ -1256,6 +1256,27 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
       const rawName = annot.name || 'Comment';
       const iconName = pdfNameToIcon[rawName] || rawName.toLowerCase();
 
+      // Issue pin (annotations/issue-pin.js): its box from both corners, so
+      // a rotated page gives the visual box with the tip at the bottom.
+      if (extraColors.issue) {
+        const [ax, ay] = convertPoint(rect[0], rect[1]);
+        const [bx, by] = convertPoint(rect[2], rect[3]);
+        return createAnnotation({
+          ...baseProps,
+          type: 'comment',
+          x: Math.min(ax, bx),
+          y: Math.min(ay, by),
+          width: Math.abs(bx - ax),
+          height: Math.abs(by - ay),
+          text: (annot.contentsObj && annot.contentsObj.str) || annot.contents || '',
+          color: colorArrayToHex(annot.color, '#dc2626'),
+          fillColor: colorArrayToHex(annot.color, '#dc2626'),
+          icon: 'comment',
+          popupOpen: false,
+          issue: { ...extraColors.issue },
+        });
+      }
+
       return createAnnotation({
         ...baseProps,
         type: 'comment',

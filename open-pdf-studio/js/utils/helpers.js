@@ -1,7 +1,7 @@
 // Helper utility functions
 import i18next from '../i18n/config.js';
 import { displayKey } from '../annotations/corrections/model.js';
-import { measureKindType, MEASURE_KIND_NAMES } from '../annotations/measure-extras.js';
+import { measureKindType, MEASURE_KIND_NAMES, RUN_KIND_NAMES } from '../annotations/measure-extras.js';
 
 // Format date for display
 export function formatDate(date) {
@@ -67,12 +67,18 @@ export function getAnnotationDisplayName(ann, annotations) {
   if (key) return i18next.t(`types.${key}`, { ns: 'properties', defaultValue: CORRECTION_NAMES[key] });
   // Polylength, Volume, Arc length and Radius (measure-extras.js).
   const kindType = measureKindType(ann);
+  // A run is named after its kind: Conduit run, Pipe run, Duct run ...
+  if (kindType === 'measureRaceway') {
+    const kind = RUN_KIND_NAMES[ann.raceway?.kind] ? ann.raceway.kind : 'conduit';
+    return i18next.t(`types.run_${kind}`, { ns: 'properties', defaultValue: RUN_KIND_NAMES[kind] });
+  }
   if (kindType && kindType !== ann.type) {
     return i18next.t(`types.${kindType}`, { ns: 'properties', defaultValue: MEASURE_KIND_NAMES[kindType] });
   }
   // Typewriter text (/IT /FreeTextTypewriter) and Flag (a note with the flag
   // icon) are their own markups in the list, as in the external editor.
   if (ann?.type === 'textbox' && ann.noWrap) return i18next.t('types.typewriter', { ns: 'properties', defaultValue: 'Typewriter' });
+  if (ann?.type === 'comment' && ann.issue?.kind) return i18next.t(`issues.kind.${ann.issue.kind}`, { ns: 'common', defaultValue: 'Issue' });
   if (ann?.type === 'comment' && ann.attachedFile) return i18next.t('capture.types.fileAttachment', { ns: 'common', defaultValue: 'File Attachment' });
   if (ann?.type === 'comment' && ann.icon === 'flag') return i18next.t('types.flag', { ns: 'properties', defaultValue: 'Flag' });
   return getTypeDisplayName(ann.type);

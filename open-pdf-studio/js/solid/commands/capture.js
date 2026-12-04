@@ -24,6 +24,14 @@ registerCommand({
   enabled: () => editable() && !!single() && !single().locked && !single().readOnly,
   run: () => import('../../annotations/capture-actions.js').then((m) => m.attachPhotosTo(single())),
 });
+// The tablet's camera (core/capabilities.js 'camera'): a photo straight onto
+// the selected markup or issue pin.
+registerCommand({
+  id: 'tools.markup.takePhoto', label: 'common:capture.commands.takePhoto', icon: lucide('camera'),
+  category: 'tools.markup', keywords: ['camera', 'photo', 'picture', 'capture', 'punch', 'site'],
+  enabled: () => editable() && !!single() && !single().locked && !single().readOnly,
+  run: () => import('../../mobile/camera-actions.js').then((m) => m.takePhotoOnto(single())),
+});
 registerCommand({
   id: 'tools.markup.viewPhotos', label: 'common:capture.commands.viewPhotos', icon: lucide('image'),
   category: 'tools.markup', keywords: ['capture', 'photo', 'viewer'],

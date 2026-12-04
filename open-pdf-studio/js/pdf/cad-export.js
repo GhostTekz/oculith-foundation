@@ -159,7 +159,7 @@ export async function kiesDoelbestand(doc, formaat, huidig) {
   const ext = extensieVoor(formaat);
   let voorstel = huidig;
   if (!voorstel) {
-    const map = doc?.filePath && !doc?.isUntitled ? doc.filePath.replace(/[^\\/]*$/, '') : '';
+    const map = doc?.filePath && !doc?.isUntitled && !doc.filePath.startsWith('content://') ? doc.filePath.replace(/[^\\/]*$/, '') : '';
     voorstel = `${map}${basisnaam(doc?.fileName || doc?.filePath)}.${ext}`;
   } else {
     voorstel = voorstel.replace(/\.(dxf|dwg)$/i, `.${ext}`);

@@ -264,3 +264,15 @@ test('viewport overlay keeps the #pdf-canvas CSS size when the device box was sn
   assert.equal(maat.cssWidth, '855px');
   assert.equal(maat.cssHeight, '697px');
 });
+
+test('a parked multiply canvas keeps its 0 x 0 backing store; its CSS size still follows', () => {
+  const hl = { width: 0, height: 0, style: {}, dataset: { parked: '1' } };
+  const maat = bepaalOverlayMaat({ viewportActief: true, heeftBestandspad: true, viewportCssW: 800, viewportCssH: 600, paginaCssW: 1000, paginaCssH: 700, dpr: 2 });
+  pasOverlayMaatToe(hl, maat);
+  assert.equal(hl.width, 0);
+  assert.equal(hl.height, 0);
+  assert.equal(hl.style.width, maat.cssWidth);
+  delete hl.dataset.parked;
+  pasOverlayMaatToe(hl, maat);
+  assert.equal(hl.width, maat.width);
+});

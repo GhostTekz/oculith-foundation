@@ -117,6 +117,13 @@ export const eraserTool = {
     return true;
   },
 
+  // A cancelled pointer keeps what it already erased, as one undo step.
+  onPointerCancel(ctx) {
+    if (!_stroke) return false;
+    _commitStroke(ctx);
+    return true;
+  },
+
   onDeactivate() {
     _commitStroke();
   },

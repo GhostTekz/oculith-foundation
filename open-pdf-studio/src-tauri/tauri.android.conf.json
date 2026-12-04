@@ -1,8 +1,21 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "build": {
+    "beforeBuildCommand": "node scripts/build-community.mjs --frontend-only --mobile"
+  },
   "bundle": {
+    "externalBin": [],
+    "fileAssociations": [],
     "resources": {
-      "resources/tessdata": null
+      "resources/tessdata": null,
+      "resources/fonts": null,
+      "../../mcp-stdio/server.mjs": null,
+      "../../mcp-stdio/brug.mjs": null,
+      "../../mcp-stdio/tools.json": null,
+      "community-icons/icon.ico": null
+    },
+    "android": {
+      "minSdkVersion": 29
     }
   }
 }

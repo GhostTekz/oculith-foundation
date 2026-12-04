@@ -316,6 +316,7 @@
   width: 100%;
   color: var(--theme-text-secondary);
   cursor: default;
+  touch-action: none;
 }
 .ws-vtoolbar-grip svg { width: 14px; height: 14px; }
 /* Buttons: components/Toolbar.jsx (.ox-toolbar, styles/toolbar.css), packed

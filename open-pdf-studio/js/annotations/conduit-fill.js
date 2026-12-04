@@ -61,6 +61,17 @@ export const CONDUIT_AREAS = Object.freeze({
   LFMC: areas([0.314, 0.541, 0.873, 1.528, 1.981, 3.246, 4.881, 7.475, 9.731, 12.692]),
 });
 
+// Types that use another type's Table 4 row: aluminum RMC is the same
+// Article 344 conduit as steel RMC, and a PVC-coated RMC's coating is on the
+// outside. ENT, LFNC and 3/8" flexible conduit have no row here: no fill is
+// shown for them rather than a value from another type.
+const FILL_ROW = Object.freeze({ ARMC: 'RMC', PVCRMC: 'RMC' });
+
+/** True when conduit `type` has a Table 4 row here (its own or a shared one). */
+export function hasFillTable(type) {
+  return !!CONDUIT_AREAS[FILL_ROW[type] || type];
+}
+
 /** Table 1: percent of the internal area for 1, 2 and over 2 conductors. */
 export const FILL_LIMITS = Object.freeze({ one: 53, two: 31, more: 40 });
 /** Note 4 (nipples ≤ 24"); exported for reference, not applied to runs. */
@@ -97,7 +108,7 @@ export function conductorArea(size, insulation) {
 
 /** Table 4 internal area (in²) of a conduit type and trade size, or null. */
 export function conduitArea(type, tradeSize) {
-  return CONDUIT_AREAS[type]?.[String(tradeSize)] ?? null;
+  return CONDUIT_AREAS[FILL_ROW[type] || type]?.[String(tradeSize)] ?? null;
 }
 
 const countOf = (v) => {
@@ -160,7 +171,7 @@ export function conduitFill(raceway, conductors = raceway?.conductors) {
  * unknown or there are no conductors.
  */
 export function smallestConduitFor(type, conductors) {
-  const sizes = CONDUIT_AREAS[type];
+  const sizes = CONDUIT_AREAS[FILL_ROW[type] || type];
   if (!sizes) return null;
   for (const tradeSize of TRADE) {
     if (sizes[tradeSize] == null) continue;

@@ -2,6 +2,7 @@ import { state, getActiveDocument, isSelected } from '../../core/state.js';
 import { setTool } from '../../tools/manager.js';
 import { resolvePointerCoords } from '../../tools/tool-context.js';
 import { recordAdd } from '../../core/undo-manager.js';
+import { isLongPressMenu } from '../../input/pen-touch-input.js';
 import {
   showAnnotationMenu, showMultiAnnotationMenu, showPageMenu,
   showTextSelectionMenu, hideMenu,
@@ -53,6 +54,9 @@ export function initContextMenus() {
       state.isDrawingDimension || (state.measurePoints && state.measurePoints.length >= 1) ||
       (state.measurePhase === 'holes' && state.measureOuterPoints?.length >= 3) ||
       state.addHoleTargetId || state.dimChainTargetId;
+    // A long press (finger) opens the menu with any tool; only a right-click
+    // with a drawing tool switches to Hand.
+    if (isLongPressMenu(e)) return;
     if (!nonDrawTools.includes(state.currentTool) && !state.isDrawing && !isMultiClickActive) {
       // Tool Chest and the other panel chrome have their own menus. A
       // right-click there must not be swallowed as "switch to hand".

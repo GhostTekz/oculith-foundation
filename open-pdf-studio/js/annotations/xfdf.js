@@ -3,7 +3,9 @@ import { createAnnotation, cloneAnnotation } from './factory.js';
 import { recordBulkAdd } from '../core/undo-manager.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
-import { isTauri, readBinaryFile, writeBinaryFile, saveFileDialog, openFileDialog } from '../core/platform.js';
+import { isTauri, isContentUri, readBinaryFile, writeBinaryFile, saveFileDialog, openFileDialog } from '../core/platform.js';
+import { exportBaseName } from '../core/document-name.js';
+import { isIssuePin, issueJson, parseIssueJson } from './issue-pin.js';
 import i18next from '../i18n/config.js';
 import { showMessage, refreshAnnotationLayers } from '../bridge.js';
 import { ifcCategoryForParametric } from '../solid/data/ifcCategoryMap.js';
@@ -22,7 +24,8 @@ export function exportToXFDF() {
     return;
   }
 
-  const fileName = doc?.filePath ? doc.filePath.split(/[\\/]/).pop() : 'document.pdf';
+  // The drawing's own name (a content:// drawing's path ends in an opaque id).
+  const fileName = doc?.fileName || (doc?.filePath ? doc.filePath.split(/[\\/]/).pop() : 'document.pdf');
 
   let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
   xml += '<xfdf xmlns="http://ns.adobe.com/xfdf/" xml:space="preserve">\n';
@@ -56,14 +59,17 @@ export async function exportXFDFToFile() {
     return;
   }
 
+  // Beside the drawing on the desktop; on a tablet the user picks Share or
+  // Save (mobile/share-actions.js), named after the drawing, not its URI.
   const doc = getActiveDocument();
-  const baseName = doc?.filePath ? doc.filePath.replace(/\.pdf$/i, '') : 'annotations';
-  const savePath = await saveFileDialog(baseName + '.xfdf');
-  if (savePath) {
-    const encoder = new TextEncoder();
-    await writeBinaryFile(savePath, encoder.encode(xml));
-    updateStatusMessage('Annotations exported to XFDF');
-  }
+  const { exportSink } = await import('../mobile/share-actions.js');
+  const suggested = doc?.filePath && !isContentUri(doc.filePath)
+    ? doc.filePath.replace(/\.pdf$/i, '') + '.xfdf'
+    : `${exportBaseName(doc, 'annotations')}.xfdf`;
+  const sink = await exportSink(suggested, [{ name: 'XFDF', extensions: ['xfdf'] }]);
+  if (!sink) return;
+  await sink.write(new TextEncoder().encode(xml));
+  updateStatusMessage(i18next.t('xfdfExported', { defaultValue: 'Annotations exported to XFDF' }));
 }
 
 // Import annotations from XFDF file
@@ -239,7 +245,9 @@ function annotationToXFDF(ann) {
              `    </ink>\n`;
 
     case 'comment':
-      return `    <text ${attrs} color="${colorToXFDF(ann.color)}" icon="${ann.icon || 'comment'}">\n` +
+      return `    <text ${attrs} color="${colorToXFDF(ann.color)}" icon="${ann.icon || 'comment'}"`
+        // An issue pin's record in its own attribute, like opstype and opslayer.
+        + (isIssuePin(ann) ? ` opsissue="${escapeXml(issueJson(ann.issue))}"` : '') + `>\n` +
              `      <contents>${escapeXml(ann.text || '')}</contents>\n` +
              (ann.replies ? ann.replies.map(r => replyToXFDF(r)).join('') : '') +
              `    </text>\n`;
@@ -406,8 +414,15 @@ function xfdfElementToAnnotation(el) {
       if (path.length < 2) return null;
       return createAnnotation({ ...baseProps, type: 'draw', path, color, strokeColor: color, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
     }
-    case 'text':
+    case 'text': {
+      // An issue pin (opsissue): its record and its own box.
+      const issue = parseIssueJson(el.getAttribute('opsissue') || '');
+      if (issue) {
+        return createAnnotation({ ...baseProps, type: 'comment', x: rect.x, y: rect.y, width: rect.w || 30, height: rect.h || 39, text: contents,
+          color, fillColor: color, icon: 'comment', popupOpen: false, issue, replies: replies.length > 0 ? replies : undefined });
+      }
       return createAnnotation({ ...baseProps, type: 'comment', x: rect.x, y: rect.y, width: 24, height: 24, text: contents, color, fillColor: color, icon: el.getAttribute('icon') || 'comment', replies: replies.length > 0 ? replies : undefined });
+    }
     case 'freetext':
       return createAnnotation({ ...baseProps, type: 'textbox', x: rect.x, y: rect.y, width: rect.w, height: rect.h, text: contents, color, strokeColor: randkleur('textbox'), fillColor: interiorColor || '#FFFFD0', fontSize: parseInt(el.getAttribute('fontsize')) || 14, textColor: '#000000', replies: replies.length > 0 ? replies : undefined });
     case 'stamp':

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "cargoLockSha256": "6809917f413d1ace62e2a443b650e600666bd7242ecac47a615c892309be7fcb",
-  "externalPackageCount": 780,
+  "cargoLockSha256": "297e6ebf58507d531598681eecdefb627f3cce5271b194313371ef111c78fd04",
+  "externalPackageCount": 785,
   "standardTextIds": [
     "Apache-2.0",
     "BSD-3-Clause",
@@ -2077,6 +2077,38 @@
       "standardTextIds": []
     },
     {
+      "name": "curve25519-dalek",
+      "version": "4.1.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license": "BSD-3-Clause",
+      "sourceFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+        }
+      ],
+      "upstreamFiles": [],
+      "standardTextIds": []
+    },
+    {
+      "name": "curve25519-dalek-derive",
+      "version": "0.1.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license": "MIT/Apache-2.0",
+      "sourceFiles": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ],
+      "upstreamFiles": [],
+      "standardTextIds": []
+    },
+    {
       "name": "darling",
       "version": "0.23.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2631,6 +2663,38 @@
       "standardTextIds": []
     },
     {
+      "name": "ed25519",
+      "version": "2.2.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license": "Apache-2.0 OR MIT",
+      "sourceFiles": [
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+        }
+      ],
+      "upstreamFiles": [],
+      "standardTextIds": []
+    },
+    {
+      "name": "ed25519-dalek",
+      "version": "2.2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license": "BSD-3-Clause",
+      "sourceFiles": [
+        {
+          "path": "LICENSE",
+          "sha256": "7a313964a6e050794d2ad57f4863c11f6bbe055c0ae6ce2cf3b9fc45150bada3"
+        }
+      ],
+      "upstreamFiles": [],
+      "standardTextIds": []
+    },
+    {
       "name": "either",
       "version": "1.15.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -2969,6 +3033,32 @@
         {
           "path": "LICENSE-MIT",
           "sha256": "8d0c1d1d4b2bebf5b9211f0e883d5a482b7808f3ed31320da14ddee95811f4ef"
+        }
+      ],
+      "upstreamFiles": [],
+      "standardTextIds": []
+    },
+    {
+      "name": "fiat-crypto",
+      "version": "0.2.9",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "license": "MIT OR Apache-2.0 OR BSD-1-Clause",
+      "sourceFiles": [
+        {
+          "path": "AUTHORS",
+          "sha256": "ad74c036a6afaedc418fed65f171c877c2f74a4c70938a03930aa11c98a20508"
+        },
+        {
+          "path": "LICENSE-APACHE",
+          "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+        },
+        {
+          "path": "LICENSE-BSD-1",
+          "sha256": "0c1240e29b4a2c528bcc3ccc38a98b1dba5e3e6b465da910208935f082e2ced6"
+        },
+        {
+          "path": "LICENSE-MIT",
+          "sha256": "0034712d5e97a4f5b900a160a5c19d582b740d8e0638b4e44fd07e7b492dcd13"
         }
       ],
       "upstreamFiles": [],

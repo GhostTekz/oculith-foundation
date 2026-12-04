@@ -1,5 +1,6 @@
 import type { DocumentState } from '../../types/document.js';
 import { attachUndoHistory } from '../undo-stacks.js';
+import { documentName } from '../document-name.js';
 
 /**
  * Creates a new document state object
@@ -10,7 +11,7 @@ export function createDocument(filePath: string | null = null): DocumentState {
   return attachUndoHistory({
     id: Date.now() + Math.random().toString(36).substr(2, 9),
     filePath: filePath,
-    fileName: filePath ? filePath.split(/[\\/]/).pop()! : 'Untitled',
+    fileName: filePath ? documentName(filePath) : 'Untitled',
     pdfDoc: null,
     currentPage: 1,
     scale: 1.5,

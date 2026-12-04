@@ -2,6 +2,7 @@
 // (annotations/formula-captions.js). A toolbar button opens a movable dialog;
 // a bar under the list shows the column totals of the listed markups.
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { exportBaseName } from '../../../../core/document-name.js';
 import { Portal } from 'solid-js/web';
 import Dialog from '../../Dialog.jsx';
 import { useTranslation } from '../../../../i18n/useTranslation.js';
@@ -165,7 +166,7 @@ function FormulaCaptionsDialog(props) {
         import('../../../../ui/panels/annotations-list.js'),
         import('../../../../annotations/formula-xlsx.js'),
         import('../../../../core/platform.js')]);
-      const base = String(doc.filePath || doc.fileName || 'drawing').split(/[\\/]/u).pop().replace(/\.pdf$/iu, '') || 'drawing';
+      const base = exportBaseName(doc);
       const path = await platform.saveFileDialog(`${base}-markups.xlsx`, [{ name: 'Excel', extensions: ['xlsx'] }]);
       if (!path) return;
       await platform.writeBinaryFile(path, takeoffXlsx(list.currentListMarkups(), doc, base));

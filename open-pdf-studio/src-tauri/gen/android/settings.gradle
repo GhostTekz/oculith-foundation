@@ -1,0 +1,5 @@
+include ':app'
+// The self-updater; only the direct build depends on it (app/build.gradle.kts).
+include ':updater'
+
+apply from: 'tauri.settings.gradle'

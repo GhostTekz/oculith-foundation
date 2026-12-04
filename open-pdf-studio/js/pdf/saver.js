@@ -10,7 +10,7 @@ import { carriedFromText } from '../annotations/carried-from.js';
 import { layoutTextboxForExport, verticaleTekstVerschuiving } from '../annotations/rendering/shapes.js';
 import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
-import { isTauri, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile } from '../core/platform.js';
+import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile } from '../core/platform.js';
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar } from './loader.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
@@ -31,6 +31,10 @@ import { schrijfWandJoinMeta } from './saver/wand-join-meta.js';
 import { schrijfPlattegrondMeta } from './saver/plattegrond-meta.js';
 import { schrijfMeetExtra } from './saver/meet-extra.js';
 import { writeCapturePhotos, buildFileAttachmentDict, isEmbeddedFileAttachment, syncCaptureEmbeddedFiles } from './saver/capture-files.js';
+import { ISSUE_KEY, ISSUE_PIN_SIZE, isIssuePin, issueJson, issueContents, issueStatusColor } from '../annotations/issue-pin.js';
+import { issuePinAppearance } from '../annotations/issue-pin-draw.js';
+import { SYMBOL_DEF_KEY, symbolDefJson } from '../symbols/symbol-in-pdf.js';
+import { StandardFonts as IssuePinFonts, StandardFontEmbedder as IssuePinFontMetrics } from 'pdf-lib';
 import { formulaCaptionsForSave, saveFormulaCaptions, writeCaptionTemplate } from './formula-captions-pdf.js';
 import { assembliesForSave, saveAssemblies } from './assemblies-pdf.js';
 import { assemblyIdText } from '../annotations/assemblies.js';
@@ -78,6 +82,7 @@ import { layersForSave, currentLayerId } from '../annotations/annotatie-lagen.js
 import { pdfTextString, toWinAnsiText, winAnsiLiteral, asciiPdfName } from './saver/pdf-text.js';
 import { buildHyperlinkDict, isAppHyperlinkDict } from './saver/hyperlink-dict.js';
 import { writeReplyDicts, writeStatusReplyDicts } from './saver/reply-dicts.js';
+import { documentName } from '../core/document-name.js';
 import { markupStatusSetForSave, saveMarkupStatusSet } from './markup-status-set.js';
 import { edition } from '../editions/active.js';
 import { getTemplate } from '../symbols/registry.js';
@@ -219,6 +224,13 @@ async function imageBytesFromDataUrl(dataUrl) {
   return { bytes, isJpeg };
 }
 
+// Standard-font metrics for the issue pin's label (no font file needed).
+let _issuePinFont = null;
+function issuePinFont() {
+  if (!_issuePinFont) _issuePinFont = IssuePinFontMetrics.for(IssuePinFonts.HelveticaBold);
+  return _issuePinFont;
+}
+
 function pageCompensationForAp(w, h, pageRot) {
   const apRotation = (((-pageRot) % 360) + 360) % 360;
   const pageSwapsDims = pageRot === 90 || pageRot === 270;
@@ -338,7 +350,7 @@ function pageModelHash(models) {
 function incrementalBlocker(activeDoc, { saveAsPath, alleenBytes, currentPath, basisVanPad }) {
   if (!state.preferences?.incrementalSave) return 'off';
   if (saveAsPath || alleenBytes) return 'save-as';
-  if (!isTauri() || !basisVanPad || activeDoc.isUntitled || activeDoc._renderTemp) return 'source';
+  if (!nativePathAccess() || !basisVanPad || activeDoc.isUntitled || activeDoc._renderTemp) return 'source';
   if ((activeDoc.saveTargetPath || currentPath) !== currentPath) return 'target';
   // These rewrite page content; leave them to the full rewrite.
   if ((activeDoc.textEdits || []).some((te) => !te.baked)) return 'text-edits';
@@ -392,6 +404,14 @@ export async function unlockIfUnused(path, except = null) {
   await unlockFile(path);
 }
 
+/** True for a document on a tablet that is larger than a whole-file save can hold. */
+export async function tooLargeToSaveOnTablet(doc) {
+  if (!doc?.filePath || !isMobilePlatform()) return false;
+  const { getPdfByteLength, TABLET_WHOLE_PARSE_MAX_BYTES } = await import('./loader.js');
+  const length = getPdfByteLength(doc.filePath);
+  return Number.isFinite(length) && length > TABLET_WHOLE_PARSE_MAX_BYTES;
+}
+
 function refreshVisibleSource(renderer, doc) {
   try {
     const pending = doc.viewMode === 'continuous'
@@ -403,6 +423,15 @@ function refreshVisibleSource(renderer, doc) {
 }
 
 export async function savePDF(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
+  // A set over the tablet's whole-file limit is not saved yet (its save needs
+  // a whole-file parse that the page's process cannot hold): say so, and keep
+  // the markups in the crash-recovery store (written while they are unsaved).
+  if (await tooLargeToSaveOnTablet(activeDoc)) {
+    showMessage(i18next.t('tabletSaveTooLarge', {
+      defaultValue: 'This set is too large to save on the tablet yet. Your markups are kept in recovery.',
+    }));
+    return false;
+  }
   const perfT0 = performance.now();
   try { return await savePDFNow(saveAsPath, opties, activeDoc); } finally { perfRecord('save', performance.now() - perfT0); }
 }
@@ -1159,6 +1188,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               OPS_CountNumber: number,
               OPS_MarkerStyle: pdfTextString(ann.markerStyle || 'dot'),
               ...(ann.symbolId ? { OPS_SymbolId: pdfTextString(ann.symbolId) } : {}),
+              ...(symbolAP && symbolDefJson(ann.symbolId) ? { [SYMBOL_DEF_KEY]: PDFHexString.fromText(symbolDefJson(ann.symbolId)) } : {}),
               ...(ann.markerStyle === 'symbol' && Number.isFinite(Number(ann.symbolSize))
                 ? { OPS_SymbolSize: countSymbolSize(ann) } : {}),
               ...(ann.markerStyle === 'symbol' && ann.showNumber === false ? { OPS_CountShowNumber: false } : {}),
@@ -2097,6 +2127,38 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               { rgb: hexToColorArray(ann.color || '#2563EB'), opacity, author: ann.author,
                 flags: computeAnnotFlags(ann), contents: ann.text || ann.comment || undefined });
             if (annotDict) break;
+
+            // Issue pin (annotations/issue-pin.js): a /Text note with the
+            // record in /OPS_IssueV1, a readable /Contents and a numbered pin
+            // as its appearance (the remapped box: visual on rotated pages).
+            if (isIssuePin(ann)) {
+              const pin = issuePinAppearance(ann.issue, pageRot === 90 || pageRot === 270 ? (ann.height || ISSUE_PIN_SIZE) : (ann.width || ISSUE_PIN_SIZE),
+                (text, size) => issuePinFont().widthOfTextAtSize(text, size));
+              const boxW = ann.width || pin.width;
+              const boxH = ann.height || pin.height;
+              const { prefix: pinPrefix } = pageCompensationForAp(boxW, boxH, pageRot);
+              const pinFont = context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica-Bold', Encoding: 'WinAnsiEncoding' });
+              const pinAp = context.register(context.stream(`${pinPrefix}${pin.content}`, {
+                Type: 'XObject', Subtype: 'Form', BBox: [0, 0, boxW, boxH],
+                Resources: context.obj({ Font: context.obj({ F1: pinFont }) }),
+              }));
+              annotDict = context.obj({
+                Type: 'Annot',
+                Subtype: 'Text',
+                Rect: [convertX(ann.x), convertY(ann.y + boxH), convertX(ann.x + boxW), convertY(ann.y)],
+                Contents: pdfTextString(issueContents(ann.issue)),
+                C: hexToColorArray(issueStatusColor(ann.issue.status)),
+                CA: opacity,
+                T: pdfTextString(ann.author || 'User'),
+                M: PDFString.of(new Date().toISOString()),
+                Name: 'Comment',
+                Open: false,
+                F: computeAnnotFlags(ann),
+                AP: context.obj({ N: pinAp }),
+              });
+              annotDict.set(PDFName.of(ISSUE_KEY), PDFHexString.fromText(issueJson(ann.issue)));
+              break;
+            }
 
             // Map internal icon name to PDF /Name value
             const iconNameMap = {
@@ -3669,8 +3731,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         // Render workers read the source file on demand and keep it open.
         // Close those handles before the atomic replace: a volume without
         // POSIX rename semantics refuses to replace an open file.
-        try { await invoke('release_pdf_worker_files', { path: outputPath }); }
-        catch (error) { console.warn('[saver] render workers kept the file open:', error); }
+        if (nativePathAccess()) {
+          try { await invoke('release_pdf_worker_files', { path: outputPath }); }
+          catch (error) { console.warn('[saver] render workers kept the file open:', error); }
+        }
       }
       const houdtSlot = () => pathInUse(outputPath)
         || (becomesFile && state.documents.includes(activeDoc));
@@ -3715,7 +3779,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       }
 
       // Invalidate native caches before releasing the UI paint gate.
-      if (isTauri()) {
+      if (nativePathAccess()) {
         // The render workers' file handles were released before the write:
         // their cache invalidation need not hold up the save.
         try { await invoke('invalidate_pdf_cache', { path: outputPath, background: true }); }
@@ -3942,7 +4006,7 @@ export async function savePDFAs(doc = getActiveDocument()) {
 
       if (doc) {
         doc.filePath = savePath;
-        doc.fileName = savePath ? savePath.split(/[\\/]/).pop() : 'Untitled';
+        doc.fileName = savePath ? documentName(savePath) : 'Untitled';
         doc.isUntitled = false; // now a real, user-chosen file
         doc.saveTargetPath = null; // lives at its real path now; no separate save target
         doc._renderTemp = false;

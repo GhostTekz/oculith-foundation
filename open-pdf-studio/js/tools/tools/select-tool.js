@@ -24,6 +24,7 @@ import i18next from '../../i18n/config.js';
 import { findAnnotationsAt } from '../../annotations/geometry.js';
 import { notifySelectPointerMove } from '../../annotations/extension-overlay.js';
 import { edition } from '../../editions/active.js';
+import { commentPopupOnRelease, startCommentPress } from '../comment-press.js';
 import { typeName } from '../../quantities/categories.js';
 import { CYCLE_SPOT_PX, sameSpot, nextCycleId, cyclePosition } from '../selection-cycle.js';
 
@@ -77,6 +78,7 @@ function cycleTargetOnClick(ctx, doc, x, y, e) {
  * Edit > Select Next Overlapping Markup (Shift+Space): the same step as a
  * repeated click, at the spot of the last click. Returns the new selection.
  */
+
 export function cycleSelectionAtLastSpot() {
   const doc = getActiveDocument();
   const spot = _cycleSpot;
@@ -247,13 +249,23 @@ export const selectTool = {
         return;
       }
 
-      // Click on comment: open popup. Mét Ctrl valt de klik door naar de
-      // kopieertak — anders is een notitie het enige type dat niet met
-      // Ctrl+klik te dupliceren is.
+      // Click on a note or flag: selected and draggable like any markup; its
+      // popup opens on release when the press did not move it
+      // (commentPopupOnRelease). With Ctrl the click goes to the copy branch,
+      // so a note can be duplicated with Ctrl+click like every other type.
       if (clickedAnnotation.type === 'comment' && !(e.ctrlKey || e.metaKey)) {
         if (doc) { doc.selectedAnnotations = [clickedAnnotation]; doc.selectedAnnotation = clickedAnnotation; }
         ctx.showProperties(clickedAnnotation);
-        ctx.openStickyPopup(clickedAnnotation);
+        if (pdfaLocked || clickedAnnotation.locked) {
+          ctx.openStickyPopup(clickedAnnotation);
+          return;
+        }
+        state.isDragging = true;
+        state.originalAnnotation = ctx.cloneAnnotation(clickedAnnotation);
+        state.originalAnnotations = [ctx.cloneAnnotation(clickedAnnotation)];
+        state.dragCursor = 'move';
+        startCommentPress(state, clickedAnnotation);
+        ctx.redraw();
         return;
       }
 
@@ -570,6 +582,7 @@ export const selectTool = {
   onPointerUp(ctx, e) {
     const { x, y, state } = ctx;
     if (edition.pointer?.event?.('up', ctx, e)) return;
+    commentPopupOnRelease(state, (ann) => ctx.openStickyPopup(ann));
 
     // Rubber band selection end
     if (state.isRubberBanding) {

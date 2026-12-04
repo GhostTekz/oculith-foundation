@@ -1,4 +1,14 @@
 fn main() {
+    // Android: 16 KB pages. Devices with 16 KB memory pages load a library
+    // only when its LOAD segments (and the end of RELRO) are 16 KB aligned;
+    // NDK 27's linker defaults to 4 KB. Set here, not in .cargo/config, so a
+    // RUSTFLAGS from the Android build tooling cannot drop it.
+    // scripts/check-android-16k.mjs checks the built APK.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
+        println!("cargo:rustc-link-arg=-Wl,-z,max-page-size=16384");
+        println!("cargo:rustc-link-arg=-Wl,-z,common-page-size=16384");
+    }
+
     // Copy the pdfium-worker binary into src-tauri/binaries/ so Tauri's
     // sidecar bundler picks it up. The binary must be named with the
     // target triple suffix per Tauri's externalBin convention.
@@ -36,17 +46,22 @@ fn main() {
 
     let dst = std::path::PathBuf::from("binaries")
         .join(format!("{}-{}{}", sidecar_name, target, exe_suffix));
-    if let Some(src) = candidates.iter().find(|p| p.is_file()) {
-        println!("cargo:rerun-if-changed={}", src.display());
-        let _ = std::fs::create_dir_all("binaries");
-        if let Err(e) = std::fs::copy(src, &dst) {
-            println!("cargo:warning=pdfium-worker kopie faalde ({} -> {}): {}", src.display(), dst.display(), e);
+    // Android and iOS bundle no sidecars (tauri.android.conf.json clears
+    // externalBin); the app renders in its WebView there.
+    let mobile = target.contains("android") || target.contains("apple-ios");
+    if !mobile {
+        if let Some(src) = candidates.iter().find(|p| p.is_file()) {
+            println!("cargo:rerun-if-changed={}", src.display());
+            let _ = std::fs::create_dir_all("binaries");
+            if let Err(e) = std::fs::copy(src, &dst) {
+                println!("cargo:warning=pdfium-worker kopie faalde ({} -> {}): {}", src.display(), dst.display(), e);
+            }
+        } else {
+            println!(
+                "cargo:warning=pdfium-worker niet gevonden in {:?} — sidecar mogelijk verouderd; draai `cargo build -p pdfium-worker`",
+                candidates.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()
+            );
         }
-    } else {
-        println!(
-            "cargo:warning=pdfium-worker niet gevonden in {:?} — sidecar mogelijk verouderd; draai `cargo build -p pdfium-worker`",
-            candidates.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()
-        );
     }
 
     // Windows: link Simple MAPI for MAPISendMail (src/email.rs). The in-source

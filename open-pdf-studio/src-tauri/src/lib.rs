@@ -4,6 +4,10 @@
 #![recursion_limit = "256"]
 
 mod atomic_file;
+mod mobile_document;
+pub mod update_manifest;
+mod mobile_update;
+mod mobile_field;
 pub mod byte_lru;
 mod addon_management;
 mod edition_helper;
@@ -21,8 +25,9 @@ pub mod mcp_app_bridge;
 pub mod mcp_koppeling;
 pub mod mcp_server;
 pub mod mcp_tool_meta;
-// OCR (Tesseract) is desktop only; Android has no Tesseract build.
-#[cfg(not(target_os = "android"))]
+// OCR (Tesseract) is desktop only; there is no Tesseract build for Android
+// or iOS.
+#[cfg(desktop)]
 pub mod ocr;
 pub mod pdfium_renderer;
 pub mod handtekening;
@@ -72,7 +77,11 @@ use std::fs::File;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use tauri::{Emitter, Manager};
+// Events come from the desktop plugins and from files opened on macOS/iOS;
+// an Android build emits none here.
+#[cfg(any(desktop, target_os = "ios"))]
+use tauri::Emitter;
+use tauri::Manager;
 use tauri_plugin_fs::FsExt;
 
 const APP_STORAGE_DIR: &str = "OcuDrawCommunity";
@@ -3884,7 +3893,7 @@ async fn render_pdf_page(
 /// "chi_tra+eng"); defaults to "eng" if omitted. Tessdata is resolved from
 /// the bundled `tessdata` resource directory — see scripts/ocr-runtime.mjs
 /// and the `resources` map in tauri.conf.json.
-#[cfg(not(target_os = "android"))]
+#[cfg(desktop)]
 #[tauri::command]
 async fn ocr_pdf_page(
     app: tauri::AppHandle,
@@ -3923,10 +3932,11 @@ async fn ocr_pdf_page(
     .map_err(|e| format!("OCR task panicked: {}", e))?
 }
 
-/// Android has no Tesseract build (see Cargo.toml), so OCR is unavailable
-/// there. The command stays registered so the invoke handler list is the
-/// same on every platform; it only reports that OCR is not available.
-#[cfg(target_os = "android")]
+/// Android and iOS have no Tesseract build (see Cargo.toml), so OCR is
+/// unavailable there. The command stays registered so the invoke handler
+/// list is the same on every platform; it only reports that OCR is not
+/// available.
+#[cfg(mobile)]
 #[tauri::command]
 async fn ocr_pdf_page() -> Result<(), String> {
     Err("OCR is op dit platform niet beschikbaar".to_string())
@@ -4894,8 +4904,8 @@ async fn write_clipboard_image_png(app: tauri::AppHandle, request: tauri::ipc::R
 // Register/unregister the PrtScn global hotkey based on the user preference.
 // Called from the frontend when the "intercept PrtScn" preference changes and
 // at startup. Idempotent. Desktop only — the global-shortcut plugin has no
-// mobile backend, so on Android this is a no-op stub (see below).
-#[cfg(not(target_os = "android"))]
+// mobile backend, so on Android and iOS this is a no-op stub (see below).
+#[cfg(desktop)]
 #[tauri::command]
 fn set_prtscn_hotkey(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
     use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
@@ -4911,7 +4921,7 @@ fn set_prtscn_hotkey(app: tauri::AppHandle, enabled: bool) -> Result<(), String>
     Ok(())
 }
 
-#[cfg(target_os = "android")]
+#[cfg(mobile)]
 #[tauri::command]
 fn set_prtscn_hotkey(_app: tauri::AppHandle, _enabled: bool) -> Result<(), String> {
     Ok(())
@@ -4981,6 +4991,51 @@ fn build_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Err
     Ok(())
 }
 
+/// The main window on Android and iOS. The config marks it `create: false`
+/// so the desktop can build it with its panel hook; a mobile app has one
+/// window and builds it plainly from the same config entry.
+#[cfg(mobile)]
+fn build_mobile_main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+        .ok_or("no main window in the config")?;
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
+    Ok(())
+}
+
+/// On Android the process temp folder (`/data/local/tmp`) and the `dirs`
+/// data folder are not writable by the app. Point the temp folder at the
+/// app's cache folder and the app data (`OPDS_DATA_DIR`, see datamap.rs) at
+/// its local data folder, before anything resolves either. iOS uses the
+/// same sandbox folders.
+#[cfg(mobile)]
+fn use_app_folders(app: &tauri::AppHandle) {
+    match app.path().app_cache_dir() {
+        Ok(cache) => {
+            let tmp = cache.join("tmp");
+            match std::fs::create_dir_all(&tmp) {
+                Ok(()) => std::env::set_var("TMPDIR", &tmp),
+                Err(e) => eprintln!("[startup] no temp folder at {}: {e}", tmp.display()),
+            }
+        }
+        Err(e) => eprintln!("[startup] no app cache folder: {e}"),
+    }
+    if datamap::override_map().is_none() {
+        match app.path().app_local_data_dir() {
+            Ok(data) => match std::fs::create_dir_all(&data) {
+                Ok(()) => std::env::set_var(datamap::OVERRIDE_VAR, &data),
+                Err(e) => eprintln!("[startup] no data folder at {}: {e}", data.display()),
+            },
+            Err(e) => eprintln!("[startup] no app data folder: {e}"),
+        }
+    }
+}
+
 pub fn run(opts: StartupOpts) {
     eprintln!(
         "[startup] mcp_server={}, mcp_port={}",
@@ -5033,7 +5088,11 @@ pub fn run(opts: StartupOpts) {
     // existing in-proc PDFium path serves as fallback when the pool is
     // unavailable.
     let pool: Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>> = Arc::new(tokio::sync::OnceCell::new());
+    // Android and iOS cannot start sidecar processes, so the pool stays empty
+    // there.
+    #[cfg(desktop)]
     let pool_for_init = pool.clone();
+    #[cfg(desktop)]
     tauri::async_runtime::spawn(async move {
         // De pdfium-worker-sidecar staat na bundling naast de hoofdbinary. De
         // bestandsnaam is platform-afhankelijk (`pdfium-worker.exe` op Windows,
@@ -5105,8 +5164,25 @@ pub fn run(opts: StartupOpts) {
         .plugin(tauri_plugin_store::Builder::default().build());
     builder = builder.manage(edition_helper::EditionHelper::default());
 
+    // Documents by content URI: the system picker, reading and writing back
+    // (mobile_document.rs).
+    #[cfg(target_os = "android")]
+    {
+        builder = builder
+            .plugin(mobile_document::plugin())
+            .register_asynchronous_uri_scheme_protocol(mobile_document::STAGED_SCHEME, mobile_document::serve_staged)
+            // Keep-awake, share sheet, camera, set folder, presets, print (mobile_field.rs).
+            .plugin(mobile_field::plugin());
+    }
+    // Self-update of the direct-distribution build (mobile_update.rs); a
+    // Play build (feature play-store) has none.
+    #[cfg(all(target_os = "android", not(feature = "play-store")))]
+    {
+        builder = builder.plugin(mobile_update::plugin());
+    }
+
     // Drag-out window detach is desktop-only (no mobile backend in the crate).
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     {
         builder = builder.plugin(tauri_plugin_drag::init());
     }
@@ -5118,7 +5194,7 @@ pub fn run(opts: StartupOpts) {
     // a process must NOT register single-instance — otherwise it would just
     // forward its PDF arg to the original instance and exit, instead of
     // becoming an independent window. So we skip the plugin when detached.
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     {
         let is_detached = std::env::var("OPDS_DETACHED").as_deref() == Ok("1");
         if !is_detached {
@@ -5157,7 +5233,7 @@ pub fn run(opts: StartupOpts) {
     // press we bring the main window to the foreground and notify the WebView,
     // which reads the clipboard image onto a fresh annotate canvas. Desktop
     // only (the crate has no mobile backend).
-    #[cfg(not(target_os = "android"))]
+    #[cfg(desktop)]
     {
         use tauri_plugin_global_shortcut::ShortcutState;
         builder = builder.plugin(
@@ -5186,6 +5262,11 @@ pub fn run(opts: StartupOpts) {
             // window related to this one; any other new window is refused.
             #[cfg(desktop)]
             build_main_window(app)?;
+            #[cfg(mobile)]
+            {
+                use_app_folders(app.handle());
+                build_mobile_main_window(app)?;
+            }
             if let Some(base) = datamap::lokale_datamap() {
                 if let Err(error) = identity_migration::migrate_profile(&base) {
                     eprintln!("[startup] settings migration failed: {error}");
@@ -5253,15 +5334,15 @@ pub fn run(opts: StartupOpts) {
             // (the app blocks its menu entry and shortcuts otherwise). With
             // WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:<port> set as well, the
             // inspector can be reached from another machine over a tunnel.
-            #[cfg(not(target_os = "android"))]
+            #[cfg(desktop)]
             if std::env::var("OPDS_DEVTOOLS").map(|v| v == "1").unwrap_or(false) {
                 if let Some(window) = app.get_webview_window("main") {
                     window.open_devtools();
                 }
             }
 
-            // Set the window icon (desktop only — not applicable on Android)
-            #[cfg(not(target_os = "android"))]
+            // Set the window icon (desktop only; not applicable on mobile)
+            #[cfg(desktop)]
             if let Some(window) = app.get_webview_window("main") {
                 // Keep the editor identity fixed across add-on installations.
                 let icon_bytes = include_bytes!("../community-icons/icon.png");
@@ -5290,18 +5371,22 @@ pub fn run(opts: StartupOpts) {
             // PDFium initialisation — must run before any Tauri command.
             // resource_dir() returns the directory where Tauri's bundle.resources
             // land. In dev (cargo run) that's target/debug/; in release it's
-            // the installer-payload root.
-            let resource_dir = app
-                .path()
-                .resource_dir()
-                .map_err(|e| format!("Cannot resolve resource_dir: {}", e))?;
+            // the installer-payload root. Android and iOS render pages in the
+            // WebView (PDFium as WebAssembly) and load no PDFium library.
+            #[cfg(desktop)]
+            {
+                let resource_dir = app
+                    .path()
+                    .resource_dir()
+                    .map_err(|e| format!("Cannot resolve resource_dir: {}", e))?;
 
-            // Non-fatal: if PDFium can't load (e.g. libpdfium.so missing from a
-            // Linux bundle), the app still starts and the UI loads — rendering
-            // reports an error instead of aborting at startup.
-            match pdfium_renderer::init_pdfium(&resource_dir) {
-                Ok(()) => log::info!("PDFium initialised from {:?}", resource_dir),
-                Err(e) => log::error!("PDFium initialisation failed (rendering disabled): {}", e),
+                // Non-fatal: if PDFium can't load (e.g. libpdfium.so missing from a
+                // Linux bundle), the app still starts and the UI loads — rendering
+                // reports an error instead of aborting at startup.
+                match pdfium_renderer::init_pdfium(&resource_dir) {
+                    Ok(()) => log::info!("PDFium initialised from {:?}", resource_dir),
+                    Err(e) => log::error!("PDFium initialisation failed (rendering disabled): {}", e),
+                }
             }
 
             // Windows-only: pre-warm shell32.dll + comdlg32.dll + the
@@ -5384,6 +5469,17 @@ pub fn run(opts: StartupOpts) {
             geos_intersection_area,
             geos_difference_area,
             get_opened_file,
+            mobile_document::mobile_document_pick,
+            mobile_document::mobile_document_create,
+            mobile_document::mobile_document_info,
+            mobile_document::mobile_document_read,
+            mobile_document::mobile_document_write,
+            mobile_document::mobile_document_op,
+            mobile_update::mobile_update_check,
+            mobile_update::mobile_update_download,
+            mobile_update::mobile_update_install,
+            mobile_update::mobile_update_whats_new,
+            mobile_field::mobile_field_op,
             save_session,
             load_session,
             get_username,
@@ -5546,6 +5642,19 @@ pub fn run(opts: StartupOpts) {
             // asked to shut down and given a moment to end on its own.
             if let tauri::RunEvent::Exit = &_event {
                 stop_worker_pool(_app);
+            }
+            // Android: "Open with" and share hand the app content:// URIs
+            // (tao turns the VIEW / SEND intent into RunEvent::Opened). They
+            // go the same way as files from the command line: buffered for a
+            // cold start, and the "open-files" event for a running app.
+            #[cfg(target_os = "android")]
+            if let tauri::RunEvent::Opened { urls } = &_event {
+                let documents = mobile_document::opened_documents(urls.iter());
+                eprintln!("[open-with] {} of {} URL(s) are documents", documents.len(), urls.len());
+                if !documents.is_empty() {
+                    _app.state::<OpenedFiles>().0.lock().unwrap().extend(documents.iter().cloned());
+                    let _ = tauri::Emitter::emit(_app, "open-files", &documents);
+                }
             }
             // macOS (en iOS) leveren een dubbelklik in Finder NIET als
             // argv-argument aan (zoals Windows/Linux), maar als Apple Event

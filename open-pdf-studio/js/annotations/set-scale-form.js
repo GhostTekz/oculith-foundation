@@ -39,6 +39,18 @@ export function equationForDetected(ratio, imperial = false) {
     : { paperValue: 1, paperUnit: 'mm', realValue: ratio, realUnit: 'mm' };
 }
 
+// Where drawings are dimensioned in feet and inches.
+const IMPERIAL_REGIONS = new Set(['US', 'LR', 'MM']);
+
+/**
+ * The units a new scale starts in: 'imperial' (feet and inches) where the
+ * locale's region uses them, else 'metric'. Both are in the dialog either way.
+ */
+export function defaultScaleSystem(locale = (typeof navigator !== 'undefined' && navigator.language) || '') {
+  const region = String(locale).split(/[-_]/)[1]?.toUpperCase();
+  return region && IMPERIAL_REGIONS.has(region) ? 'imperial' : 'metric';
+}
+
 function withEquation(form, eq, userPresets) {
   const preset = matchingPreset(eq, userPresets);
   // A built-in preset shows its own two sides (1/4 in = 1 ft), never its
@@ -61,12 +73,16 @@ function withEquation(form, eq, userPresets) {
  * @param {Array<object>} [userPresets]
  * @returns {SetScaleForm}
  */
-export function initialSetScaleForm(data = {}, scale = null, userPresets = []) {
-  const metric100 = presetEquation(builtInPreset('metric:100'), 'mm');
+export function initialSetScaleForm(data = {}, scale = null, userPresets = [], { system = defaultScaleSystem() } = {}) {
+  // A page without a scale starts at the usual scale of the units used
+  // where the app runs: 1/4" = 1'-0" (feet and inches), else 1:100.
+  const startId = system === 'imperial' ? 'arch:1/4' : 'metric:100';
+  const start = builtInPreset(startId);
+  const startEq = presetEquation(start, start.realUnit);
   /** @type {SetScaleForm} */
-  let form = { pagesMode: 'current', rangeText: '', presetId: 'metric:100',
-    paperText: metric100.paperText, paperUnit: 'mm', realText: metric100.realText, realUnit: 'mm',
-    precision: defaultPrecision('mm'), fromReference: false, focus: null };
+  let form = { pagesMode: 'current', rangeText: '', presetId: startId,
+    paperText: startEq.paperText, paperUnit: startEq.paperUnit, realText: startEq.realText, realUnit: startEq.realUnit,
+    precision: defaultPrecision(startEq.realUnit), fromReference: false, focus: null };
 
   const existing = equationFromScale(scale);
   if (existing) {

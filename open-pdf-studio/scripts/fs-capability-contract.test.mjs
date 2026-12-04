@@ -42,7 +42,12 @@ test('desktop and mobile fs permissions cover runtime calls without broad comman
 
   for (const platform of ['default', 'mobile']) {
     const capability = JSON.parse(await readFile(path.join(appRoot, 'src-tauri', 'capabilities', `${platform}.json`), 'utf8'));
-    const actual = capability.permissions.filter(permission => permission.startsWith('fs:')).sort();
+    // Reviewed scopes (not commands): the license texts shipped as resources (About ▸ Notices).
+    const scopes = new Set(['fs:allow-resource-read-recursive']);
+    const actual = capability.permissions.filter(permission => permission.startsWith('fs:') && !scopes.has(permission)).sort();
+    // The desktop reads them through the fs plugin; Android through its
+    // document plugin (APK assets), so mobile needs no resource scope.
+    if (platform === 'default') assert.ok(capability.permissions.includes('fs:allow-resource-read-recursive'), 'the desktop reads the notices it ships');
     assert.deepEqual(actual, [...used].sort(), `${platform} grants only filesystem commands used by the runtime`);
   }
 });

@@ -16,6 +16,8 @@ import './oculith.js';
 import './batch-summary.js';
 import './batch-ops.js';
 import './capture.js';
+import './issues.js';
+import './symbols.js';
 import './visual-search.js';
 import './line-styles.js';
 import './set-batch-link.js';

@@ -4,6 +4,7 @@ import {
   moveVertex, removeVertex, splitSegment, setAllStroke,
   saveSymbolType, cancelSymbolTypeEdit,
 } from '../../stores/symbolEditStore.js';
+import { trackPointerDrag } from '../../pointer-drag.js';
 
 // On-screen size of the square editing canvas (SVG user units are 0..64).
 const CANVAS_PX = 480;
@@ -41,29 +42,28 @@ export default function SymbolTypeEditor() {
 
   function startDragVertex(e, shapeId, pointIndex) {
     if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
     const onMove = (ev) => {
       const { x, y } = toUserCoords(ev.clientX, ev.clientY);
       moveVertex(shapeId, pointIndex, x, y);
     };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    trackPointerDrag(e, { onMove });
   }
 
   // Alt+click a vertex → delete it; Alt+click a segment midpoint → add a vertex.
-  function onVertexMouseDown(e, shapeId, pointIndex) {
+  function onVertexPointerDown(e, shapeId, pointIndex) {
     if (e.altKey) {
-      e.preventDefault();
-      e.stopPropagation();
       removeVertex(shapeId, pointIndex);
       return;
     }
     startDragVertex(e, shapeId, pointIndex);
+  }
+
+  // The mousedown that follows a vertex's pointerdown stays with the vertex.
+  function onVertexMouseDown(e) {
+    if (e.altKey || e.button === 0) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }
 
   function onKeyDown(e) {
@@ -154,7 +154,8 @@ export default function SymbolTypeEditor() {
                         {(p, i) => (
                           <circle class="ste-vertex" cx={p.x} cy={p.y} r="1.6"
                             fill="#ff3b30" stroke="#fff" stroke-width="0.4"
-                            onMouseDown={(e) => onVertexMouseDown(e, sh.id, i())} />
+                            onPointerDown={(e) => onVertexPointerDown(e, sh.id, i())}
+                            onMouseDown={onVertexMouseDown} />
                         )}
                       </For>
                     </>

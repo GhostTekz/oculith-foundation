@@ -10,6 +10,7 @@ import { lucide } from '../data/lucideIcons.js';
 import { showDocTabMenu, showDocListMenu } from '../stores/contextMenuStore.js';
 import { createPassivePane } from '../../pdf/multiview-pane.js';
 import { setAnnotationsRedrawnHook } from '../../annotations/rendering.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import {
   activePaneIndex, passivePaneIndex, paneDocIds, paneActiveDocId, activatePane, closePaneTab,
   moveTabToPane, reconcileWithDocuments, registerPassivePane, unregisterPassivePane,
@@ -46,15 +47,13 @@ function onDragMove(e) {
   setDragging({ docId: drag.docId, from: drag.from, over, index: row ? dropIndex(row, e.clientX) : null });
 }
 
-function onDragEnd() {
-  document.removeEventListener('mousemove', onDragMove);
-  document.removeEventListener('mouseup', onDragEnd);
+function onDragEnd(_e, cancelled) {
   document.body.style.userSelect = '';
   const d = dragging();
   const started = drag?.started;
   drag = null;
   setDragging(null);
-  if (started && d && d.over !== null && d.over !== d.from) {
+  if (!cancelled && started && d && d.over !== null && d.over !== d.from) {
     moveTabToPane(d.docId, d.from, d.over, { index: d.index });
   }
 }
@@ -62,8 +61,7 @@ function onDragEnd() {
 function startTabDrag(e, docId, pane) {
   if (e.button !== 0 || e.target.closest('.mv-tab-close')) return;
   drag = { docId, from: pane, x: e.clientX, y: e.clientY, started: false };
-  document.addEventListener('mousemove', onDragMove);
-  document.addEventListener('mouseup', onDragEnd);
+  trackPointerDrag(e, { onMove: onDragMove, onEnd: onDragEnd });
 }
 
 /** The tab row of one split. */
@@ -85,7 +83,7 @@ export function MultiViewTabs(props) {
             return (
               <div class="mv-tab document-tab" data-doc-id={doc.id}
                 classList={{ active: selected(), 'mv-live': selected() && isActivePane() }}
-                onMouseDown={(e) => startTabDrag(e, doc.id, props.pane)}
+                onPointerDown={(e) => startTabDrag(e, doc.id, props.pane)}
                 onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closePaneTab(props.pane, doc.id); } }}
                 onContextMenu={(e) => {
                   e.preventDefault();

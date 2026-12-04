@@ -9,6 +9,7 @@
 
 import { createSignal } from 'solid-js';
 import { DelegatedEvents, delegateEvents } from 'solid-js/web';
+import { hasCapability } from '../../core/capabilities.js';
 
 const GEOMETRY_KEY = 'oculithDraw.panelPopout.v1';
 const DEFAULT_SIZE = { width: 900, height: 640 };
@@ -43,7 +44,7 @@ export function putBackInApp(panelId) {
 }
 
 /** Whether panels can pop out here (the desktop app's own windows). */
-export const canPopOut = () => typeof window !== 'undefined' && !!window.__TAURI__;
+export const canPopOut = () => typeof window !== 'undefined' && !!window.__TAURI__ && hasCapability('detachedWindows');
 
 function remembered(panelId) {
   try {

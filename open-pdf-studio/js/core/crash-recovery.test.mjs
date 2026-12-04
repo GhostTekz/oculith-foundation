@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  RECOVERY_VERSION, applyRecoveredMarkups, parseRecovery, recoveryEntry, recoverySignature, recoverySnapshot,
+  RECOVERY_VERSION, applyRecoveredMarkups, parseRecovery, recoveryEntry, recoverySignature, recoverySnapshot, withCarried,
 } from './crash-recovery.js';
 
 const markup = (id, page, extra = {}) => ({ id, type: 'rectangle', page, x: 10, y: 20, width: 30, height: 40, ...extra });
@@ -130,4 +130,89 @@ test('the app offers the kept markups before it starts writing the file again', 
   assert.match(start, /restoreLastSession\(\{ afterCrash: !!notice \}\)/);
   // A clean close removes the file once every drawing is closed.
   assert.match(main, /await saveSessionData\(\);\s*\/\/[^\n]*\n\s*await clearCrashRecovery\(\);/);
+});
+
+test('the scales (per page, with calibration, and the document-wide one) are kept and come back', async () => {
+  const pageScales = { 1: { pixelsPerUnit: 2.835, unit: 'mm', method: 'calibrate', scaleRatio: 0 }, 2: null };
+  const measureScale = { pixelsPerUnit: 0.0283, unit: 'm', method: 'ratio', scaleRatio: 100 };
+  const entry = recoveryEntry(openDoc({ pageScales, measureScale }));
+  assert.deepEqual(entry.pageScales, pageScales);
+  assert.notEqual(entry.pageScales, pageScales, 'a copy');
+  const back = parseRecovery(JSON.stringify(recoverySnapshot([openDoc({ pageScales, measureScale })], 1))).documents[0];
+  const doc = { filePath: '/drawings/set.pdf', pdfDoc: { numPages: 5 }, annotations: [], pageScales: null, measureScale: null };
+  await applyRecoveredMarkups(doc, back, { ensurePage: async () => {} });
+  assert.deepEqual(doc.pageScales, pageScales);
+  assert.deepEqual(doc.measureScale, measureScale);
+  // An older snapshot without scales leaves the reopened drawing's own.
+  const own = { 1: { pixelsPerUnit: 1, unit: 'mm', method: 'pdfPage' } };
+  const old = { ...back, pageScales: undefined, measureScale: undefined };
+  const doc2 = { filePath: '/drawings/set.pdf', pdfDoc: { numPages: 5 }, annotations: [], pageScales: own };
+  await applyRecoveredMarkups(doc2, old, { ensurePage: async () => {} });
+  assert.equal(doc2.pageScales, own);
+});
+
+test('a scale change alone changes the signature (the file is written again)', () => {
+  const a = openDoc({ pageScales: { 1: { pixelsPerUnit: 1, unit: 'mm' } } });
+  const b = openDoc({ pageScales: { 1: { pixelsPerUnit: 2, unit: 'mm' } } });
+  assert.notEqual(recoverySignature([a]), recoverySignature([b]));
+});
+
+test('a drawing is gone only when the check says so; a failed check keeps the file', async () => {
+  const { register } = await import('node:module');
+  register('./app-test-hooks.mjs', import.meta.url);
+  const { installeerBrowserStubs } = await import('./app-test-hooks.mjs');
+  installeerBrowserStubs();
+  const { documentPresence } = await import('./crash-recovery-runtime.js');
+  const uri = 'content://com.android.externalstorage.documents/document/primary%3ADownload%2Fset.pdf';
+  assert.equal(await documentPresence(uri, { exists: async () => true }), 'present');
+  assert.equal(await documentPresence(uri, { exists: async () => false }), 'gone');
+  assert.equal(await documentPresence(uri, { exists: async () => { throw new Error('no grant'); } }), 'unknown');
+  // A content URI never goes to the path check (which throws on it).
+  assert.equal(await documentPresence(uri, { exists: async () => true, fileExists: async () => { throw new Error('path check'); } }), 'present');
+  assert.equal(await documentPresence('/drawings/set.pdf', { fileExists: async () => false }), 'gone');
+  assert.equal(await documentPresence('/drawings/set.pdf', { fileExists: async () => { throw new Error('x'); } }), 'unknown');
+  const src = (await import('node:fs')).readFileSync(new URL('./crash-recovery-runtime.js', import.meta.url), 'utf8');
+  assert.match(src, /if \(unchecked\.length\) return \{ offered: 0, restored: 0, kept: true, carried: unchecked \};\s*await clearCrashRecovery\(\);/);
+});
+
+test('drawings that could not be checked at start stay in every later write of the file', () => {
+  const unchecked = recoveryEntry(openDoc({ filePath: 'content://provider/document/elsewhere' }));
+  // Nothing unsaved open: the file still holds the unchecked drawing.
+  let snap = withCarried(recoverySnapshot([openDoc({ modified: false })], 1), [unchecked]);
+  assert.deepEqual(snap.documents.map((e) => e.filePath), ['content://provider/document/elsewhere']);
+  // Something unsaved open: both.
+  snap = withCarried(recoverySnapshot([openDoc()], 1), [unchecked]);
+  assert.deepEqual(snap.documents.map((e) => e.filePath), ['/drawings/set.pdf', 'content://provider/document/elsewhere']);
+  // The drawing open again (and unsaved): its own entry, not the old one.
+  const reopened = openDoc({ filePath: 'content://provider/document/elsewhere', annotations: [markup('new', 1)] });
+  snap = withCarried(recoverySnapshot([reopened], 1), [unchecked]);
+  assert.equal(snap.documents.length, 1);
+  assert.deepEqual(snap.documents[0].annotations.map((a) => a.id), ['new']);
+  assert.equal(withCarried(snap, []), snap);
+});
+
+test('the app carries the unchecked drawings from the offer into the autosave', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+  assert.match(main, /carried = offer\?\.carried \|\| \[\];/);
+  assert.match(main, /startCrashRecoveryAutosave\(\{ keepExisting: offerFailed, carried \}\)/);
+  const runtime = readFileSync(new URL('./crash-recovery-runtime.js', import.meta.url), 'utf8');
+  assert.match(runtime, /withCarried\(recoverySnapshot\(documents\), carried\)/);
+  assert.equal((runtime.match(/carried: unchecked/g) || []).length, 3, 'every way out of the offer carries them');
+});
+
+test('a save clears the drawing from the recovery file at once, also when a write is under way', async () => {
+  const { readFileSync } = await import('node:fs');
+  const runtime = readFileSync(new URL('./crash-recovery-runtime.js', import.meta.url), 'utf8');
+  // The save's event writes now (a saved drawing has no entry: the file goes).
+  assert.match(runtime, /addEventListener\('ocudraw:document-saved', now\)/);
+  assert.match(runtime, /removeEventListener\('ocudraw:document-saved', now\)/);
+  // A write asked for during a write runs after it instead of being dropped.
+  assert.match(runtime, /if \(busy\) \{ again = true; return; \}/);
+  assert.match(runtime, /if \(again\) \{ again = false; lastSignature = null; void tick\(\); \}/);
+  // And a saved drawing has nothing for the file.
+  assert.deepEqual(recoverySnapshot([openDoc({ modified: false })], 1).documents, []);
+  // tabs.js tells it: markDocumentSaved sends the event.
+  const tabs = readFileSync(new URL('../ui/chrome/tabs.js', import.meta.url), 'utf8');
+  assert.match(tabs, /doc\.modified = false;[\s\S]{0,400}new CustomEvent\('ocudraw:document-saved'\)/);
 });

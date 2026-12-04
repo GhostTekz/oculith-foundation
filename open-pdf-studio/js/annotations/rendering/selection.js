@@ -1,3 +1,4 @@
+import { issuePinDisplayBox } from '../issue-pin-draw.js';
 import { HANDLE_SIZE, HANDLE_TYPES } from '../../core/constants.js';
 import { state, getActiveDocument, getSelectionBounds, getAnnotationBounds } from '../../core/state.js';
 import { annotationCtx } from '../../ui/dom-elements.js';
@@ -78,7 +79,19 @@ export function drawSelectionHandles(ctx, annotation) {
       ctx.restore();
       break;
     case 'comment':
-      // No selection indicators — fixed-size icon, move only
+      // No selection indicators — fixed-size icon, move only. An issue pin
+      // gets a dashed ring round its head so the selection shows on a tablet.
+      if (annotation.issue) {
+        const b = issuePinDisplayBox(annotation);
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#0ea5e9';
+        ctx.beginPath();
+        ctx.arc(b.x + b.width / 2, b.y + b.width / 2, b.width * 0.62, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       break;
     case 'count':
       // Telelement: gestippelde ring om de marker zodat de selectie zichtbaar is.

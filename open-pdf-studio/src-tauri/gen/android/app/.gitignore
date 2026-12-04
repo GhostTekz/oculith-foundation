@@ -1,0 +1,9 @@
+/src/main/java/com/ghosttekz/ocudraw/community/generated
+/src/main/jniLibs/**/*.so
+/src/main/assets/tauri.conf.json
+/tauri.build.gradle.kts
+/proguard-tauri.pro
+/tauri.properties
+
+# Bundle resources, copied in by every Tauri build
+/src/main/assets/

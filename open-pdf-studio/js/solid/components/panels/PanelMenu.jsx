@@ -66,11 +66,12 @@ export function PanelMenuLayer() {
       }
       if (!root?.contains(e.target)) closePanelMenu();
     };
-    document.addEventListener('pointerdown', dismiss, true);
+    // On window: a finger on the page is stopped before the document.
+    window.addEventListener('pointerdown', dismiss, true);
     document.addEventListener('keydown', dismiss, true);
     window.addEventListener('blur', closePanelMenu);
     onCleanup(() => {
-      document.removeEventListener('pointerdown', dismiss, true);
+      window.removeEventListener('pointerdown', dismiss, true);
       document.removeEventListener('keydown', dismiss, true);
       window.removeEventListener('blur', closePanelMenu);
     });
@@ -79,7 +80,9 @@ export function PanelMenuLayer() {
   const pos = () => {
     const m = menu();
     const rows = m.items.length;
-    const h = rows * 26 + 8;
+    // Rows are 26 px; on a tablet each is a touch target (--touch-target).
+    const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch-target')) || 26;
+    const h = rows * row + 8;
     const w = 220;
     return {
       left: `${Math.max(4, Math.min(m.x, window.innerWidth - w - 4))}px`,

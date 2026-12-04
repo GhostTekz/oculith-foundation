@@ -32,6 +32,7 @@ import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { undoDepth, redoDepth } from '../../core/undo-stacks.js';
 import { lucide } from '../data/lucideIcons.js';
+import { commandAvailable } from '../../core/capabilities.js';
 
 export const COMMAND_CATEGORIES = Object.freeze([
   'oculith', 'file', 'edit', 'view', 'document', 'batch',
@@ -61,6 +62,9 @@ export function registerCommand(def) {
     throw new Error(`registerCommand: "${def.id}" has unknown category "${def.category}"`);
   }
   if (typeof def.run !== 'function') throw new Error(`registerCommand: "${def.id}" needs run()`);
+  // A feature this platform leaves out (core/capabilities.js) has no
+  // command: menus, toolbars, shortcuts and the palette do not offer it.
+  if (!commandAvailable(def.id)) return () => {};
   const command = Object.freeze({
     id: def.id,
     label: def.label,

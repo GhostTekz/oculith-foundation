@@ -185,6 +185,13 @@ test('files open from the command line although createTab() returns raw document
   ]);
 });
 
+test('a document Android hands over opens although its URI names no .pdf', async () => {
+  const { openFiles, tabs } = app();
+  const uri = 'content://com.android.providers.media.documents/document/document%3A16';
+  await openFiles([uri, 'C:/s/notes.txt']);
+  assert.deepEqual(tabs(), [`${uri}=${uri}`]);
+});
+
 test('session restore behind the user: own tab, loaded once, open work untouched', WAITS, async () => {
   const { state, openFiles, createTab, loadPDF, hold, started, tabs, log } = app();
 

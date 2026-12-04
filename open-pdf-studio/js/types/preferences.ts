@@ -213,6 +213,15 @@ export interface Preferences {
   confirmBeforeDelete: boolean;
   wheelZoomWithoutCtrl: boolean;
   wheelChangesPage: 'never' | 'edge';
+  fingerDraw: 'auto' | 'always' | 'never';
+  penSeen: boolean;
+  touchUndoGestures: boolean;
+  tabletHand: 'right' | 'left';
+  gloveMode: boolean;
+  /** Tablet: keep the screen on while a drawing is open (js/mobile/keep-awake.js). */
+  keepScreenAwake: boolean;
+  /** Minutes without a touch before the screen may sleep; 0 = no limit. */
+  keepScreenAwakeMinutes: number;
 
   // Startup
   restoreLastSession: boolean;

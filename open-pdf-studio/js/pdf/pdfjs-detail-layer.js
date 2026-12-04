@@ -19,6 +19,7 @@
 // ze aan de DOM.
 
 import { createRasterCanvas } from './pdfjs-canvas-render.js';
+import { releaseRaster, showRaster } from './raster-release.js';
 import { pageCanvasContext } from './page-canvas-context.js';
 
 /**
@@ -382,7 +383,7 @@ export class PdfJsDetailLayer {
     if (bron.rasterizer) {
       doel = await bron.rasterizer.renderUitsnede({ page: bron.page, viewport: bron.viewport, uitsnede, dpr,
         breedte, hoogte, renderParams: bron.renderParams });
-      if (gen !== this._gen || this._bron !== bron) return;
+      if (gen !== this._gen || this._bron !== bron) { releaseRaster(doel); return; }
     }
     const motor = doel ? (bron.rasterizer.naam || 'extern') : 'pdfjs';
     if (!doel) {
@@ -417,12 +418,10 @@ export class PdfJsDetailLayer {
         bouwIndex(bron.page, bron.sleutel, taak._internalRenderTask?.operatorList, { OPS: this._OPS }).catch(() => {});
       }
     }
-    if (gen !== this._gen || this._bron !== bron) return;
+    if (gen !== this._gen || this._bron !== bron) { releaseRaster(doel); return; }
     const zicht = this._zorgVoorCanvas();
-    if (!zicht || !basisPastBij(this._getBaseCanvas(), bron.viewport)) return;
-    zicht.width = breedte;
-    zicht.height = hoogte;
-    zicht.getContext('2d').drawImage(doel, 0, 0);
+    if (!zicht || !basisPastBij(this._getBaseCanvas(), bron.viewport)) { releaseRaster(doel); return; }
+    showRaster(zicht, doel);
     const base = this._getBaseCanvas();
     Object.assign(zicht.style, {
       display: 'block',

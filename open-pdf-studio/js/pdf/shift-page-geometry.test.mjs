@@ -138,6 +138,7 @@ test("every position-bearing field of an annotation moves with the page", () => 
       quadPoints: [[5, 5, 45, 5, 5, 15, 45, 15]],
     },
     ink: { type: "draw", path: [{ x: 1, y: 1 }, { x: 2, y: 3 }] },
+    arc: { type: "arc", centerX: 120, centerY: 90, radius: 40, startAngle: 2.9, endAngle: 0.25 },
     circle: { type: "circle", cx: 40, cy: 60, radius: 10 },
   };
 
@@ -149,7 +150,8 @@ test("every position-bearing field of an annotation moves with the page", () => 
     }
     return [];
   };
-  const isSize = (key) => ["width", "height", "radius"].includes(key);
+  // Sizes and angles stay as they are.
+  const isSize = (key) => ["width", "height", "radius", "startAngle", "endAngle"].includes(key);
   const axisOf = (path) => {
     const key = String(path[path.length - 1]);
     if (/^\d+$/.test(key)) return Number(key) % 2 === 0 ? "x" : "y"; // flat quadPoints

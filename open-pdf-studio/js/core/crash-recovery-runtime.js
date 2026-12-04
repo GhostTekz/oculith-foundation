@@ -10,10 +10,10 @@
 //   unsaved the file is removed.
 
 import i18next from '../i18n/config.js';
-import { isTauri, invoke } from './platform.js';
+import { isTauri, invoke, isContentUri, mobileDocumentExists } from './platform.js';
 import { state, findDocumentByPath } from './state.js';
 import { undoStackOf } from './undo-stacks.js';
-import { applyRecoveredMarkups, parseRecovery, recoverySignature, recoverySnapshot } from './crash-recovery.js';
+import { applyRecoveredMarkups, parseRecovery, recoverySignature, recoverySnapshot, withCarried } from './crash-recovery.js';
 
 export const AUTOSAVE_INTERVAL_MS = 5000;
 // With unsaved changes, write at least this often even when the fingerprint
@@ -62,6 +62,22 @@ async function redraw() {
 }
 
 /**
+ * Whether a recovered drawing is still there: 'present', 'gone', or
+ * 'unknown' when that cannot be told. A content URI (Android) asks the
+ * document's provider; a path asks the native side, whose check sees past
+ * the fs plugin's scope (a path this run has not opened yet).
+ * @returns {Promise<'present'|'gone'|'unknown'>}
+ */
+export async function documentPresence(path, { exists = mobileDocumentExists, fileExists = (p) => invoke('file_exists', { path: p }) } = {}) {
+  try {
+    const there = isContentUri(path) ? await exists(path) : await fileExists(path);
+    return there ? 'present' : 'gone';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
  * Offer the unsaved markups of the crash-recovery file. `openFiles(paths)`
  * opens drawings and resolves when they are loaded (main.js).
  * @returns {Promise<{offered: number, restored: number}>}
@@ -74,12 +90,17 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
   if (!snapshot) return { offered: 0, restored: 0 };
 
   const present = [];
+  // Drawings whose presence could not be checked: not offered now, and
+  // carried into every later write of the file (`carried`), never dropped.
+  const unchecked = [];
   for (const entry of snapshot.documents) {
-    // The native check: the fs plugin's stat refuses a path this run has
-    // not opened yet (its scope), which would count every drawing as gone.
-    try { if (await invoke('file_exists', { path: entry.filePath })) present.push(entry); } catch { /* gone */ }
+    const there = await documentPresence(entry.filePath);
+    if (there === 'present') present.push(entry);
+    else if (there === 'unknown') unchecked.push(entry);
   }
   if (present.length === 0) {
+    // Only when every drawing is known to be gone does the file go.
+    if (unchecked.length) return { offered: 0, restored: 0, kept: true, carried: unchecked };
     await clearCrashRecovery();
     return { offered: 0, restored: 0 };
   }
@@ -100,7 +121,8 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
   try { restore = await ask(message, title); } catch { restore = false; }
   if (!restore) {
     await clearCrashRecovery();
-    return { offered: count, restored: 0 };
+    // Discard is for what was offered; the unchecked drawings stay.
+    return { offered: count, restored: 0, carried: unchecked };
   }
 
   await openFiles(present.map((entry) => entry.filePath), { activate: true });
@@ -120,14 +142,14 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
   }
   await redraw();
   diagnostic('crash-recovery-restored');
-  return { offered: count, restored };
+  return { offered: count, restored, carried: unchecked };
 }
 
 /**
  * Keep the crash-recovery file current while the app runs.
  * @returns {() => void} stop
  */
-export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, keepExisting = false } = {}) {
+export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, keepExisting = false, carried = [] } = {}) {
   if (!isTauri()) return () => {};
   let lastSignature = null;
   let lastWrite = 0;
@@ -136,8 +158,10 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
   // until there is something new to write.
   let hasFile = !keepExisting;
   let busy = false;
+  let again = false;
   const tick = async () => {
-    if (busy) return;
+    // A write asked for while one runs (a save landing mid-write) runs after it.
+    if (busy) { again = true; return; }
     busy = true;
     try {
       const documents = state.documents;
@@ -146,7 +170,8 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
       const due = anyUnsaved && Date.now() - lastWrite >= AUTOSAVE_FORCE_MS;
       if (signature === lastSignature && !due) return;
       lastSignature = signature;
-      const snapshot = recoverySnapshot(documents);
+      // The entries the start could not check ride along (withCarried).
+      const snapshot = withCarried(recoverySnapshot(documents), carried);
       if (snapshot.documents.length > 0) {
         await invoke('crash_recovery_save', { data: JSON.stringify(snapshot) });
         hasFile = true;
@@ -159,8 +184,28 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
       console.warn('[crash-recovery] autosave failed', e);
     } finally {
       busy = false;
+      if (again) { again = false; lastSignature = null; void tick(); }
     }
   };
   const timer = setInterval(() => { void tick(); }, intervalMs);
-  return () => clearInterval(timer);
+  // Leaving the app (another app on top, the app swiped away, the screen
+  // off): write now. The system may end a process in the background at any
+  // moment, and swiping it away gives no warning at all. The Android shell
+  // also says so when the activity stops (MainActivity.kt, ocudraw:app-stop).
+  const now = () => { lastSignature = null; void tick(); };
+  const onVisibility = () => { if (document.visibilityState === 'hidden') now(); };
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', now);
+  window.addEventListener('ocudraw:app-stop', now);
+  // A save just made a drawing clean: its entry leaves the file now, not on
+  // the next tick. A process killed in those seconds offered the markups of a
+  // drawing that was already saved (a Restore would add them a second time).
+  window.addEventListener('ocudraw:document-saved', now);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', now);
+    window.removeEventListener('ocudraw:document-saved', now);
+    window.removeEventListener('ocudraw:app-stop', now);
+  };
 }

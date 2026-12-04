@@ -223,7 +223,8 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   border: 0;
   background: transparent;
 }
-#annotations-panel .ml-toolbar > .ml-eye { order: 1; }
+#annotations-panel .ml-toolbar > .ml-eye,
+#annotations-panel .ml-toolbar > .ml-step { order: 1; }
 #annotations-panel .ml-toolbar > .ml-search { order: 2; }
 #annotations-panel .ml-toolbar > .ml-filter-list { order: 3; }
 #annotations-panel .ml-toolbar > .annotations-filters-wrapper { order: 4; }

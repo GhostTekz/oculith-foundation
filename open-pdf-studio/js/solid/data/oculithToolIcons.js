@@ -35,6 +35,10 @@ export const OCULITH_TOOL_ICONS = Object.freeze({
   // raceways: a conduit run with an elbow, and a ladder tray
   conduit: icon('<path d="M3 18h7a6 6 0 0 0 6-6V4"/><path d="M3 15h7a3 3 0 0 0 3-3V4" stroke-width="1.2"/>'),
   'cable-tray': icon('<path d="M2.5 8h19M2.5 16h19"/><path d="M5.5 8v8M9.5 8v8M13.5 8v8M17.5 8v8" stroke-width="1.2"/>'),
+  // a wireway (closed box with a centre line), a pipe with a fitting, a duct with an elbow
+  wireway: icon('<path d="M3 8h18v8H3Z"/><path d="M5 12h4M11 12h4M17 12h2" stroke-width="1.2"/>'),
+  pipe: icon('<path d="M3 17h8a4 4 0 0 0 4-4V3"/><path d="M9 14.5v5M12.5 9h5" stroke-width="1.4"/>'),
+  duct: icon('<path d="M2.5 9H11a4 4 0 0 1 4 4v8.5M2.5 15H9a.5.5 0 0 1 .5.5v6"/><path d="M15 21.5H9.5" stroke-width="1.2"/>'),
 
   // measurement
   polylength: icon(`<path d="M3 17 9 9l5 5 7-8"/>${dot(3, 17)}${dot(9, 9)}${dot(14, 14)}${dot(21, 6)}`),

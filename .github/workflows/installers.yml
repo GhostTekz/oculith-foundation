@@ -257,9 +257,100 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # The Android tablet APK (arm64). A push to main builds the signed release
+  # APK with the update channel (scripts/android-release-apk.mjs: release key,
+  # 16 KB page alignment, under 80 MB); other runs build the debug test APK,
+  # which checks the same alignment. Secrets and variables, by name:
+  #   secrets.OCULITH_ANDROID_KEYSTORE           base64 of the release PKCS12 keystore
+  #   secrets.OCULITH_ANDROID_KEYSTORE_PASSWORD  its password
+  #   secrets.OCULITH_UPDATE_MANIFEST_KEY        the Ed25519 manifest key (PEM), publish job only
+  #   vars.OCULITH_UPDATE_PUBKEY                 the manifest key's public half
+  #   vars.OCULITH_ANDROID_CERT_SHA256           the release certificate's SHA-256
+  android:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.action == 'labeled' && github.event.label.name == 'ci:installers') ||
+      (github.event.action == 'ready_for_review' && contains(github.event.pull_request.labels.*.name, 'ci:installers'))
+    runs-on: ubuntu-22.04
+    env:
+      RELEASE: ${{ github.event_name == 'push' && secrets.OCULITH_ANDROID_KEYSTORE != '' && 'yes' || '' }}
+      NDK_VERSION: 27.1.12297006
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - name: Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "ndk;$NDK_VERSION" >/dev/null
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Release version (push to main)
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          base=$(node -p "require('./open-pdf-studio/package.json').version.split('.').slice(0, 2).join('.')")
+          echo "OCUDRAW_RELEASE_VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+      - name: Dependencies
+        working-directory: open-pdf-studio
+        run: npm ci --ignore-scripts
+      # Android installs an update only with a higher versionCode: an explicit
+      # one that only grows (scripts/android-version-code.mjs), checked
+      # against the latest release's update-android.json.
+      - name: versionCode (higher than the latest release's)
+        if: env.RELEASE == 'yes'
+        working-directory: open-pdf-studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$(node scripts/android-version-code.mjs)
+          latest=$(curl -fsSL "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest/download/update-android.json" 2>/dev/null | jq -r '.versionCode // empty' || true)
+          node scripts/android-version-code.mjs --check "$code" "$latest"
+          echo "OCULITH_VERSION_CODE=$code" >> "$GITHUB_ENV"
+      - name: Release APK (signed, update channel)
+        if: env.RELEASE == 'yes'
+        working-directory: open-pdf-studio
+        shell: bash
+        env:
+          OCULITH_KEYSTORE_B64: ${{ secrets.OCULITH_ANDROID_KEYSTORE }}
+          OCULITH_KEYSTORE_PASSWORD: ${{ secrets.OCULITH_ANDROID_KEYSTORE_PASSWORD }}
+          OCULITH_UPDATE_PUBKEY: ${{ vars.OCULITH_UPDATE_PUBKEY }}
+          OCULITH_RELEASE_CERT_SHA256: ${{ vars.OCULITH_ANDROID_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          export OCULITH_KEYSTORE="$RUNNER_TEMP/release.p12"
+          echo "$OCULITH_KEYSTORE_B64" | base64 -d > "$OCULITH_KEYSTORE"
+          mkdir -p ../android-out
+          node scripts/android-release-apk.mjs --out "../android-out/Oculith-Draw-Foundation-$OCUDRAW_RELEASE_VERSION-android-arm64.apk" \
+            --config "{\"version\":\"$OCUDRAW_RELEASE_VERSION\"}"
+          echo "$OCULITH_VERSION_CODE" > ../android-out/version-code.txt
+          rm -f "$OCULITH_KEYSTORE"
+      - name: Test APK (debug key; checks the build and 16 KB alignment)
+        if: env.RELEASE != 'yes'
+        working-directory: open-pdf-studio
+        run: npm run tauri:android:test-apk
+      - name: Upload the APK
+        if: env.RELEASE == 'yes'
+        uses: actions/upload-artifact@v7
+        with:
+          name: foundation-android
+          path: android-out/
+          if-no-files-found: error
+          retention-days: 7
+
   # A merge to main publishes the tested installers as the latest release.
   publish:
-    needs: installers
+    needs: [installers, android]
     if: github.event_name == 'push' && github.repository == 'GhostTekz/oculith-foundation'
     runs-on: ubuntu-latest
     permissions:
@@ -267,7 +358,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          sparse-checkout: open-pdf-studio/package.json
+          sparse-checkout: |
+            open-pdf-studio/package.json
+            open-pdf-studio/scripts/android-update-manifest.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
@@ -277,6 +370,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          OCULITH_UPDATE_MANIFEST_KEY: ${{ secrets.OCULITH_UPDATE_MANIFEST_KEY }}
         run: |
           set -euo pipefail
           base=$(node -p "require('./open-pdf-studio/package.json').version.split('.').slice(0, 2).join('.')")
@@ -306,6 +400,19 @@ jobs:
           alias '*.deb' Oculith-Draw-Foundation-linux-amd64.deb
           alias '*.AppImage' Oculith-Draw-Foundation-linux-x86_64.AppImage
           alias '*.zip' Oculith-Draw-Foundation-macos-arm64.zip
+          # Android: the APK and its signed update manifest (update-android.json
+          # and .sig), which installed tablet apps check for updates.
+          apk=$(one '*-android-arm64.apk')
+          if [ -n "$apk" ] && [ -n "$OCULITH_UPDATE_MANIFEST_KEY" ]; then
+            name=$(put "$apk")
+            key="$RUNNER_TEMP/manifest-key.pem"; printf '%s\n' "$OCULITH_UPDATE_MANIFEST_KEY" > "$key"
+            printf 'Oculith Draw Foundation %s from %s.\n' "$version" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.txt"
+            code=$(cat "$(dirname "$apk")/version-code.txt")
+            node open-pdf-studio/scripts/android-update-manifest.mjs --apk "$apk" --version "$version" \
+              --url "$url/$name" --key "$key" --notes "$RUNNER_TEMP/notes.txt" --version-code "$code" --out out
+            rm -f "$key"
+            alias '*-android-arm64.apk' Oculith-Draw-Foundation-android-arm64.apk
+          fi
           jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
             --arg n "Oculith Draw Foundation $version from $GITHUB_SHA." \
             '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > out/latest.json

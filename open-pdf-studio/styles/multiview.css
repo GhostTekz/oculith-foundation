@@ -94,6 +94,9 @@ body.mv-split .mv-panes > #pdf-container.visible {
   padding: 0 4px 0 10px;
   background: var(--theme-panel-bg);
   border-right: 1px solid var(--theme-panel-border, var(--theme-tab-border));
+  /* A finger or pen drags the tab across splits; a sideways swipe still
+     scrolls the tab strip. */
+  touch-action: pan-x;
 }
 
 .mv-tabs .mv-tab:hover {

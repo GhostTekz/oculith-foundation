@@ -1,5 +1,6 @@
 import { HANDLE_SIZE, HANDLE_TYPES } from '../core/constants.js';
 import { annotationCtx } from '../ui/dom-elements.js';
+import { arcGripIndices } from './arc-grips.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { isStramien, stramienAs, slotStatus, UITEINDEN } from './stramien-koppeling.js';
 import { getTemplate } from '../symbols/registry.js';
@@ -154,7 +155,12 @@ export function getAnnotationHandles(annotation, scale = 1) {
     case 'highlight':
     case 'polygon':
     case 'cloud':
-    case 'textbox':
+    case 'textbox': {
+      // Typewriter text (a textbox that does not wrap, /IT /FreeTextTypewriter)
+      // takes its size from its text: no resize grips, so a grab anywhere on
+      // the text moves it (on a short line the edge grips covered the text).
+      const typewriter = annotation.type === 'textbox' && !!annotation.noWrap;
+      if (!typewriter) {
       // Corner handles
       handles.push({ type: HANDLE_TYPES.TOP_LEFT, x: annotation.x - hs/2, y: annotation.y - hs/2 });
       handles.push({ type: HANDLE_TYPES.TOP_RIGHT, x: annotation.x + annotation.width - hs/2, y: annotation.y - hs/2 });
@@ -165,6 +171,7 @@ export function getAnnotationHandles(annotation, scale = 1) {
       handles.push({ type: HANDLE_TYPES.BOTTOM, x: annotation.x + annotation.width/2 - hs/2, y: annotation.y + annotation.height - hs/2 });
       handles.push({ type: HANDLE_TYPES.LEFT, x: annotation.x - hs/2, y: annotation.y + annotation.height/2 - hs/2 });
       handles.push({ type: HANDLE_TYPES.RIGHT, x: annotation.x + annotation.width - hs/2, y: annotation.y + annotation.height/2 - hs/2 });
+      }
       // Center grip → move whole shape
       handles.push({
         type: HANDLE_TYPES.RECT_CENTER,
@@ -232,6 +239,7 @@ export function getAnnotationHandles(annotation, scale = 1) {
         }
       }
       break;
+    }
 
     case 'callout':
       // Corner handles for the text box
@@ -465,9 +473,13 @@ export function getAnnotationHandles(annotation, scale = 1) {
     case 'measureArea':
     case 'measurePerimeter':
     case 'filledArea':
-      // Per-node handles for polyline
+      // Per-node handles for polyline. An arc length: only its start, middle
+      // and end (arc-grips.js); the points between follow the arc, and a
+      // grab elsewhere on it moves the whole arc.
       if (annotation.points && annotation.points.length > 0) {
+        const only = arcGripIndices(annotation);
         annotation.points.forEach((p, i) => {
+          if (only && !only.includes(i)) return;
           handles.push({ type: HANDLE_TYPES.POLYLINE_NODE, x: p.x - hs/2, y: p.y - hs/2, nodeIndex: i });
         });
       }

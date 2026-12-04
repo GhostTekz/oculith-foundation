@@ -4,19 +4,26 @@ import { active, selectionRect, setSelectionRect, onComplete, onCancel, endScree
 export default function ScreenshotOverlay() {
   let overlayRef;
   let isDragging = false;
+  let dragPointer = null;
   let startX = 0, startY = 0;
 
-  const handleMouseDown = (e) => {
+  // Pointer events, so a pen or finger selects a region as a mouse does. A
+  // pen or touch pointer is held by the overlay for the whole drag.
+  const handlePointerDown = (e) => {
     if (e.button !== 0) return;
     isDragging = true;
+    dragPointer = e.pointerId;
+    if (e.pointerType !== 'mouse') {
+      try { overlayRef.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    }
     const rect = overlayRef.getBoundingClientRect();
     startX = e.clientX - rect.left;
     startY = e.clientY - rect.top;
     setSelectionRect({ left: startX, top: startY, width: 0, height: 0 });
   };
 
-  const handleMouseMove = (e) => {
-    if (!isDragging) return;
+  const handlePointerMove = (e) => {
+    if (!isDragging || e.pointerId !== dragPointer) return;
     const rect = overlayRef.getBoundingClientRect();
     const curX = e.clientX - rect.left;
     const curY = e.clientY - rect.top;
@@ -28,8 +35,8 @@ export default function ScreenshotOverlay() {
     });
   };
 
-  const handleMouseUp = () => {
-    if (!isDragging) return;
+  const handlePointerUp = (e) => {
+    if (!isDragging || e.pointerId !== dragPointer) return;
     isDragging = false;
     const sel = selectionRect();
     if (sel && sel.width > 5 && sel.height > 5) {
@@ -37,6 +44,14 @@ export default function ScreenshotOverlay() {
       if (completeFn) completeFn(sel);
     }
     endScreenshot();
+  };
+
+  // The browser took the pointer (a system gesture): drop this selection and
+  // let the user drag again.
+  const handlePointerCancel = (e) => {
+    if (!isDragging || e.pointerId !== dragPointer) return;
+    isDragging = false;
+    setSelectionRect(null);
   };
 
   const handleKeyDown = (e) => {
@@ -67,11 +82,13 @@ export default function ScreenshotOverlay() {
           'z-index': '500',
           'pointer-events': 'auto',
           cursor: 'crosshair',
-          'user-select': 'none'
+          'user-select': 'none',
+          'touch-action': 'none'
         }}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onKeyDown={handleKeyDown}
         tabIndex="-1"
       >

@@ -13,7 +13,7 @@
  * memory growth and limit re-renders to actually-different scales.
  */
 
-import { isTauri, invoke } from '../core/platform.js';
+import { nativeRenderAvailable, invoke } from '../core/platform.js';
 import { nativeOcgSelectionForPath } from './native-ocg-selection.js';
 import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
 import { closeBitmap } from './bitmap-lifetime.js';
@@ -294,7 +294,7 @@ function _ensureBitmapAtScale(filePath, pageNum, rotation, cacheBucket, renderSc
   const key = _key(filePath, pageNum, rotation, cacheBucket);
   if (_cache.has(key)) return Promise.resolve(_cache.get(key));
   if (_pending.has(key)) return _pending.get(key);
-  if (!isTauri() || !filePath) return Promise.resolve(null);
+  if (!nativeRenderAvailable() || !filePath) return Promise.resolve(null);
   _epochs.set(filePath, _epoch(filePath));
   const epoch = _epoch(filePath);
   const sourceRevision = sourceRenderRevision(filePath);

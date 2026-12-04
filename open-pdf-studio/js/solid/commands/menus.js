@@ -22,6 +22,7 @@
 import { edition } from '../../editions/active.js';
 import { PROFILE_IDS } from '../stores/workspaceLayout.js';
 import { WORKFLOWS, BUILTIN_WORKFLOWS } from './workflows.js';
+import { commandAvailable, menuAvailable } from '../../core/capabilities.js';
 
 export const SEP = '-';
 
@@ -70,7 +71,7 @@ const EDITION_TOOL_MENUS = WORKFLOWS
   .filter((wf) => !wf.contextual && !BUILTIN_WORKFLOWS.some((b) => b.id === wf.id))
   .map((wf) => ({ submenu: wf.label, icon: wf.icon, items: groupsAsItems(wf) }));
 
-export const MENUS = [
+const ALL_MENUS = [
   {
     id: 'oculith', label: 'common:menu.oculith', mnemonic: 'O', items: [
       'oculith.about',
@@ -91,10 +92,11 @@ export const MENUS = [
       'file.save', 'file.saveAs',
       SEP,
       'file.import',
-      sub('export', ['file.export', 'file.exportRaster', 'file.exportCad', 'file.exportIfcReport']),
-      'file.email', 'file.annotateScreenshot',
+      sub('export', ['file.export', 'file.exportRaster', 'file.exportCad', 'file.exportIfcReport', 'file.exportXfdf']),
+      'file.importXfdf',
+      'file.share', 'file.email', 'file.annotateScreenshot',
       SEP,
-      'file.print',
+      'file.print', 'file.printSystem',
       ...edition.fileMenuItems,
     ],
   },
@@ -228,15 +230,17 @@ export const MENUS = [
         SEP,
         'tools.quantities', 'tools.assemblies',
       ]),
-      sub('raceway', ['tools.raceway.conduit', 'tools.raceway.cableTray']),
+      sub('raceway', ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']),
       ...EDITION_TOOL_MENUS,
       sub('sketchToScale', ['tools.trim', 'tools.extend', 'tools.split', 'tools.break', 'tools.lengthen',
         'tools.array', 'tools.join', 'tools.explode']),
       sub('form', ['window.panel.formFields']),
       sub('signature', ['tools.signature.place', 'window.panel.signatures']),
       SEP,
-      'tools.markup.hyperlink', 'tools.markup.fileAttachment', 'tools.markup.attachPhoto', 'tools.markup.viewPhotos',
+      'tools.markup.hyperlink', 'tools.markup.fileAttachment', 'tools.markup.attachPhoto', 'tools.markup.takePhoto', 'tools.markup.viewPhotos',
       'window.panel.attachments',
+      sub('issues', ['tools.markup.issuePin', 'tools.markup.issues', 'tools.markup.editIssue']),
+      sub('symbols', ['tools.symbols.library', 'tools.symbols.import', 'tools.measure.tally']),
       'tools.visualSearch',
       SEP,
       sub('toolbars', ['tools.toolbar.properties', 'tools.toolbar.navigation', 'tools.toolbar.status', 'view.menuBar',
@@ -268,6 +272,36 @@ export const MENUS = [
     ],
   },
 ];
+
+/**
+ * The items this platform offers (core/capabilities.js): a command it leaves
+ * out goes, and so does a submenu left empty. A list that loses nothing is
+ * returned as it is; one that does loses its stray separators too.
+ */
+function offeredItems(items) {
+  const kept = [];
+  let changed = false;
+  for (const raw of items) {
+    if (raw !== SEP && typeof raw === 'object' && raw.submenu && !raw.dynamic) {
+      const inner = offeredItems(raw.items || []);
+      if (inner !== raw.items) changed = true;
+      if (inner.some((x) => x !== SEP)) kept.push(inner === raw.items ? raw : { ...raw, items: inner });
+      continue;
+    }
+    const command = typeof raw === 'string' && raw !== SEP ? raw : raw?.command;
+    if (command && !commandAvailable(command)) { changed = true; continue; }
+    kept.push(raw);
+  }
+  if (!changed) return items;
+  return kept.filter((x, i) => x !== SEP || (i > 0 && i < kept.length - 1 && kept[i - 1] !== SEP));
+}
+
+export const MENUS = ALL_MENUS
+  .filter((menu) => menuAvailable(menu.id))
+  .map((menu) => {
+    const items = offeredItems(menu.items);
+    return items === menu.items ? menu : { ...menu, items };
+  });
 
 /** Normalised view of an item: { kind, ... }. */
 export function menuItem(item) {

@@ -82,9 +82,36 @@ registerCommand({
   enabled: hasPdf, keywords: ['mail', 'send', 'attachment'],
   run: () => import('../../pdf/email-pdf.js').then((m) => m.emailCurrentPdf()),
 });
+// Printing on a tablet (core/capabilities.js 'systemPrint'): Android's print dialog.
+registerCommand({
+  id: 'file.printSystem', label: 'common:print', icon: lucide('printer'), category: C,
+  enabled: hasPdf, keywords: ['print', 'printer', 'paper', 'save as pdf'],
+  run: () => import('../../mobile/share-actions.js').then((m) => m.printActiveDocument()),
+});
+// The tablet's share sheet (core/capabilities.js 'share'): the drawing with
+// its markups to mail, a chat or a drive app.
+registerCommand({
+  id: 'file.share', label: 'common:share.command', icon: lucide('share'), category: C,
+  enabled: hasPdf, keywords: ['send', 'mail', 'email', 'share sheet', 'attachment'],
+  run: () => import('../../mobile/share-actions.js').then((m) => m.shareActiveDocument()),
+});
 registerCommand({
   id: 'file.annotateScreenshot', label: 'common:commands.annotateScreenshot', icon: lucide('camera'), category: C,
   keywords: ['clipboard', 'image', 'screenshot'],
   run: () => import('../../tools/screenshot-annotate.js').then((m) => m.annotateClipboardScreenshot()),
 });
 for (const command of edition.fileCommands) registerCommand(command);
+
+// XFDF (ISO 19444-1): just the markups, to send in kilobytes and merge into
+// a colleague's copy of the same drawing. On a tablet through the system
+// picker and the share sheet.
+registerCommand({
+  id: 'file.exportXfdf', label: 'common:xfdf.export', icon: lucide('file-output'), category: C,
+  enabled: hasPdf, keywords: ['xfdf', 'markups', 'send', 'share', 'merge'],
+  run: () => import('../../annotations/xfdf.js').then((m) => m.exportXFDFToFile()),
+});
+registerCommand({
+  id: 'file.importXfdf', label: 'common:xfdf.import', icon: lucide('download'), category: C,
+  enabled: hasPdf, keywords: ['xfdf', 'fdf', 'markups', 'merge'],
+  run: () => import('../../annotations/xfdf.js').then((m) => m.importXFDFFromFile()),
+});

@@ -32,6 +32,16 @@ export const drawTool = {
     canvasCtx.globalAlpha = (prefs.drawOpacity || 100) / 100;
     canvasCtx.lineCap = 'round';
     canvasCtx.lineJoin = 'round';
+    // The pen's predicted tail (js/input/ink-prediction.js) is drawn in the
+    // same colour and screen width on its own layer.
+    const m = canvasCtx.getTransform();
+    const el = canvasCtx.canvas;
+    const cssPerPx = el && el.clientWidth ? el.clientWidth / el.width : 1;
+    state._inkStyle = {
+      color: canvasCtx.strokeStyle,
+      width: canvasCtx.lineWidth * Math.hypot(m.a, m.b) * cssPerPx,
+      alpha: canvasCtx.globalAlpha,
+    };
     canvasCtx.beginPath();
     canvasCtx.moveTo(state.currentPath[vanaf].x, state.currentPath[vanaf].y);
     for (let i = vanaf + 1; i < state.currentPath.length; i++) canvasCtx.lineTo(state.currentPath[i].x, state.currentPath[i].y);

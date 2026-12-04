@@ -42,6 +42,15 @@ test('Community frontend build selects the existing prepared build path', () => 
   assert.equal(build.env.OCUDRAW_EDITION, 'community');
 });
 
+test('Community mobile frontend build runs Vite without the desktop prebuild', () => {
+  const build = communityBuildCommand(['--frontend-only', '--mobile']);
+  assert.equal(build.command, process.execPath);
+  assert.match(build.args[0], /vite[\\/]bin[\\/]vite\.js$/);
+  assert.deepEqual(build.args.slice(1), ['build']);
+  assert.equal(build.env.OCUDRAW_EDITION, 'community');
+  assert.throws(() => communityBuildCommand(['--mobile']));
+});
+
 test('Foundation package uses the public executable and worker names', () => {
   const config = JSON.parse(readFileSync(new URL('../src-tauri/tauri.community.conf.json', import.meta.url)));
   assert.equal(config.mainBinaryName, 'ocudraw-community');

@@ -354,6 +354,8 @@
   "noPagesSelected": "No pages selected for extraction.",
   "selectedPdfNoPages": "The selected PDF has no pages.",
   "failedToSavePdf": "Failed to save PDF: {{error}}",
+  "tabletSaveTooLarge": "This set is too large to save on the tablet yet. Your markups are kept in recovery.",
+  "tabletSetTooLargeToSave": "Large set: it cannot be saved on the tablet yet; markups are kept in recovery.",
   "failedToLoadPdf": "Failed to load PDF: {{error}}",
   "failedToCreateDocument": "Failed to create document: {{error}}",
   "failedToReplacePage": "Failed to replace page: {{error}}",
@@ -651,7 +653,8 @@
       "notInBrowser": "{{file}} is not open in this browser session. Open it once, then follow the link again.",
       "unsafe": "This link does not point to a PDF next to this file: {{file}}",
       "missing": "The linked PDF was not found: {{path}}",
-      "failed": "Could not open the linked PDF {{file}}."
+      "failed": "Could not open the linked PDF {{file}}.",
+      "notInSetFolder": "{{file}} is not open and not in a set folder. Add the set's folder under Open > Places."
     }
   },
   "menu": {
@@ -761,15 +764,18 @@
     },
     "menuBar": "Menu bar",
     "batchLink": "Link",
-    "raceway": "Raceway",
-    "workflow": "Workflow"
+    "raceway": "Runs (MEP)",
+    "workflow": "Workflow",
+    "issues": "Issues",
+    "symbols": "Symbols"
   },
   "capture": {
     "title": "Capture",
     "commands": {
       "fileAttachment": "File Attachment",
       "attachPhoto": "Attach Photo…",
-      "viewPhotos": "View Photos"
+      "viewPhotos": "View Photos",
+      "takePhoto": "Take Photo…"
     },
     "types": {
       "fileAttachment": "File Attachment"
@@ -808,7 +814,11 @@
     "column": "Attachments",
     "columnTip_one": "{{count}} attachment (double-click to view)",
     "columnTip_other": "{{count}} attachments (double-click to view)",
-    "maxEdgeHint": "Photos are downsized to {{edge}} px on the longest edge."
+    "maxEdgeHint": "Photos are downsized to {{edge}} px on the longest edge.",
+    "takePhoto": "Take photo…",
+    "cameraFailed": "The camera could not take a photo: {{error}}",
+    "photoRecovered": "A photo taken before the app was closed was added to the selected markup.",
+    "photoRecoveredNoMarkup": "A photo taken before the app was closed could not be placed: select a markup and take it again."
   },
   "commands": {
     "markupActions": {
@@ -1012,7 +1022,10 @@
       "reuse": "Reuse",
       "conduit": "Conduit Run",
       "cableTray": "Cable Tray Run",
-      "dynamicFill": "Dynamic Fill"
+      "dynamicFill": "Dynamic Fill",
+      "wireway": "Wireway Run",
+      "pipe": "Pipe Run",
+      "duct": "Duct Run"
     },
     "toolbars": {
       "properties": "Properties Toolbar",
@@ -1495,7 +1508,7 @@
     "noFit": "No size of this type fits"
   },
   "raceway": {
-    "title": "Raceway",
+    "title": "Run",
     "conduit": "Conduit",
     "tray": "Cable tray",
     "type": "Type",
@@ -1523,13 +1536,67 @@
     "pull": "Pull box",
     "up": "↑ Up",
     "down": "↓ Down",
-    "markTitle": "Mark the last point: a pull box or conduit body (bends count per section between them), or the run turning up (riser) or down (drop) — a 90° vertical bend. Click again to clear",
+    "markTitle": "Mark the last point: a pull or junction box (bends count per section between them), the run turning up (riser) or down (drop) at the chosen angle, or an end cap. Click again to clear",
     "tag": "Tag",
     "tagTitle": "Run ID shown in the label, e.g. a circuit or feeder number",
-    "marks": "Pull boxes, risers",
+    "marks": "Marks",
     "clearMarks": "Clear marks",
     "branchFrom": "Branch from {{name}}",
-    "closeTitle": "Close (Esc)"
+    "closeTitle": "Close (Esc)",
+    "kind": "Run kind",
+    "wireway": "Wireway",
+    "trough": "Ventilated trough",
+    "solid": "Solid bottom",
+    "channel": "Channel",
+    "singleRail": "Single-rail",
+    "jbox": "J-box",
+    "cap": "End cap",
+    "wireway_screw": "Wireway, screw cover",
+    "wireway_hinged": "Wireway, hinged cover",
+    "wireway_raintight": "Wireway, NEMA 3R",
+    "wireway_gutter": "Auxiliary gutter",
+    "height": "Height",
+    "loadDepth": "Load depth",
+    "loadDepthTitle": "Usable loading depth of the tray (NEMA VE 1); empty = the rail height less 1\" (basket and channel: the rail height)",
+    "std": "standard",
+    "support": "Supports every",
+    "supportTitle": "Support (strap, hanger) spacing in feet. Empty = the default for this kind and size (NEC support rules, typical tray span)",
+    "verticalTitle": "Angle of the next Up / Down mark (a 90° riser or drop, or a 30°, 45° or 60° vertical elbow)",
+    "undoPoint": "Undo point",
+    "undoPointTitle": "Remove the last point (Backspace)",
+    "cancel": "Cancel",
+    "cancelTitle": "Drop this run (Esc)",
+    "markAt": "Point {{n}}",
+    "removeMark": "Remove this mark",
+    "quantities": "Quantities",
+    "hintTouch": "Tap to start, tap each corner; Finish ends the run",
+    "pipe": "Pipe",
+    "service": "Service",
+    "material": "Material",
+    "insulation": "Insulation",
+    "insulationTitle": "Insulation thickness in inches; the run label shows it and a true-size pipe draws it as a dashed outer line",
+    "none": "None",
+    "slope": "Slope",
+    "slopeTitle": "Slope of a gravity line; with a scale the label shows the fall over the run",
+    "valve": "Valve",
+    "valveTitle": "Valve the Valve button marks on the last point (counted, drawn as a run mark)",
+    "cleanout": "Cleanout",
+    "fittings": "Fittings",
+    "duct": "Duct",
+    "shape": "Shape",
+    "shape_rect": "Rectangular",
+    "shape_round": "Round",
+    "shape_oval": "Flat oval",
+    "diameter": "Diameter",
+    "elbowStyle": "Elbows",
+    "elbow_radius": "Radius",
+    "elbow_mitered": "Mitered, vanes",
+    "liner": "Liner",
+    "gauge": "Gauge",
+    "materialTitle": "Sheet metal material as entered (shown in the size label and the schedule)",
+    "materialHint": "Galvanized",
+    "damper": "Damper",
+    "damperTitle": "Damper the Damper button marks on the last point (volume, fire, fire/smoke)"
   },
   "tour": {
     "close": "Close tour",
@@ -1590,7 +1657,8 @@
       "edit": "Edit",
       "arrange": "Arrange",
       "group": "Group",
-      "image": "Image"
+      "image": "Image",
+      "issues": "Issues"
     },
     "bar": "Workflow toolbar",
     "tabs": "Workflows",
@@ -1612,6 +1680,172 @@
   "markupsList": {
     "empty": "No markups on this document yet. Draw one with a tool from the Markup or Measure tab.",
     "emptyFiltered": "No markups match the search or filter."
+  },
+  "tablet": {
+    "toolStrip": "Tools",
+    "moreTools": "More tools",
+    "menu": "Menu",
+    "closePanels": "Close panel",
+    "panels": "Panels",
+    "fingerDrawOn": "Draw with finger: on (tap for pen only)",
+    "fingerDrawOff": "Draw with finger: off, pen only (tap to draw with a finger)",
+    "penDetected": "Pen detected: fingers now pan and zoom. Change in Preferences ▸ Pen and touch.",
+    "penAndTouch": "Pen and touch…",
+    "dismiss": "Dismiss",
+    "documentMenu": "Document",
+    "moreNav": "More: snapping, scale, page layout",
+    "gestureUndone": "Undone with a two-finger tap.",
+    "gestureRedone": "Redone with a three-finger tap.",
+    "done": "Done",
+    "doneDrawing": "Done: finish this shape (as a double-click or right-click does)",
+    "undoPoint": "Undo point",
+    "hintArea": "Tap the corners · tap the first point to close",
+    "hintPoints": "Tap to add points · Done to finish",
+    "hintNextPoint": "Tap the next point"
+  },
+  "selfUpdate": {
+    "ready": "Update {{version}} is ready",
+    "readyAfterSave": "Update {{version}} is ready. It installs when you save",
+    "installNow": "Install now",
+    "later": "Later",
+    "whatsNew": "What's new in {{version}}",
+    "noNotes": "This update has no release notes."
+  },
+  "notices": {
+    "title": "Notices"
+  },
+  "back": "Back",
+  "share": {
+    "command": "Share…",
+    "title": "Share",
+    "sheetTitle": "Share {{name}}",
+    "failed": "Sharing did not work: {{error}}",
+    "preparing": "Preparing {{name}} for sharing…",
+    "noDocument": "Open a drawing to share it.",
+    "howMessage": "Share {{name}} with another app, or save it on this tablet?",
+    "saveChoice": "Save on tablet…",
+    "shareChoice": "Share…",
+    "printFailed": "Printing did not work: {{error}}"
+  },
+  "issues": {
+    "commands": {
+      "issuePin": "Issue Pin",
+      "issues": "Issues and Punch Report…",
+      "editIssue": "Edit Issue…"
+    },
+    "kind": {
+      "punch": "Punch item",
+      "rfi": "RFI",
+      "observation": "Observation",
+      "safety": "Safety"
+    },
+    "status": {
+      "open": "Open",
+      "inProgress": "In progress",
+      "ready": "Ready for review",
+      "closed": "Closed"
+    },
+    "fields": {
+      "kind": "Type",
+      "number": "No.",
+      "title": "Title",
+      "status": "Status",
+      "assignee": "Assigned to",
+      "due": "Due",
+      "location": "Location",
+      "notes": "Notes",
+      "question": "Question",
+      "answer": "Proposed answer",
+      "photos": "Photos",
+      "sheet": "Sheet",
+      "page": "Page",
+      "created": "Created",
+      "closed": "Closed on"
+    },
+    "pageN": "Page {{page}}",
+    "newTitle": "New {{kind}}",
+    "editTitle": "{{label}}",
+    "assigneeHint": "A trade, company or person (free text)",
+    "takePhoto": "Take photo",
+    "attachPhoto": "Attach photo…",
+    "removePhoto": "Remove photo",
+    "save": "Save",
+    "delete": "Delete pin",
+    "listTitle": "Issues",
+    "filterAll": "All",
+    "filterNotClosed": "Not closed",
+    "filterAssignee": "Assigned to…",
+    "empty": "No issues match. Place one with the Issue Pin tool.",
+    "overdue": "Overdue",
+    "count_one": "{{count}} issue",
+    "count_other": "{{count}} issues",
+    "report": "Punch report",
+    "reportPdf": "PDF",
+    "reportCsv": "CSV",
+    "reportXlsx": "XLSX",
+    "reportShare": "Share report",
+    "reportSave": "Save report",
+    "reportTitle": "Punch report",
+    "reportGenerated": "Generated {{date}}",
+    "reportFilter": "Showing: {{filter}}",
+    "reportSummary": "Summary",
+    "reportNoPhotos": "No photos",
+    "reportBusy": "Making the report…",
+    "reportDone": "Report ready: {{files}}",
+    "reportFailed": "The report could not be made: {{error}}",
+    "locked": "This pin is locked."
+  },
+  "symbolLibrary": {
+    "commands": {
+      "library": "Symbol Library…",
+      "import": "Import Symbol…"
+    },
+    "title": "Symbol library",
+    "electrical": "Electrical",
+    "mySymbols": "My symbols",
+    "groups": {
+      "receptacles": "Receptacles",
+      "switches": "Switches",
+      "lighting": "Lighting",
+      "power": "Power",
+      "lowVoltage": "Low voltage",
+      "fireAlarm": "Fire alarm",
+      "devices": "Devices"
+    },
+    "import": "Import…",
+    "importHint": "SVG, PDF, PNG or JPEG. A picture is traced into a one-colour outline.",
+    "imported_one": "{{count}} symbol imported.",
+    "imported_other": "{{count}} symbols imported.",
+    "noneImported": "No symbols of your own yet. Import an SVG, PDF, PNG or JPEG file.",
+    "countWith": "Count with {{name}}",
+    "remove": "Remove from the library",
+    "empty": "The file has nothing dark enough to trace.",
+    "tooLarge": "{{name}} is larger than 8 MB.",
+    "tooDetailed": "{{name}} is too detailed for a symbol.",
+    "unknownType": "{{name}} is not an SVG, PDF, PNG or JPEG file.",
+    "removeShort": "Remove"
+  },
+  "tally": {
+    "command": "Count Tally",
+    "title": "Count tally",
+    "page": "This page",
+    "all": "Document",
+    "count": "Count",
+    "empty": "No counts yet. Add a symbol, then tap + and tap the sheet.",
+    "plus": "Count {{name}}: tap the sheet",
+    "minus": "Remove the last {{name}}",
+    "addSymbol": "Symbols…",
+    "total": "Total"
+  },
+  "scaleMismatch": {
+    "titleBlock": "This page is measured at {{applied}}, but its title block says {{text}} ({{printed}}). Check the scale before you trust these measurements.",
+    "borrowed": "This page has no scale of its own and uses the document scale {{applied}}; other pages use {{others}}. Set this page's scale if it differs.",
+    "review": "Review scale…",
+    "dismiss": "Dismiss"
+  },
+  "xfdf": {
+    "export": "Markups to XFDF…",
+    "import": "Markups from XFDF…"
   },
   "toolSetSharing": {
     "manage": "Manage Tool Sets…",

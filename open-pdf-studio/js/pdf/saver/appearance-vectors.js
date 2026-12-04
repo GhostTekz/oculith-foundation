@@ -1049,8 +1049,22 @@ export function buildRacewayAP({ drawing, X, Y, strokeColorHex, lineWidth, text,
     s += `${f(Math.max(lw * 0.5, 0.25))} w\n`;
     for (const l of drawing.thin) if (l.length >= 2) s += pathOps(l, X, Y, false) + 'S\n';
   }
+  // A service line's abbreviations, set along the line (rotated text).
+  for (const t of drawing.texts || []) {
+    const p0 = [X(t.x), Y(t.y)];
+    const p1 = [X(t.x + Math.cos(t.angle)), Y(t.y + Math.sin(t.angle))];
+    let a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    if (a > Math.PI / 2) a -= Math.PI;
+    if (a < -Math.PI / 2) a += Math.PI;
+    const c = Math.cos(a), sn = Math.sin(a);
+    const shown = toWinAnsiText(t.text, { newlines: 'space' });
+    const w = shown.length * t.size * 0.55;
+    // Start half the text back along the line, a third of the size down.
+    const ox = p0[0] - c * w / 2 + sn * t.size * 0.33, oy = p0[1] - sn * w / 2 - c * t.size * 0.33;
+    s += `${f(stroke[0])} ${f(stroke[1])} ${f(stroke[2])} rg\nBT\n/Helv ${f(t.size)} Tf\n${f(c)} ${f(sn)} ${f(-sn)} ${f(c)} ${f(ox)} ${f(oy)} Tm\n(${escapePdfText(t.text)}) Tj\nET\n`;
+  }
   if (text && label) s += labelOps({ text, x: label.x, y: label.y, fontSize: 9, colorRgb: stroke, X, Y });
-  return { content: s, needsFont: !!(text && label) };
+  return { content: s, needsFont: !!(text && label) || !!drawing.texts?.length };
 }
 
 /**

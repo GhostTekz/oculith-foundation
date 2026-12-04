@@ -81,6 +81,7 @@ import { updateStatusMessage } from '../../ui/chrome/status-bar.js';
 import { lucide } from '../data/lucideIcons.js';
 import SymbolCountPresetForm, { CountSymbolPreview } from './tool-chest/SymbolCountPresetForm.jsx';
 import { countPresetSource } from '../stores/countStore.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 
 const sizedIcon = (svg, size) => svg.replace('<svg ', `<svg width="${size}" height="${size}" `);
 
@@ -89,7 +90,6 @@ const DOCK_SNAP = 60;
 // --- Shared drag logic ---
 function startDrag(e, fromDocked) {
   if (e.button !== 0) return;
-  e.preventDefault();
   const mainViewEl = document.querySelector('.main-view');
   if (!mainViewEl) return;
   let hasMoved = false;
@@ -123,8 +123,6 @@ function startDrag(e, fromDocked) {
   }
 
   function onUp(ev) {
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
     if (!hasMoved) return;
     const snap = getSnapSide(ev.clientX);
     if (snap) {
@@ -138,8 +136,7 @@ function startDrag(e, fromDocked) {
     saveSymbolPaletteState();
   }
 
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
+  trackPointerDrag(e, { onMove, onEnd: onUp, preventMouseDown: true });
 }
 
 // --- Select symbol → activate stamp tool with SVG override ---
@@ -1091,7 +1088,7 @@ export function FloatingSymbolPalette() {
         class="sp-panel sp-float tc-panel"
         style={`left:${symbolFloatPos().x}px; top:${symbolFloatPos().y}px`}
       >
-        <div class="sp-float-header" onMouseDown={(e) => {
+        <div class="sp-float-header" onPointerDown={(e) => {
           if (e.target.closest('.sp-float-close') || e.target.closest('button')) return;
           startDrag(e, false);
         }}>

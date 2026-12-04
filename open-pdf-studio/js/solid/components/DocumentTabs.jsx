@@ -2,12 +2,14 @@ import { For, Show, createSignal, onCleanup } from 'solid-js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import i18next from '../../i18n/config.js';
-import { invoke } from '../../core/platform.js';
+import { invoke, isMobile } from '../../core/platform.js';
+import { hasCapability } from '../../core/capabilities.js';
 import { revealInFileManager } from '../../core/file-manager-reveal.js';
 import { showDocTabMenu, showDocListMenu } from '../stores/contextMenuStore.js';
 import { tabsToClose, cycleTabIndex } from './document-tab-menu.js';
 import { shouldHandleGlobalKey } from '../../ui/chrome/global-key-guard.js';
 import { lucide } from '../data/lucideIcons.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import {
   compareActive,
   compareFocused,
@@ -37,7 +39,7 @@ async function getCurrentWindowLabel() {
 
 async function detachTabToNewWindow(index) {
   const doc = state.documents[index];
-  if (!doc) return;
+  if (!doc || !hasCapability('detachedWindows')) return;
   const pdfPath = doc.filePath || '';
   console.log('[detach] requested for index', index, 'pdfPath:', pdfPath);
   // Untitled docs are backed by a TEMP file that this window owns and deletes
@@ -168,15 +170,80 @@ function handleInputMount(el, doc) {
   });
 }
 
-// --- Mouse-based tab reordering ---
+// --- Pointer-based tab reordering (mouse, pen and touch) ---
 
 const DRAG_THRESHOLD = 5; // pixels before drag starts
+let stopTabDrag = null;
 
-function handleMouseDown(e, index) {
+// A finger: the strip scrolls under a swipe, so a tab moves only after a
+// long press (the tab lifts), then follows the finger. A long press released
+// without moving opens the tab's menu instead.
+const LONG_PRESS_MS = 450;
+const TOUCH_SLOP_PX = 8;
+let touchPress = null; // { id, index, x, y, timer, armed, moved, el, stop }
+
+function endTouchPress() {
+  if (!touchPress) return;
+  clearTimeout(touchPress.timer);
+  touchPress.stop();
+  touchPress = null;
+}
+
+function startTouchPress(e, index) {
+  endTouchPress();
+  const el = e.currentTarget;
+  const press = { id: e.pointerId, index, x: e.clientX, y: e.clientY, armed: false, moved: false, el };
+  const move = (ev) => {
+    if (ev.pointerId !== press.id) return;
+    if (!press.armed) {
+      if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) > TOUCH_SLOP_PX) endTouchPress();
+      return;
+    }
+    press.moved = true;
+    onDocPointerMove(ev);
+  };
+  const up = (ev) => {
+    if (ev.pointerId !== press.id) return;
+    const { armed, moved } = press;
+    endTouchPress();
+    if (!armed) return;
+    if (moved) { onDocPointerUp(ev, ev.type === 'pointercancel'); return; }
+    // Held still: the tab's menu, as a right-click.
+    dragState = null;
+    setDraggingIndex(-1);
+    setDropTargetIndex(-1);
+    if (ev.type === 'pointercancel') return;
+    const r = el.getBoundingClientRect();
+    showDocTabMenu(Math.round(r.left + 8), Math.round(r.bottom), index);
+  };
+  press.stop = () => {
+    document.removeEventListener('pointermove', move, true);
+    document.removeEventListener('pointerup', up, true);
+    document.removeEventListener('pointercancel', up, true);
+  };
+  press.timer = setTimeout(() => {
+    press.armed = true;
+    dragState = { fromIndex: index, startX: press.x, startY: press.y, started: true };
+    setDraggingIndex(index);
+    navigator.vibrate?.(10);
+  }, LONG_PRESS_MS);
+  document.addEventListener('pointermove', move, true);
+  document.addEventListener('pointerup', up, true);
+  document.addEventListener('pointercancel', up, true);
+  touchPress = press;
+}
+
+/** While a finger holds a tab: the strip must not scroll, nor the release click. */
+function onStripTouch(e) {
+  if (touchPress?.armed && e.cancelable) e.preventDefault();
+}
+
+function handlePointerDown(e, index) {
   // Only left button, not on close button or rename input
   if (e.button !== 0) return;
   if (e.target.closest('.document-tab-close') || e.target.closest('.document-tab-rename-input')) return;
   if (editingIndex() === index) return;
+  if (e.pointerType === 'touch') { startTouchPress(e, index); return; }
 
   dragState = {
     fromIndex: index,
@@ -190,11 +257,11 @@ function handleMouseDown(e, index) {
   // preloadDragDeps().
   preloadDragDeps();
 
-  document.addEventListener('mousemove', onDocMouseMove);
-  document.addEventListener('mouseup', onDocMouseUp);
+  stopTabDrag?.();
+  stopTabDrag = trackPointerDrag(e, { onMove: onDocPointerMove, onEnd: onDocPointerUp });
 }
 
-function onDocMouseMove(e) {
+function onDocPointerMove(e) {
   if (!dragState) return;
 
   if (!dragState.started) {
@@ -231,7 +298,10 @@ function onDocMouseMove(e) {
   // stop our mouse-based tracking and start a NATIVE OS file-drag of the PDF.
   // The OS drag is what lets the user drop onto ANOTHER app instance's tab bar
   // (cross-process re-dock) — browser mouse events can't cross window/process
-  // boundaries, the OS drag-drop layer can. Started ONCE per drag.
+  // boundaries, the OS drag-drop layer can. Started ONCE per drag. A finger,
+  // and any pointer on a tablet, has no OS file-drag or second window: it
+  // only reorders.
+  if (e.pointerType === 'touch' || isMobile()) return;
   const tabBarRect = tabsContainer.getBoundingClientRect();
   const verticalOutside =
        e.clientY > tabBarRect.bottom + DETACH_VERTICAL_PX
@@ -239,9 +309,9 @@ function onDocMouseMove(e) {
   if (verticalOutside && !dragState.nativeDragStarted) {
     dragState.nativeDragStarted = true;
     const from = dragState.fromIndex;
-    // Tear down mouse tracking — the OS drag loop owns the pointer now.
-    document.removeEventListener('mousemove', onDocMouseMove);
-    document.removeEventListener('mouseup', onDocMouseUp);
+    // Tear down pointer tracking — the OS drag loop owns the pointer now.
+    stopTabDrag?.();
+    stopTabDrag = null;
     document.body.style.userSelect = '';
     dragState = null;
     setDraggingIndex(-1);
@@ -259,7 +329,7 @@ function onDocMouseMove(e) {
 // los, dan startte `DoDragDrop` zonder ingedrukte knop en liep zijn modale lus
 // nooit af — de complete event-loop van de app stond dan permanent stil.
 // Daarom laden we module en drag-icoon één keer voor, zodra de gebruiker een
-// tab aanraakt (handleMouseDown) — ruim voordat ze nodig zijn.
+// tab aanraakt (handlePointerDown) — ruim voordat ze nodig zijn.
 let _dragModulePromise = null;
 let _dragIconPromise = null;
 function preloadDragDeps() {
@@ -403,6 +473,8 @@ async function startNativeTabDrag(index) {
 function handleTabContextMenu(e, index) {
   e.preventDefault();
   e.stopPropagation();
+  // A finger's long press: its release decides (menu, or the tab moved).
+  if (touchPress) return;
   const bounds = e.currentTarget.getBoundingClientRect();
   showDocTabMenu(e.clientX || bounds.left, e.clientY || bounds.bottom, index);
 }
@@ -485,9 +557,8 @@ function onCycleKeyDown(e) {
   if (next >= 0) handleTabClick(next);
 }
 
-function onDocMouseUp(e) {
-  document.removeEventListener('mousemove', onDocMouseMove);
-  document.removeEventListener('mouseup', onDocMouseUp);
+function onDocPointerUp(_e, cancelled) {
+  stopTabDrag = null;
   document.body.style.userSelect = '';
 
   if (!dragState) return;
@@ -501,10 +572,10 @@ function onDocMouseUp(e) {
   setDropTargetIndex(-1);
 
   // NB: detach / cross-instance re-dock is no longer handled here — once the
-  // cursor leaves the tab bar vertically, onDocMouseMove hands off to a native
-  // OS drag (startNativeTabDrag) and tears down these listeners. So a mouseUp
-  // that reaches here is always an IN-BAR reorder.
-  if (!wasStarted || target === -1 || target === from) return;
+  // cursor leaves the tab bar vertically, onDocPointerMove hands off to a native
+  // OS drag (startNativeTabDrag) and tears down these listeners. So a release
+  // that reaches here is always an IN-BAR reorder; a cancelled one is none.
+  if (cancelled || !wasStarted || target === -1 || target === from) return;
 
   // Track which doc is active by its id
   const activeId = state.documents[state.activeDocumentIndex]?.id;
@@ -538,14 +609,18 @@ export default function DocumentTabs() {
   document.addEventListener('keydown', onCycleKeyDown, true);
 
   onCleanup(() => {
-    document.removeEventListener('mousemove', onDocMouseMove);
-    document.removeEventListener('mouseup', onDocMouseUp);
+    endTouchPress();
+    stopTabDrag?.();
+    stopTabDrag = null;
     document.removeEventListener('keydown', onCycleKeyDown, true);
   });
 
   return (
     <div class="document-tabs" id="document-tabs">
-      <div class="document-tabs-strip">
+      <div class="document-tabs-strip" ref={(el) => {
+        el.addEventListener('touchmove', onStripTouch, { passive: false });
+        el.addEventListener('touchend', onStripTouch, { passive: false });
+      }}>
         <Show when={state.documents.length === 0}>
           <div class="document-tabs-empty">{t('noDocumentsOpen')}</div>
         </Show>
@@ -559,7 +634,7 @@ export default function DocumentTabs() {
                 + (dropTargetIndex() === i() ? ' drop-target' : '')}
               data-index={i()}
               onAuxClick={(e) => handleMiddleClick(e, i())}
-              onMouseDown={(e) => handleMouseDown(e, i())}
+              onPointerDown={(e) => handlePointerDown(e, i())}
               onContextMenu={(e) => handleTabContextMenu(e, i())}
             >
               <Show when={editingIndex() === i()} fallback={

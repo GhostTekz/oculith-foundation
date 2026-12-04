@@ -5,6 +5,8 @@
 // a HiDPI screen; above it the bitmap is CSS-stretched (slightly soft, like
 // the native path's cap). The single-page view draws the visible part on top
 // at full resolution (pdfjs-detail-layer.js), so it can use a smaller base.
+import { releaseRaster, showRaster } from './raster-release.js';
+
 export const PDFJS_MAX_BITMAP_AXIS_PX = 6144;
 
 /** Pixels per CSS px for a page of `width` x `height` CSS px: the dpr, capped. */
@@ -79,12 +81,10 @@ export async function renderPdfJsPageToCanvas({ page, viewport, canvas, dpr, opt
     // een latere detailrender): pdfjs-detail-layer.js bouwt er zijn index uit.
     try { onOperatorList?.(task._internalRenderTask?.operatorList || null); } catch { /* optioneel */ }
   }
-  if (!isCurrent()) return false;
-  canvas.width = rendered.width;
-  canvas.height = rendered.height;
+  if (!isCurrent()) { releaseRaster(rendered); return false; }
+  showRaster(canvas, rendered);
   canvas.style.width = cssWidth;
   canvas.style.height = cssHeight;
-  canvas.getContext('2d').drawImage(rendered, 0, 0);
   canvas._pdfjsBitmap = renderKey != null ? { page, key: renderKey } : null;
   return true;
 }

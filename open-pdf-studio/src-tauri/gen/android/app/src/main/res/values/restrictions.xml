@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Titles and choices of the company tablet presets (xml/app_restrictions.xml),
+     shown to the administrator in the device management console. -->
+<resources>
+    <string name="restriction_glove_mode">Glove mode</string>
+    <string name="restriction_glove_mode_description">Every control at least 10 mm (64 dp), for work gloves.</string>
+    <string name="restriction_finger_draw">Drawing with a finger</string>
+    <string name="restriction_finger_draw_description">Whether a finger draws with a drawing tool or only pans: Auto (until a pen is seen), Always or Never (pen only).</string>
+    <string name="restriction_hand">Handedness</string>
+    <string name="restriction_hand_description">The side of the tool strip.</string>
+    <string name="restriction_units">Default measurement units</string>
+    <string name="restriction_units_description">How lengths are shown: the scale\'s own unit, feet-inches, inches, feet, millimetres, centimetres or metres.</string>
+    <string name="restriction_update_check">Update check</string>
+    <string name="restriction_update_check_description">Whether the app looks for a newer version when it starts.</string>
+    <string name="restriction_keep_awake">Keep the screen on</string>
+    <string name="restriction_keep_awake_description">Keep the screen on while a drawing is open and in use.</string>
+    <string name="restriction_hidden_tools">Hidden tools</string>
+    <string name="restriction_hidden_tools_description">Command ids to hide, separated by commas or spaces (for example tools.markup.pen, tools.raceway.). An id ending in a dot hides every command that starts with it.</string>
+    <string-array name="restriction_tristate_entries">
+        <item>Not set (the user chooses)</item>
+        <item>On</item>
+        <item>Off</item>
+    </string-array>
+    <string-array name="restriction_tristate_values">
+        <item>unset</item>
+        <item>on</item>
+        <item>off</item>
+    </string-array>
+    <string-array name="restriction_finger_draw_entries">
+        <item>Not set (the user chooses)</item>
+        <item>Auto</item>
+        <item>Always</item>
+        <item>Never (pen only)</item>
+    </string-array>
+    <string-array name="restriction_finger_draw_values">
+        <item>unset</item>
+        <item>auto</item>
+        <item>always</item>
+        <item>never</item>
+    </string-array>
+    <string-array name="restriction_hand_entries">
+        <item>Not set (the user chooses)</item>
+        <item>Right-handed</item>
+        <item>Left-handed</item>
+    </string-array>
+    <string-array name="restriction_hand_values">
+        <item>unset</item>
+        <item>right</item>
+        <item>left</item>
+    </string-array>
+    <string-array name="restriction_units_entries">
+        <item>Not set (the user chooses)</item>
+        <item>The scale\'s unit</item>
+        <item>Feet and inches</item>
+        <item>Inches</item>
+        <item>Feet</item>
+        <item>Millimetres</item>
+        <item>Centimetres</item>
+        <item>Metres</item>
+    </string-array>
+    <string-array name="restriction_units_values">
+        <item>unset</item>
+        <item>auto</item>
+        <item>ft-in</item>
+        <item>in</item>
+        <item>ft</item>
+        <item>mm</item>
+        <item>cm</item>
+        <item>m</item>
+    </string-array>
+</resources>

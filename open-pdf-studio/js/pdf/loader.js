@@ -3,11 +3,11 @@ import { state, getNextUntitledName, getActiveDocument } from '../core/state.js'
 import { clearUndoHistory } from '../core/undo-stacks.js';
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { updateAllStatus } from '../ui/chrome/status-bar.js';
-import { setViewMode, fitPage } from './renderer.js';
+import { setViewMode, fitPage, presetFitScale } from './renderer.js';
 import { generateThumbnails, refreshActiveTab } from '../ui/panels/left-panel.js';
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import * as pdfjsLib from 'pdfjs-dist';
-import { isTauri, readBinaryFile, openFileDialog, lockFile, invoke, authorizePath } from '../core/platform.js';
+import { isTauri, isMobile, nativeRenderAvailable, readBinaryFile, openFileDialog, lockFile, invoke, authorizePath } from '../core/platform.js';
 import { PDFDocument } from 'pdf-lib';
 import { resetAnnotationStorage } from './form-layer.js';
 import { addRecentFile, getRecentFiles } from '../mobile/recent-files.js';
@@ -45,6 +45,7 @@ import { noteActivity } from './pdfjs-idle-cleanup.js';
 import { pdfjsWorkerSrc } from './pdfjs-worker-src.js';
 import { ownCatalogAnswers, loadOwnCatalog } from './own-catalog.js';
 import { FileRangeSource, createRangeTransport, onRangeSourceFailed, RANGE_CHUNK_BYTES } from './file-range.js';
+import { documentName } from '../core/document-name.js';
 
 
 // Cache for original PDF bytes (used by saver to avoid re-reading)
@@ -95,6 +96,15 @@ export function getCachedPdfBytes(filePath) {
   return originalBytesCache.get(filePath);
 }
 
+/**
+ * The range source a document reads through on Android (staged-range.js,
+ * with its ocudoc `url`), or undefined: the PDFium worker reads it by range.
+ */
+export function getStagedRangeSource(filePath) {
+  const source = rangeSources.get(filePath);
+  return source && typeof source.url === 'string' ? source : undefined;
+}
+
 /** The PDF bytes for `filePath` (or a memory key), read on demand: Promise<Uint8Array|undefined>. */
 export async function getPdfBytes(filePath) {
   const cached = originalBytesCache.get(filePath);
@@ -127,6 +137,10 @@ function forgetRangeSource(filePath) {
   const source = rangeSources.get(filePath);
   if (!source) return;
   rangeSources.delete(filePath);
+  // The PDFium worker's document reads from it: close that first.
+  if (typeof source.url === 'string') {
+    import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(source)).catch(() => {});
+  }
   void source.close();
 }
 
@@ -193,6 +207,24 @@ export function moveCachedPdfBytes(oldPath, newPath) {
 
 // A file at least RANGE_OPEN_BYTES, opened for range reads; null for a
 // smaller file or where range reads are unavailable (it is read whole).
+// Below this a document is read whole (a range source costs a request per
+// missing chunk; a small file is quicker read at once).
+export const STAGED_RANGE_BYTES = 8 * 1024 * 1024;
+
+async function openStagedRangeSource(filePath) {
+  try {
+    const { mobileDocumentStage } = await import('../core/platform.js');
+    const staged = await mobileDocumentStage(filePath);
+    if (!staged) return null;
+    if (staged.size < STAGED_RANGE_BYTES) { await staged.end().catch(() => {}); return null; }
+    const { StagedRangeSource } = await import('./staged-range.js');
+    return new StagedRangeSource({ path: filePath, file: staged.file, size: staged.size, end: staged.end });
+  } catch (e) {
+    console.warn('[loader] staged range reads unavailable, reading the whole file:', e?.message ?? e);
+    return null;
+  }
+}
+
 async function openLargeRangeSource(filePath) {
   let source;
   try {
@@ -232,6 +264,9 @@ export async function reloadDocumentFromBytes(doc, bytes) {
 
 export function clearCachedPdfBytes(filePath) {
   if (filePath) {
+    // Its copy in the PDFium worker (web rasterizer) goes with it.
+    const held = originalBytesCache.get(filePath);
+    if (held) import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(held)).catch(() => {});
     originalBytesCache.delete(filePath);
     forgetRangeSource(filePath);
   } else {
@@ -352,6 +387,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
 
   try {
     const _t0 = performance.now();
+    // The load's stages, for the load-time budgets (globalThis.__ocudrawLoadTimeline).
+    doc._loadTimes = { start: _t0, firstPage: null, allPages: null };
     console.log('[PERF] ===== loadPDF START =====', filePath);
     if (isActive()) showLoading('Loading PDF...');
 
@@ -401,7 +438,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       let _preT0 = performance.now();
       let _heavy = false;
       let _extreme = false;
-      if (filePath && isTauri()) {
+      if (filePath && nativeRenderAvailable()) {
         try {
           const prog = await import('./progressive-render.js');
           if (state.preferences && state.preferences.progressiveRender) {
@@ -417,11 +454,11 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // PDF.js parses the same bytes — on large documents that doubles peak
       // memory during boot and can take the whole load down. Skip it then.
       let _poolReady = false;
-      if (filePath && isTauri() && !_extreme) {
+      if (filePath && nativeRenderAvailable() && !_extreme) {
         try { _poolReady = await invoke('worker_pool_ready'); } catch { _poolReady = false; }
         if (!_poolReady) console.log('[prog-guard] worker pool not ready → cold-open pre-render skipped');
       }
-      if (!filePath || !isTauri() || _extreme || !_poolReady) return;
+      if (!filePath || !nativeRenderAvailable() || _extreme || !_poolReady) return;
       const sourceRevision = sourceRenderRevision(filePath);
       const preview = await import('./page-preview.js');
       let request;
@@ -503,6 +540,9 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // A large file is read by range (PDF.js asks for what a page needs);
       // a smaller one is read whole, as before.
       if (desktop) rangeSource = await openLargeRangeSource(filePath);
+      // Android: a set past STAGED_RANGE_BYTES is read by range from its
+      // staged copy (staged-range.js), not held whole in the page.
+      else if (typeof filePath === 'string' && filePath.startsWith('content://')) rangeSource = await openStagedRangeSource(filePath);
       if (isClosed()) { void rangeSource?.close(); return; }
       if (rangeSource) {
         perfRecord('open.rangeOpen', performance.now() - _rd0);
@@ -529,6 +569,10 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     console.log(`[PERF] File read done: ${(performance.now() - _t0).toFixed(0)}ms, size: ${fileBytes} bytes${rangeSource ? ' (by range)' : ''}`);
     perfRecord('open.read', performance.now() - _t0);
 
+    // The PDFium worker opens the same bytes meanwhile (web rasterizer only).
+    if (filePath) {
+      import('./renderer.js').then((m) => m.preopenWebRasterizer(filePath)).catch(() => {});
+    }
     // Load PDF using pdf.js (this transfers the buffer to a worker)
     doc.pdfDoc = await pdfjsLib.getDocument(rangeSource
       ? pdfjsRangeParams(rangeSource)
@@ -577,7 +621,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // types; PDFium, the viewer, does not. Unasked, the native page analysis
     // reads and parses the whole file and keeps that parse.
     let warmLargePageTypes = null;
-    if (filePath && isTauri() && doc.pdfDoc.numPages > 0 && window.__aecVectorPath === true) {
+    if (filePath && nativeRenderAvailable() && doc.pdfDoc.numPages > 0 && window.__aecVectorPath === true) {
       const warmPageTypes = async () => {
         const _abT0 = performance.now();
         const total = doc.pdfDoc.numPages;
@@ -610,7 +654,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     }
 
     doc.filePath = filePath;
-    doc.fileName = filePath ? filePath.split(/[\\/]/).pop() : 'Untitled';
+    doc.fileName = filePath ? documentName(filePath) : 'Untitled';
     // An add-on may supply a display name for a locally opened document.
     if (filePath && edition.documentTitle) {
       void Promise.resolve().then(() => edition.documentTitle(filePath)).then(name => {
@@ -680,11 +724,30 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       if (pdfContainer) pdfContainer.classList.add('visible');
 
       // Render first page immediately (before annotation loading)
+      // On a tablet the page is drawn in the WebView at the document's
+      // default scale; nothing there fits it to the view as the desktop's
+      // native viewport does. Fit the first page once, as opened: its scale
+      // is set before the first render, so the page is drawn once, at fit.
+      const tabletFit = isMobile() && !nativeRenderAvailable();
+      let fitPreset = false;
+      if (tabletFit) {
+        try { fitPreset = await presetFitScale(); } catch (e) { console.warn('[open] fit preset failed:', e); }
+      }
       console.log(`[PERF] setViewMode START: ${(performance.now() - _t0).toFixed(0)}ms`);
       await setViewMode(doc.viewMode);
       if (isClosed()) return;
       console.log(`[PERF] setViewMode DONE: ${(performance.now() - _t0).toFixed(0)}ms`);
       hideLoading();
+      // A set a tablet cannot save yet: a note before the user marks it up.
+      if (isMobile() && fileBytes > TABLET_WHOLE_PARSE_MAX_BYTES) {
+        import('../ui/chrome/status-bar.js').then((m) => m.updateStatusMessage(i18next.t('tabletSetTooLargeToSave', {
+          defaultValue: 'Large set: it cannot be saved on the tablet yet; markups are kept in recovery.',
+        }), 12000)).catch(() => {});
+      }
+      if (tabletFit && !fitPreset) {
+        try { await fitPage(); } catch (e) { console.warn('[open] fit page failed:', e); }
+        if (isClosed()) return;
+      }
 
       // Reader Mode: jump to the saved page/zoom/scroll for this file,
       // overriding the just-rendered page-1 default. Bookmarks, highlights
@@ -937,6 +1000,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     loadExistingAnnotations(doc).then(async () => {
       console.log(`[PERF-BG] loadExistingAnnotations .then() callback START`);
       if (isClosed()) return;
+      if (doc._loadTimes && doc._loadTimes.allPages == null) doc._loadTimes.allPages = performance.now();
       // Sync doc.measureScale from any loaded scaleBar annotations
       const loadedScaleBar = doc.annotations.find(a => a.type === 'scaleBar');
       if (loadedScaleBar) {
@@ -973,7 +1037,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // on screen still extracts when it is drawn. Tile sheets stay cold:
     // prefetching their bitmaps blocked thumbnails. Without the vector path
     // there is nothing to prefetch, only the page analysis to start.
-    if (filePath && isTauri() && !doc._largeOpen && window.__aecVectorPath === true) {
+    if (filePath && nativeRenderAvailable() && !doc._largeOpen && window.__aecVectorPath === true) {
       (async () => {
         try {
           const vr = await import('./vector-renderer.js');
@@ -1453,6 +1517,20 @@ export function startEarlyPdfLibRead(doc, isClosed = () => false) {
 // PDF.js instead.
 const EARLY_PDF_LIB_WAIT_MS = 5000;
 
+// The largest file a tablet parses whole with pdf-lib (a range-read set
+// whose small range document could not be made).
+export const TABLET_WHOLE_PARSE_MAX_BYTES = 192 * 1024 * 1024;
+
+// On a tablet a whole-file pdf-lib parse of a very large set does not fit:
+// an 801 MB set took the worker to 2.1 GB, inside the page's own process.
+// Without the small range document the sheets' markups come from PDF.js.
+function refuseWholeParseOnTablet(source) {
+  if (!source.small && !source.bytes && source.reader && isMobile()
+      && source.reader.length > TABLET_WHOLE_PARSE_MAX_BYTES) {
+    throw new Error(`a ${Math.round(source.reader.length / 1048576)} MB set is not parsed whole on a tablet`);
+  }
+}
+
 /** The document's pdf-lib reads, started on first use: Promise<source|null>. */
 function pdfLibSource(doc) {
   if (!doc) return Promise.resolve(null);
@@ -1509,6 +1587,7 @@ async function openPdfLibSource(doc, source) {
         console.log(`[PERF] range document: ${small.objects} objects, read ${(small.bytesRead / 1048576).toFixed(1)} MB in ${small.reads} reads, ${(performance.now() - t0).toFixed(0)}ms`);
       }
     }
+    refuseWholeParseOnTablet(source);
     const session = new PdfLibSession(() => source.small || source.bytes || source.reader, {
       canIdle: (idleMs) => current() && (allSheetsRead(doc) || idleMs >= PDF_LIB_UNUSED_MS),
       // A parse kept here for stamp images or an edition reader goes too.
@@ -1747,6 +1826,7 @@ function resetFirstPaint(doc) {
 
 /** renderer.js: the page of `doc` is on screen. */
 export function notePagePainted(doc) {
+  if (doc?._loadTimes && doc._loadTimes.firstPage == null) doc._loadTimes.firstPage = performance.now();
   if (!doc?._firstPaintDone) return;
   doc._firstPaintDone();
   doc._firstPaintDone = null;
@@ -1972,6 +2052,7 @@ export async function ensureAnnotationsForPage(pageNum, doc, { mayDefer = false,
     // deze pagina niet als 'geladen' behandelen (dataverlies-wachter).
     if (doc._annotationPagesReady) doc._annotationPagesReady.add(pageNum);
     console.log(`[PERF] ensureAnnotationsForPage(${pageNum}) DONE: ${(performance.now() - _ea0).toFixed(0)}ms`);
+    if (getActiveDocument() === doc) scheduleMarkupsListRefresh();
   })();
   // Its callers go on at a page change: the load then adds nothing.
   const entry = { epoch, wait: Promise.race([laden, pagesChangedAfter(doc, epoch)]) };
@@ -1985,6 +2066,22 @@ export async function ensureAnnotationsForPage(pageNum, doc, { mayDefer = false,
     noteAnnotationsRead(doc, pageNum);
   }
 }
+// The page's markups are in the model now: the Markups List follows. The
+// redraw after a page load can be a light one that leaves the panels alone,
+// and a reopened document then drew its markups while the list still said
+// "0 annotations". One check per frame; it builds only when something the
+// list shows changed (updateAnnotationsListIfChanged).
+let markupsListRefresh = 0;
+function scheduleMarkupsListRefresh() {
+  if (markupsListRefresh || typeof requestAnimationFrame !== 'function') return;
+  markupsListRefresh = requestAnimationFrame(() => {
+    markupsListRefresh = 0;
+    import('../ui/panels/annotations-list.js')
+      .then((m) => m.updateAnnotationsListIfChanged())
+      .catch(() => { /* the list is not loaded */ });
+  });
+}
+
 // Running annotation loads per document and page (ensureAnnotationsForPage):
 // { epoch, wait }.
 const annotationPageLoads = new WeakMap();
@@ -2337,3 +2434,14 @@ export async function loadExistingAnnotations(doc) {
   }
   console.log(`[PERF-BG] loadExistingAnnotations DONE (${doc.annotations.length} total annotations): ${(performance.now() - _bg0).toFixed(0)}ms`);
 }
+
+// The load stages of the open drawings, in ms since the page started: when
+// the load began, its first page was on screen, and every page's markups
+// were read (the background read). For the load-time budgets of the
+// acceptance runs; times only, no names.
+globalThis.__ocudrawLoadTimeline = () => state.documents.map((d) => {
+  const t = d?._loadTimes || {};
+  const r = (v) => (v == null ? null : Math.round(v));
+  return { start: r(t.start), firstPage: r(t.firstPage), allPages: r(t.allPages),
+    pages: Number(d?.pdfDoc?.numPages) || 0, pagesRead: d?._annotationPagesReady?.size || 0 };
+});

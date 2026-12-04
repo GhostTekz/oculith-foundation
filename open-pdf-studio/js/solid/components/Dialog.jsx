@@ -1,6 +1,7 @@
 import { onMount, onCleanup } from 'solid-js';
 import { nudgeOntoDevicePixels, snapDevice } from '../snap-device.js';
 import { isTopmostDialog } from './dialog-stack.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import { orderFooter } from './dialog-footer.js';
 import i18next from '../../i18n/config.js';
 
@@ -21,22 +22,22 @@ export default function Dialog(props) {
   let footerObserver;
   let sizeObserver;
   let returnFocus;
-  let isDragging = false;
   let pinned = false;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
 
-  function onHeaderMouseDown(e) {
+  let stopDrag = null;
+
+  function onHeaderPointerDown(e) {
     if (e.target.closest('.modal-close-btn')) return;
-    isDragging = true;
     const rect = dialogRef.getBoundingClientRect();
     dragOffsetX = e.clientX - rect.left;
     dragOffsetY = e.clientY - rect.top;
-    e.preventDefault();
+    stopDrag?.();
+    stopDrag = trackPointerDrag(e, { onMove: onPointerMove, onEnd: () => { stopDrag = null; }, preventMouseDown: true });
   }
 
-  function onMouseMove(e) {
-    if (!isDragging) return;
+  function onPointerMove(e) {
     const overlayRect = overlayRef.getBoundingClientRect();
     let newX = e.clientX - overlayRect.left - dragOffsetX;
     let newY = e.clientY - overlayRect.top - dragOffsetY;
@@ -50,10 +51,6 @@ export default function Dialog(props) {
     dialogRef.style.bottom = 'auto';
     dialogRef.style.transform = 'none';
     dialogRef.style.position = 'absolute';
-  }
-
-  function onMouseUp() {
-    isDragging = false;
   }
 
   // Keep the dialog inside the window. Runs after mount (dialog may be larger
@@ -166,8 +163,6 @@ export default function Dialog(props) {
       returnFocus = opener;
     }
     if (!dialogRef.contains(document.activeElement)) dialogRef.focus();
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', placeOnDevicePixels);
     // Place after first layout (content height is only known then), before paint.
@@ -189,10 +184,9 @@ export default function Dialog(props) {
 
   onCleanup(() => {
     const hadFocus = dialogRef?.contains(document.activeElement);
+    stopDrag?.();
     footerObserver?.disconnect();
     sizeObserver?.disconnect();
-    document.removeEventListener('mousemove', onMouseMove);
-    document.removeEventListener('mouseup', onMouseUp);
     document.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('resize', placeOnDevicePixels);
     // Solid removes the dialog after cleanup. Restore the opener only if focus
@@ -230,7 +224,7 @@ export default function Dialog(props) {
       >
         <div
           class={`modal-header ${props.headerClass || ''}`}
-          onMouseDown={onHeaderMouseDown}
+          onPointerDown={onHeaderPointerDown}
         >
           <h2>{props.title}</h2>
           <button class="modal-close-btn" onClick={() => props.onClose?.()}>
