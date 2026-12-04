@@ -605,6 +605,7 @@ js/mobile/keep-awake.test.mjs
 js/mobile/field-bridge.test.mjs
 js/mobile/camera-actions.test.mjs
 js/annotations/photo-pin.test.mjs
+js/annotations/photo-weight.test.mjs
 js/annotations/issue-pin.test.mjs
 js/pdf/issue-pin-roundtrip.test.mjs
 js/annotations/punch-report.test.mjs

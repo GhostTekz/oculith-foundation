@@ -16,7 +16,7 @@
 
 import { PDFName, PDFArray, PDFDict, PDFRef, PDFHexString, PDFString } from 'pdf-lib';
 import { decodePdfTextObject } from './pdf-text.js';
-import { capturePhotos, hasAttachedFile, dataUrlToBytes, safeMimeType, safeFileName } from '../../annotations/capture.js';
+import { photoCaption, capturePhotos, hasAttachedFile, dataUrlToBytes, safeMimeType, safeFileName } from '../../annotations/capture.js';
 
 export const CAPTURE_KEY = 'OPS_Capture';
 export const CAPTURE_FILE_MARK = 'OPS_CaptureFileV1';
@@ -70,9 +70,11 @@ export function writeCapturePhotos(context, annotDict, ann) {
     const bytes = dataUrlToBytes(photo.dataUrl);
     if (!bytes?.length) continue;
     const streamRef = embeddedFileStream(context, bytes, photo.mimeType, photo.date);
+    const caption = photoCaption(photo);
     const meta = JSON.stringify({ v: 1, id: String(photo.id || ''), width: photo.width || 0,
-      height: photo.height || 0, date: photo.date || '', markup: String(ann.id || '') });
-    const spec = fileSpec(context, photo.name, streamRef, 'OcuDraw markup photo');
+      height: photo.height || 0, date: photo.date || '', markup: String(ann.id || ''), ...(caption ? { caption } : {}) });
+    // The caption is the file's description too, so other readers list it.
+    const spec = fileSpec(context, photo.name, streamRef, caption || 'OcuDraw markup photo');
     spec.set(PDFName.of(CAPTURE_FILE_MARK), hexText(meta));
     refs.push(context.register(spec));
   }

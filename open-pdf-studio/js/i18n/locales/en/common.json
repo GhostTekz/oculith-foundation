@@ -819,10 +819,31 @@
     "cameraFailed": "The camera could not take a photo: {{error}}",
     "photoRecovered": "A photo taken before the app was closed was added to the selected markup.",
     "photoRecoveredNoMarkup": "A photo taken before the app was closed could not be placed: select a markup and take it again.",
-    "placeHint": "Tap the sheet to place the photo",
     "cancelPlace": "Cancel",
     "photoPinTitle": "Photo",
-    "photoRecoveredPlace": "A photo taken before the app was closed is ready: tap the sheet to place it."
+    "photoRecoveredPlace": "A photo taken before the app was closed was added to the drawing.",
+    "snackAddedTo": "Photo added to {{name}}",
+    "snackMarkup": "the markup",
+    "change": "Change",
+    "undo": "Undo",
+    "photoDeleted": "Photo deleted",
+    "addPhoto": "Add photo",
+    "addCaption": "Add a caption",
+    "placement": {
+      "title": "Put the photo",
+      "onto": "On the selected markup",
+      "ontoHint": "Stored with the markup; opens from it",
+      "pin": "Pin on the drawing",
+      "pinHint": "A camera pin that opens the photo",
+      "picture": "Picture on the drawing",
+      "pictureHint": "The photo itself on the sheet, resizable"
+    },
+    "snackAddedDrawing": "Photo added to the drawing",
+    "move": "Move",
+    "dragToMove": "Drag to move",
+    "moveHint": "Touch where the photo goes",
+    "coach": "Your photo is here. Drag it where it belongs. Tap it to view.",
+    "placementMenu": "Where the photo goes"
   },
   "commands": {
     "markupActions": {
@@ -1679,7 +1700,8 @@
     "moveRight": "Move right",
     "resetQuickAccess": "Reset Quick Access",
     "quickAccessEmpty": "Right-click any tool and choose Add to Quick Access.",
-    "moreShort": "More"
+    "moreShort": "More",
+    "options": "Options"
   },
   "markupsList": {
     "empty": "No markups on this document yet. Draw one with a tool from the Markup or Measure tab.",

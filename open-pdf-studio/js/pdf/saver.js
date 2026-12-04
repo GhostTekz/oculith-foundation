@@ -33,6 +33,7 @@ import { schrijfMeetExtra } from './saver/meet-extra.js';
 import { writeCapturePhotos, buildFileAttachmentDict, isEmbeddedFileAttachment, syncCaptureEmbeddedFiles } from './saver/capture-files.js';
 import { ISSUE_KEY, ISSUE_PIN_SIZE, isIssuePin, issueJson, issueContents, issueStatusColor } from '../annotations/issue-pin.js';
 import { issuePinAppearance } from '../annotations/issue-pin-draw.js';
+import { PHOTO_PIN_COLOR } from '../annotations/photo-pin-draw.js';
 import { SYMBOL_DEF_KEY, symbolDefJson } from '../symbols/symbol-in-pdf.js';
 import { StandardFonts as IssuePinFonts, StandardFontEmbedder as IssuePinFontMetrics } from 'pdf-lib';
 import { formulaCaptionsForSave, saveFormulaCaptions, writeCaptionTemplate } from './formula-captions-pdf.js';
@@ -2133,7 +2134,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             // as its appearance (the remapped box: visual on rotated pages).
             if (isIssuePin(ann)) {
               const pin = issuePinAppearance(ann.issue, pageRot === 90 || pageRot === 270 ? (ann.height || ISSUE_PIN_SIZE) : (ann.width || ISSUE_PIN_SIZE),
-                (text, size) => issuePinFont().widthOfTextAtSize(text, size));
+                (text, size) => issuePinFont().widthOfTextAtSize(text, size), Array.isArray(ann.capturePhotos) ? ann.capturePhotos.length : 0);
               const boxW = ann.width || pin.width;
               const boxH = ann.height || pin.height;
               const { prefix: pinPrefix } = pageCompensationForAp(boxW, boxH, pageRot);
@@ -2147,7 +2148,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
                 Subtype: 'Text',
                 Rect: [convertX(ann.x), convertY(ann.y + boxH), convertX(ann.x + boxW), convertY(ann.y)],
                 Contents: pdfTextString(issueContents(ann.issue)),
-                C: hexToColorArray(issueStatusColor(ann.issue.status)),
+                C: hexToColorArray(ann.issue.look === 'photo' ? PHOTO_PIN_COLOR : issueStatusColor(ann.issue.status)),
                 CA: opacity,
                 T: pdfTextString(ann.author || 'User'),
                 M: PDFString.of(new Date().toISOString()),

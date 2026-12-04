@@ -138,12 +138,142 @@ function tiffDate(b, start, end) {
   return original || (ifd0.has(0x0132) ? ascii(ifd0.get(0x0132)) : null);
 }
 
+// --- image size and location (JPEG and PNG headers) ----------------------------
+
+/** { width, height } from a JPEG SOF or a PNG IHDR, without decoding (null when unknown). */
+export function imageSize(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (b.length > 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) {
+    const u32 = (o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+    return { width: u32(16), height: u32(20) };
+  }
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return null;
+  let p = 2;
+  while (p + 9 <= b.length) {
+    if (b[p] !== 0xff) { p++; continue; }
+    const marker = b[p + 1];
+    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { p += 2; continue; }
+    const len = (b[p + 2] << 8) | b[p + 3];
+    if (len < 2) return null;
+    // SOF0-SOF15 except DHT (C4), JPG (C8) and DAC (CC).
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+      return { height: (b[p + 5] << 8) | b[p + 6], width: (b[p + 7] << 8) | b[p + 8] };
+    }
+    if (marker === 0xda || marker === 0xd9) return null;
+    p += 2 + len;
+  }
+  return null;
+}
+
+/** The EXIF orientation of a JPEG (1-8; 1 when none). */
+export function readExifOrientation(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (b.length < 4 || b[0] !== 0xff || b[1] !== 0xd8) return 1;
+  let p = 2;
+  while (p + 4 <= b.length) {
+    if (b[p] !== 0xff) return 1;
+    const marker = b[p + 1];
+    if (marker === 0xda || marker === 0xd9) return 1;
+    const len = (b[p + 2] << 8) | b[p + 3];
+    if (len < 2 || p + 2 + len > b.length) return 1;
+    if (marker === 0xe1 && len >= 16 && b[p + 4] === 0x45 && b[p + 5] === 0x78) {
+      const start = p + 10;
+      const end = p + 2 + len;
+      const le = b[start] === 0x49;
+      const u16 = (o) => (o + 2 > end ? -1 : le ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1]);
+      const u32 = (o) => (o + 4 > end ? -1 : le
+        ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0
+        : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0);
+      const ifd0 = start + u32(start + 4);
+      const n = u16(ifd0);
+      for (let i = 0; i < n; i++) {
+        const e = ifd0 + 2 + i * 12;
+        if (u16(e) === 0x0112) { const v = u16(e + 8); return v >= 1 && v <= 8 ? v : 1; }
+      }
+      return 1;
+    }
+    p += 2 + len;
+  }
+  return 1;
+}
+
+/** The size a photo shows at: the header's, turned for EXIF orientations 5-8 (pure; tested). */
+export function orientedImageSize(bytes) {
+  const size = imageSize(bytes);
+  if (!size) return null;
+  return readExifOrientation(bytes) >= 5 ? { width: size.height, height: size.width } : size;
+}
+
+/**
+ * A JPEG with its EXIF GPS block emptied (the location where the photo was
+ * taken); the rest of the EXIF (date, orientation) stays. Returns
+ * { bytes, stripped } with a copy when something was removed (pure; tested).
+ */
+export function stripExifGps(bytes) {
+  const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  if (src.length < 4 || src[0] !== 0xff || src[1] !== 0xd8) return { bytes: src, stripped: false };
+  let p = 2;
+  while (p + 4 <= src.length) {
+    if (src[p] !== 0xff) return { bytes: src, stripped: false };
+    const marker = src[p + 1];
+    if (marker === 0xda || marker === 0xd9) break;
+    const len = (src[p + 2] << 8) | src[p + 3];
+    if (len < 2 || p + 2 + len > src.length) break;
+    if (marker === 0xe1 && len >= 16 && src[p + 4] === 0x45 && src[p + 5] === 0x78 && src[p + 6] === 0x69 && src[p + 7] === 0x66) {
+      const start = p + 10;
+      const end = p + 2 + len;
+      const b = new Uint8Array(src);
+      const le = b[start] === 0x49 && b[start + 1] === 0x49;
+      const u16 = (o) => (o + 2 > end ? -1 : le ? b[o] | (b[o + 1] << 8) : (b[o] << 8) | b[o + 1]);
+      const u32 = (o) => (o + 4 > end ? -1 : le
+        ? (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0
+        : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0);
+      const ifd0 = start + u32(start + 4);
+      const n0 = u16(ifd0);
+      if (n0 < 0) break;
+      for (let i = 0; i < n0; i++) {
+        const e = ifd0 + 2 + i * 12;
+        if (u16(e) !== 0x8825) continue;
+        const gps = start + u32(e + 8);
+        const ng = u16(gps);
+        if (ng < 0 || gps + 2 + ng * 12 > end) break;
+        const SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8 };
+        // Zero every GPS value stored out of line, then the entries, and leave an empty IFD.
+        for (let k = 0; k < ng; k++) {
+          const g = gps + 2 + k * 12;
+          const bytesLen = (SIZE[u16(g + 2)] || 1) * u32(g + 4);
+          if (bytesLen > 4) {
+            const at = start + u32(g + 8);
+            if (at >= start && at + bytesLen <= end) b.fill(0, at, at + bytesLen);
+          }
+        }
+        b.fill(0, gps + 2, gps + 2 + ng * 12);
+        b[gps] = 0; b[gps + 1] = 0;
+        return { bytes: b, stripped: ng > 0 };
+      }
+      break;
+    }
+    p += 2 + len;
+  }
+  return { bytes: src, stripped: false };
+}
+
 // --- base64 / data URLs (browser and node) ------------------------------------
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 export function bytesToBase64(bytes) {
   const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+  // Fast forms: node's Buffer, or btoa over chunks a multiple of 3 bytes long.
+  if (typeof globalThis.Buffer === 'function' && typeof globalThis.Buffer.from === 'function') {
+    return globalThis.Buffer.from(b.buffer, b.byteOffset, b.length).toString('base64');
+  }
+  if (typeof globalThis.btoa === 'function') {
+    const CHUNK = 0x7ffe; // 32766 = 3 × 10922
+    const parts = [];
+    for (let i = 0; i < b.length; i += CHUNK) parts.push(globalThis.btoa(String.fromCharCode.apply(null, b.subarray(i, i + CHUNK))));
+    return parts.join('');
+  }
   let out = '';
   const parts = [];
   for (let i = 0; i < b.length; i += 3) {
@@ -260,6 +390,15 @@ export function isCaptureEditable(ann) {
  */
 export function photoTarget(selected) {
   return Array.isArray(selected) && selected.length === 1 && isCaptureEditable(selected[0]) ? selected[0] : null;
+}
+
+export const CAPTURE_CAPTION_MAX = 500;
+
+/** A photo's caption, cleaned and bounded ('' when none). */
+export function photoCaption(photo) {
+  const raw = typeof photo?.caption === 'string' ? photo.caption : '';
+  const text = raw.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/gu, '').trim();
+  return text.length > CAPTURE_CAPTION_MAX ? text.slice(0, CAPTURE_CAPTION_MAX) : text;
 }
 
 export function capturePhotos(ann) {

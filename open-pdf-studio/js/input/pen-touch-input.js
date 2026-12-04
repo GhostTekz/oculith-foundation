@@ -180,15 +180,6 @@ function tapAt(x, y, id) {
   // Select and Hand: a tap selects (or opens) the markup under the finger.
   // A tap on the markup that is already the selection opens it for editing,
   // as a double-click does on the desktop (its text, a note's popup, ...).
-  // Placing a photo (annotations/photo-pin.js): a finger tap places it even
-  // when fingers pan, since the tap is all the tool needs.
-  if (state.currentTool === 'photoPin' && hasDoc()) {
-    const base = { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y,
-      screenX: x, screenY: y, pressure: 0.5, button: 0, target };
-    redispatch(base, 'pointerdown', { buttons: 1 });
-    redispatch(base, 'pointerup', { buttons: 0, pressure: 0 });
-    return;
-  }
   if (['select', 'hand'].includes(state.currentTool) && hasDoc()) {
     const doc = getActiveDocument();
     const before = doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotation : null;
@@ -197,7 +188,9 @@ function tapAt(x, y, id) {
     redispatch(base, 'pointerdown', { buttons: 1 });
     redispatch(base, 'pointerup', { buttons: 0, pressure: 0 });
     const after = doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotation : null;
-    if (before && after === before && !state.isDragging && !state.isResizing) {
+    // A photo pin opens its photos on the tap itself (select-tool.js), so a
+    // second tap must not also open its record.
+    if (before && after === before && !state.isDragging && !state.isResizing && before.issue?.look !== 'photo') {
       const dbl = new MouseEvent('dblclick', { bubbles: true, cancelable: true, composed: true, view: window,
         clientX: x, clientY: y, screenX: x, screenY: y, button: 0, detail: 2 });
       synthetic.add(dbl);
@@ -214,6 +207,7 @@ function tapAt(x, y, id) {
 
 function editSelectedAt(x, y) {
   if (state.isDragging || state.isResizing) return;
+  if (getActiveDocument()?.selectedAnnotation?.issue?.look === 'photo') return;
   const target = document.elementFromPoint(x, y);
   if (!target) return;
   const dbl = new MouseEvent('dblclick', { bubbles: true, cancelable: true, composed: true, view: window,

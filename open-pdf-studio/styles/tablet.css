@@ -839,3 +839,12 @@ html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditab
   border-color: var(--ox-accent);
   color: var(--ox-accent);
 }
+
+/* The tool caret is a touch target too. */
+html.tablet-ui #workflow-bar .wf-tool-caret {
+  width: var(--tt);
+  min-width: var(--tt);
+  height: var(--tt);
+  margin-left: -8px;
+}
+html.tablet-ui #workflow-bar .wf-tool-caret svg { width: 18px; height: 18px; }

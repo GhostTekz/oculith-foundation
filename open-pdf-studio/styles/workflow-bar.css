@@ -240,3 +240,22 @@
 .ox-tooltip-label { font-weight: var(--ox-fw-medium); }
 .ox-tooltip-keys { display: inline-flex; gap: 2px; margin-left: auto; }
 .ox-tooltip-desc { margin-top: 3px; color: var(--ox-text-2); white-space: normal; }
+
+/* The caret of a tool with its own choices (Take Photo: where the photo goes). */
+.wf-tool-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 28px;
+  margin-left: -4px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--ox-r-xs);
+  background: transparent;
+  color: var(--theme-text-secondary);
+}
+.wf-tool-caret:hover { background: var(--ox-hover, rgb(255 255 255 / 0.06)); }
+.wf-tool-caret svg { width: 12px; height: 12px; }
+.wf-tool-caret.wf-hidden { display: none; }

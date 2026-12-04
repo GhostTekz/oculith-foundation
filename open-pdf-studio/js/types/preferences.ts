@@ -222,6 +222,8 @@ export interface Preferences {
   keepScreenAwake: boolean;
   /** Minutes without a touch before the screen may sleep; 0 = no limit. */
   keepScreenAwakeMinutes: number;
+  /** Photos keep their EXIF GPS location (off: it is removed when the photo is added). */
+  captureKeepLocation: boolean;
 
   // Startup
   restoreLastSession: boolean;
