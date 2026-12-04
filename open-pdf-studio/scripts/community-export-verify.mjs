@@ -161,8 +161,13 @@ const segments = new Set(PATH_SEGMENTS.map(([print]) => print));
 const privatePaths = new Set(PRIVATE_PATHS.map(([print]) => print));
 const bundleMarker = termFinder(BUNDLE_MARKERS, { caseSensitive: true });
 
+// The Android app's Kotlin sources sit under its package name, which every
+// published APK already carries; only what lies below it is checked.
+const ANDROID_PACKAGE_DIR = /^(open-pdf-studio\/src-tauri\/gen\/android\/[\w-]+\/src\/\w+\/(?:java|kotlin)\/)com\/ghosttekz\/ocudraw\/community\//;
+
 /** Whether a source path is outside what Foundation may publish. */
 export function unapprovedPath(relative) {
+  if (ANDROID_PACKAGE_DIR.test(relative)) return unapprovedPath(relative.replace(ANDROID_PACKAGE_DIR, '$1'));
   if (pathTrace(relative)) return true;
   return relative.toLowerCase().split('/').some((part) => segments.has(fingerprint(part.split('.')[0])) && part.split('.')[0].length > 0);
 }
