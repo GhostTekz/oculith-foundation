@@ -11,7 +11,7 @@ import { commitAnnotationMutation } from './mutations.js';
 import {
   CAPTURE_MAX_INPUT_BYTES, CAPTURE_MAX_PHOTOS, captureMaxEdge, attachmentMaxBytes, fitWithinEdge,
   sniffImageType, readExifDate, makePhoto, withAddedPhotos, capturePhotos, hasAttachedFile,
-  makeAttachedFile, dataUrlToBytes, safeFileName, isOpenableAttachment, formatBytes,
+  makeAttachedFile, dataUrlToBytes, safeFileName, isOpenableAttachment, formatBytes, isCaptureEditable,
 } from './capture.js';
 
 const tr = (key, options = {}) => i18next.t(`capture.${key}`, { ns: 'common', ...options });
@@ -41,9 +41,7 @@ export function findAnnotation(id, doc = getActiveDocument()) {
   return doc?.annotations?.find(a => a.id === id) || null;
 }
 
-export function canEditCapture(ann) {
-  return !!ann && !ann.locked && !ann.readOnly && ann.type !== 'scaleRegion';
-}
+export const canEditCapture = isCaptureEditable;
 
 /**
  * Pick files: Tauri dialog (paths) or a browser file input. Resolves to
@@ -139,13 +137,9 @@ export function addPhotosToAnnotation(ann, photos) {
   return capturePhotos(ann).length - before;
 }
 
-/** Context menu / Properties / command: "Attach photo…" for a markup. */
-export async function attachPhotosTo(ann) {
-  if (!ann) return 0;
-  if (!canEditCapture(ann)) { notify(tr('locked')); return 0; }
-  if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
+/** Picks photo files and prepares them; the problems are messages for the user. */
+async function pickPhotos() {
   const files = await pickFiles({ extensions: ['jpg', 'jpeg', 'png', 'heic', 'heif'], multiple: true });
-  if (!files.length) return 0;
   const photos = [];
   const problems = [];
   for (const file of files) {
@@ -158,12 +152,36 @@ export async function attachPhotosTo(ann) {
       problems.push(error?.message || String(error));
     }
   }
+  return { picked: files.length, photos, problems };
+}
+
+/** Context menu / Properties / command: "Attach photo…" for a markup. */
+export async function attachPhotosTo(ann) {
+  if (!ann) return 0;
+  if (!canEditCapture(ann)) { notify(tr('locked')); return 0; }
+  if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
+  const { picked, photos, problems } = await pickPhotos();
+  if (!picked) return 0;
   // The markup may have been deleted or locked while files were read.
   if (!getActiveDocument()?.annotations?.includes(ann)) return 0;
   const added = addPhotosToAnnotation(ann, photos);
   if (problems.length) warn(problems.join('\n'));
   if (added) notify(tr('photosAdded', { count: added }));
   return added;
+}
+
+/**
+ * The Attach Photo command with no markup selected: pick the photos, then a
+ * tap on the sheet places them as a photo pin (photo-pin.js).
+ */
+export async function attachPhotosToPlace() {
+  const doc = getActiveDocument();
+  if (!doc) return false;
+  const { picked, photos, problems } = await pickPhotos();
+  if (problems.length) warn(problems.join('\n'));
+  if (!picked || !photos.length || getActiveDocument() !== doc) return false;
+  const { startPhotoPlacement } = await import('./photo-pin.js');
+  return startPhotoPlacement(photos, doc);
 }
 
 export function removePhoto(ann, photoId) {

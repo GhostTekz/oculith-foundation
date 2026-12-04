@@ -440,6 +440,7 @@ js/solid/commands/palette.test.mjs
 js/solid/commands/go-to-sheet.test.mjs
 js/solid/commands/shortcut-registry.test.mjs
 js/solid/commands/markup-actions.test.mjs
+js/solid/commands/capture-commands.test.mjs
 js/solid/components/menubar/menuModel.test.mjs
 js/annotations/raceway.test.mjs
 js/pdf/raceway-roundtrip.test.mjs
@@ -603,6 +604,7 @@ scripts/android-version-code.test.mjs
 js/mobile/keep-awake.test.mjs
 js/mobile/field-bridge.test.mjs
 js/mobile/camera-actions.test.mjs
+js/annotations/photo-pin.test.mjs
 js/annotations/issue-pin.test.mjs
 js/pdf/issue-pin-roundtrip.test.mjs
 js/annotations/punch-report.test.mjs
