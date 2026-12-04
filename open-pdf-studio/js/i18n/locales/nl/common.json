@@ -806,7 +806,11 @@
     "takePhoto": "Foto maken…",
     "cameraFailed": "De camera kon geen foto maken: {{error}}",
     "photoRecovered": "Een foto die vóór het sluiten van de app is gemaakt, is aan de geselecteerde markering toegevoegd.",
-    "photoRecoveredNoMarkup": "Een foto die vóór het sluiten van de app is gemaakt, kon niet worden geplaatst: selecteer een markering en maak hem opnieuw."
+    "photoRecoveredNoMarkup": "Een foto die vóór het sluiten van de app is gemaakt, kon niet worden geplaatst: selecteer een markering en maak hem opnieuw.",
+    "placeHint": "Tik op het blad om de foto te plaatsen",
+    "cancelPlace": "Annuleren",
+    "photoPinTitle": "Foto",
+    "photoRecoveredPlace": "Een foto die is gemaakt voordat de app sloot, staat klaar: tik op het blad om hem te plaatsen."
   },
   "commands": {
     "markupActions": {

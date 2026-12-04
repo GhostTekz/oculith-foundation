@@ -818,7 +818,11 @@
     "takePhoto": "Take photo…",
     "cameraFailed": "The camera could not take a photo: {{error}}",
     "photoRecovered": "A photo taken before the app was closed was added to the selected markup.",
-    "photoRecoveredNoMarkup": "A photo taken before the app was closed could not be placed: select a markup and take it again."
+    "photoRecoveredNoMarkup": "A photo taken before the app was closed could not be placed: select a markup and take it again.",
+    "placeHint": "Tap the sheet to place the photo",
+    "cancelPlace": "Cancel",
+    "photoPinTitle": "Photo",
+    "photoRecoveredPlace": "A photo taken before the app was closed is ready: tap the sheet to place it."
   },
   "commands": {
     "markupActions": {
