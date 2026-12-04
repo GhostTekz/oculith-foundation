@@ -146,3 +146,11 @@ test('alle locales kennen de teksten van "Opslaan als PDF" en de velkop, vertaal
   // Chinees in het schrift van dat bestand.
   assert.match(lees('zh').saveAsPdf, /[一-鿿]/);
 });
+
+test('a content:// drawing suggests its display name, not the opaque id of its URI', async () => {
+  const { standaardDoelPad } = await import('./print-doel.js');
+  const doc = { filePath: 'content://com.android.providers.media.documents/document/document%3A16', fileName: 'Level 2 plan.pdf' };
+  const pad = standaardDoelPad(doc, null, ' - print');
+  assert.equal(pad.includes('content://'), false);
+  assert.match(pad, /^Level 2 plan - print\.pdf$/);
+});

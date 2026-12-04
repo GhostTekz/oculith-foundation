@@ -1,0 +1,127 @@
+/* Field features of the tablet editor (js/mobile/, components/field/):
+   the choice dialog, issue pins and their panel, and the count tally.
+   Oculith tokens only; small radii. */
+
+.field-choice-dialog { min-width: 320px; max-width: 520px; }
+.field-choice-message { margin: 0; padding: var(--ox-sp-2) 0; line-height: var(--ox-lh); color: var(--theme-text, var(--ox-text)); }
+.field-dialog-footer { display: flex; gap: var(--ox-sp-2); justify-content: flex-end; width: 100%; flex-wrap: wrap; }
+.tablet-ui .field-dialog-footer .pref-btn { min-height: var(--touch-target, 48px); min-width: 96px; }
+
+/* Forms (issue form): labelled rows, segmented choices. */
+.field-form { display: flex; flex-direction: column; gap: var(--ox-sp-3); min-width: min(560px, 86vw); max-width: 640px; }
+.field-row { display: flex; flex-direction: column; gap: var(--ox-sp-1); }
+.field-row-pair { flex-direction: row; gap: var(--ox-sp-3); }
+.field-row-pair > label { flex: 1; display: flex; flex-direction: column; gap: var(--ox-sp-1); min-width: 0; }
+.field-label { font-size: var(--ox-fs-sm); color: var(--theme-text-secondary, var(--ox-text-2)); }
+.field-input {
+  font: inherit; color: var(--theme-text, var(--ox-text)); background: var(--theme-input-bg, var(--ox-surface-2));
+  border: 1px solid var(--ox-line-control); border-radius: var(--ox-r-sm); padding: var(--ox-sp-1) var(--ox-sp-2);
+  min-height: var(--ox-control); width: 100%; box-sizing: border-box;
+}
+textarea.field-input { resize: vertical; }
+.field-input:focus-visible { outline: none; box-shadow: var(--ox-focus-ring); }
+.field-segments { display: flex; flex-wrap: wrap; gap: var(--ox-sp-1); }
+.field-segments > button {
+  font: inherit; font-size: var(--ox-fs-sm); color: var(--theme-text, var(--ox-text)); background: var(--theme-input-bg, var(--ox-surface-2));
+  border: 1px solid var(--ox-line-control); border-radius: var(--ox-r-sm); padding: var(--ox-sp-1) var(--ox-sp-3); min-height: var(--ox-control);
+}
+.field-segments > button.on { border-color: var(--seg-color, var(--ox-accent)); box-shadow: inset 0 -3px 0 var(--seg-color, var(--ox-accent)); font-weight: var(--ox-fw-medium); }
+.field-photos { display: flex; flex-wrap: wrap; gap: var(--ox-sp-2); align-items: center; }
+.field-photo { width: 72px; height: 54px; object-fit: cover; border-radius: var(--ox-r-xs); border: 1px solid var(--ox-line-2); }
+.field-problem { color: var(--ox-danger-ink); font-size: var(--ox-fs-sm); }
+.field-footer-gap { flex: 1; }
+.field-danger:hover { background: var(--ox-danger-soft); color: var(--ox-danger-ink); }
+.field-check { display: inline-flex; align-items: center; gap: var(--ox-sp-1); font-size: var(--ox-fs-sm); }
+.tablet-ui .field-input, .tablet-ui .field-segments > button { min-height: var(--touch-target, 48px); }
+.tablet-ui .field-check input { width: 22px; height: 22px; }
+
+/* Issues list. */
+.issues-dialog { min-width: min(640px, 92vw); }
+.issues-filters { display: flex; flex-direction: column; gap: var(--ox-sp-2); margin-bottom: var(--ox-sp-2); }
+.issues-filter-row { display: flex; gap: var(--ox-sp-2); align-items: center; }
+.issues-filter-row > select { max-width: 180px; }
+.issues-count { white-space: nowrap; color: var(--theme-text-secondary, var(--ox-text-2)); font-size: var(--ox-fs-sm); }
+.issues-list { max-height: min(52vh, 520px); overflow: auto; border: 1px solid var(--ox-line-2); border-radius: var(--ox-r-sm); }
+.issues-empty { padding: var(--ox-sp-4); color: var(--theme-text-secondary, var(--ox-text-2)); margin: 0; }
+.issues-row { display: flex; align-items: stretch; border-bottom: 1px solid var(--ox-line); }
+.issues-row:last-child { border-bottom: 0; }
+.issues-go { flex: 1; display: flex; gap: var(--ox-sp-3); align-items: center; text-align: left; background: none; border: 0; color: inherit; font: inherit; padding: var(--ox-sp-2) var(--ox-sp-3); min-height: var(--touch-target, 44px); }
+.issues-go:hover { background: var(--ox-surface-3); }
+.issues-pin { color: #fff; font-weight: var(--ox-fw-bold); font-size: var(--ox-fs-sm); border-radius: var(--ox-r-sm); padding: 2px 6px; min-width: 44px; text-align: center; }
+.issues-main { display: flex; flex-direction: column; min-width: 0; }
+.issues-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.issues-meta { font-size: var(--ox-fs-sm); color: var(--theme-text-secondary, var(--ox-text-2)); }
+.issues-overdue { color: var(--ox-danger-ink); font-weight: var(--ox-fw-medium); }
+.issues-edit { align-self: center; margin-right: var(--ox-sp-2); min-width: var(--touch-target, 36px); min-height: var(--touch-target, 36px); }
+
+/* Symbol library. */
+.symbol-library-dialog { min-width: min(680px, 94vw); }
+.symbol-groups { margin-bottom: var(--ox-sp-3); }
+.symbol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: var(--ox-sp-2); max-height: min(52vh, 480px); overflow: auto; }
+.symbol-cell { display: flex; flex-direction: column; gap: 2px; }
+.symbol-use { width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--ox-sp-1); padding: var(--ox-sp-2);
+  background: #ffffff; color: #1f2937; border: 1px solid var(--ox-line-2); border-radius: var(--ox-r-sm); font: inherit; min-height: 88px; }
+.symbol-use:hover { border-color: var(--ox-accent-line); }
+.symbol-name { font-size: var(--ox-fs-xs); text-align: center; line-height: var(--ox-lh-tight); }
+.symbol-remove { width: 100%; min-height: 28px; padding: 0; border: 1px solid var(--ox-line-2); border-radius: var(--ox-r-xs);
+  background: var(--ox-surface-2); color: var(--ox-text-2); font: inherit; font-size: var(--ox-fs-xs); }
+.symbol-remove:hover { background: var(--ox-danger-soft); color: var(--ox-danger-ink); }
+.field-note { font-size: var(--ox-fs-sm); color: var(--theme-text-secondary, var(--ox-text-2)); white-space: pre-line; }
+.symbol-message { margin: var(--ox-sp-2) 0 0; }
+
+/* Count tally: over the sheet, away from the tool strip, glove-sized rows. */
+.count-tally {
+  position: fixed; right: calc(var(--touch-target, 48px) + 24px); bottom: 72px; z-index: var(--ox-z-popover);
+  width: min(360px, 80vw); max-height: min(70vh, 560px); display: flex; flex-direction: column;
+  background: var(--ox-surface-1); color: var(--ox-text); border: 1px solid var(--ox-line-3);
+  border-radius: var(--ox-r-md); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.count-tally.tally-left { right: auto; left: calc(var(--touch-target, 48px) + 24px); }
+.count-tally-head { display: flex; align-items: center; gap: var(--ox-sp-2); padding: var(--ox-sp-2); border-bottom: 1px solid var(--ox-line-2); }
+.count-tally-title { font-weight: var(--ox-fw-bold); flex: 1; }
+.count-tally-close { min-width: 36px; min-height: 36px; background: none; border: 0; color: var(--ox-text-2); font-size: 22px; border-radius: var(--ox-r-xs); }
+.count-tally-close:hover { background: var(--ox-danger-soft); color: var(--ox-danger-ink); }
+.count-tally-rows { overflow: auto; padding: var(--ox-sp-1) var(--ox-sp-2); }
+.count-tally-empty { color: var(--ox-text-2); font-size: var(--ox-fs-sm); }
+.count-tally-row { display: grid; grid-template-columns: 34px 1fr var(--touch-target, 48px) 52px var(--touch-target, 48px); align-items: center; gap: var(--ox-sp-1);
+  padding: var(--ox-sp-1) 0; border-bottom: 1px solid var(--ox-line); }
+.count-tally-row.active { box-shadow: inset 3px 0 0 var(--ox-accent); }
+.count-tally-mark { display: flex; align-items: center; justify-content: center; background: #fff; border-radius: var(--ox-r-xs); width: 34px; height: 34px; }
+.count-tally-dot { width: 16px; height: 16px; border-radius: 50%; }
+.count-tally-name { font-size: var(--ox-fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count-tally-btn { min-height: var(--touch-target, 48px); font-size: 24px; font-weight: var(--ox-fw-bold); color: var(--ox-text);
+  background: var(--ox-surface-2); border: 1px solid var(--ox-line-control); border-radius: var(--ox-r-sm); }
+.count-tally-btn.plus { background: var(--ox-accent-soft); border-color: var(--ox-accent-line); }
+.count-tally-btn:disabled { opacity: 0.4; }
+.count-tally-n { text-align: center; font-size: var(--ox-fs-xl); font-weight: var(--ox-fw-bold); font-variant-numeric: tabular-nums; }
+.count-tally-foot { display: flex; align-items: center; gap: var(--ox-sp-2); padding: var(--ox-sp-2); border-top: 1px solid var(--ox-line-2); }
+.count-tally-total { margin-left: auto; font-size: var(--ox-fs-lg); }
+.count-tally-total strong { font-size: var(--ox-fs-2xl); font-variant-numeric: tabular-nums; }
+.count-tally-scope > button { min-height: 32px; }
+
+/* Scale-mismatch banner: top centre of the sheet, warning colours. */
+.scale-mismatch {
+  position: fixed; top: calc(var(--ox-titlebar, 38px) + 64px); left: 50%; transform: translateX(-50%); z-index: var(--ox-z-popover);
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--ox-sp-2); max-width: min(720px, calc(100vw - 32px)); box-sizing: border-box;
+  padding: var(--ox-sp-2) var(--ox-sp-3); background: var(--ox-surface-1); color: var(--ox-warn-ink);
+  border: 1px solid var(--ox-warn); border-left-width: 4px; border-radius: var(--ox-r-sm); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+.scale-mismatch-text { flex: 1 1 240px; min-width: 0; color: var(--ox-text); font-size: var(--ox-fs-sm); line-height: var(--ox-lh); }
+.scale-mismatch .pref-btn { flex: none; width: auto; max-width: none; }
+.scale-mismatch .pref-btn { white-space: nowrap; }
+.tablet-ui .scale-mismatch .pref-btn { min-height: var(--touch-target, 48px); }
+
+/* Back / Forward after a link (tablet): bottom of the sheet, away from the strip. */
+.link-back-bar { position: fixed; bottom: 72px; left: 16px; z-index: var(--ox-z-popover); display: flex; gap: var(--ox-sp-1);
+  background: var(--ox-surface-1); border: 1px solid var(--ox-line-3); border-radius: var(--ox-r-md); padding: var(--ox-sp-1);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
+.link-back-bar.strip-left { left: auto; right: 16px; }
+.link-back-bar button { display: inline-flex; align-items: center; gap: var(--ox-sp-1); min-height: var(--touch-target, 48px);
+  padding: 0 var(--ox-sp-3); font: inherit; color: var(--ox-text); background: var(--ox-surface-2); border: 1px solid var(--ox-line-control);
+  border-radius: var(--ox-r-sm); }
+.link-back-bar button:disabled { opacity: 0.4; }
+.link-back-bar svg { width: 20px; height: 20px; }
+
+/* "Set by your organisation" beside a preference a company preset fixes. */
+.pref-managed-note { display: inline-flex; align-items: center; margin-left: var(--ox-sp-2); padding: 1px var(--ox-sp-2);
+  font-size: var(--ox-fs-xs); color: var(--ox-info-ink); background: var(--ox-info-soft); border-radius: var(--ox-r-xs); white-space: nowrap; }

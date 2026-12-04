@@ -25,6 +25,8 @@
 // (state.documents[index]), not the raw object createDocument() returned:
 // indexOf() on the store compares proxies.
 
+import { isContentUri } from '../core/document-name.js';
+
 /**
  * True when a tab still has to be filled with its file: nothing loaded yet and
  * no load running. A failed earlier load leaves both unset, so it is retried.
@@ -89,7 +91,9 @@ export function createFileOpenQueue({ documents, createTab, switchToTab, loadPDF
     // 1. Create all tabs instantly (synchronous) so the tab bar updates right away
     const pending = [];
     for (const filePath of filePaths) {
-      if (filePath && filePath.toLowerCase().endsWith('.pdf')) {
+      // A PDF by its name, or a document Android handed over ("Open with",
+      // share): a content:// URI, which names no file type.
+      if (filePath && (filePath.toLowerCase().endsWith('.pdf') || isContentUri(filePath))) {
         const { index } = createTab(filePath, false); // don't auto-switch
         // Keep the document itself, read back from the live list: tabs can be
         // closed or reordered while the loads below wait in the queue. NOT the

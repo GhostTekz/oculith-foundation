@@ -1,5 +1,6 @@
 import { Show, Index, onMount, onCleanup } from 'solid-js';
 import { pinOntoDevicePixels, snapDevice } from '../snap-device.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import { getActiveDocument } from '../../core/state.js';
 import { createAnnotation } from '../../annotations/factory.js';
 import { recordAdd } from '../../core/undo-manager.js';
@@ -21,16 +22,18 @@ export default function SchedulePanel() {
   let isDragging = false;
   let dragOffsetX = 0;
   let dragOffsetY = 0;
+  let stopDrag = null;
 
-  function onHeaderMouseDown(e) {
+  function onHeaderPointerDown(e) {
     if (e.target.closest('.modal-close-btn') || e.target.closest('.schedule-header-btn')) return;
     isDragging = true;
     const rect = dialogRef.getBoundingClientRect();
     dragOffsetX = e.clientX - rect.left;
     dragOffsetY = e.clientY - rect.top;
-    e.preventDefault();
+    stopDrag?.();
+    stopDrag = trackPointerDrag(e, { onMove: onPointerMove, onEnd: onPointerUp, preventMouseDown: true });
   }
-  function onMouseMove(e) {
+  function onPointerMove(e) {
     if (!isDragging) return;
     let newX = e.clientX - dragOffsetX;
     let newY = e.clientY - dragOffsetY;
@@ -41,17 +44,12 @@ export default function SchedulePanel() {
     dialogRef.style.top = snapDevice(newY) + 'px';
     dialogRef.style.transform = 'none';
   }
-  function onMouseUp() { isDragging = false; }
+  function onPointerUp() { isDragging = false; stopDrag = null; }
 
   onMount(() => {
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
     requestAnimationFrame(() => pinOntoDevicePixels(dialogRef));
   });
-  onCleanup(() => {
-    document.removeEventListener('mousemove', onMouseMove);
-    document.removeEventListener('mouseup', onMouseUp);
-  });
+  onCleanup(() => stopDrag?.());
 
   // Lege staat → duidelijke melding in plaats van stilte. Retourneert het
   // resultaat als er iets te exporteren valt, anders null.
@@ -113,7 +111,7 @@ export default function SchedulePanel() {
     <Show when={scheduleVisible()}>
       <div ref={dialogRef} class="modal-dialog schedule-modeless" role="dialog" aria-label={t('quantities.title')}>
         {/* Header */}
-        <div class="modal-header" onMouseDown={onHeaderMouseDown}>
+        <div class="modal-header" onPointerDown={onHeaderPointerDown}>
           <h2>{t('quantities.title')}</h2>
           <div style={{ display: 'flex', gap: '0', 'align-items': 'center', height: '100%' }}>
             <button class="schedule-header-btn" title={t('quantities.properties')} onClick={() => setPropertiesVisible(true)}>⚙ {t('quantities.properties')}</button>

@@ -82,10 +82,11 @@ test('a placed raceway schedule saves and reopens with its rows', async () => {
   const back = reopened.find(a => a.type === 'scheduleTable');
   assert.ok(back, 'the schedule comes back as a table');
   assert.equal(back.title, 'Raceway schedule');
-  assert.deepEqual(back.columns, ['Tag', 'Raceway', 'Runs', 'Length', '90°', 'Pull box', 'Max bends']);
+  assert.deepEqual(back.columns, ['Tag', 'Raceway', 'Runs', 'Length', '90°', 'Pull box', 'Max bends', 'Supports']);
+  // Supports: EMT every 10 ft (3 + 1), tray every 10 ft (15 ft: 2).
   assert.deepEqual(back.rows.map(r => r.cells), [
-    ['F-1', '3/4" EMT', '2', conduitLength, '1', '1', '90°'],
-    ['', '24" Ladder tray, 4" rail', '1', '15\'-0"', '', '', ''],
+    ['F-1', '3/4" EMT', '2', conduitLength, '1', '1', '90°', '4'],
+    ['', '24" Ladder tray, 4" rail', '1', '15\'-0"', '', '', '', '2'],
   ]);
   assert.ok(Math.abs(back.x - 36) < 0.5 && Math.abs(back.y - 36) < 0.5);
   assert.ok(Math.abs(back.width - table.width) < 0.5 && Math.abs(back.height - table.height) < 0.5);

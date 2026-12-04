@@ -1,7 +1,7 @@
 import { createSignal, For, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import ScaleEquationEditor from './ScaleEquationEditor.jsx';
-import { closeDialog } from '../../stores/dialogStore.js';
+import { closeDialog, openDialog } from '../../stores/dialogStore.js';
 import { state, getActiveDocument } from '../../../core/state.js';
 import { setTool } from '../../../tools/manager.js';
 import { applyPageScale, rememberSetScaleDraft } from '../../../annotations/measurement.js';
@@ -74,6 +74,9 @@ export default function SetScaleDialog(props) {
     applyPageScale(result.scaleData, result.pages);
     refreshProperties();
     closeDialog('setScale');
+    // Calibrated on two picked points: offer to check the scale against a
+    // second known dimension (ScaleCheckDialog).
+    if (form().fromReference) openDialog('scaleCheck', { step: 'ask', pageNum: result.pages?.[0] || pageNum });
   }
 
   function handleClear() {

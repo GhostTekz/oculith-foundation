@@ -1,5 +1,6 @@
 import { Show, For, createSignal, onMount, onCleanup } from 'solid-js';
 import { pinOntoDevicePixels, snapDevice } from '../snap-device.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import { CATEGORY_ORDER, categoryLabel, fieldsForCategories } from '../../quantities/categories.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import {
@@ -45,16 +46,17 @@ export default function QuantitiesProperties() {
   const [schedSel, setSchedSel] = createSignal(null);
 
   let dialogRef;
-  let isDragging = false, dragOffsetX = 0, dragOffsetY = 0;
-  function onHeaderMouseDown(e) {
+  let isDragging = false, dragOffsetX = 0, dragOffsetY = 0, stopDrag = null;
+  function onHeaderPointerDown(e) {
     if (e.target.closest('.modal-close-btn')) return;
     isDragging = true;
     const rect = dialogRef.getBoundingClientRect();
     dragOffsetX = e.clientX - rect.left;
     dragOffsetY = e.clientY - rect.top;
-    e.preventDefault();
+    stopDrag?.();
+    stopDrag = trackPointerDrag(e, { onMove: onPointerMove, onEnd: onPointerUp, preventMouseDown: true });
   }
-  function onMouseMove(e) {
+  function onPointerMove(e) {
     if (!isDragging) return;
     let nx = e.clientX - dragOffsetX, ny = e.clientY - dragOffsetY;
     const r = dialogRef.getBoundingClientRect();
@@ -65,16 +67,11 @@ export default function QuantitiesProperties() {
     dialogRef.style.top = snapDevice(ny) + 'px';
     dialogRef.style.transform = 'none';
   }
-  function onMouseUp() { isDragging = false; }
+  function onPointerUp() { isDragging = false; stopDrag = null; }
   onMount(() => {
-    document.addEventListener('mousemove', onMouseMove);
-    document.addEventListener('mouseup', onMouseUp);
     requestAnimationFrame(() => pinOntoDevicePixels(dialogRef));
   });
-  onCleanup(() => {
-    document.removeEventListener('mousemove', onMouseMove);
-    document.removeEventListener('mouseup', onMouseUp);
-  });
+  onCleanup(() => stopDrag?.());
 
   // --- derived ---
   const allFields = () => fieldsForCategories(selectedCategories());
@@ -146,7 +143,7 @@ export default function QuantitiesProperties() {
   return (
     <Show when={propertiesVisible()}>
       <div ref={dialogRef} class="modal-dialog q-props-dialog" role="dialog" aria-label={t('quantities.propertiesTitle')}>
-        <div class="modal-header" onMouseDown={onHeaderMouseDown}>
+        <div class="modal-header" onPointerDown={onHeaderPointerDown}>
           <h2>{t('quantities.propertiesTitle')}</h2>
           <button class="modal-close-btn" title={t('quantities.close')} onClick={() => setPropertiesVisible(false)}>
             <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" /><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" /></svg>

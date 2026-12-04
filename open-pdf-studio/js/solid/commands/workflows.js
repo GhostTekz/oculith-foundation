@@ -36,8 +36,9 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
   w('review', 'message-square-text', [
     g('select', ['edit.select', 'edit.pan', 'edit.lasso']),
     g('comment', ['tools.markup.note', 'tools.markup.highlight', 'tools.markup.cloud', 'tools.stamp', 'tools.markup.flag']),
-    g('attach', ['edit.snapshot', 'tools.markup.hyperlink', 'tools.markup.attachPhoto', 'tools.markup.fileAttachment']),
+    g('attach', ['edit.snapshot', 'tools.markup.hyperlink', 'tools.markup.attachPhoto', 'tools.markup.takePhoto', 'tools.markup.fileAttachment']),
     g('find', ['edit.find', 'window.panel.markupsList']),
+    g('issues', ['tools.markup.issuePin', 'tools.markup.issues', 'tools.markup.editIssue']),
   ]),
   // Text Box and Callout live here with the typewriter (Review keeps the notes).
   w('markup', 'pen-tool', [
@@ -55,13 +56,15 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
     g('lengths', ['tools.measure.length', 'tools.measure.polylength', 'tools.measure.perimeter', 'tools.measure.arcLength',
       'tools.measure.angle', 'tools.measure.radius', 'tools.measure.radius3', 'tools.measure.diameter']),
     g('area', ['tools.measure.area', 'tools.measure.volume', 'tools.measure.dynamicFill', 'window.panel.spaces']),
-    g('countRuns', ['tools.measure.count', 'tools.parametricSymbol', 'tools.visualSearch', 'tools.raceway.conduit', 'tools.raceway.cableTray']),
-    g('results', ['window.panel.measurements', 'window.panel.quantities', 'tools.quantities']),
+    // Counting (with the symbol library) and the results; the runs on their own.
+    g('count', ['tools.measure.count', 'tools.measure.tally', 'tools.symbols.library', 'tools.parametricSymbol', 'tools.visualSearch',
+      'window.panel.measurements', 'window.panel.quantities', 'tools.quantities']),
+    g('runs', ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']),
   ], { keywords: ['takeoff', 'quantities'] }),
   // (An edition's workflows go here: after: 'measure'.)
   w('output', 'file-output', [
-    g('file', ['file.save', 'file.saveAs', 'file.print', 'batch.print']),
-    g('export', ['file.export', 'file.exportRaster', 'file.exportCad', 'file.exportIfcReport', 'batch.summary', 'file.email']),
+    g('file', ['file.save', 'file.saveAs', 'file.print', 'file.printSystem', 'batch.print']),
+    g('export', ['file.export', 'file.exportRaster', 'file.exportCad', 'file.exportIfcReport', 'batch.summary', 'file.exportXfdf', 'file.share', 'file.email']),
     g('finish', ['document.flatten', 'document.reduceFileSize', 'document.addWatermark', 'document.headerFooter']),
     g('redact', ['edit.redact', 'edit.applyRedactions']),
   ]),

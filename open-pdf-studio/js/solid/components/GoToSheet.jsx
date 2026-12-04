@@ -7,9 +7,10 @@
 
 import { For, Show, createSignal, createMemo, onMount, onCleanup } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { OPEN_GO_TO_SHEET, sheetCandidates, rankSheets } from '../commands/go-to-sheet.js';
+import { OPEN_GO_TO_SHEET, sheetCandidates, rankSheets, folderSheetCandidates } from '../commands/go-to-sheet.js';
+import { noteLinkJump } from '../../pdf/link-trail.js';
 import { sheetRegister } from '../stores/sheetRegisterStore.js';
-import { state } from '../../core/state.js';
+import { state, getActiveDocument } from '../../core/state.js';
 import { lucide } from '../data/lucideIcons.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
@@ -36,8 +37,11 @@ export default function GoToSheet() {
   let inputEl;
   let listEl;
 
+  // Drawings in the set folders that are not open yet (a tablet's chosen folders).
+  const [folderFiles, setFolderFiles] = createSignal([]);
   const sheets = createMemo(() => (open()
-    ? sheetCandidates(docs(), { register: sheetRegister().sheets || [], activeIndex: state.activeDocumentIndex })
+    ? [...sheetCandidates(docs(), { register: sheetRegister().sheets || [], activeIndex: state.activeDocumentIndex }),
+      ...folderSheetCandidates(folderFiles(), state.documents.map((d) => d?.filePath).filter(Boolean))]
     : []));
   const rows = createMemo(() => rankSheets(sheets(), query()));
   const showDocName = createMemo(() => docs().length > 1);
@@ -52,6 +56,13 @@ export default function GoToSheet() {
       labels: await pageLabels(doc.pdfDoc),
     })));
     if (open()) setDocs(out);
+    try {
+      const { setFolders, allSetFolderFiles } = await import('../../sets/set-folder.js');
+      if (setFolders().length) {
+        const files = await allSetFolderFiles();
+        if (open()) setFolderFiles(files);
+      }
+    } catch { /* no set folder access */ }
   };
 
   const onOpen = () => {
@@ -69,6 +80,15 @@ export default function GoToSheet() {
   const go = async (sheet) => {
     if (!sheet) return;
     close();
+    const from = { filePath: getActiveDocument()?.filePath, page: getActiveDocument()?.currentPage || 1 };
+    if (sheet.file) {
+      // A drawing of the set folder: open it (Back returns here).
+      const [{ createTab }, { loadPDFIfNeeded }] = await Promise.all([import('../../ui/chrome/tabs.js'), import('../../pdf/loader.js')]);
+      const { index } = createTab(sheet.file);
+      await loadPDFIfNeeded(sheet.file, index);
+      if (state.documents[index]?.pdfDoc) noteLinkJump(from, { filePath: sheet.file, page: 1 });
+      return;
+    }
     const doc = state.documents[sheet.docIndex];
     if (!doc?.pdfDoc) return;
     // Like a tab click: leave the comparison (it stays on its own tab), also
@@ -82,7 +102,8 @@ export default function GoToSheet() {
       if (state.documents[sheet.docIndex] !== doc || state.activeDocumentIndex !== sheet.docIndex) return;
     }
     const { goToPage } = await import('../../pdf/renderer.js');
-    goToPage(sheet.page);
+    await goToPage(sheet.page);
+    if (doc.filePath && doc.filePath !== from.filePath) noteLinkJump(from, { filePath: doc.filePath, page: sheet.page });
   };
   const move = (delta) => {
     const n = rows().length;

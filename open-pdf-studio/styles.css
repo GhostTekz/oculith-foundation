@@ -44,3 +44,5 @@
 @import './styles/line-styles.css';
 @import './styles/symbol-count-presets.css';
 @import './styles/multiview.css';
+@import './styles/tablet.css';
+@import './styles/field.css';

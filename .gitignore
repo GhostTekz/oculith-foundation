@@ -54,6 +54,7 @@ nul
 !open-pdf-studio/src-tauri/community-icons/128x128.png
 !open-pdf-studio/src-tauri/community-icons/128x128@2x.png
 !open-pdf-studio/src-tauri/community-icons/icon.png
+!open-pdf-studio/src-tauri/gen/android/app/src/main/res/**
 open-pdf-studio/src-tauri/community-icons/android/
 open-pdf-studio/src-tauri/community-icons/ios/
 open-pdf-studio/src-tauri/community-icons/Square*Logo.png

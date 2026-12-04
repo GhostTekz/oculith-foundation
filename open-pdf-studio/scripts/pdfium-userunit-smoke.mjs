@@ -44,9 +44,10 @@ try {
     const task = pdfjs.getDocument({ data: bytes.slice() });
     const pdf = await task.promise;
     const raster = pdfiumWebRasterizer({ bytes, inTauri: false, toonNms: () => null });
+    // A canvas (PDF.js) or the rasterizer's raw pixels ({ pixels, width, height, rgba }).
     const bounds = (canvas) => {
       const { width, height } = canvas;
-      const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+      const data = canvas.pixels ? new Uint8ClampedArray(canvas.rgba) : canvas.getContext('2d').getImageData(0, 0, width, height).data;
       let left = width, right = -1, top = height, bottom = -1, count = 0;
       for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
         const i = 4 * (y * width + x);

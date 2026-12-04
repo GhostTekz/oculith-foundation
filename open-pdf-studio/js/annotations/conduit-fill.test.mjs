@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   conduitFill, smallestConduitFor, normalizeConductors, conductorArea, conduitArea, fillLimit, fillText,
-  fillPercentText, CONDUIT_AREAS, INSULATION_IDS, CONDUCTOR_SIZES,
+  fillPercentText, CONDUIT_AREAS, hasFillTable, INSULATION_IDS, CONDUCTOR_SIZES,
 } from './conduit-fill.js';
 import { normalizeRaceway, conduitSizes, CONDUIT_TYPE_IDS } from './raceway.js';
 import {
@@ -20,10 +20,15 @@ const thhn = (count, size) => ({ count, size, insulation: 'THHN' });
 
 test('catalogue: every conduit size the raceway offers has a Table 4 area, every insulation every size', () => {
   for (const type of CONDUIT_TYPE_IDS) {
-    for (const s of conduitSizes(type)) assert.ok(conduitArea(type, s) > 0, `${type} ${s}`);
-    const sizes = conduitSizes(type);
-    assert.equal(Object.keys(CONDUIT_AREAS[type]).length, sizes.length, `${type}: Table 4 sizes = raceway sizes`);
-    const a = sizes.map((s) => CONDUIT_AREAS[type][s]);
+    if (!hasFillTable(type)) {
+      // No Table 4 row here: no fill, never another type's value.
+      for (const s of conduitSizes(type)) assert.equal(conduitArea(type, s), null, `${type} ${s}`);
+      continue;
+    }
+    // Every size from 1/2" has an area (3/8" flexible conduit has none).
+    const sizes = conduitSizes(type).filter((s) => s !== '3/8');
+    for (const s of sizes) assert.ok(conduitArea(type, s) > 0, `${type} ${s}`);
+    const a = sizes.map((s) => conduitArea(type, s));
     assert.deepEqual(a, a.slice().sort((x, y) => x - y), `${type} areas grow with the size`);
   }
   for (const id of INSULATION_IDS) for (const s of CONDUCTOR_SIZES) assert.ok(conductorArea(s, id) > 0, `${id} ${s}`);
@@ -32,6 +37,14 @@ test('catalogue: every conduit size the raceway offers has a Table 4 area, every
   assert.equal(conductorArea('250 kcmil', 'THHN'), 0.3970);
   assert.equal(conductorArea('13', 'THHN'), null);
   assert.equal(conductorArea('12', 'TW'), null);
+});
+
+test('aluminum and PVC-coated RMC fill as RMC; ENT and LFNC have no fill table', () => {
+  assert.equal(conduitArea('ARMC', '1'), conduitArea('RMC', '1'));
+  assert.equal(conduitArea('PVCRMC', '2'), conduitArea('RMC', '2'));
+  assert.equal(hasFillTable('ENT'), false);
+  assert.equal(conduitFill({ kind: 'conduit', conduitType: 'ENT', tradeSize: '1' }, [thhn(3, '12')]).fillPercent, null);
+  assert.equal(smallestConduitFor('ARMC', [thhn(3, '12')]), '1/2');
 });
 
 test('Table 1 limits: 1 conductor 53%, 2 conductors 31%, over 2 40%', () => {

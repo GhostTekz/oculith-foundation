@@ -1,7 +1,7 @@
 import { state, getActiveDocument, getPageRotation, imageCache } from '../core/state.js';
 import { reportClipboardError, writeClipboardImage } from '../core/system-clipboard.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
-import { isTauri, invoke, saveFileDialog, writeBinaryFile } from '../core/platform.js';
+import { isTauri, invoke, nativeRenderAvailable, saveFileDialog, writeBinaryFile } from '../core/platform.js';
 import { render } from 'solid-js/web';
 import ScreenshotOverlay from '../solid/components/ScreenshotOverlay.jsx';
 import { startScreenshot, endScreenshot } from '../bridge.js';
@@ -183,7 +183,7 @@ function _fullPageAppRect(container) {
 // scale. Returns a canvas, or null when high-res capture is unavailable.
 async function _renderRegionHighRes(pageNum, appRect) {
   const doc = getActiveDocument();
-  if (!isTauri() || !doc?.filePath) return null;
+  if (!nativeRenderAvailable() || !doc?.filePath) return null;
 
   const dpr = window.devicePixelRatio || 1;
   // Never render BELOW what is on screen; guarantee a minimum for zoomed-out

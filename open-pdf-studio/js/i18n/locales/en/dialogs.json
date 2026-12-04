@@ -344,6 +344,19 @@
     "invalidEquation": "Enter a positive length on both sides (mm, cm, m, in or ft; feet-inches such as 10'-6\").",
     "clear": "Clear Scale"
   },
+  "scaleCheck": {
+    "title": "Check the scale",
+    "ask": "The scale is set. Check it against a second dimension you know: pick its two ends on the drawing.",
+    "pick": "Pick a known dimension",
+    "skip": "Skip",
+    "another": "Check another",
+    "known": "Known length",
+    "unit": "Unit",
+    "measured": "The scale measures",
+    "error": "Error",
+    "good": "Within 1 %: the scale is good.",
+    "off": "More than 1 % off: calibrate again on a longer dimension, or check the known length."
+  },
   "scaleReview": {
     "title": "Detected Scales",
     "titlePage": "Detected Scales: Page {{page}}",
@@ -1222,15 +1235,14 @@
     "decisionInvalid": "Invalid arguments",
     "decisionUnknown": "Unknown tool",
     "ok": "Done",
-    "failed": "Failed: {{error}}",
+    "failed": "Tools from the add-on \"{{id}}\" are missing: {{message}}",
     "cardHeading": "AI assistant wants to make a change",
     "cardWrites": "This changes the document or writes a file. It is one undo step.",
     "approve": "Approve",
     "deny": "Deny",
     "always": "Always for this session",
     "viewLog": "Tool log...",
-    "openLog": "View tool log...",
-    "failed": "Tools from the add-on \"{{id}}\" are missing: {{message}}"
+    "openLog": "View tool log..."
   },
   "aiConnections": {
     "title": "AI connections",

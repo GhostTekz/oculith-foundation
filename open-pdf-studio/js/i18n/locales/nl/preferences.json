@@ -176,7 +176,13 @@
     "wheelChangesPageHint": "Enkele-paginaweergave. Nooit: het wiel scrolt binnen de pagina en stopt aan de randen; blader met de knoppen Vorige / Volgende, het paginaveld, PageUp / PageDown of de miniaturen. Aan de paginarand: een nieuwe wieldraai boven- of onderaan de pagina gaat naar de vorige of volgende pagina.",
     "dynamicScaling": "Markeringen automatisch schalen",
     "saving": "Opslaan",
-    "incrementalSave": "Snel opslaan: wijzigingen achter aan het bestand toevoegen in plaats van het te herschrijven"
+    "incrementalSave": "Snel opslaan: wijzigingen achter aan het bestand toevoegen in plaats van het te herschrijven",
+    "keepScreenAwake": "Scherm aan houden zolang een tekening open is",
+    "keepScreenAwakeHint": "De tablet dimt of vergrendelt niet terwijl u aan een tekening werkt. Na de tijd hieronder zonder aanraking gaat hij gewoon slapen.",
+    "keepScreenAwakeAfter": "Tot inactief gedurende",
+    "keepScreenAwakeMinutes_one": "{{count}} minuut",
+    "keepScreenAwakeMinutes_other": "{{count}} minuten",
+    "keepScreenAwakeAlways": "Geen limiet"
   },
   "fileAssoc": {
     "defaultPdfApplication": "Standaard PDF-toepassing",
@@ -253,5 +259,8 @@
     "closedArrowReversed": "Gesloten pijl (omgekeerd)",
     "slash": "Schuine streep",
     "displayUnit": "Maten tonen in"
+  },
+  "managed": {
+    "setByOrganisation": "Ingesteld door uw organisatie"
   }
 }

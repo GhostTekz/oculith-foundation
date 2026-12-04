@@ -9,7 +9,8 @@
 //
 // Kept per drawing: the markups of every page whose markups were read (the
 // app reads them page by page), with the page count to check against when
-// they come back. Pages never read are left to the file. Page structure
+// they come back, and the drawing's scales (each page's scale and
+// calibration, doc.pageScales, and the document-wide one, doc.measureScale). Pages never read are left to the file. Page structure
 // edits live in the drawing's working copy (page-manager.js), which is the
 // path kept here; text edits, watermarks and other unsaved document changes
 // are not recovered.
@@ -56,7 +57,14 @@ export function recoveryEntry(doc, { clone = jsonCopy } = {}) {
     currentPage: Number(doc.currentPage) || 1,
     pages,
     annotations,
+    pageScales: plainOrNull(doc.pageScales, clone),
+    measureScale: plainOrNull(doc.measureScale, clone),
   };
+}
+
+function plainOrNull(value, clone) {
+  if (value == null || typeof value !== 'object') return null;
+  try { return clone(value); } catch { return null; }
 }
 
 /** What goes into the crash-recovery file for these documents. */
@@ -67,6 +75,19 @@ export function recoverySnapshot(documents, now = Date.now()) {
     if (entry) entries.push(entry);
   }
   return { version: RECOVERY_VERSION, savedAt: now, documents: entries };
+}
+
+/**
+ * Entries carried over from the file the app started with (drawings whose
+ * presence could not be checked at start, so they were not offered): they
+ * stay in every snapshot until their drawing is open again, so a later
+ * write never drops them.
+ */
+export function withCarried(snapshot, carried = []) {
+  if (!carried?.length) return snapshot;
+  const open = new Set(snapshot.documents.map((entry) => entry.filePath));
+  const kept = carried.filter((entry) => entry && !open.has(entry.filePath));
+  return kept.length ? { ...snapshot, documents: [...snapshot.documents, ...kept] } : snapshot;
 }
 
 /**
@@ -81,7 +102,12 @@ export function recoverySignature(documents, historyLength = () => 0) {
     historyLength(doc),
     doc?.annotations?.length || 0,
     doc?._annotationPagesReady?.size || 0,
+    scalesKey(doc),
   ].join('|')).join('\n');
+}
+
+function scalesKey(doc) {
+  try { return JSON.stringify([doc?.pageScales ?? null, doc?.measureScale ?? null]); } catch { return ''; }
 }
 
 /** The snapshot in the crash-recovery file's text, checked; null when it holds nothing usable. */
@@ -118,6 +144,9 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage }) {
     ...(doc.annotations || []).filter((annotation) => !pages.has(pageOf(annotation))),
     ...recovered,
   ];
+  // The scales as they were (a snapshot from before scales were kept has none).
+  if (entry.pageScales && typeof entry.pageScales === 'object') doc.pageScales = entry.pageScales;
+  if (entry.measureScale && typeof entry.measureScale === 'object') doc.measureScale = entry.measureScale;
   if (entry.saveTargetPath && entry.saveTargetPath !== doc.filePath) {
     doc.saveTargetPath = entry.saveTargetPath;
     doc._renderTemp = true;

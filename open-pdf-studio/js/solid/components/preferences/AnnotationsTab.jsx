@@ -1,3 +1,5 @@
+import ManagedNote from './ManagedNote.jsx';
+import { isManaged } from '../../../core/managed-config.js';
 import { createSignal, Switch, Match, For } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import PrefColorPicker from './PrefColorPicker.jsx';
@@ -448,7 +450,8 @@ export default function AnnotationsTab(props) {
               {/* How measurements are shown (the status bar's unit button opens this page). */}
               <div class="pref-row" id="prefs-measure-display">
                 <label>{t('measurement.displayUnit')}</label>
-                <PrefSelect value={p.measureDisplayUnit[0]} setValue={p.measureDisplayUnit[1]} options={displayUnitOpts} />
+                <PrefSelect value={p.measureDisplayUnit[0]} setValue={p.measureDisplayUnit[1]} options={displayUnitOpts} disabled={() => isManaged('measureDisplayUnit')} />
+                <ManagedNote pref="measureDisplayUnit" />
               </div>
               <div class="pref-row pref-checkbox-row">
                 <label class="pref-checkbox-label">

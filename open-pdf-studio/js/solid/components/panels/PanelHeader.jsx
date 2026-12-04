@@ -10,13 +10,16 @@ import { panelTitle } from './panelRegistry.js';
 import { panelMenuItems } from './panelActions.js';
 import { openPanelMenu } from './PanelMenu.jsx';
 import { canPopOut, popOutPanel } from '../../../ui/panels/panel-popout.js';
+import { hasCapability } from '../../../core/capabilities.js';
 
 export default function PanelHeader(props) {
   const { t } = useTranslation('common');
   // Thumbnails open their own separate view; any other panel is taken off
   // the app into a window of its own (panel-popout.js).
   const thumbnails = () => props.panelId === 'thumbnails';
-  const detachable = () => (thumbnails() ? !!window.__TAURI__?.webviewWindow?.WebviewWindow : canPopOut());
+  const detachable = () => (thumbnails()
+    ? !!window.__TAURI__?.webviewWindow?.WebviewWindow && hasCapability('detachedWindows')
+    : canPopOut());
   const openView = () => import('../../../ui/panels/detached-thumbnails.js')
     .then(({ openDetachedThumbnails }) => openDetachedThumbnails())
     .catch((error) => console.warn('[thumbnails] could not open separate view:', error));

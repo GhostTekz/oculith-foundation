@@ -641,7 +641,8 @@
       "notInBrowser": "{{file}} is niet geopend in deze browsersessie. Open het eenmaal en volg de koppeling opnieuw.",
       "unsafe": "Deze koppeling wijst niet naar een PDF naast dit bestand: {{file}}",
       "missing": "De gekoppelde PDF is niet gevonden: {{path}}",
-      "failed": "Kon de gekoppelde PDF {{file}} niet openen."
+      "failed": "Kon de gekoppelde PDF {{file}} niet openen.",
+      "notInSetFolder": "{{file}} is niet geopend en staat niet in een setmap. Voeg de map van de set toe onder Openen > Locaties."
     }
   },
   "menu": {
@@ -751,15 +752,18 @@
     },
     "menuBar": "Menubalk",
     "batchLink": "Koppelen",
-    "raceway": "Kabelgoot en buis",
-    "workflow": "Werkstroom"
+    "raceway": "Tracés (installaties)",
+    "workflow": "Werkstroom",
+    "issues": "Issues",
+    "symbols": "Symbolen"
   },
   "capture": {
     "title": "Capture",
     "commands": {
       "fileAttachment": "Bestandsbijlage",
       "attachPhoto": "Foto toevoegen…",
-      "viewPhotos": "Foto's bekijken"
+      "viewPhotos": "Foto's bekijken",
+      "takePhoto": "Foto maken…"
     },
     "types": {
       "fileAttachment": "Bestandsbijlage"
@@ -798,7 +802,11 @@
     "column": "Bijlagen",
     "columnTip_one": "{{count}} bijlage (dubbelklik om te bekijken)",
     "columnTip_other": "{{count}} bijlagen (dubbelklik om te bekijken)",
-    "maxEdgeHint": "Foto's worden verkleind tot {{edge}} px aan de langste zijde."
+    "maxEdgeHint": "Foto's worden verkleind tot {{edge}} px aan de langste zijde.",
+    "takePhoto": "Foto maken…",
+    "cameraFailed": "De camera kon geen foto maken: {{error}}",
+    "photoRecovered": "Een foto die vóór het sluiten van de app is gemaakt, is aan de geselecteerde markering toegevoegd.",
+    "photoRecoveredNoMarkup": "Een foto die vóór het sluiten van de app is gemaakt, kon niet worden geplaatst: selecteer een markering en maak hem opnieuw."
   },
   "commands": {
     "markupActions": {
@@ -1002,7 +1010,10 @@
       "reuse": "Hergebruiken",
       "conduit": "Buisleiding",
       "cableTray": "Kabelgoot",
-      "dynamicFill": "Dynamische vulling"
+      "dynamicFill": "Dynamische vulling",
+      "wireway": "Kabelkanaal",
+      "pipe": "Leidingtracé",
+      "duct": "Kanaaltracé"
     },
     "toolbars": {
       "properties": "Eigenschappenwerkbalk",
@@ -1485,7 +1496,7 @@
     "noFit": "Geen maat van dit type past"
   },
   "raceway": {
-    "title": "Leidingtracé",
+    "title": "Tracé",
     "conduit": "Buis",
     "tray": "Kabelgoot",
     "type": "Soort",
@@ -1513,13 +1524,67 @@
     "pull": "Trekdoos",
     "up": "↑ Op",
     "down": "↓ Neer",
-    "markTitle": "Markeer het laatste punt: een trekdoos (bochten tellen per stuk tussen trekdozen), of de leiding gaat omhoog (stijgleiding) of omlaag — een verticale bocht van 90°. Nog eens klikken wist het",
+    "markTitle": "Markeer het laatste punt: een trek- of lasdoos (bochten tellen per stuk ertussen), de leiding gaat omhoog (stijger) of omlaag (daler) onder de gekozen hoek, of een eindkap. Nog eens klikken wist het",
     "tag": "Label",
     "tagTitle": "Tracé-ID in het label, bijvoorbeeld een groep- of voedingsnummer",
-    "marks": "Trekdozen, stijgers",
+    "marks": "Markeringen",
     "clearMarks": "Markeringen wissen",
     "branchFrom": "Aftakking van {{name}}",
-    "closeTitle": "Sluiten (Esc)"
+    "closeTitle": "Sluiten (Esc)",
+    "kind": "Soort tracé",
+    "wireway": "Kabelkanaal",
+    "trough": "Geperforeerde goot",
+    "solid": "Dichte goot",
+    "channel": "Kanaalgoot",
+    "singleRail": "Middenrailgoot",
+    "jbox": "Lasdoos",
+    "cap": "Eindkap",
+    "wireway_screw": "Kabelkanaal, schroefdeksel",
+    "wireway_hinged": "Kabelkanaal, scharnierdeksel",
+    "wireway_raintight": "Kabelkanaal, NEMA 3R",
+    "wireway_gutter": "Aansluitgoot",
+    "height": "Hoogte",
+    "loadDepth": "Vuldiepte",
+    "loadDepthTitle": "Bruikbare vuldiepte van de goot (NEMA VE 1); leeg = de randhoogte min 1\" (draadgoot en kanaalgoot: de randhoogte)",
+    "std": "standaard",
+    "support": "Bevestiging om de",
+    "supportTitle": "Afstand tussen bevestigingen (beugels, hangers) in voet. Leeg = de standaard voor deze soort en maat (NEC-bevestigingsregels, gebruikelijke gootoverspanning)",
+    "verticalTitle": "Hoek van de volgende Op-/Neer-markering (een stijger of daler van 90°, of een verticale bocht van 30°, 45° of 60°)",
+    "undoPoint": "Punt terug",
+    "undoPointTitle": "Verwijder het laatste punt (Backspace)",
+    "cancel": "Annuleren",
+    "cancelTitle": "Gooi dit tracé weg (Esc)",
+    "markAt": "Punt {{n}}",
+    "removeMark": "Deze markering verwijderen",
+    "quantities": "Hoeveelheden",
+    "hintTouch": "Tik om te beginnen, tik elke hoek; Afronden sluit het tracé af",
+    "pipe": "Leiding",
+    "service": "Systeem",
+    "material": "Materiaal",
+    "insulation": "Isolatie",
+    "insulationTitle": "Isolatiedikte in inch; het label toont hem en een leiding op ware grootte tekent hem als gestippelde buitenlijn",
+    "none": "Geen",
+    "slope": "Afschot",
+    "slopeTitle": "Afschot van een vrij-vervalleiding; met een schaal toont het label het hoogteverschil over het tracé",
+    "valve": "Afsluiter",
+    "valveTitle": "Afsluiter die de knop Afsluiter op het laatste punt zet (geteld, getekend als tracémarkering)",
+    "cleanout": "Ontstoppingsstuk",
+    "fittings": "Hulpstukken",
+    "duct": "Kanaal",
+    "shape": "Vorm",
+    "shape_rect": "Rechthoekig",
+    "shape_round": "Rond",
+    "shape_oval": "Plat ovaal",
+    "diameter": "Diameter",
+    "elbowStyle": "Bochten",
+    "elbow_radius": "Gebogen",
+    "elbow_mitered": "Gehoekt, schoepen",
+    "liner": "Binnenisolatie",
+    "gauge": "Plaatdikte",
+    "materialTitle": "Plaatmateriaal zoals ingevoerd (in het maatlabel en de staat)",
+    "materialHint": "Verzinkt",
+    "damper": "Klep",
+    "damperTitle": "Klep die de knop Klep op het laatste punt zet (regel-, brand-, brand-/rookklep)"
   },
   "tour": {
     "close": "Rondleiding sluiten",
@@ -1626,7 +1691,8 @@
       "edit": "Bewerken",
       "arrange": "Schikken",
       "group": "Groeperen",
-      "image": "Afbeelding"
+      "image": "Afbeelding",
+      "issues": "Issues"
     },
     "bar": "Werkstroomwerkbalk",
     "tabs": "Werkstromen",
@@ -1648,6 +1714,138 @@
   "markupsList": {
     "empty": "Nog geen markeringen in dit document. Teken er een met een gereedschap van het tabblad Markering of Meten.",
     "emptyFiltered": "Geen markeringen voldoen aan de zoekopdracht of het filter."
+  },
+  "share": {
+    "command": "Delen…",
+    "title": "Delen",
+    "sheetTitle": "{{name}} delen",
+    "failed": "Delen is niet gelukt: {{error}}",
+    "preparing": "{{name}} wordt klaargezet om te delen…",
+    "noDocument": "Open een tekening om hem te delen.",
+    "howMessage": "{{name}} delen met een andere app, of op deze tablet opslaan?",
+    "saveChoice": "Op tablet opslaan…",
+    "shareChoice": "Delen…",
+    "printFailed": "Afdrukken is niet gelukt: {{error}}"
+  },
+  "issues": {
+    "commands": {
+      "issuePin": "Issue-pin",
+      "issues": "Issues en opleverrapport…",
+      "editIssue": "Issue bewerken…"
+    },
+    "kind": {
+      "punch": "Opleverpunt",
+      "rfi": "RFI",
+      "observation": "Waarneming",
+      "safety": "Veiligheid"
+    },
+    "status": {
+      "open": "Open",
+      "inProgress": "In behandeling",
+      "ready": "Klaar voor controle",
+      "closed": "Gesloten"
+    },
+    "fields": {
+      "kind": "Soort",
+      "number": "Nr.",
+      "title": "Titel",
+      "status": "Status",
+      "assignee": "Toegewezen aan",
+      "due": "Gereed op",
+      "location": "Locatie",
+      "notes": "Notities",
+      "question": "Vraag",
+      "answer": "Voorgesteld antwoord",
+      "photos": "Foto’s",
+      "sheet": "Blad",
+      "page": "Pagina",
+      "created": "Aangemaakt",
+      "closed": "Gesloten op"
+    },
+    "pageN": "Pagina {{page}}",
+    "newTitle": "Nieuw: {{kind}}",
+    "editTitle": "{{label}}",
+    "assigneeHint": "Een vakgroep, bedrijf of persoon (vrije tekst)",
+    "takePhoto": "Foto maken",
+    "attachPhoto": "Foto toevoegen…",
+    "removePhoto": "Foto verwijderen",
+    "save": "Opslaan",
+    "delete": "Pin verwijderen",
+    "listTitle": "Issues",
+    "filterAll": "Alle",
+    "filterNotClosed": "Niet gesloten",
+    "filterAssignee": "Toegewezen aan…",
+    "empty": "Geen issues gevonden. Plaats er een met de Issue-pin.",
+    "overdue": "Te laat",
+    "count_one": "{{count}} issue",
+    "count_other": "{{count}} issues",
+    "report": "Opleverrapport",
+    "reportPdf": "PDF",
+    "reportCsv": "CSV",
+    "reportXlsx": "XLSX",
+    "reportShare": "Rapport delen",
+    "reportSave": "Rapport opslaan",
+    "reportTitle": "Opleverrapport",
+    "reportGenerated": "Gemaakt op {{date}}",
+    "reportFilter": "Selectie: {{filter}}",
+    "reportSummary": "Overzicht",
+    "reportNoPhotos": "Geen foto’s",
+    "reportBusy": "Rapport wordt gemaakt…",
+    "reportDone": "Rapport klaar: {{files}}",
+    "reportFailed": "Het rapport kon niet worden gemaakt: {{error}}",
+    "locked": "Deze pin is vergrendeld."
+  },
+  "symbolLibrary": {
+    "commands": {
+      "library": "Symbolenbibliotheek…",
+      "import": "Symbool importeren…"
+    },
+    "title": "Symbolenbibliotheek",
+    "electrical": "Elektra",
+    "mySymbols": "Mijn symbolen",
+    "groups": {
+      "receptacles": "Wandcontactdozen",
+      "switches": "Schakelaars",
+      "lighting": "Verlichting",
+      "power": "Voeding",
+      "lowVoltage": "Zwakstroom",
+      "fireAlarm": "Brandmelding",
+      "devices": "Apparaten"
+    },
+    "import": "Importeren…",
+    "importHint": "SVG, PDF, PNG of JPEG. Een afbeelding wordt omgezet in een eenkleurige omtrek.",
+    "imported_one": "{{count}} symbool geïmporteerd.",
+    "imported_other": "{{count}} symbolen geïmporteerd.",
+    "noneImported": "Nog geen eigen symbolen. Importeer een SVG-, PDF-, PNG- of JPEG-bestand.",
+    "countWith": "Tellen met {{name}}",
+    "remove": "Uit de bibliotheek verwijderen",
+    "empty": "Het bestand bevat niets dat donker genoeg is om om te zetten.",
+    "tooLarge": "{{name}} is groter dan 8 MB.",
+    "tooDetailed": "{{name}} is te gedetailleerd voor een symbool.",
+    "unknownType": "{{name}} is geen SVG-, PDF-, PNG- of JPEG-bestand.",
+    "removeShort": "Verwijderen"
+  },
+  "tally": {
+    "command": "Telpaneel",
+    "title": "Telpaneel",
+    "page": "Deze pagina",
+    "all": "Document",
+    "count": "Telling",
+    "empty": "Nog geen tellingen. Kies een symbool, tik op + en tik op het blad.",
+    "plus": "{{name}} tellen: tik op het blad",
+    "minus": "Laatste {{name}} verwijderen",
+    "addSymbol": "Symbolen…",
+    "total": "Totaal"
+  },
+  "scaleMismatch": {
+    "titleBlock": "Deze pagina wordt gemeten op {{applied}}, maar het titelblok zegt {{text}} ({{printed}}). Controleer de schaal voordat u deze maten vertrouwt.",
+    "borrowed": "Deze pagina heeft geen eigen schaal en gebruikt de documentschaal {{applied}}; andere pagina’s gebruiken {{others}}. Stel de schaal van deze pagina in als die afwijkt.",
+    "review": "Schaal controleren…",
+    "dismiss": "Negeren"
+  },
+  "xfdf": {
+    "export": "Markeringen naar XFDF…",
+    "import": "Markeringen uit XFDF…"
   },
   "toolSetSharing": {
     "manage": "Gereedschapssets beheren…",

@@ -55,6 +55,9 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    // OCULITH_SOURCEMAP=hidden (release-test builds): source maps beside the
+    // bundle, unreferenced, to read profiles of the minified code.
+    sourcemap: process.env.OCULITH_SOURCEMAP === 'hidden' ? 'hidden' : false,
     emptyOutDir: true,
     chunkSizeWarningLimit: 6000,
     // The PDF.js worker shim (js/pdf/pdfjs-worker-shim.js) reads the worker

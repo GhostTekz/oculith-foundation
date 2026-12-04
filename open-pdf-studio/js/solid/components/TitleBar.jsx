@@ -10,6 +10,7 @@ import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { getDialogs } from '../stores/dialogStore.js';
 import { isTauri } from '../../core/platform.js';
+import { hasCapability } from '../../core/capabilities.js';
 import { edition } from '../../editions/active.js';
 
 export async function handleClose() {
@@ -49,7 +50,7 @@ export function WindowControls() {
   onCleanup(() => { if (unlisten) unlisten(); });
 
   return (
-    <Show when={isTauri()}>
+    <Show when={isTauri() && hasCapability('windowControls')}>
       <div class="window-controls">
         <button class="window-btn" title={t('minimize')} disabled={hasDialogs()}
           onClick={() => import('../../core/platform.js').then(m => m.minimizeWindow())}>

@@ -17,6 +17,7 @@ import { registerPaletteDock, unregisterPaletteDock } from '../stores/paletteOrd
 import { hasAnnotationType } from '../../plugins/annotation-type-registry.js';
 import { paletteIconSize, showPaletteCtxMenu } from './ToolPalette.jsx';
 import { getActiveSubTool, setActiveSubTool } from '../../plugins/tool-group-state.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 
 // Single-active-group open-state across the whole app (only one sub-menu open at a time).
 const [openGroupId, setOpenGroupId] = createSignal(null);
@@ -113,7 +114,6 @@ window.addEventListener('resize', () => {
 // --- Drag logic (per palette instance) ---
 function startExtDrag(id, e, fromDocked) {
   if (e.button !== 0) return;
-  e.preventDefault();
   const ps = paletteStates[id];
   if (!ps) return;
   const mainViewEl = document.querySelector('.main-view');
@@ -156,8 +156,6 @@ function startExtDrag(id, e, fromDocked) {
   }
 
   function onUp(ev) {
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
     ps.isDragging[1](false);
     ps.dockPreview[1](null);
     if (!hasMoved) return;
@@ -171,8 +169,7 @@ function startExtDrag(id, e, fromDocked) {
     savePalettePrefs(id);
   }
 
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
+  trackPointerDrag(e, { onMove, onEnd: onUp, preventMouseDown: true });
 }
 
 // Compare two override-objects for shallow equality. Treats null/undefined as
@@ -422,7 +419,7 @@ export function DockedExtPalette(props) {
   return (
     <Show when={shouldShow()}>
       <div class={`tp-docked tp-ext tp-docked-${side()}${paletteIconSize() === 'large' ? ' tp-large' : ''}${props.descriptor.cssClass ? ' ' + props.descriptor.cssClass : ''}`} onContextMenu={showPaletteCtxMenu}>
-        <div class="tp-grip" onMouseDown={(e) => startExtDrag(id(), e, true)}>
+        <div class="tp-grip" onPointerDown={(e) => startExtDrag(id(), e, true)}>
           <GripIcon />
         </div>
         <Show when={props.descriptor.logo}>
@@ -465,7 +462,7 @@ export function FloatingExtPalette(props) {
         style={`left:${ps().floatPos[0]().x}px; top:${ps().floatPos[0]().y}px`}
         onContextMenu={showPaletteCtxMenu}
       >
-        <div class="tp-float-header" onMouseDown={(e) => {
+        <div class="tp-float-header" onPointerDown={(e) => {
           if (e.target.closest('.tp-float-close')) return;
           startExtDrag(id(), e, false);
         }}>

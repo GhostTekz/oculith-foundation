@@ -21,7 +21,7 @@ test('trade sizes and the conduit catalogue', () => {
   assert.equal(tradeSizeInches('1-1/4'), 1.25);
   assert.equal(tradeSizeInches('4'), 4);
   assert.equal(tradeSizeInches('x'), null);
-  assert.deepEqual(CONDUIT_TYPE_IDS, ['EMT', 'RMC', 'IMC', 'PVC40', 'PVC80', 'FMC', 'LFMC']);
+  assert.deepEqual(CONDUIT_TYPE_IDS, ['EMT', 'IMC', 'RMC', 'ARMC', 'PVCRMC', 'PVC40', 'PVC80', 'ENT', 'FMC', 'LFMC', 'LFNC']);
   assert.equal(conduitSizes('EMT').at(-1), '4', 'EMT stops at 4"');
   assert.equal(conduitSizes('RMC').at(-1), '6');
   assert.equal(conduitOD({ conduitType: 'EMT', tradeSize: '3/4' }), 0.922);

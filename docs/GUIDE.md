@@ -63,7 +63,7 @@ The menus are:
 - **View**: zoom and fit, page modes, Rotate View, Go To, Previous and Next View, split views and Sync, grid and snaps, Dark Drawing, Dimmer, Theme (Dark, Light, Theme Preferences…), Disable Line Weights, Reader Mode, Show Keystrokes, Workflow (one entry per workflow tab), and the bars.
 - **Document**: Document Properties, Page Setup, Rotate Pages, Insert, Extract, Delete and Reorder Pages, Crop, Shift Page, Deskew, Page Labels, Headers & Footers, Watermark, Compare Documents, OCR, Reduce File Size, Flatten, Unflatten.
 - **Batch**: Combine and the batch operations (see [Batch operations](#batch-operations)).
-- **Tools**: Markup, Stamp, Measure, Raceway, Sketch to Scale, Form, Signature, Hyperlink, File Attachment, Attach Photo, View Photos, File Attachments panel, Visual Search, Toolbars, Reuse, Line Styles.
+- **Tools**: Markup, Stamp, Measure, Runs (MEP), Sketch to Scale, Form, Signature, Hyperlink, File Attachment, Attach Photo, View Photos, File Attachments panel, Visual Search, Toolbars, Reuse, Line Styles.
 - **Window**: Panels (each panel, checked when shown), Navigation Panel, Hide Panels, Auto-Hide Panel Access, Full Screen.
 - **Help**: Find Tools + Commands, Show Tour Again, Basics Tour, Keyboard Shortcuts, Extensions, AI connections, File Associations, Startup Diagnostics, Check for Updates, About.
 
@@ -98,7 +98,7 @@ Panel sizes are remembered per profile. A folded bottom panel keeps its tab stri
 ### Toolbars
 
 - **Properties toolbar**: directly under the menu bar. Its contents follow what is selected; see [Properties bar](#properties-bar-and-properties-panel).
-- **Markup, Draw and Measure toolbars**: vertical, on the right edge. Markup has Text Box, Callout, Note, Highlight, Pen, Eraser, Cloud, Stamp, Snapshot, Hyperlink and Count. Draw has Line, Arrow, Polyline, Rectangle, Ellipse, Polygon, Arc, Conduit Run and Cable Tray Run. Measure has Length, Polylength, Area, Perimeter, Angle, Volume and Dynamic Fill. An overflow button holds the tools that do not fit.
+- **Markup, Draw and Measure toolbars**: vertical, on the right edge. Markup has Text Box, Callout, Note, Highlight, Pen, Eraser, Cloud, Stamp, Snapshot, Hyperlink and Count. Draw has Line, Arrow, Polyline, Rectangle, Ellipse, Polygon, Arc, Conduit Run, Cable Tray Run, Wireway Run, Pipe Run and Duct Run. Measure has Length, Polylength, Area, Perimeter, Angle, Volume and Dynamic Fill. An overflow button holds the tools that do not fit.
 - **Workflow toolbar**: directly under the menu bar. See [Workflow toolbar](#workflow-toolbar).
 
 Show or hide each one in **Tools ▸ Toolbars**.
@@ -112,7 +112,7 @@ The workflow toolbar groups the tools by the job at hand. Its top row holds the 
 | Sheets | Set (Open, Open Recent, Combine, Import, Go to Sheet, Compare Documents, Slip Sheet), Navigate (Thumbnails, Drawing Set, Bookmarks), Pages, Prepare (Page Labels, Crop, Page Setup, Shift, Deskew, OCR), Links |
 | Review | Select, Comment (Note, Highlight, Cloud, Stamp, Flag), Attach, Find |
 | Markup | Shapes, Freehand, Text (Typewriter, Text Box, Callout), Style (Format Painter, Line Styles, Reuse, Tool Chest), Sketch to Scale |
-| Measure & Takeoff | Scale (Calibrate, Set Scale, Detect Scales, Viewport), Length and Angle, Area (Area, Volume, Dynamic Fill, Spaces), Count and Runs (Count, Parametric Symbol, Visual Search, Conduit, Cable Tray), Results (Measurements, Quantities, Quantity Schedule) |
+| Measure & Takeoff | Scale (Calibrate, Set Scale, Detect Scales, Viewport), Length and Angle, Area (Area, Volume, Dynamic Fill, Spaces), Count and Runs (Count, Parametric Symbol, Visual Search, Conduit, Cable Tray, Wireway, Pipe, Duct), Results (Measurements, Quantities, Quantity Schedule) |
 | Output | File (Save, Save As, Print, Print Set), Export (incl. Markup Summary), Finish (Flatten, Reduce, Watermark, Headers & Footers), Redact |
 | View | Zoom, Page Layout, Split View and Sync, Display (Dark Drawing, Dimmer, Thin Lines, Reader Mode, Layers, Hide Panels, Full Screen), Grid and Snap |
 
@@ -145,7 +145,7 @@ The panels are:
 | Layers | Alt+Y | Markup layers and the PDF's own layers |
 | Tool Chest | Alt+X | Saved tools, tool sets and the symbol library |
 | Links | Alt+N | Named destinations and link annotations; filter by page or type, export to CSV |
-| Measurements | Alt+U | Scale, viewports, measurement list, legend, raceway schedule |
+| Measurements | Alt+U | Scale, viewports, measurement list, legend, run takeoff and schedules |
 | Properties | Alt+P | Properties of the selected markup, or of the file |
 | Form Fields | Alt+Q | The PDF's interactive form fields |
 | Signatures | Alt+4 | Digital signatures and their verification |
@@ -365,7 +365,7 @@ The properties bar sits directly under the menu bar.
 The Properties panel (Alt+P) shows more detail.
 
 - With no selection: the file properties, attachments and tags.
-- With a markup: General (author, subject, label, comment, lock, layer, group), Appearance, and sections for the type, such as Measurement, Raceway or Capture.
+- With a markup: General (author, subject, label, comment, lock, layer, group), Appearance, and sections for the type, such as Measurement, Run or Capture.
 - **Set as Default** at the bottom makes the selected markup's appearance the default for new markups of its type.
 
 ## Tool Chest
@@ -686,36 +686,41 @@ Each carried markup gets a "Carried from Rev X" reply and a record of where it c
 
 ## Raceways
 
-**Tools ▸ Raceway** draws as-built conduit and cable tray runs at true size.
+**Tools ▸ Runs (MEP)** draws as-built and takeoff runs: conduit, cable tray and
+wireway (electrical), pipe (plumbing, fire protection, hydronic and refrigerant) and
+duct (air). Every run kind works the same way and saves in the PDF.
 
 ### Drawing a run
 
-- **Conduit Run** or **Cable Tray Run**. Click to start, click each corner, and double-click, Enter or right-click to finish. Backspace removes the last corner.
-- After the first leg, each corner snaps to a standard elbow: straight on, or 30°, 45°, 60° or 90° either way. Choose the angles under **Elbows**; **Snap bends** turns snapping off; Alt gives a free angle.
+- **Conduit Run**, **Cable Tray Run**, **Wireway Run**, **Pipe Run** or **Duct Run**. Click to start, click each corner, and double-click, Enter or right-click to finish. Backspace removes the last corner. On a touch screen or with a pen, use the bar's **Undo point**, **Finish** and **Cancel** buttons; with a coarse pointer the bar's controls are at least 48 px.
+- After the first leg, each corner snaps to a standard elbow of the run kind: 30°, 45°, 60° or 90° (wireway 45° and 90°; pipe 90°, 60°, 45°, 22½° and 11¼°). Choose the angles under **Elbows**; **Snap bends** turns snapping off; Alt gives a free angle.
 - Each corner becomes an elbow at the standard radius for the size, reduced when two corners are too close.
-- The label shows the developed length, the size, the fittings (for example `1 × 90°, 2 × 45°`) and, for conduit, the bend total.
+- The label shows the developed length, the size, the fittings (for example `1 × 90°, 2 × 45°`) and, for conduit, the bend total; a sloped pipe adds the slope and fall, a duct its sheet-metal area.
 
 ### Options bar
 
-- Conduit type (EMT, RMC, IMC, PVC Sch 40, PVC Sch 80, FMC, LFMC), trade size (1/2" to 6"), and True size (two lines at the outside diameter instead of a centre line).
-- Tray style (Ladder or Basket), width, side rail height and rung spacing.
+- Conduit: type (EMT, IMC, RMC, aluminum RMC, PVC-coated RMC, PVC Sch 40 and 80, ENT, FMC, LFMC, LFNC), trade size (3/8" to 6" where the type has it), and True size.
+- Cable tray: style (ladder, ventilated trough, solid bottom, basket, channel, single-rail), width (2" to 36"), side rail height and rung spacing; loading depth in Properties.
+- Wireway: screw cover, hinged, NEMA 3R or auxiliary gutter, and its size.
+- Pipe: service (CW, HW, HWR, TW, SAN, W, V, ST, OST, G, CA, CD, FP, SP, CHWS/R, HHWS/R, CWS/R, RS, RL), material (copper K/L/M, DWV and ACR, steel Sch 40/80, stainless, PVC Sch 40/80 and DWV, CPVC, PEX, cast iron no-hub and hub, ductile iron, HDPE), nominal size, True size, insulation and, on drain lines, slope. Each service has its colour and line type, with its abbreviation in breaks along the line.
+- Duct: service (supply, return, exhaust, outside, transfer air), rectangular, round or flat oval with its size, radius or mitered elbows (with turning vanes), liner and insulation; material and gauge in Properties. Duct is drawn double-line at true size.
 - Elbow radius (empty = standard) and colour.
-- Without a scale, the bar shows **No scale: Set Scale**. Tray is then drawn schematically at 1/8" = 1'-0" and lengths stay in page points.
+- Without a scale, the bar shows **No scale: Set Scale**. Tray, wireway and duct are then drawn schematically at 1/8" = 1'-0" and lengths stay in page points.
 
 ### Marks, tags and branches
 
-- **Pull box** marks the last point as a pull point: no elbow, and the bend count restarts. The label shows each section, for example `Bends 270° | 270°`.
-- **Up** and **Down** mark a riser or a drop, counted as a 90° vertical bend and drawn with the usual symbols.
+- Marks on the last point: **Pull box** and **J-box** (no elbow, the bend count restarts; the label shows each section, for example `Bends 270° | 270°`), **Up** and **Down** (a riser or drop at 90°, or 30°, 45° or 60° from the angle list), **End cap**, and on pipe **Valve** (gate, ball, check, PRV, backflow preventer, butterfly) and **Cleanout**, on duct **Damper** (volume, fire, fire/smoke). Valves and dampers are counted run marks. Properties lists every mark with a remove button.
 - **Tag** gives the run an ID such as a feeder number (`F-3`).
-- Start a run on another run of the same kind to branch from it. The app derives a tee, a cross or a reducer from the geometry and adds it to the fittings.
-- Over 360° of bends in one pull section, the label shows a red warning.
+- Start a run on another run of the same kind to branch from it. The app derives the fitting from the geometry: a tee, cross or reducer; on a drain line a wye or combo wye; on duct a takeoff, tee or transition. Two short opposite duct bends count as one offset.
+- Over 360° of conduit bends in one pull section, the label shows a red warning.
+- Supports and hangers are counted from the length and the spacing for the run's type and size (editable per run), only on a scaled sheet.
 
-### Schedule and fill
+### Takeoff, schedules and fill
 
-- The Measurements panel shows a **Raceway schedule** for the page or document: one row per tag and size, with runs, total length, fittings by kind and the worst pull section. **Place on page** adds it as a table.
+- The Measurements panel shows a **Takeoff** for the page or document, with tabs for the **Raceway**, **Piping** and **Duct schedule**: totals by system, material and size (or by tag, material or system), with runs, length, fittings and marks by kind, the worst pull section, supports and duct area. Lengths add up only on scaled sheets; otherwise the row says "Scale not set" in page points. **Place on page** adds it as a table; **Export CSV** saves it.
 - **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits.
 
-The bend total and the fill percentage are aids. Check both against the project specification and the manufacturer's data.
+The bend total, fill, hanger counts and areas are aids. Check them against the project specification, the applicable codes and the manufacturer's data.
 
 ## Dynamic Fill
 

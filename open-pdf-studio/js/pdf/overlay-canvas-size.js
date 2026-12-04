@@ -164,7 +164,10 @@ export function bepaalOverlayMaat({
 export function pasOverlayMaatToe(canvas, maat) {
   if (!canvas || !maat) return false;
   let gewijzigd = false;
-  if (canvas.width !== maat.width || canvas.height !== maat.height) {
+  // A parked multiply canvas (rendering.js: no markup on the page draws
+  // there) keeps its 0 x 0 backing store; the redraw sizes it when needed.
+  const geparkeerd = canvas.dataset?.parked === '1';
+  if (!geparkeerd && (canvas.width !== maat.width || canvas.height !== maat.height)) {
     canvas.width = maat.width;
     canvas.height = maat.height;
     gewijzigd = true;

@@ -16,6 +16,7 @@ import { isPointPolygon, rotatePointPolygon } from './polygon-transform.js';
 import { herrekenExtMaat } from './ext-measure.js';
 import { subtractAreaCutout, applyAreaCutout, cutoutInsideArea } from './area-cutout.js';
 import { vlakRingen, ringenIndelen } from './vlak-ringen.js';
+import { arcAfterGrip } from './arc-grips.js';
 import {
   MIN_GEBIED_PX, schaalRechthoekMetGreep, schermPxNaarPt, veiligeVerhouding,
   tekstvakMinimum, nietNul,
@@ -796,8 +797,11 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
         } else {
           // Regular outer node drag
           const nodeIdx = parseInt(handleType.split('_').pop(), 10);
+          const arcPoints = originalAnn.points && !isNaN(nodeIdx)
+            ? arcAfterGrip(originalAnn, nodeIdx, deltaX, deltaY) : null;
+          if (arcPoints) annotation.points = arcPoints;
           if (originalAnn.points && !isNaN(nodeIdx) && nodeIdx < originalAnn.points.length) {
-            annotation.points = originalAnn.points.map((p, i) => {
+            if (!arcPoints) annotation.points = originalAnn.points.map((p, i) => {
               if (i === nodeIdx) {
                 let nx = p.x + deltaX, ny = p.y + deltaY;
                 // Shift key: constrain movement to horizontal/vertical/diagonal
@@ -1101,6 +1105,8 @@ const _MOVE_SCALAR_PAIRS = [
   ['leaderEndX', 'leaderEndY'],
   ['labelX', 'labelY'],
   ['cx', 'cy'],
+  // An arc (Markup ▸ Arc) is its centre, radius and angles.
+  ['centerX', 'centerY'],
 ];
 // Nested {x,y} objects (measureAngle vertices, plugin point-markers, …)
 const _MOVE_POINT_OBJECTS = ['at', 'vertex', 'point1', 'point2'];

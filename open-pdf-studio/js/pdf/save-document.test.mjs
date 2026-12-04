@@ -41,7 +41,10 @@ function harness() {
     saveMarkupCheckmarkColumn: (_pdf, definition) => { assert.equal(definition, null); },
     unlockFile: async () => {}, lockFile: async () => {},
     writeBinaryFileAtomic: async (path, bytes) => { writes.push({ path, source: new TextDecoder().decode(bytes) }); },
-    isTauri: () => false, markeerGebakken() {}, hidePdfABar() {}, stripPdfAMetadata() {},
+    isTauri: () => false, markeerGebakken() {},
+    // The desktop: the native side opens documents by path.
+    nativePathAccess: () => deps.isTauri(),
+    documentName: (p) => String(p).split(/[\\/]/).pop(), hidePdfABar() {}, stripPdfAMetadata() {},
     i18next: { t: x => x }, showMessage() {}, window: {},
     console: { error() {}, warn() {} },
     saveFileDialog: async () => 'copy.pdf',

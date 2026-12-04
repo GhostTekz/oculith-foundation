@@ -30,6 +30,7 @@
   background: var(--ox-chrome, var(--theme-surface));
   border-radius: var(--ox-r-md) var(--ox-r-md) 0 0;
   user-select: none;
+  touch-action: none;
 }
 .tour-card-eyebrow {
   color: var(--ox-accent-ink, var(--ox-accent)); font-family: var(--ox-font-mono);

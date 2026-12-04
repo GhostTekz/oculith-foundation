@@ -186,6 +186,12 @@ export function getAnnotationBounds(ann: Annotation): AnnotationBounds | null {
       if (ann.x !== undefined && ann.width !== undefined) {
         return { x: ann.x, y: ann.y!, width: ann.width || 150, height: ann.height || 50 };
       }
+      // A markup drawn through points (a curved arrow, ...): around its points.
+      if (Array.isArray(ann.points) && ann.points.length) {
+        const xs = ann.points.map((p: { x: number }) => p.x), ys = ann.points.map((p: { y: number }) => p.y);
+        const minX = Math.min(...xs), minY = Math.min(...ys);
+        return { x: minX, y: minY, width: Math.max(...xs) - minX || 1, height: Math.max(...ys) - minY || 1 };
+      }
       return null;
   }
 }

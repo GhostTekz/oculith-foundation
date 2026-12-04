@@ -1,6 +1,7 @@
 import { state, getActiveDocument, selectAllOnPage, clearSelection } from '../core/state.js';
 import { useNativeClipboard } from '../core/system-clipboard.js';
 import { undo, redo, recordAdd, recordModify, recordBulkModify } from '../core/undo-manager.js';
+import { cancelActiveStroke } from '../input/pen-touch-input.js';
 import { setTool } from './manager.js';
 import { setAsDefaultStyle } from '../core/preferences.js';
 import { getAnnotationType } from '../plugins/annotation-type-registry.js';
@@ -305,6 +306,10 @@ export async function handleKeydown(e) {
   const ctrl = e.ctrlKey || e.metaKey;
   const shift = e.shiftKey;
   const shortcutKey = typeof e.key === 'string' ? e.key.toLowerCase() : '';
+
+  // The on-screen keyboard composes text (IME): its keydowns are not
+  // shortcuts (Android reports them as key "Unidentified", keyCode 229).
+  if (e.isComposing || e.key === 'Unidentified' || e.keyCode === 229) return;
 
   // An open modal dialog owns the keyboard: nothing acts on the drawing
   // behind it. Escape has its own ladder below, which also yields to modals.
@@ -844,6 +849,9 @@ export async function handleKeydown(e) {
       return;
     }
     e.preventDefault();
+    // A pen, finger or mouse stroke in progress: drop it (no markup) and
+    // keep the tool. The next Escape leaves the tool as usual.
+    if ((state.isDrawing || state.isDragging || state.isRubberBanding) && cancelActiveStroke()) return;
     // End an in-progress text edit (commit the typed text) and return to the
     // select tool — Esc as an alternative to right-click / clicking away.
     if (state.isEditingText) {
@@ -905,36 +913,8 @@ export async function handleKeydown(e) {
         return;
       }
     }
-    // Trede 2: actieve tekening/bewerking van de huidige tool → afronden of
-    // annuleren via de tool's onEscape-hook. Elke hook roept EXACT dezelfde
-    // afrondroutine aan als de rechtermuisklik-tak van die tool (polyline/
-    // spline/wolk/meting committen punten-tot-nu-toe; lijn/dimensie/hoek/
-    // kalibratie/schaalgebied annuleren). Daarna valt de flow door naar de
-    // selectietool-wissel onderaan. Plugin-polylijnen mappen op de native
-    // polyline-tool, zelfde mapping als de dispatcher.
-    let escTool = getTool(state.currentTool);
-    if (!escTool && getAnnotationType(state.currentTool)?.drawMode === 'polyline') {
-      escTool = getTool('polyline');
-    }
-    if (escTool && typeof escTool.onEscape === 'function') {
-      const escCtx = _buildEscapeToolContext();
-      if (escCtx) {
-        try { escTool.onEscape(escCtx, e); }
-        catch (err) { console.error('[keyboard] tool onEscape error', err); }
-      }
-    }
-    // Vangnet voor tools zonder onEscape-hook: ruim bekende teken-state op
-    // (zelfde opruiming als voorheen), maar val daarna door naar de
-    // selectietool-wissel in plaats van hier te stoppen.
-    if (state.isDrawingDimension) {
-      state.dimPoints = [];
-      state.isDrawingDimension = false;
-      redraw();
-    }
-    if (state.measurePoints) {
-      state.measurePoints = null;
-      redraw();
-    }
+    // Trede 2: de actieve tekening afronden of annuleren (_finishActiveDrawing).
+    _finishActiveDrawing(e);
     // Always clear any lingering polar anchor on Escape
     import('./snap-engine.js').then(m => m.clearPolarAnchor && m.clearPolarAnchor()).catch(() => {});
     // ESC always jumps to the select tool, regardless of whether
@@ -1085,4 +1065,110 @@ export function initKeyboardHandlers() {
   // so install a passive tracker that updates state._lastMouseAppX/Y, once per
   // frame for the latest mousemove (flushed when a key reads it).
   import('./g-move-mode.js').then(m => m.installGMoveMouseTracker());
+}
+
+// Trede 2 of Escape, shared with the tablet's Done button.
+function _finishActiveDrawing(e) {
+  // Trede 2: actieve tekening/bewerking van de huidige tool → afronden of
+  // annuleren via de tool's onEscape-hook. Elke hook roept EXACT dezelfde
+  // afrondroutine aan als de rechtermuisklik-tak van die tool (polyline/
+  // spline/wolk/meting committen punten-tot-nu-toe; lijn/dimensie/hoek/
+  // kalibratie/schaalgebied annuleren). Daarna valt de flow door naar de
+  // selectietool-wissel onderaan. Plugin-polylijnen mappen op de native
+  // polyline-tool, zelfde mapping als de dispatcher.
+  let escTool = getTool(state.currentTool);
+  if (!escTool && getAnnotationType(state.currentTool)?.drawMode === 'polyline') {
+    escTool = getTool('polyline');
+  }
+  if (escTool && typeof escTool.onEscape === 'function') {
+    const escCtx = _buildEscapeToolContext();
+    if (escCtx) {
+      try { escTool.onEscape(escCtx, e); }
+      catch (err) { console.error('[keyboard] tool onEscape error', err); }
+    }
+  }
+  // Vangnet voor tools zonder onEscape-hook: ruim bekende teken-state op
+  // (zelfde opruiming als voorheen), maar val daarna door naar de
+  // selectietool-wissel in plaats van hier te stoppen.
+  if (state.isDrawingDimension) {
+    state.dimPoints = [];
+    state.isDrawingDimension = false;
+    redraw();
+  }
+  if (state.measurePoints) {
+    state.measurePoints = null;
+    redraw();
+  }
+}
+
+/**
+ * Finish the multi-point drawing in progress (polyline, area, perimeter,
+ * polylength, dimension) the way Escape does, but keep the tool: the
+ * tablet's Done button (a pen or finger has no double-click or
+ * right-click). Returns whether something was in progress.
+ */
+export function finishDrawingInProgress() {
+  const before = state.currentTool;
+  const busy = !!(state.isDrawingPolyline || state.isDrawingCloudPolyline || state.isDrawingDimension
+    || (state.measurePoints && state.measurePoints.length) || (state.polylinePoints && state.polylinePoints.length)
+    || state.measurePhase === 'holes' || state.isDrawingSpline || state.isDrawingSplineArrow
+    || state.currentTool === 'raceway');
+  if (!busy) return false;
+  _finishActiveDrawing(new KeyboardEvent('keydown', { key: 'Escape' }));
+  if (state.currentTool !== before) setTool(before);
+  redraw();
+  return true;
+}
+
+/** Points placed so far by the multi-point drawing in progress. */
+export function pointsInProgress() {
+  return (state.measurePoints?.length || 0)
+    + ((state.isDrawingPolyline || state.isDrawingCloudPolyline) ? (state.polylinePoints?.length || 0) : 0)
+    + (state.isDrawingDimension ? (state.dimPoints?.length || 0) : 0)
+    + (state.isDrawingSpline ? (state.splinePoints?.length || 0) : 0)
+    + (state.isDrawingSplineArrow ? (state.splineArrowPoints?.length || 0) : 0);
+}
+
+/**
+ * Take back the last point of the multi-point drawing in progress (the
+ * tablet's Undo point button, a two-finger tap while placing points, a
+ * pointer the system cancelled). The last point gone, the drawing is
+ * dropped. Returns whether a point was taken back.
+ */
+export function undoLastPoint() {
+  let done = false;
+  if (state.measurePoints?.length) {
+    state.measurePoints = state.measurePoints.slice(0, -1);
+    if (!state.measurePoints.length && state.measurePhase !== 'holes') state.measurePoints = null;
+    done = true;
+  } else if ((state.isDrawingPolyline || state.isDrawingCloudPolyline) && state.polylinePoints?.length) {
+    state.polylinePoints = state.polylinePoints.slice(0, -1);
+    if (!state.polylinePoints.length) { state.isDrawingPolyline = false; state.isDrawingCloudPolyline = false; }
+    done = true;
+  } else if (state.isDrawingDimension && state.dimPoints?.length) {
+    state.dimPoints = state.dimPoints.slice(0, -1);
+    if (!state.dimPoints.length) state.isDrawingDimension = false;
+    done = true;
+  } else if (state.isDrawingSpline && state.splinePoints?.length) {
+    state.splinePoints = state.splinePoints.slice(0, -1);
+    if (!state.splinePoints.length) state.isDrawingSpline = false;
+    done = true;
+  } else if (state.isDrawingSplineArrow && state.splineArrowPoints?.length) {
+    state.splineArrowPoints = state.splineArrowPoints.slice(0, -1);
+    if (!state.splineArrowPoints.length) state.isDrawingSplineArrow = false;
+    done = true;
+  } else if (state.currentTool === 'raceway') {
+    // The raceway run takes its last corner back as Backspace does.
+    const tool = getTool('raceway');
+    const ctx = _buildEscapeToolContext();
+    if (tool?.onKeyDown && ctx) {
+      tool.onKeyDown(ctx, new KeyboardEvent('keydown', { key: 'Backspace' }));
+      done = true;
+    }
+  }
+  if (done) {
+    if (!pointsInProgress()) import('./measure-readout.js').then((m) => m.clearMeasureReadout()).catch(() => {});
+    redraw();
+  }
+  return done;
 }

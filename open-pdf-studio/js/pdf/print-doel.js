@@ -70,7 +70,10 @@ function schoneNaam(naam) {
  * achter.
  */
 export function standaardDoelPad(doc, map, achtervoegsel = '') {
-  const echt = doc && !doc.isUntitled ? (doc.saveTargetPath || doc.filePath) : null;
+  // A content:// document (Android) has no folder or readable last segment:
+  // its display name it is.
+  const pad = doc && !doc.isUntitled ? (doc.saveTargetPath || doc.filePath) : null;
+  const echt = pad && !String(pad).startsWith('content://') ? pad : null;
   const staart = achtervoegsel || (echt ? ' (2)' : '');
   if (echt) {
     const snede = Math.max(echt.lastIndexOf('/'), echt.lastIndexOf('\\'));

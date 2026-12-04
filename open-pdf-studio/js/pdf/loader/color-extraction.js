@@ -1,3 +1,5 @@
+import { SYMBOL_DEF_KEY, registerSymbolFromPdf } from '../../symbols/symbol-in-pdf.js';
+import { ISSUE_KEY, ISSUE_JSON_MAX, parseIssueJson } from '../../annotations/issue-pin.js';
 import { parseEditorDom } from '../../text/editor-dom-parse.js';
 import { PDFName, PDFDict, PDFArray, PDFHexString, PDFString } from 'pdf-lib';
 import { pdfNum, pdfColorToHex, mapPdfFontName, inflateBytes } from './pdf-helpers.js';
@@ -247,7 +249,7 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
     const refMetadataKeys = ['OPS_MarkupTextValue', 'OPS_MarkupTextValue2V1',
       'OPS_MarkupChoiceValue', 'OPS_MarkupChoiceValue2V1', 'OPS_MarkupNumberValue',
       'OPS_MarkupNumberValue2V1', 'OPS_MarkupCheckmarkValue', 'OPS_MarkupIdV1',
-      'OPS_Capture', 'OPS_CarriedFromV1', 'OPS_AssemblyIdV1',
+      'OPS_Capture', 'OPS_CarriedFromV1', 'OPS_AssemblyIdV1', ISSUE_KEY,
       'OPS_GroupPathV1', 'OPS_Subtype', ...annotationKeys].map((name) => PDFName.of(name));
     const hasRefMetadata = annots.asArray().some(ref => {
       const dict = context.lookup(ref);
@@ -351,6 +353,15 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         && assemblyRaw.value.length <= (ASSEMBLY_ID_MAX + 1) * 4
         ? assemblyIdText(leesPdfTekst(context, assemblyRaw)) : '';
       if (assemblyId) colors.assemblyId = assemblyId;
+      // Issue pin record (annotations/issue-pin.js), bounded before decoding.
+      if (subtypeName === '/Text') {
+        const issueKey = annotDict.get(PDFName.of(ISSUE_KEY));
+        const issueRaw = issueKey ? context.lookup(issueKey) : null;
+        const issue = (issueRaw instanceof PDFHexString || issueRaw instanceof PDFString)
+          && issueRaw.value.length <= (ISSUE_JSON_MAX + 1) * 4
+          ? parseIssueJson(leesPdfTekst(context, issueRaw)) : null;
+        if (issue) colors.issue = issue;
+      }
       // Transport declared add-on fields as bounded strings from either the
       // worker or the main-thread parser. The add-on interprets them later.
       if (annotationKeys.length) {
@@ -607,6 +618,13 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         if (number) colors.opsCountNumber = pdfNum(context.lookup(number) || number);
         const symbolSize = annotDict.get(PDFName.of('OPS_SymbolSize'));
         if (symbolSize) colors.opsSymbolSize = pdfNum(context.lookup(symbolSize) || symbolSize);
+        // An imported symbol travels with the drawing (saver.js, count):
+        // registered here so the count shows it on any tablet or desktop.
+        const defRaw = annotDict.get(PDFName.of(SYMBOL_DEF_KEY));
+        const defText = defRaw ? context.lookup(defRaw) : null;
+        if ((defText instanceof PDFHexString || defText instanceof PDFString) && defText.value.length <= 2_000_000) {
+          registerSymbolFromPdf(leesPdfTekst(context, defText));
+        }
       }
 
       // A symbol count saved with its number hidden (saver.js, count).

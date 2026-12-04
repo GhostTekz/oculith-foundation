@@ -22,6 +22,9 @@ const { savePDF } = await import('./saver.js');
 const { convertPdfAnnotation } = await import('./loader/annotation-converter.js');
 const { extractAnnotationColors } = await import('./loader/color-extraction.js');
 const { listCountSymbols } = await import('../symbols/count-symbols.js');
+// The electrical starter set registers into the same list: every one of
+// its symbols goes through the same save and pixel checks.
+(await import('../symbols/electrical-starter.js')).registerStarterSymbols();
 const { drawCountSymbolMarker } = await import('../annotations/count-marker.js');
 
 const require = createRequire(import.meta.url);
@@ -138,7 +141,12 @@ function pixelDiff(a, b) {
 const PIXEL_THRESHOLD = 0.03;
 // Symbols with a letter: the canvas font is a Helvetica clone, not Helvetica.
 const TEXT_PIXEL_THRESHOLD = helveticaOnCanvas ? 0.12 : 0.3;
-const TEXT_SYMBOLS = new Set(['count.switch', 'count.smoke']);
+// Letters alone (the switch "S", "S3"): the whole ink is the glyph, so the
+// clone font's slightly different baseline moves a large share of it.
+const LETTER_ONLY_THRESHOLD = 0.35;
+const LETTER_ONLY = new Set(listCountSymbols().filter((s) => s.textOnly).map((s) => s.id));
+const TEXT_SYMBOLS = new Set(['count.switch', 'count.smoke',
+  ...listCountSymbols().filter((s) => s.hasText).map((s) => s.id)]);
 
 test('every count symbol saves as a vector appearance and reopens with symbol, size and number', async () => {
   const symbols = listCountSymbols();
@@ -156,7 +164,7 @@ test('every count symbol saves as a vector appearance and reopens with symbol, s
     assert.ok(entry.content.length > 40, `${symbols[i].id}: appearance has drawing operators`);
     assert.doesNotMatch(entry.content, /\bDo\b|\bBI\b/u, `${symbols[i].id}: no image or XObject in the appearance`);
     assert.equal(entry.resources?.get(PDFName.of('XObject')), undefined, `${symbols[i].id}: no XObject resource`);
-    assert.match(entry.content, /\b(f|f\*|S)\n/u, `${symbols[i].id}: paints vector paths`);
+    assert.match(entry.content, TEXT_SYMBOLS.has(symbols[i].id) ? /\b(f|f\*|S|Tj)\n/u : /\b(f|f\*|S)\n/u, `${symbols[i].id}: paints vector paths`);
     const cx = (entry.rect[0] + entry.rect[2]) / 2, cy = (entry.rect[1] + entry.rect[3]) / 2;
     assert.ok(Math.abs(cx - models[i].x) < 1e-6 && Math.abs(cy - (842 - models[i].y)) < 1e-6, 'Rect is centred on the count point');
     if (i !== 1) assert.match(entry.content, new RegExp(`\\(${i + 1}\\) Tj`, 'u'), `${symbols[i].id}: number label written`);
@@ -194,7 +202,7 @@ test('PDF.js renders each saved count symbol within the pixel-diff threshold of 
     results.push(`${symbol.id} ${(diff.ratio * 100).toFixed(2)}%`);
     if (process.env.COUNT_SYMBOL_DIFF) console.log(results.at(-1));
     assert.ok(diff.ink > 500, `${symbol.id}: the marker is visible`);
-    assert.ok(diff.ratio < (TEXT_SYMBOLS.has(symbol.id) ? TEXT_PIXEL_THRESHOLD : PIXEL_THRESHOLD), `${symbol.id}: ${diff.off}/${diff.ink} ink pixels differ`);
+    assert.ok(diff.ratio < (LETTER_ONLY.has(symbol.id) ? LETTER_ONLY_THRESHOLD : TEXT_SYMBOLS.has(symbol.id) ? TEXT_PIXEL_THRESHOLD : PIXEL_THRESHOLD), `${symbol.id}: ${diff.off}/${diff.ink} ink pixels differ`);
   }
 });
 

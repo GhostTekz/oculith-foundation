@@ -145,6 +145,9 @@ function mixAnnotation(state, ann) {
     mixStr(state, ann.raceway.conduitType || '');
     if (typeof ann.raceway.widthIn === 'number') mixQuant(state, ann.raceway.widthIn);
     mixInt(state, ann.raceway.trueSize ? 1 : 2);
+    // Other fields that change the drawn band (wireway, pipe, duct).
+    for (const k of ['size', 'material', 'shape', 'trayStyle']) mixStr(state, String(ann.raceway[k] ?? ''));
+    for (const k of ['heightIn', 'diaIn', 'insulationIn']) if (typeof ann.raceway[k] === 'number') mixQuant(state, ann.raceway[k]);
   }
   if (ann.measureKind) mixStr(state, ann.measureKind);
   if (ann.markerStyle) mixStr(state, ann.markerStyle);
@@ -344,6 +347,9 @@ function buildPage(annotations, page) {
   for (let i = 0; i < annotations.length; i++) {
     const ann = annotations[i];
     if (!ann || ann.page !== page) continue;
+    // An issue pin grows to its minimum screen size when zoomed out
+    // (issue-pin-draw.js), beyond its stored box: always a candidate.
+    if (ann.type === 'comment' && ann.issue) { always.push(i); continue; }
     // Store the slot, not the object. Undo replaces the objects and keeps
     // the geometry, and a cached object would then miss every click.
     let box = null;

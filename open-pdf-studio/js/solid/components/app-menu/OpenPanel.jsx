@@ -3,8 +3,9 @@ import { closeAppMenu } from '../../stores/appMenuStore.js';
 import { openPDFFile, loadPDFIfNeeded } from '../../../pdf/loader.js';
 import { getRecentFiles, removeRecentFile, pinRecentFile, unpinRecentFile } from '../../../mobile/recent-files.js';
 import { createTab } from '../../../ui/chrome/tabs.js';
-import { isTauri, fileExists, openFolderDialog, downloadPdfFromUrl, listPdfFiles, authorizePath, authorizePathState } from '../../../core/platform.js';
+import { isTauri, fileExists, openFolderDialog, isContentUri, documentName, downloadPdfFromUrl, listPdfFiles, authorizePath, authorizePathState } from '../../../core/platform.js';
 import { useTranslation, localizeNumber } from '../../../i18n/useTranslation.js';
+import { hasCapability } from '../../../core/capabilities.js';
 import { getSavedSessions, saveCurrentSession, deleteSession, restoreSession } from '../../../stores/sessions.js';
 import { getSavedPlaces, addPlace, removePlace } from '../../../stores/places.js';
 
@@ -161,7 +162,8 @@ export default function OpenPanel() {
   async function handleAddFolder() {
     const folder = await openFolderDialog(t('openPanel.addFolder'));
     if (folder) {
-      addPlace(folder);
+      // A tablet folder is a tree URI: its own name, not the opaque id.
+      addPlace(folder, isContentUri(folder) ? documentName(folder) : undefined);
       refreshPlaces();
     }
   }
@@ -169,6 +171,7 @@ export default function OpenPanel() {
   function handleRemovePlace(e, place) {
     e.stopPropagation();
     removePlace(place.path);
+    if (isContentUri(place.path)) import('../../../sets/set-folder.js').then((m) => m.removeSetFolder(place.path)).catch(() => {});
     if (expandedPlace() === place.path) {
       setExpandedPlace(null);
       setPlaceFiles([]);
@@ -211,6 +214,7 @@ export default function OpenPanel() {
   }
 
   function extractFileName(path) {
+    if (isContentUri(path)) return documentName(path);
     return path.replace(/\\/g, '/').split('/').pop() || path;
   }
 
@@ -424,7 +428,7 @@ export default function OpenPanel() {
       <>
         <h2 class="open-panel-title">{t('openPanel.addAPlace')}</h2>
 
-        <button class="places-add-btn" onClick={handleAddFolder}>
+        <button class="places-add-btn" onClick={handleAddFolder} hidden={!hasCapability('folders') && !hasCapability('setFolder')}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="12" y1="5" x2="12" y2="19"/>
             <line x1="5" y1="12" x2="19" y2="12"/>

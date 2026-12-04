@@ -54,3 +54,12 @@ export function houdPuntVast(p, scale) {
   container.scrollLeft += (r.left + p.px * scale) - p.clientX;
   container.scrollTop += (r.top + p.py * scale) - p.clientY;
 }
+
+// A pinch under way (touch-navigation.js), from its first move until the
+// sharp render after it has landed. Meanwhile the shown page is stretched
+// (CSS) to a zoom that doc.scale does not hold yet, so the scroll-driven
+// redraws (overlay cut-out, markups, sharp detail) would draw at the old
+// zoom over the stretched page: they wait until the gesture has settled.
+let _pinchActief = false;
+export function zetPinchActief(v) { _pinchActief = !!v; }
+export function pinchActief() { return _pinchActief; }

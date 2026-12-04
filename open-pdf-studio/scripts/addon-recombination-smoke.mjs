@@ -79,9 +79,15 @@ try {
   assert.equal(await addonPage.locator('[data-sample-addon-dialog]').textContent(), 'Sample add-on dialog');
 
   const loaded = await openPdf(addonPage, 'sample-addon.pdf', sourceBytes);
-  await addonPage.waitForFunction(async (index) => {
+  // The add-on's state joins the opened document a moment after the load.
+  // (waitForFunction does not await an async predicate, so poll in the page.)
+  await addonPage.evaluate(async (index) => {
     const { state } = await import('/js/core/state.ts');
-    return state.documents[index]?.sampleAddonWorkspace?.stableId === 'fixture';
+    const until = Date.now() + 15_000;
+    while (state.documents[index]?.sampleAddonWorkspace?.stableId !== 'fixture') {
+      if (Date.now() > until) throw new Error('the add-on workspace never joined the document');
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   }, loaded.index);
   assert.deepEqual(await addonPage.evaluate(async (index) => {
     const { state } = await import('/js/core/state.ts');

@@ -10,6 +10,7 @@ import { Show, createSignal, createEffect } from 'solid-js';
 export default function StraightenOverlay(props) {
   let overlayRef;
   let isDragging = false;
+  let dragPointer = null;
 
   const [line, setLine] = createSignal(null); // { x1, y1, x2, y2 } in overlay-local CSS px
 
@@ -21,9 +22,15 @@ export default function StraightenOverlay(props) {
     return Math.hypot(dx, dy) > 10;
   };
 
-  const handleMouseDown = (e) => {
+  // Pointer events, so a pen or finger draws the guide as a mouse does. A
+  // pen or touch pointer is held by the overlay for the whole drag.
+  const handlePointerDown = (e) => {
     if (e.button !== 0) return;
     isDragging = true;
+    dragPointer = e.pointerId;
+    if (e.pointerType !== 'mouse') {
+      try { overlayRef.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    }
     overlayRef.focus();
     const rect = overlayRef.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -31,13 +38,15 @@ export default function StraightenOverlay(props) {
     setLine({ x1: x, y1: y, x2: x, y2: y });
   };
 
-  const handleMouseMove = (e) => {
-    if (!isDragging) return;
+  const handlePointerMove = (e) => {
+    if (!isDragging || e.pointerId !== dragPointer) return;
     const rect = overlayRef.getBoundingClientRect();
     setLine((prev) => prev && ({ ...prev, x2: e.clientX - rect.left, y2: e.clientY - rect.top }));
   };
 
-  const handleMouseUp = () => {
+  // A cancelled pointer keeps the guide drawn so far; drag again to redraw it.
+  const handlePointerUp = (e) => {
+    if (e.pointerId !== dragPointer) return;
     isDragging = false;
   };
 
@@ -80,10 +89,12 @@ export default function StraightenOverlay(props) {
         'pointer-events': 'auto',
         cursor: 'crosshair',
         'user-select': 'none',
+        'touch-action': 'none',
       }}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onDblClick={confirm}
       onKeyDown={handleKeyDown}
       tabIndex="-1"
