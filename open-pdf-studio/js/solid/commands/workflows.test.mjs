@@ -19,6 +19,7 @@ installeerBrowserStubs();
 const reg = await import('./index.js');
 const { menuCommandIds, menuPathOf, MENUS, walkMenus } = await import('./menus.js');
 const wf = await import('./workflows.js');
+const { commandAvailable } = await import('../../core/capabilities.js');
 const { paletteResults, PALETTE_HIDDEN } = await import('./palette.js');
 const { planFit, ICON_BUTTON_PX, SEPARATOR_PX, MORE_PX } = await import('../components/workflow-fit.js');
 const qa = await import('../stores/quickAccess.js');
@@ -71,6 +72,8 @@ test('every workflow tool is a registered command with an icon and en/nl labels'
     for (const group of workflow.groups) {
       assert.ok(group.items.length > 0, `${workflow.id}.${group.id} has tools`);
       for (const id of group.items) {
+        // A tablet-only tool (the camera, the share sheet) is not registered on the desktop.
+        if (!commandAvailable(id)) continue;
         const cmd = reg.getCommand(id);
         assert.ok(cmd, `${workflow.id}.${group.id}: ${id} is registered`);
         assert.match(cmd.icon || '', /^<svg/, `${id} has an icon (icon + label stay consistent)`);
@@ -106,7 +109,9 @@ test('the workflows group the jobs: scale, measuring and counting in Measure & T
   assert.equal(groupOf('sheets', 'document.ocr'), 'prepare');
   assert.equal(groupOf('measure', 'window.panel.spaces'), 'area');
   assert.equal(groupOf('measure', 'tools.measure.area'), 'area');
-  assert.equal(groupOf('measure', 'tools.visualSearch'), 'countRuns');
+  assert.equal(groupOf('measure', 'tools.visualSearch'), 'count');
+  assert.equal(groupOf('measure', 'tools.symbols.library'), 'count');
+  assert.equal(groupOf('measure', 'tools.raceway.conduit'), 'runs');
   assert.equal(groupOf('output', 'batch.combine'), undefined, 'Combine opens a set (Sheets)');
 });
 
@@ -173,6 +178,16 @@ test('the tool row fits: labels go from the last group first, then tools move in
   const narrow = planFit({ available: 6 * ICON_BUTTON_PX + SEPARATOR_PX + MORE_PX, groups });
   assert.deepEqual(narrow, { compactFrom: 0, visibleCount: 6 });
   assert.equal(planFit({ available: 10, groups }).visibleCount, 1, 'one tool always shows');
+});
+
+test('the tool row fits with the widths on screen: 48 px touch targets send more into More', () => {
+  const groups = [{ full: 300, count: 4 }, { full: 200, count: 3 }, { full: 250, count: 5 }];
+  const desktop = planFit({ available: 12 * ICON_BUTTON_PX + 2 * SEPARATOR_PX, groups });
+  assert.equal(desktop.visibleCount, Infinity, 'desktop: twelve icons fit');
+  const touch = planFit({ available: 12 * ICON_BUTTON_PX + 2 * SEPARATOR_PX, groups, iconPx: 55, separatorPx: 13, morePx: 135 });
+  assert.equal(touch.compactFrom, 0);
+  assert.ok(touch.visibleCount < 12, `tablet: not all twelve fit (${touch.visibleCount})`);
+  assert.ok(touch.visibleCount * 55 + 135 <= 12 * ICON_BUTTON_PX + 2 * SEPARATOR_PX + 2 * 13, 'what shows fits beside More');
 });
 
 test('Quick Access: default set, pin, unpin, move, reset; kept in preferences', () => {

@@ -5,7 +5,12 @@
 
 const root = () => document.getElementById('launch-screen');
 const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-const MIN_SHOWN_MS = 1800; // long enough to be seen, even when start-up is quick
+// Long enough to be seen, even when start-up is quick. On a tablet the
+// editor is ready well before that and the screen only kept the user
+// waiting (2.2 s of the 3 s start on the test tablet): a short look there.
+const TABLET = typeof navigator !== 'undefined' && /Android|iPad/i.test(navigator.userAgent || '');
+const MIN_SHOWN_MS = TABLET ? 500 : 1800;
+const FADE_MS = TABLET ? 200 : 750;
 const shownAt = performance.now();
 let stopped = false;
 
@@ -150,8 +155,9 @@ export async function finish() {
   if (!el) return;
   const wait = MIN_SHOWN_MS - (performance.now() - shownAt);
   if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (TABLET) el.style.transition = `opacity ${FADE_MS}ms ease, visibility 0s linear ${FADE_MS}ms`;
   el.classList.add('ls-done');
-  await new Promise((resolve) => setTimeout(resolve, reduceMotion ? 0 : 750));
+  await new Promise((resolve) => setTimeout(resolve, reduceMotion ? 0 : FADE_MS));
   stopped = true;
   el.remove();
 }

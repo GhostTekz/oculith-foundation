@@ -61,6 +61,8 @@ pdfium-render = { version = "0.9.4", features = ["thread_safe", "image_025"] }
 clap = { version = "4", features = ["derive"] }
 
 sha2 = { version = "0.10", features = ["oid"] }
+# Android self-update: the update manifest is signed with Ed25519 (update_manifest.rs).
+ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 # Digitale handtekeningen (#374): RustCrypto op de der 0.7-lijn. pkcs12 0.1,
 # cms 0.2 en x509-cert 0.2 hangen daar zelf aan; niet mengen met der 0.8.
 pkcs12 = { version = "0.1", features = ["kdf"] }
@@ -125,12 +127,15 @@ flate2 = "1"
 # equivalent "system-installed Tesseract" story without adding a vcpkg
 # dependency, and that CI leg already builds cleanly from source.
 #
-# Android: no OCR. The source build of Tesseract/Leptonica does not work with
-# the NDK (CMake misses CpuFeaturesNdkCompat, the link step misses
-# -lleptonica), so the crate is left out entirely and `ocr_pdf_page` is a
-# stub that returns an error (see src/lib.rs).
+# Android and iOS: no OCR. The source build of Tesseract/Leptonica does not
+# work with the NDK (CMake misses CpuFeaturesNdkCompat, the link step misses
+# -lleptonica) and is not set up for iOS, so the crate is left out entirely
+# and `ocr_pdf_page` is a stub that returns an error (see src/lib.rs).
 [features]
 default = []
+# A Play Store build: no self-update (Play policy); the Android updater
+# module is left out (gradle -Poculith.distribution=play).
+play-store = []
 geos = ["dep:open-pdf-geos"]
 
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -141,10 +146,10 @@ webkit2gtk = "2.0"
 # Already in Cargo.lock (the window toolkit Tauri uses); no new crate.
 gtk = "0.18"
 
-[target.'cfg(not(any(target_os = "linux", target_os = "android")))'.dependencies]
+[target.'cfg(not(any(target_os = "linux", target_os = "android", target_os = "ios")))'.dependencies]
 tesseract-rs = { version = "0.4", default-features = false, features = ["build-tesseract"] }
 
-[target.'cfg(not(target_os = "android"))'.dependencies]
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 # Drag-out window detach — desktop only (the crate has no mobile platform
 # backend and fails to compile for Android/iOS).
 tauri-plugin-drag = "2.1.1"

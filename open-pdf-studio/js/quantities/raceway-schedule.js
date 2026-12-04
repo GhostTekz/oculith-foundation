@@ -8,13 +8,10 @@
 // page as a scheduleTable, the same way as the measurement legend.
 
 import { measureKindType } from '../annotations/measure-extras.js';
-import { normalizeRaceway, racewayLabel, NEC_MAX_BENDS } from '../annotations/raceway.js';
+import { normalizeRaceway, racewayLabel, NEC_MAX_BENDS, RACEWAY_KINDS } from '../annotations/raceway.js';
+import { FITTING_ORDER, fittingKey, fittingRank, fittingTitle } from '../annotations/runs/fittings.js';
 
-/** Fitting kinds in schedule order: elbows by angle, then risers, drops and pull boxes. */
-export const FITTING_ORDER = Object.freeze([90, 60, 45, 30, 'custom', 'up', 'down', 'pull', 'tee', 'cross', 'reducer']);
-
-const FITTING_NAMES = Object.freeze({ 90: '90°', 60: '60°', 45: '45°', 30: '30°', custom: 'Custom',
-  up: '90° up', down: '90° down', pull: 'Pull box', tee: 'Tee', cross: 'Cross', reducer: 'Reducer' });
+export { FITTING_ORDER };
 
 const UNCALIBRATED = /^pt$/u;
 
@@ -23,7 +20,6 @@ export function isRaceway(ann) {
   return !!ann && measureKindType(ann) === 'measureRaceway';
 }
 
-const fittingKey = (angle) => (typeof angle === 'string' && !/^\d+$/u.test(angle) ? angle : Number(angle));
 
 /** The bend total per pull section of a run: [180, 45]; [] when unknown. */
 export function runBendSections(ann) {
@@ -51,6 +47,8 @@ export function runBendsText(ann) {
  * @property {Array<{angle:number|string, count:number}>} fittings  in FITTING_ORDER
  * @property {number|null} bendMax  conduit: the worst pull section of any run (degrees)
  * @property {boolean} over360      conduit: a run has a section over 360°
+ * @property {number|null} hangers  supports (straps, hangers) of the calibrated runs; null when none is known
+ * @property {{value:number, unit:string}|null} area  duct: sheet metal surface of the calibrated runs (one unit)
  * @property {string[]} ids
  */
 
@@ -79,7 +77,7 @@ export function racewaySchedule(annotations, options = {}) {
   }
   const rows = [...groups.values()].map(g => {
     const row = { key: g.key, tag: g.tag, size: g.size, kind: g.kind, color: g.color, count: g.items.length,
-      total: null, noTotal: null, fittings: [], bendMax: null, over360: false,
+      total: null, noTotal: null, fittings: [], bendMax: null, over360: false, hangers: null, area: null,
       ids: g.items.map(a => a.id).filter(id => id != null) };
     // Length: one unit and one calibration state, or no total.
     const measured = g.items.filter(a => Number.isFinite(a.measureValue));
@@ -101,9 +99,17 @@ export function racewaySchedule(annotations, options = {}) {
         counts.set(k, (counts.get(k) || 0) + n);
       }
     }
-    const rank = (k) => { const i = FITTING_ORDER.indexOf(k); return i === -1 ? FITTING_ORDER.length : i; };
-    row.fittings = [...counts.entries()].sort((a, b) => rank(a[0]) - rank(b[0]))
+    row.fittings = [...counts.entries()].sort((a, b) => fittingRank(a[0]) - fittingRank(b[0]))
       .map(([angle, count]) => ({ angle, count }));
+    // Supports: only from runs with a physical length (measureHangers).
+    const hung = g.items.filter(a => Number.isInteger(a.measureHangers));
+    if (hung.length) row.hangers = hung.reduce((s, a) => s + a.measureHangers, 0);
+    // Duct surface: only when every run has one, in one unit.
+    const sheet = g.items.filter(a => Number.isFinite(a.measureDuctArea));
+    const aUnits = new Set(sheet.map(a => a.measureAreaUnit));
+    if (sheet.length && sheet.length === g.items.length && aUnits.size === 1) {
+      row.area = { value: sheet.reduce((s, a) => s + a.measureDuctArea, 0), unit: [...aUnits][0] };
+    }
     // NEC bends (conduit): the worst pull section of any run.
     if (g.kind === 'conduit') {
       for (const a of g.items) {
@@ -118,7 +124,7 @@ export function racewaySchedule(annotations, options = {}) {
   });
   const cmp = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   rows.sort((a, b) => (a.tag ? 0 : 1) - (b.tag ? 0 : 1) || cmp(a.tag, b.tag)
-    || (a.kind === b.kind ? 0 : a.kind === 'conduit' ? -1 : 1) || cmp(a.size, b.size));
+    || RACEWAY_KINDS.indexOf(a.kind) - RACEWAY_KINDS.indexOf(b.kind) || cmp(a.size, b.size));
   return rows;
 }
 
@@ -141,8 +147,8 @@ export function racewayBendText(row) {
 
 /** Fitting kinds that occur in `rows`, in FITTING_ORDER. */
 export function scheduleFittingKinds(rows) {
-  const present = new Set((rows || []).flatMap(r => r.fittings.map(f => f.angle)));
-  return [...FITTING_ORDER.filter(k => present.has(k)), ...[...present].filter(k => !FITTING_ORDER.includes(k))];
+  const present = new Set((rows || []).flatMap(r => r.fittings.map(f => fittingKey(f.angle))));
+  return [...present].sort((a, b) => fittingRank(a) - fittingRank(b));
 }
 
 const CHAR_W = 5.6, PAD = 12, MIN_COL = 64, MAX_COL = 140;
@@ -161,10 +167,13 @@ const CHAR_W = 5.6, PAD = 12, MIN_COL = 64, MAX_COL = 140;
 export function racewayScheduleTable(rows, labels, format, options = {}) {
   const withTag = rows.some(r => r.tag);
   const withBends = rows.some(r => r.kind === 'conduit');
+  const withSupports = rows.some(r => r.hangers != null);
+  const withArea = rows.some(r => r.area);
   const kinds = scheduleFittingKinds(rows);
-  const fittingName = (k) => labels.fitting?.(k) ?? FITTING_NAMES[k] ?? `${k}°`;
+  const fittingName = (k) => labels.fitting?.(k) ?? fittingTitle(k);
   const columns = [...(withTag ? [labels.tag] : []), labels.size, labels.runs, labels.length,
-    ...kinds.map(fittingName), ...(withBends ? [labels.bends] : [])];
+    ...kinds.map(fittingName), ...(withBends ? [labels.bends] : []), ...(withSupports ? [labels.supports ?? 'Supports'] : []),
+    ...(withArea ? [labels.area ?? 'Area'] : [])];
   const tableRows = rows.map(r => {
     const by = new Map(r.fittings.map(f => [f.angle, f.count]));
     return { cells: [
@@ -174,6 +183,8 @@ export function racewayScheduleTable(rows, labels, format, options = {}) {
       racewayLengthText(r, format, labels),
       ...kinds.map(k => (by.has(k) ? String(by.get(k)) : '')),
       ...(withBends ? [racewayBendText(r)] : []),
+      ...(withSupports ? [r.hangers != null ? String(r.hangers) : ''] : []),
+      ...(withArea ? [r.area ? `${Number(r.area.value.toFixed(1))} ${r.area.unit}` : ''] : []),
     ] };
   });
   // Equal columns (the table draws them so): wide enough for the longest cell.

@@ -2,7 +2,7 @@ import { perfRecord } from '../core/perf.js';
 import { state, getActiveDocument, getPageRotation, setPageRotation } from '../core/state.js';
 import { nativeOcgPdfJsConfig, nativeOcgSelectionForDocument, nativeOcgSelectionForPath } from './native-ocg-selection.js';
 import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
-import { isTauri, invoke } from '../core/platform.js';
+import { isTauri, invoke, nativeRenderAvailable } from '../core/platform.js';
 import { doorlopendeRenderSchaal } from './device-pixel.js';
 import { pdfjsFallbackNodig, rasterViewportNeeded } from './render-route.js';
 import { bepaalOverlayMaat, pasOverlayMaatToe } from './overlay-canvas-size.js';
@@ -15,7 +15,7 @@ import { noteViewBefore, noteViewAfter } from '../core/view-history.js';
 function getPdfCanvas() { return document.getElementById('pdf-canvas'); }
 function getAnnotationCanvas() { return document.getElementById('annotation-canvas'); }
 import { redrawAnnotations, renderAnnotationsForPage, updateContinuousSharpOverlay, updateAllContinuousSharpOverlays } from '../annotations/rendering.js';
-import { ensureAnnotationsForPage, annotationsRead, hidePdfABar, getCachedPdfBytes, notePagePainted } from './loader.js';
+import { ensureAnnotationsForPage, annotationsRead, hidePdfABar, getCachedPdfBytes, getStagedRangeSource, notePagePainted } from './loader.js';
 import { afterNextFrame } from '../core/yield-to-main.js';
 import { updateAllStatus } from '../ui/chrome/status-bar.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
@@ -42,6 +42,7 @@ import { clipDektZicht, clipUitDataset, zichtbaarPaginaDeel } from './continuous
 import { continuousPagesToRelease } from './continuous-residency.js';
 import { registerBitmapCache, enforceBitmapBudget } from './bitmap-budget.js';
 import { createLowResPreviewCache } from './low-res-preview-cache.js';
+import { pinchActief } from './zoom-rek.js';
 // Hi-DPI support: render canvases at device pixel ratio for sharp text
 export function getCanvasDPR() { return window.devicePixelRatio || 1; }
 
@@ -404,6 +405,7 @@ async function _renderPageImpl(pageNum) {
   if (_isStaleRender()) return;
 
   const page = await pdfDoc.getPage(pageNum);
+  (doc._touchedPages || (doc._touchedPages = new Set())).add(pageNum);
   // The page's markups load next to the page render, not after it: the
   // Markups List and the markups are there while a heavy drawing is still
   // being drawn. ensureAnnotationsForPage below waits for this same load.
@@ -470,7 +472,7 @@ async function _renderPageImpl(pageNum) {
 
   // Try Rust open-pdf-render first (pure Rust, fast), fall back to PDF.js
   const _t0 = performance.now();
-  const _canUseTauri = isTauri();
+  const _canUseTauri = nativeRenderAvailable();
   const _hasFilePath = !!doc.filePath;
   let _skipBitmapRender = false;
   let _bitmapKlaar = null;
@@ -1000,8 +1002,14 @@ async function _renderPageImpl(pageNum) {
       return;
     }
     console.log(`[PERF] renderPage(${pageNum}) ensureAnnotations DONE: ${(performance.now() - _rp0).toFixed(0)}ms`);
-    if (state.preferences.snapToPdfContent) {
-      prefetchPdfVectorGeometry(pageNum);
+    // Snap geometry only for a tool that snaps (not Select or Hand), and when
+    // the page is idle: on every page turn it cost main-thread time and kept
+    // tens of thousands of objects per sheet. A pointer move with snapping
+    // on fetches it otherwise (pdf-snap-extractor.js).
+    if (state.preferences.snapToPdfContent && !['select', 'hand'].includes(state.currentTool)) {
+      const _snapPage = pageNum;
+      const _later = () => { if (doc.currentPage === _snapPage && !_isStaleDoc(doc)) prefetchPdfVectorGeometry(_snapPage); };
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(_later, { timeout: 3000 }); else setTimeout(_later, 200);
     }
     // The markups arrived after the first draw: draw them.
     if (!_markupsAl) {
@@ -1044,8 +1052,9 @@ async function tekenPaginaMetPdfJs(page, viewport, canvas, doc, isCurrent = () =
 // null: dan tekent PDF.js. Lazy geladen: alleen de webversie haalt de module
 // (en de wasm) op.
 async function _webRasterizer(doc, apToon) {
-  if (isTauri() || state.preferences?.pdfiumWebRender === false) return null;
-  const bytes = doc.filePath ? getCachedPdfBytes(doc.filePath) : null;
+  if (nativeRenderAvailable() || state.preferences?.pdfiumWebRender === false) return null;
+  // A set read by range: the worker reads it from its staged copy.
+  const bytes = doc.filePath ? (getStagedRangeSource(doc.filePath) || getCachedPdfBytes(doc.filePath)) : null;
   if (!bytes?.length) return null;
   try {
     const { pdfiumWebRasterizer } = await import('./pdfium-web/pdfium-web-rasterizer.js');
@@ -1060,6 +1069,17 @@ async function _webRasterizer(doc, apToon) {
     console.warn('[pdfium-web] niet beschikbaar, PDF.js tekent:', e?.message || e);
     return null;
   }
+}
+
+/** Opens the document in the PDFium web worker early (loader, while PDF.js reads it). */
+export async function preopenWebRasterizer(filePath) {
+  if (nativeRenderAvailable() || state.preferences?.pdfiumWebRender === false) return;
+  const bytes = filePath ? (getStagedRangeSource(filePath) || getCachedPdfBytes(filePath)) : null;
+  if (!bytes?.length) return;
+  try {
+    const { preopenPdfiumWeb } = await import('./pdfium-web/pdfium-web-rasterizer.js');
+    preopenPdfiumWeb(bytes);
+  } catch { /* the first render opens it */ }
 }
 
 // Scherpe uitsnede boven #pdf-canvas in de enkelpagina-weergave met PDF.js
@@ -1117,14 +1137,19 @@ function _bindSinglePageScroll() {
   container.addEventListener('scroll', () => {
     const doc = getActiveDocument();
     if (!doc || doc.viewMode === 'continuous') return;
-    if (window.__pdfViewport?.active && doc.filePath && isTauri()) return;
+    if (window.__pdfViewport?.active && doc.filePath && nativeRenderAvailable()) return;
+    // A pinch stretches the page past doc.scale: drawing at doc.scale now
+    // would put markups and the sharp cut-out at the old zoom (pinchEnd
+    // fires a scroll once the sharp render has landed).
+    if (pinchActief()) return;
     _detailLaag.planBijwerken();
     if (_singleScrollRedraw) clearTimeout(_singleScrollRedraw);
     _singleScrollRedraw = setTimeout(() => {
       _singleScrollRedraw = null;
       const d = getActiveDocument();
       if (!d || d.viewMode === 'continuous') return;
-      if (window.__pdfViewport?.active && d.filePath && isTauri()) return;
+      if (window.__pdfViewport?.active && d.filePath && nativeRenderAvailable()) return;
+      if (pinchActief()) return;
       _herknipOverlay();
       redrawAnnotations();
     }, 90);
@@ -1191,7 +1216,7 @@ export async function renderPageOffscreen(pageNum) {
   // Zonder Tauri (webversie) of zonder bestandspad kan PDFium niet; dan tekent
   // PDF.js. Dit is GEEN stille terugval voor een Rust-fout — die blijft hard
   // falen hieronder, zodat een rasterbug zichtbaar blijft.
-  if (pdfjsFallbackNodig({ inTauri: isTauri(), hasFilePath: !!doc.filePath })) {
+  if (pdfjsFallbackNodig({ inTauri: nativeRenderAvailable(), hasFilePath: !!doc.filePath })) {
     try {
       await tekenPaginaMetPdfJs(page, viewport, pdfCanvas, doc);
       if (_isStaleDoc(doc) || staleSource()) return;
@@ -1620,7 +1645,7 @@ async function renderContinuousPage(pageNum) {
   const pdfCtxEl = pdfCanvasEl.getContext('2d');
 
   // Webversie/documenten zonder pad: PDF.js tekent. Zie render-route.js.
-  const _pdfjsPad = pdfjsFallbackNodig({ inTauri: isTauri(), hasFilePath: !!doc.filePath });
+  const _pdfjsPad = pdfjsFallbackNodig({ inTauri: nativeRenderAvailable(), hasFilePath: !!doc.filePath });
 
   // ─── PERF FIX #1 + #2 + #3 (large-sheet measurement scaffold) ───────────────
   //  #1: (Superseded) the render scale includes the dpr again, bounded
@@ -2024,6 +2049,9 @@ export function continuousZoomBy(factor, anchorY = null, anchorX = null) {
   _applyContinuousZoomInstant(old, anchorY, anchorX);
   updateAllStatus(); // zoom % tracks the gesture immediately
   if (_contRerenderTimer) clearTimeout(_contRerenderTimer);
+  // A pinch renders once when the fingers lift (continuousZoomSettled), not
+  // whenever it pauses.
+  if (pinchActief()) return;
   _contRerenderTimer = setTimeout(() => {
     _contRerenderTimer = null;
     if (getActiveDocument()?.viewMode !== 'continuous') return;
@@ -2049,6 +2077,21 @@ async function _continuousRezoom(oldScale) {
   }, 130);
 }
 
+/**
+ * A pinch in the continuous view has ended: render the visible pages sharp
+ * at the zoom it left, and let the page number, markup cut-outs and sharp
+ * detail follow the scroll it made (skipped while it ran).
+ */
+export function continuousZoomSettled() {
+  const doc = getActiveDocument();
+  if (!doc || doc.viewMode !== 'continuous') return;
+  if (_contRerenderTimer) clearTimeout(_contRerenderTimer);
+  _contRerenderTimer = null;
+  reRenderVisibleContinuousPages();
+  const container = document.getElementById('pdf-container');
+  if (container) container.dispatchEvent(new Event('scroll'));
+}
+
 // One discrete zoom step (zoom buttons / keyboard) anchored at anchorY.
 export function continuousZoomStep(direction, anchorY = null) {
   continuousZoomBy(direction > 0 ? 1.25 : 0.8, anchorY);
@@ -2070,6 +2113,7 @@ function _bindContinuousScrollSync() {
     // (het spread-anker) niet naar de rechterpagina verschuiven, anders breekt
     // vorige/volgende. Daarom hier overslaan.
     if (!doc || doc.viewMode !== 'continuous') return;
+    if (pinchActief()) return; // continuousZoomSettled catches up when the fingers lift
     _nativeContDetail.schedule();
     if (doc.facingSpread) return;
     if (pending) return;
@@ -2506,7 +2550,7 @@ async function _runPrefetch(centerPage, waited) {
 // Cache-only mirror of renderPage()'s cold vector path: analyze → extract →
 // prepareImages. Never touches #pdf-canvas or the viewport singleton.
 async function _prefetchOnePage(doc, pageNum, centerPage) {
-  if (!isTauri() || !doc.filePath) return;
+  if (!nativeRenderAvailable() || !doc.filePath) return;
   // The normal viewer uses PDFium. Do not extract a second vector scene that
   // it cannot display; extraction can hold the native IPC lane for seconds.
   if (window.__aecVectorPath !== true) return;
@@ -2548,8 +2592,29 @@ export async function goToPage(pageNum, options = {}) {
     await _goToPageImpl(pageNum, options);
   } finally {
     if (track) noteViewAfter(doc, 'page');
+    // The session keeps each drawing's page (a restart puts the user back).
+    try { window.__OPDS_SESSION_SAVE__?.(); } catch { /* no session */ }
   }
 }
+
+// PDF.js keeps each page it drew (its operator list, fonts and images, in
+// the page and in its worker) until page.cleanup(). Sheets two or more away
+// from the one on screen give theirs back once a page turn settles; flipping
+// through a set no longer piles every sheet up.
+function releaseFarPages(doc) {
+  const touched = doc?._touchedPages;
+  if (!touched || !doc.pdfDoc) return;
+  const near = doc.currentPage || 1;
+  for (const n of [...touched]) {
+    if (Math.abs(n - near) <= 1) continue;
+    touched.delete(n);
+    doc.pdfDoc.getPage(n).then((page) => { try { page.cleanup(); } catch { /* still drawing: next time */ } }).catch(() => {});
+  }
+}
+
+// Per document: the page a quick run of page turns ends on, and the render
+// that is drawing (goToPage).
+const _pageFlip = new WeakMap();
 
 async function _goToPageImpl(pageNum, options) {
   const doc = getActiveDocument();
@@ -2591,14 +2656,37 @@ async function _goToPageImpl(pageNum, options) {
     // render runs. Hidden one frame after renderPage() resolves, so the crisp
     // page has painted underneath. No-op if the thumbnail isn't cached yet.
     const _phGen = showPagePlaceholder(pageNum);
-    try {
-      await renderPage(pageNum);
-    } finally {
-      // Keep the placeholder up until the real page content has painted (raster
-      // bitmaps fill asynchronously after renderPage resolves) — avoids a blank
-      // flash between hiding the thumbnail and the bitmap landing.
-      hidePagePlaceholderWhenReady(_phGen);
+    // Page turns while a page is being drawn only move the target (a field
+    // user flipping through a set): the running render finishes or drops
+    // out stale, and then one render draws the page the user stopped on.
+    // Before, every tap started its own render and its page's work, and a
+    // quick run of nexts queued for minutes behind each other.
+    const _flip = _pageFlip.get(doc) || { target: 0, running: null, phGen: 0 };
+    _pageFlip.set(doc, _flip);
+    _flip.target = pageNum;
+    _flip.phGen = _phGen;
+    if (_flip.running) {
+      updateAllStatus();
+      return _flip.running;
     }
+    _flip.running = (async () => {
+      try {
+        let drawn = 0;
+        while (drawn !== _flip.target && doc.currentPage === _flip.target && !_isStaleDoc(doc)) {
+          drawn = _flip.target;
+          await renderPage(drawn);
+        }
+      } finally {
+        _flip.running = null;
+        releaseFarPages(doc);
+        // Keep the placeholder up until the real page content has painted (raster
+        // bitmaps fill asynchronously after renderPage resolves) — avoids a blank
+        // flash between hiding the thumbnail and the bitmap landing.
+        hidePagePlaceholderWhenReady(_flip.phGen);
+      }
+    })();
+    await _flip.running;
+    pageNum = doc.currentPage;
     const pdfContainer = document.getElementById('pdf-container');
     if (pdfContainer && !options.skipScroll) {
       pdfContainer.scrollTop = 0;
@@ -2894,7 +2982,32 @@ async function _fitWidth() {
   await _applyZoom(fit, newZoom);
 }
 
+// Fit Page, and the zoom it gave the document: the tablet layout fits the
+// page again after a layout change only while the zoom is still this one.
+/**
+ * Sets the fit-page scale on the active document without drawing: an open
+ * on a tablet then renders its first page once, at the size it is shown,
+ * instead of at the default scale first (a 4096 px bitmap thrown away a
+ * moment later by the fit). True when it set the scale.
+ */
+export async function presetFitScale() {
+  const fit = await _getFitInputs();
+  if (!fit || fit.mode !== 'legacy' || !(fit.canvasW > 0) || !(fit.canvasH > 0)) return false;
+  const m = await import('./pdf-viewport.js');
+  const zoom = m.computeFitZoom('page', fit.pageW, fit.pageH, fit.canvasW, fit.canvasH, 0);
+  if (!(zoom > 0)) return false;
+  fit.doc.scale = zoom;
+  fit.doc.fittedScale = zoom;
+  return true;
+}
+
 async function _fitPage() {
+  await _fitPageNow();
+  const doc = getActiveDocument();
+  if (doc) doc.fittedScale = doc.scale;
+}
+
+async function _fitPageNow() {
   const fit = await _getFitInputs();
   if (!fit) return;
   const m = await import('./pdf-viewport.js');

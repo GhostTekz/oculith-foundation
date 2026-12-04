@@ -18,6 +18,7 @@ import { actiefNaSluiten } from '../../pdf/handtekeningen/opslaan.js';
 import { clearRegionSelection } from '../../tools/region-selection.js';
 import { documentClosed, documentPathChanged } from '../../core/document-lifecycle.js';
 import { commitFocusedPropertyField } from './commit-focused-field.js';
+import { documentName } from '../../core/document-name.js';
 
 /**
  * Create a new tab for a document
@@ -475,7 +476,7 @@ export async function renameDocument(index, newName) {
     const doc = getActiveDocument();
     if (doc) {
       doc.filePath = newPath;
-      doc.fileName = newPath ? newPath.split(/[\\/]/).pop() : 'Untitled';
+      doc.fileName = newPath ? documentName(newPath) : 'Untitled';
       documentPathChanged(doc, oldPath, newPath);
     }
     updateWindowTitle();
@@ -538,6 +539,10 @@ export function markDocumentSaved(doc = getActiveDocument()) {
     doc.savedUndoStackLength = undoStackOf(doc).length;
     updateTabBar();
     updateWindowTitle();
+    // For what waits until the work is saved (a ready app update).
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('ocudraw:document-saved'));
+    }
   }
 }
 

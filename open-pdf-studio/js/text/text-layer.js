@@ -1,5 +1,5 @@
 import { state, getActiveDocument, getPageRotation } from '../core/state.js';
-import { isTauri, invoke } from '../core/platform.js';
+import { isTauri, invoke, nativePathAccess } from '../core/platform.js';
 import * as pdfjsLib from 'pdfjs-dist';
 import { resolveTextEditPageGeometry } from './text-edit-appearance.js';
 import { pageTextContent } from '../pdf/page-text-content.js';
@@ -793,7 +793,7 @@ export function getTextLayer(pageNum) {
  * @returns {Promise<boolean>} True if text layer was created successfully
  */
 export async function createTextLayerFromRust(container, pageNum, pageWidth, pageHeight, isCurrent = () => true) {
-  if (!isTauri()) return false;
+  if (!nativePathAccess()) return false;
 
   try {
     const doc = getActiveDocument();

@@ -1,4 +1,4 @@
-import { isMobile } from '../core/platform.js';
+import { isMobile, isPhoneScreen } from '../core/platform.js';
 import MobileApp from './MobileApp.jsx';
 import MenuBar from './components/menubar/MenuBar.jsx';
 import DocumentTabs from './components/DocumentTabs.jsx';
@@ -25,6 +25,7 @@ import TypeLengthHUD from './components/TypeLengthHUD.jsx';
 import KeystrokeOverlay from './components/KeystrokeOverlay.jsx';
 import BoxSizeOverlay from './components/BoxSizeOverlay.jsx';
 import SketchModeBar from './components/SketchModeBar.jsx';
+import FieldOverlays from './components/field/FieldOverlays.jsx';
 import TourCoach from './components/TourCoach.jsx';
 import { startTour } from '../tour/tours.js';
 import { DockedToolPalette, FloatingToolPalette, DockTargets, PaletteContextMenu } from './components/ToolPalette.jsx';
@@ -43,6 +44,9 @@ import { edition } from '../editions/active.js';
 import { meldLegeStart, WEB_SESSIE_SLEUTEL } from '../core/sessie-herstel.js';
 import { For, ErrorBoundary, Show, createEffect, createSignal, lazy, onCleanup, onMount } from 'solid-js';
 import { compareActive, compareFocused } from '../compare/compare-store.js';
+import { tabletLayout } from './stores/tabletStore.js';
+import TabletToolStrip from './components/tablet/TabletToolStrip.jsx';
+import TabletShell from './components/tablet/TabletShell.jsx';
 
 // Compare mode is rare: its view (and the compare engine it pulls in) loads
 // the first time a comparison starts, then stays mounted.
@@ -50,6 +54,8 @@ const CompareView = lazy(() => import('./components/compare/CompareView.jsx'));
 const [compareUsed, setCompareUsed] = createSignal(false);
 
 function OrderedDockedPalettes(props) {
+  // A tablet docks the tool strip instead (components/tablet/).
+  if (tabletLayout) return null;
   const order = () => props.side === 'left' ? leftOrder() : rightOrder();
   const extPalettes = () => getRegisteredPalettes();
 
@@ -88,19 +94,36 @@ function DesktopApp() {
   onMount(() => onCleanup(installRegionCycle(document)));
 
   return (
-    <div class="desktop-workspace" classList={{ 'comparison-focused': compareFocused() }}>
-      <MenuBar />
+    <div class="desktop-workspace" classList={{ 'comparison-focused': compareFocused(), 'tablet-workspace': tabletLayout }}>
+      {/* A tablet (js/core/tablet-layout.js): the menu button and the
+          workflow tabs share one row; the document tabs and the properties
+          share the next. */}
+      <Show when={tabletLayout} fallback={<>
+        <MenuBar />
 
-      {/* Workflow tabs, their tools and Quick Access (the 'standard' toolbar). */}
-      <WorkflowBar />
-      <PropertiesToolbar />
+        {/* Workflow tabs, their tools and Quick Access (the 'standard' toolbar). */}
+        <WorkflowBar />
+        <PropertiesToolbar />
 
-      <NotificationBar />
-      <DocumentTabs />
+        <NotificationBar />
+        <DocumentTabs />
+      </>}>
+        <div class="tablet-top-row">
+          <MenuBar />
+          <WorkflowBar />
+        </div>
+        <NotificationBar />
+        <div class="tablet-second-row">
+          <DocumentTabs />
+          <PropertiesToolbar />
+        </div>
+      </Show>
 
       <div class="content">
         <PanelHost host="left" />
         <OrderedDockedPalettes side="left" />
+        {/* Tablet: the tool strip (CSS puts it on the writing hand's side). */}
+        <Show when={tabletLayout}><TabletToolStrip /></Show>
 
         <div class="main-view">
           <DockTargets />
@@ -189,14 +212,17 @@ function DesktopApp() {
       <KeystrokeOverlay />
       <BoxSizeOverlay />
       <SketchModeBar />
+      <FieldOverlays />
       <TourCoach />
       <TooltipLayer />
+      <Show when={tabletLayout}><TabletShell /></Show>
     </div>
   );
 }
 
 export default function App() {
-  if (isMobile()) {
+  // Phones get the small viewer; tablets get the full editor.
+  if (isMobile() && isPhoneScreen()) {
     return <MobileApp />;
   }
   return <DesktopApp />;

@@ -84,7 +84,9 @@ export function releaseBuildOptions(env = process.env) {
 
 export function communityBuildCommand(args = [], env = process.env) {
   const frontendOnly = args.includes('--frontend-only');
-  const forwarded = args.filter((arg) => arg !== '--frontend-only');
+  const mobile = args.includes('--mobile');
+  const forwarded = args.filter((arg) => arg !== '--frontend-only' && arg !== '--mobile');
+  if (mobile && !frontendOnly) throw new Error('--mobile applies to the frontend-only build.');
   if (frontendOnly && forwarded.length) throw new Error('Frontend-only build takes no Tauri arguments.');
   const switches = new Set(['--no-bundle', '--debug', '--ci', '--no-sign', '--skip-stapling', '--verbose']);
   const bundles = new Set(['deb', 'rpm', 'appimage', 'nsis', 'app', 'dmg']);
@@ -101,6 +103,13 @@ export function communityBuildCommand(args = [], env = process.env) {
       continue;
     }
     throw new Error(`Unsupported Community build option: ${arg}`);
+  }
+  // An Android or iOS app bundles no desktop runtime (PDFium library, OCR
+  // data, worker sidecar), so its frontend runs Vite directly instead of
+  // `npm run build` and that script's desktop prebuild step.
+  if (mobile) {
+    return { command: process.execPath, args: [path.join(project, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'],
+      env: { OCUDRAW_EDITION: 'community' } };
   }
   return frontendOnly
     ? { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', args: ['run', 'build'],

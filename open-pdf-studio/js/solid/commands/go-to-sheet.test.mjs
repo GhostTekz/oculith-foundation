@@ -77,3 +77,18 @@ test('command: View ▸ Go To, the palette and Ctrl+J; Ctrl+G always groups', as
   const handlers = readFileSync(new URL('../../tools/keyboard-handlers.js', import.meta.url), 'utf8');
   assert.match(handlers, /group: \(\) => \{ if \(!isPdfAReadOnly\(\)\) createCollection\(\); \}/);
 });
+
+test('set folder drawings that are not open: sheet number and title from the file name', async () => {
+  const { folderSheetCandidates, rankSheets } = await import('./go-to-sheet.js');
+  const rows = folderSheetCandidates([
+    { uri: 'content://t/E-101', name: 'E-101 Lighting Plan.pdf', folder: 'Set' },
+    { uri: 'content://t/EP201', name: 'EP201_Power_Level_2.pdf', folder: 'Set' },
+    { uri: 'content://t/A1.01', name: 'A1.01.pdf', folder: 'Set' },
+    { uri: 'content://t/spec', name: 'Specifications.pdf', folder: 'Set' },
+    { uri: 'content://t/open', name: 'E-102 Open.pdf', folder: 'Set' },
+  ], ['content://t/open']);
+  assert.deepEqual(rows.map((r) => [r.number, r.title]), [
+    ['E-101', 'Lighting Plan'], ['EP201', 'Power Level 2'], ['A1.01', ''], ['', 'Specifications']]);
+  assert.equal(rows[0].file, 'content://t/E-101');
+  assert.equal(rankSheets(rows, 'ep2')[0].number, 'EP201');
+});

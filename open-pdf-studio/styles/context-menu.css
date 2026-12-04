@@ -158,3 +158,18 @@
   background: var(--ox-surface-2, var(--theme-surface));
   box-shadow: var(--ox-shadow-3, 0 12px 32px rgba(0, 0, 0, 0.32));
 }
+
+/* Opened by a tap (no hover on touch and pen). */
+.context-menu-submenu:not(.disabled)[aria-expanded='true'] > .context-menu-submenu-content {
+  display: block;
+}
+
+/* Opened by a long press (finger or pen): the menu has the focus, so no item
+   is highlighted, and the item under the finger shows no hover either. */
+.context-menu.touch-opened:focus {
+  outline: none;
+}
+
+.context-menu.touch-opened .context-menu-item:hover:not(:focus-visible):not([aria-expanded='true']) {
+  background: transparent;
+}

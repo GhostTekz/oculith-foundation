@@ -19,13 +19,15 @@ import Toolbar from '../Toolbar.jsx';
 import { toolPaletteFloating, startToolbarDrag, showPaletteCtxMenu } from '../ToolPalette.jsx';
 import { toolbarEntries, toolbarIds, fitToolbarEntries } from './verticalToolbarItems.js';
 import { openPanelMenu } from './PanelMenu.jsx';
+import { tabletLayout } from '../../stores/tabletStore.js';
 
 const GRIP_PX = 14;
 
 export default function VerticalToolbar() {
   const { t } = useTranslation('common');
   const [available, setAvailable] = createSignal(10000);
-  const shown = () => !toolPaletteFloating() && (isToolbarVisible('markup') || isToolbarVisible('measure'));
+  // A tablet has the tool strip instead (components/tablet/TabletToolStrip.jsx).
+  const shown = () => !tabletLayout && !toolPaletteFloating() && (isToolbarVisible('markup') || isToolbarVisible('measure'));
   const entries = () => { commandsVersion(); return toolbarEntries(isToolbarVisible, (id) => !!getCommand(id)); };
   const fitted = () => fitToolbarEntries(entries(), available());
 
@@ -56,7 +58,7 @@ export default function VerticalToolbar() {
   return (
     <Show when={shown()}>
       <div class="ws-vtoolbar" ref={bind} onContextMenu={showPaletteCtxMenu}>
-        <div class="ws-vtoolbar-grip" onMouseDown={startToolbarDrag} innerHTML={lucide('grip-horizontal')} />
+        <div class="ws-vtoolbar-grip" onPointerDown={startToolbarDrag} innerHTML={lucide('grip-horizontal')} />
         <Toolbar ids={toolbarIds(fitted().visible)} orientation="vertical" size="md"
           label={t('panelHost.toolbar')} class="ws-vtoolbar-buttons" />
         <Show when={fitted().overflow.length}>

@@ -1,6 +1,6 @@
 import { createSignal, For, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
-import { closeDialog } from '../../stores/dialogStore.js';
+import { closeDialog, openDialog } from '../../stores/dialogStore.js';
 import { getAppVersion, openExternal } from '../../../core/platform.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { edition } from '../../../editions/active.js';
@@ -158,7 +158,8 @@ export default function AboutDialog() {
 
         <div class="bs-about-credits">
           <h3>Third-party notices</h3>
-          <p>{edition.about.license} Full license texts for the works below ship with the desktop application under notices/.</p>
+          <p>{edition.about.license} Full license texts for the works below ship with the application under notices/.
+            {' '}<a href="#" class="bs-about-link" data-about-notices onClick={(e) => { e.preventDefault(); openDialog('notices'); }}>Read the notices</a>.</p>
           <ul>
             <For each={CREDITS}>
               {(item) => (

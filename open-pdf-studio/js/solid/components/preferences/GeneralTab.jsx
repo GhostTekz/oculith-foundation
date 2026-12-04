@@ -1,9 +1,12 @@
+import ManagedNote from './ManagedNote.jsx';
+import { isManaged } from '../../../core/managed-config.js';
 import { Show } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { isTauri } from '../../../core/platform.js';
 import { meldLegeStart, WEB_SESSIE_SLEUTEL } from '../../../core/sessie-herstel.js';
 import { LANGUAGES } from '../../../i18n/config.js';
 import { updaterConfigured } from '../../../ui/chrome/update-check-policy.js';
+import { androidSelfUpdate } from '../../../core/capabilities.js';
 import PrefSelect from './PrefSelect.jsx';
 import LanguageSelect from './LanguageSelect.jsx';
 
@@ -55,15 +58,17 @@ export default function GeneralTab(props) {
         <Show when={meldLegeStart({ inTauri: isTauri() })}>
           <div class="pref-row"><span class="pref-hint">{tCommon(WEB_SESSIE_SLEUTEL)}</span></div>
         </Show>
-        {/* Only a signed release has an update channel; elsewhere the box
-            would do nothing, so it is not shown (update-check-policy.js). */}
-        <Show when={isTauri() && updaterConfigured()}>
+        {/* Only a signed release has an update channel (on Android: a build
+            with the manifest key); elsewhere the box would do nothing, so it
+            is not shown (update-check-policy.js, capabilities.js). */}
+        <Show when={isTauri() && (updaterConfigured() || androidSelfUpdate())}>
           <div class="pref-row pref-checkbox-row">
             <label class="pref-checkbox-label">
               <input type="checkbox" id="prefs-check-updates-on-start"
-                checked={p.checkForUpdatesOnStart[0]()} onChange={e => p.checkForUpdatesOnStart[1](e.target.checked)} />
+                checked={p.checkForUpdatesOnStart[0]()} disabled={isManaged('checkForUpdatesOnStart')} onChange={e => p.checkForUpdatesOnStart[1](e.target.checked)} />
               <span>{t('general.checkForUpdatesOnStart')}</span>
             </label>
+            <ManagedNote pref="checkForUpdatesOnStart" />
           </div>
         </Show>
       </fieldset>

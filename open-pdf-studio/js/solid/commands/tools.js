@@ -12,7 +12,7 @@ import {
   circleIcon, polygonIcon, arcIcon, lShapeIcon, hatchIcon, flagIcon, hyperlinkIcon, imageIcon, removeImageIcon,
   calibrateIcon, setScaleIcon, detectScalesIcon, addViewportIcon, measureDistanceIcon, polylengthIcon, measureAreaIcon,
   measurePerimeterIcon, measureAngleIcon, volumeIcon, arcLengthIcon, radius3Icon, radiusIcon, diameterIcon,
-  countIcon, dynamicFillIcon, conduitIcon, cableTrayIcon, quantitiesIcon, trimIcon, extendIcon, splitIcon, breakIcon, lengthenIcon, joinIcon, explodeIcon,
+  countIcon, dynamicFillIcon, conduitIcon, cableTrayIcon, wirewayIcon, pipeIcon, ductIcon, quantitiesIcon, trimIcon, extendIcon, splitIcon, breakIcon, lengthenIcon, joinIcon, explodeIcon,
   arrayIcon, stampIcon, signatureIcon,
 } from '../data/ribbonIcons.js';
 import { SHORTCUTS, shortcutKeys } from '../../tools/shortcut-table.js';
@@ -113,12 +113,17 @@ toolCommand('tools.measure.dynamicFill', 'dynamicFill', 'dynamicFill', dynamicFi
     return useTool('dynamicFill');
   },
 });
-// --- Raceway ▸ (conduit and cable tray runs, docs/reference/editor/raceways.md) ---------------------------
+// --- Raceway ▸ (conduit, cable tray and wireway runs, docs/reference/editor/raceways.md) ---------------------------
 
 const racewaySession = lazyModule(() => import('../../tools/raceway/session.js'));
 for (const [key, kind, icon, keywords] of [
   ['conduit', 'conduit', conduitIcon, ['emt', 'rmc', 'imc', 'pvc', 'raceway', 'run', 'as-built', 'electrical']],
-  ['cableTray', 'tray', cableTrayIcon, ['ladder', 'basket', 'wire mesh', 'raceway', 'run', 'as-built', 'electrical']],
+  ['cableTray', 'tray', cableTrayIcon, ['ladder', 'basket', 'wire mesh', 'trough', 'solid bottom', 'channel', 'single rail', 'raceway', 'run', 'as-built', 'electrical']],
+  ['wireway', 'wireway', wirewayIcon, ['gutter', 'auxiliary gutter', 'trough', 'raceway', 'run', 'as-built', 'electrical']],
+  ['pipe', 'pipe', pipeIcon, ['plumbing', 'piping', 'water', 'sanitary', 'waste', 'vent', 'storm', 'gas', 'sprinkler',
+    'copper', 'pvc', 'cast iron', 'pex', 'hydronic', 'chilled water', 'heating water', 'refrigerant', 'run', 'as-built']],
+  ['duct', 'duct', ductIcon, ['ductwork', 'hvac', 'mechanical', 'supply air', 'return air', 'exhaust', 'sheet metal',
+    'damper', 'run', 'as-built']],
 ]) {
   registerCommand({
     id: `tools.raceway.${key}`, label: `common:commands.tools.${key}`, icon, category: 'tools',

@@ -1,0 +1,214 @@
+// The tablet's field features on the native side (src-tauri/src/mobile_field.rs,
+// FieldPlugin.kt): keep the screen on, the share sheet and the camera. Each
+// call answers "unavailable" (null or false) where there is no tablet shell,
+// so callers need no platform test of their own.
+
+import { hasCapability } from '../core/capabilities.js';
+
+const core = () => (typeof window !== 'undefined' ? window.__TAURI__?.core : null);
+
+/** Whether the native field plugin can be reached here. */
+export function fieldAvailable() {
+  return !!core()?.invoke && hasCapability('share');
+}
+
+/** One FieldPlugin operation (see FIELD_OPS in mobile_field.rs). */
+export function fieldOp(op, args = {}) {
+  const c = core();
+  if (!c?.invoke) return Promise.reject(new Error('this works on a tablet only'));
+  return c.invoke('mobile_field_op', { op, args });
+}
+
+/** Encodes bytes as base64 in slices (no giant argument list). */
+export function bytesToBase64(bytes) {
+  let binary = '';
+  const STEP = 0x8000;
+  for (let i = 0; i < bytes.length; i += STEP) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + STEP));
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(text) {
+  const binary = atob(text || '');
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+// ── Keep the screen on ──────────────────────────────────────────────────────
+let awake = null;
+
+/** Turns FLAG_KEEP_SCREEN_ON on or off (only when it changes). */
+export async function setKeepAwake(on) {
+  const want = !!on;
+  if (awake === want || !fieldAvailable()) return awake === want;
+  awake = want;
+  try {
+    await fieldOp('keepAwake', { on: want });
+    return true;
+  } catch (e) {
+    awake = null;
+    console.warn('[field] keep-awake', e);
+    return false;
+  }
+}
+
+// ── Haptic tick ─────────────────────────────────────────────────────────────
+/** A short confirmation tick (a placed count); nothing where there is no plugin. */
+export function haptic() {
+  if (!fieldAvailable()) return;
+  fieldOp('haptic', {}).catch(() => {});
+}
+
+// ── Share sheet ─────────────────────────────────────────────────────────────
+const SHARE_CHUNK = 0x200000;
+
+/**
+ * Hands files to the system share sheet: [{ name, mime, bytes }]. One file
+ * goes as ACTION_SEND, several as ACTION_SEND_MULTIPLE, each through the
+ * app's FileProvider with an explicit read grant. Resolves to true when the
+ * sheet opened, false where there is no share sheet.
+ */
+export async function shareFiles(files, { title = '', subject = '' } = {}) {
+  if (!fieldAvailable() || !files?.length) return false;
+  const tokens = [];
+  const sizes = [];
+  try {
+    for (const file of files) {
+      const bytes = file.bytes instanceof Uint8Array ? file.bytes : new Uint8Array(file.bytes);
+      const begun = await fieldOp('shareBegin', { name: file.name, mime: file.mime || 'application/octet-stream' });
+      tokens.push(begun.token);
+      sizes.push(bytes.length);
+      const step = Math.min(begun.chunk || SHARE_CHUNK, SHARE_CHUNK);
+      for (let offset = 0; offset < bytes.length; offset += step) {
+        await fieldOp('shareChunk', { token: begun.token, data: bytesToBase64(bytes.subarray(offset, offset + step)) });
+      }
+    }
+  } catch (e) {
+    for (const token of tokens) await fieldOp('shareAbort', { token, data: '' }).catch(() => {});
+    throw e;
+  }
+  await fieldOp('shareCommit', { tokens, sizes, title, subject });
+  return true;
+}
+
+/** Sends a PDF to the system print dialog (PrintManager). */
+export async function printPdf(name, bytes) {
+  if (!fieldAvailable()) return false;
+  const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const begun = await fieldOp('shareBegin', { name, mime: 'application/pdf' });
+  try {
+    const step = Math.min(begun.chunk || SHARE_CHUNK, SHARE_CHUNK);
+    for (let offset = 0; offset < data.length; offset += step) {
+      await fieldOp('shareChunk', { token: begun.token, data: bytesToBase64(data.subarray(offset, offset + step)) });
+    }
+  } catch (e) {
+    await fieldOp('shareAbort', { token: begun.token, data: '' }).catch(() => {});
+    throw e;
+  }
+  await fieldOp('printPdf', { token: begun.token, size: data.length, name });
+  return true;
+}
+
+// ── Any file from the system picker ─────────────────────────────────────────
+const MIME_OF = {
+  xfdf: ['application/vnd.adobe.xfdf', 'application/xml', 'text/xml', 'application/octet-stream'],
+  xml: ['application/xml', 'text/xml'], json: ['application/json', 'text/plain', 'application/octet-stream'],
+  svg: ['image/svg+xml'], png: ['image/png'], jpg: ['image/jpeg'], jpeg: ['image/jpeg'], heic: ['image/heic'], heif: ['image/heif'],
+  pdf: ['application/pdf'], csv: ['text/csv', 'text/comma-separated-values'], btx: ['application/octet-stream', 'application/xml'],
+};
+
+/** Media types for file extensions ('*' when any is unknown). */
+export function mimesFor(extensions) {
+  const out = new Set();
+  for (const ext of extensions || []) {
+    const m = MIME_OF[String(ext).toLowerCase()];
+    if (!m) return ['*/*'];
+    m.forEach((x) => out.add(x));
+  }
+  return out.size ? [...out] : ['*/*'];
+}
+
+/**
+ * A picker call, raced against the answer the plugin kept: after a slow
+ * start the call's own answer was sometimes lost on its way back to the page
+ * once the picker closed. When the page is visible again, the kept answer
+ * is asked for a few times. Shared shape with mobileDocumentPick.
+ */
+export function withLostAnswerFallback(call, askKept, { doc = globalThis.document, firstMs = 3000, everyMs = 1500, tries = 6 } = {}) {
+  let settled = false;
+  let onVisible = null;
+  const kept = new Promise((resolve) => {
+    onVisible = () => {
+      if (doc?.visibilityState !== 'visible') return;
+      const ask = async (left) => {
+        if (settled) return;
+        try {
+          const res = await askKept();
+          if (settled) return;
+          if (res && !res.pending) { console.warn('[field] the picker\'s answer came by the second way'); resolve(res); return; }
+        } catch { /* not available */ }
+        if (left > 0) setTimeout(() => ask(left - 1), everyMs);
+      };
+      setTimeout(() => ask(tries), firstMs);
+    };
+    doc?.addEventListener?.('visibilitychange', onVisible);
+  });
+  return Promise.race([call(), kept]).finally(() => {
+    settled = true;
+    doc?.removeEventListener?.('visibilitychange', onVisible);
+  });
+}
+
+/** The system picker for files of these extensions: [{ uri, name, size }] (empty on cancel). */
+export async function pickDeviceFiles(extensions, { multiple = false } = {}) {
+  if (!fieldAvailable()) return [];
+  const res = await withLostAnswerFallback(
+    () => fieldOp('pickFile', { mimes: mimesFor(extensions), multiple }),
+    () => fieldOp('lastPickedFiles', {}),
+  );
+  const { rememberDocumentName } = await import('../core/document-name.js');
+  const files = Array.isArray(res?.files) ? res.files.filter((f) => f?.uri?.startsWith('content://')) : [];
+  for (const f of files) if (f.name) rememberDocumentName(f.uri, f.name);
+  return files;
+}
+
+// ── Camera ──────────────────────────────────────────────────────────────────
+function photoFromNative(photo) {
+  if (!photo?.data) return null;
+  return {
+    bytes: base64ToBytes(photo.data),
+    name: photo.name || 'photo.jpg',
+    mime: photo.mime || 'image/jpeg',
+    width: photo.width || 0,
+    height: photo.height || 0,
+    exifDate: photo.date || null,
+  };
+}
+
+/**
+ * A photo from the system camera, downscaled on the tablet to `maxEdge`
+ * px on its longest side and turned upright: { bytes, name, mime, width,
+ * height, exifDate } or null when the user cancelled.
+ */
+export async function takePhoto({ maxEdge = 2048 } = {}) {
+  if (!fieldAvailable()) return null;
+  const res = await fieldOp('cameraCapture', { maxEdge });
+  return photoFromNative(res?.photo);
+}
+
+/**
+ * A photo taken while Android ended the app (low memory with the camera
+ * open), once; null otherwise.
+ */
+export async function recoverPhoto() {
+  if (!fieldAvailable()) return null;
+  try {
+    return photoFromNative((await fieldOp('cameraRecover', {}))?.photo);
+  } catch {
+    return null;
+  }
+}
+
+export const _forTests = { resetAwake: () => { awake = null; } };

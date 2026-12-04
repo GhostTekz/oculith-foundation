@@ -6,7 +6,7 @@
 import { createSignal } from 'solid-js';
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
-import { isTauri, readBinaryFile, saveFileDialog, writeBinaryFile } from '../core/platform.js';
+import { isTauri, isMobile, readBinaryFile, saveFileDialog, writeBinaryFile } from '../core/platform.js';
 import { commitAnnotationMutation } from './mutations.js';
 import {
   CAPTURE_MAX_INPUT_BYTES, CAPTURE_MAX_PHOTOS, captureMaxEdge, attachmentMaxBytes, fitWithinEdge,
@@ -50,6 +50,12 @@ export function canEditCapture(ann) {
  * [{ name, size, read: () => Promise<Uint8Array> }]; empty when cancelled.
  */
 export async function pickFiles({ extensions = null, multiple = false } = {}) {
+  // A tablet: the system picker hands out content URIs, read once.
+  if (isTauri() && isMobile()) {
+    const { pickDeviceFiles } = await import('../mobile/field-bridge.js');
+    const files = await pickDeviceFiles(extensions || ['*'], { multiple });
+    return files.map((f) => ({ name: f.name, size: f.size > 0 ? f.size : 0, read: async () => new Uint8Array(await readBinaryFile(f.uri)) }));
+  }
   if (isTauri() && window.__TAURI__?.dialog) {
     const result = await window.__TAURI__.dialog.open({
       multiple,

@@ -22,6 +22,7 @@ import { ARRANGE_MENU, arrangeAllowed } from '../commands/arrange-menu.js';
 import { docTabMenuItems, tabLabel } from './document-tab-menu.js';
 import { runDocTabAction, switchToDocument } from './DocumentTabs.jsx';
 import { isTauri } from '../../core/platform.js';
+import { hasCapability } from '../../core/capabilities.js';
 import { compareActive, compareFocused, focusCompareTab } from '../../compare/compare-store.js';
 import { HOSTS, getPanelHost } from '../stores/workspaceLayout.js';
 import { activatePanel, attachPanel, hidePanelById } from './panels/panelActions.js';
@@ -34,6 +35,7 @@ import { panelMode, getCurrentAnnotation, storeShowMultiSelection } from '../sto
 import { getAnnotationDisplayName } from '../../utils/helpers.js';
 
 import { state, getActiveDocument, clearSelection, isSelected } from '../../core/state.js';
+import { tabletLayout } from '../stores/tabletStore.js';
 import { statusKey, statusOptions, statusSet as validStatusSet, applyStatusChange } from '../../annotations/markup-status.js';
 import { showProperties, hideProperties } from '../../ui/panels/properties-panel.js';
 import { selecteerRuimteVanTag } from '../../plattegrond/ruimte-selectie.js';
@@ -92,6 +94,15 @@ function redraw() {
 }
 
 let menuReturnFocus;
+// The kind of pointer that last went down: a menu that a finger or pen opened
+// (a long press) shows no keyboard highlight on its first item.
+let lastPointerType = 'mouse';
+// On window, so a finger on the page (whose handler stops the event there)
+// is seen too.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pointerdown', (e) => { lastPointerType = e.pointerType || 'mouse'; }, true);
+  window.addEventListener('keydown', () => { lastPointerType = 'keyboard'; }, true);
+}
 
 // Check (Checkmark column) from the context menu; see annotations/markup-check.js.
 function runMarkupCheck(annotations) {
@@ -158,6 +169,15 @@ function Submenu(props) {
       aria-haspopup="menu" aria-expanded={open()}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => { if (!submenuRef.contains(document.activeElement)) setOpen(false); }}
+      onClick={(e) => {
+        // A tap (finger or pen, no hover) opens the submenu; a click on one
+        // of its items is that item's.
+        if (props.disabled) return;
+        const inner = e.target.closest('.context-menu-submenu-content');
+        if (inner && submenuRef.contains(inner)) return;
+        setOpen(true);
+        submenuRef.focus();
+      }}
       onFocusIn={() => setOpen(true)}
       onFocusOut={(e) => { if (!submenuRef.contains(e.relatedTarget)) setOpen(false); }}>
       <span class="context-menu-icon" innerHTML={props.icon || ''} />
@@ -335,6 +355,7 @@ function AddToToolChestSubmenu(props) {
 // Capture (docs/reference/editor/markup-tools.md): Attach Photo…, View Photos and, on a File
 // Attachment, open or save its file.
 const cameraIcon = lucide('camera');
+const pinIcon = lucide('map-pin');
 const photosIcon = lucide('image');
 const paperclipIcon = lucide('paperclip');
 const captureActions = () => import('../../annotations/capture-actions.js');
@@ -344,6 +365,14 @@ function CaptureMenuItems(props) {
     <>
       <MenuItem icon={cameraIcon} label={props.tCommon('capture.contextAttach')} disabled={props.locked()}
         onClick={() => { const a = props.ann(); if (a) captureActions().then(m => m.attachPhotosTo(a)); }} />
+      <Show when={props.ann()?.issue}>
+        <MenuItem icon={pinIcon} label={props.tCommon('issues.commands.editIssue')} disabled={props.locked()}
+          onClick={() => { const a = props.ann(); if (a) import('../../annotations/issue-actions.js').then(m => m.editIssue(a)); }} />
+      </Show>
+      <Show when={hasCapability('camera')}>
+        <MenuItem icon={cameraIcon} label={props.tCommon('capture.takePhoto')} disabled={props.locked()}
+          onClick={() => { const a = props.ann(); if (a) import('../../mobile/camera-actions.js').then(m => m.takePhotoOnto(a)); }} />
+      </Show>
       <Show when={photoCount() > 0}>
         <MenuItem icon={photosIcon} label={props.tCommon('capture.contextView', { count: photoCount() })}
           onClick={() => { const a = props.ann(); if (a) captureActions().then(m => m.openPhotoViewer(a)); }} />
@@ -1196,9 +1225,11 @@ function PageMenuContent() {
 
       <Separator />
 
-      <MenuItem icon={printIcon} label={t('page.printMenu')} shortcut="Ctrl+P" onClick={() => {
-        import('../stores/dialogStore.js').then(m => m.openDialog('print'));
-      }} />
+      <Show when={hasCapability('print')}>
+        <MenuItem icon={printIcon} label={t('page.printMenu')} shortcut="Ctrl+P" onClick={() => {
+          import('../stores/dialogStore.js').then(m => m.openDialog('print'));
+        }} />
+      </Show>
       <MenuItem icon={findIcon} label={t('page.findMenu')} shortcut="Ctrl+F" onClick={() => {
         const findBar = document.getElementById('find-bar');
         const findInput = document.getElementById('find-input');
@@ -1212,7 +1243,7 @@ function PageMenuContent() {
       {/* Toon het geopende bestand in de bestandsbeheerder van het OS —
           alleen voor documenten met een echt bestandspad (dus niet voor
           naamloze/nieuwe documenten in een temp-bestand). */}
-      <Show when={canRevealInFileManager(getActiveDocument())}>
+      <Show when={hasCapability('folders') && canRevealInFileManager(getActiveDocument())}>
         <MenuItem
           icon={revealInFolderIcon}
           label={t(revealInFileManagerLabelKey())}
@@ -1520,7 +1551,7 @@ function DocTabMenuContent() {
   const index = () => targetTab();
   const doc = () => state.documents[index()];
   const items = () => docTabMenuItems({
-    index: index(), count: state.documents.length, desktop: isTauri(),
+    index: index(), count: state.documents.length, desktop: isTauri() && hasCapability('detachedWindows'),
     canReveal: canRevealInFileManager(doc()), split: isSplitView(),
   });
   const ICONS = {
@@ -1530,7 +1561,15 @@ function DocTabMenuContent() {
   };
   const label = (id) => (id === 'showInFolder' ? t(revealInFileManagerLabelKey()) : t(`docTab.${id}`));
   const later = (id) => id === 'switch';
+  const { t: tCommon } = useTranslation('common');
   return (
+    <>
+    {/* A tablet folds the document's Name / Pages row away: they, and the
+        Document menu it led to, are here. */}
+    <Show when={tabletLayout && doc()}>
+      <MenuItem icon={lucide('file')} label={`${doc().fileName} · ${tCommon('pages')}: ${doc().pdfDoc?.numPages ?? doc().pageCount ?? '–'}`} disabled={true} />
+      <Separator />
+    </Show>
     <For each={items()}>
       {(item) => (item
         ? <MenuItem icon={ICONS[item.id]} label={label(item.id)} shortcut={item.shortcut}
@@ -1538,6 +1577,13 @@ function DocTabMenuContent() {
             onClick={() => runDocTabAction(item.id, index())} />
         : <Separator />)}
     </For>
+    <Show when={tabletLayout && doc()}>
+      <Separator />
+      <Submenu icon={lucide('file-cog')} label={tCommon('tablet.documentMenu')}>
+        <DocumentMenuContent />
+      </Submenu>
+    </Show>
+    </>
   );
 }
 
@@ -1624,9 +1670,13 @@ export default function ContextMenu() {
         if (rect.bottom > window.innerHeight) {
           menuRef.style.top = `${Math.max(0, window.innerHeight - rect.height - 10)}px`;
         }
+        // Opened by a finger or pen (a long press): focus the menu itself, so
+        // no item shows highlighted; the arrow keys still reach the items.
+        const byTouch = lastPointerType === 'touch' || lastPointerType === 'pen';
+        menuRef.classList.toggle('touch-opened', byTouch);
         if (!menuRef.contains(document.activeElement)) {
           const first = menuRef.querySelector(':scope > .context-menu-item:not(.disabled)');
-          if (first) first.focus();
+          if (first && !byTouch) first.focus();
           else menuRef.focus();
         }
       });
@@ -1648,6 +1698,12 @@ export default function ContextMenu() {
       e.stopPropagation();
       hideMenu();
       menuReturnFocus?.focus?.();
+      return;
+    }
+    if (e.target === menuRef && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+      const items = [...menuRef.querySelectorAll(':scope > .context-menu-item:not(.disabled)')];
+      const target = e.key === 'ArrowDown' || e.key === 'Home' ? items[0] : items.at(-1);
+      if (target) { e.preventDefault(); target.focus(); }
       return;
     }
     const item = e.target.closest?.('.context-menu-item');

@@ -1277,3 +1277,54 @@ function _finishDrawing(ctx, e, coords) {
     state.activeContinuousPage = null;
   }
 }
+
+/**
+ * Abort the pointer gesture in progress without creating or changing a
+ * markup: the system cancelled the pointer (palm rejection, a pointercancel),
+ * a second finger turned a finger stroke into a pinch, or Escape was pressed
+ * during a stroke. Multi-click tools (polyline, measurements) keep the points
+ * they already have; only the drag that is running stops.
+ * @returns {boolean} whether a gesture was running
+ */
+export function cancelPointerGesture() {
+  if (_moveRafId) { cancelAnimationFrame(_moveRafId); _moveRafId = 0; }
+  _wachtendeMove = null;
+  _wachtendeMods = null;
+  _penPunten = [];
+  let running = false;
+  const tool = getTool(state.currentTool);
+  if (tool && typeof tool.onPointerCancel === 'function') {
+    const ctx = { state, redraw, clearPolarAnchor };
+    try { running = !!tool.onPointerCancel(ctx); } catch (err) { console.error('[dispatcher] onPointerCancel error', err); }
+  }
+  if (state.isDragging || state.isResizing) {
+    running = true;
+    const doc = getActiveDocument();
+    const sel = doc ? doc.selectedAnnotations : [];
+    if (state.isResizing && state.originalAnnotation && sel.length === 1) {
+      Object.assign(sel[0], state.originalAnnotation);
+    } else {
+      const byId = new Map((state.originalAnnotations || []).map((o) => [o.id, o]));
+      for (const ann of sel) { const o = byId.get(ann.id); if (o) Object.assign(ann, cloneAnnotation(o)); }
+    }
+    herstelStramienMeeslepen();
+    stopGripLengteInvoer();
+    state.isDragging = false;
+    state.isResizing = false;
+    state.activeHandle = null;
+    state.originalAnnotation = null;
+    state.originalAnnotations = [];
+    state._ctrlDragCopy = false;
+    state._ctrlCopiesCreated = false;
+    state._editContourBefore = null;
+    state.dragCursor = null;
+  }
+  if (state.isRubberBanding) { running = true; state.isRubberBanding = false; }
+  if (state.isDrawing) { running = true; state.isDrawing = false; }
+  state.currentPath = [];
+  state.lastSnapResult = null;
+  state._cursor2DDragging = false;
+  clearPolarAnchor();
+  if (running) redraw();
+  return running;
+}

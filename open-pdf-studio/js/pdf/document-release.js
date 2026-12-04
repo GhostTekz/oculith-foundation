@@ -145,8 +145,8 @@ async function geefPadVrij(pad) {
     console.warn('[release] render-caches vrijgeven:', e);
   }
   try {
-    const { isTauri, invoke } = await import('../core/platform.js');
-    if (isTauri()) await invoke('release_pdf_document', { path: pad });
+    const { nativePathAccess, invoke } = await import('../core/platform.js');
+    if (nativePathAccess()) await invoke('release_pdf_document', { path: pad });
   } catch (e) {
     console.warn('[release] Rust-caches vrijgeven:', e);
   }

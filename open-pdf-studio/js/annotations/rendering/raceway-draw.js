@@ -28,6 +28,18 @@ export function drawRaceway(ctx, ann, color, lineWidth = 1, junction = null) {
   for (const l of d.lines) strokePath(ctx, l);
   ctx.lineWidth = Math.max(lineWidth * 0.5, 0.25);
   for (const l of d.thin) strokePath(ctx, l);
+  // A service line's abbreviations, in the breaks of the line ("—— CW ——").
+  for (const t of d.texts || []) {
+    ctx.save();
+    ctx.translate(t.x, t.y);
+    ctx.rotate(t.angle);
+    ctx.font = `${t.size}px Arial`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(t.text, 0, 0);
+    ctx.restore();
+  }
   if (ann.measureText && ann.measureShowLabel !== false) {
     const place = racewayLabelPlace(pts, d.widthPx / 2 + 6);
     ctx.font = '10px Arial';

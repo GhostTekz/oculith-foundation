@@ -157,19 +157,28 @@ export default function SignatureDialog(props) {
     return [e.clientX - rect.left, e.clientY - rect.top];
   }
 
+  // Pointer events, so a pen or finger signs as a mouse does. A pen or touch
+  // pointer is held by the canvas for the whole stroke.
+  let drawPointer = null;
+
   function startDraw(e) {
     if (!pad.canvas) return;
+    drawPointer = e.pointerId;
+    if (e.pointerType !== 'mouse') {
+      try { pad.canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    }
     const [x, y] = padPoint(e);
     pad.begin(x, y, strokeColor());
   }
 
   function continueDraw(e) {
-    if (!pad.canvas) return;
+    if (!pad.canvas || e.pointerId !== drawPointer) return;
     const [x, y] = padPoint(e);
     pad.extend(x, y);
   }
 
-  function endDraw() {
+  function endDraw(e) {
+    if (e.pointerId !== drawPointer) return;
     pad.end();
   }
 
@@ -281,10 +290,12 @@ export default function SignatureDialog(props) {
             ref={(el) => pad.attach(el)}
             width={CANVAS_WIDTH}
             height={CANVAS_HEIGHT}
-            onMouseDown={startDraw}
-            onMouseMove={continueDraw}
-            onMouseUp={endDraw}
-            onMouseLeave={endDraw}
+            style={{ 'touch-action': 'none' }}
+            onPointerDown={startDraw}
+            onPointerMove={continueDraw}
+            onPointerUp={endDraw}
+            onPointerCancel={endDraw}
+            onPointerLeave={endDraw}
           />
         </div>
       </Show>

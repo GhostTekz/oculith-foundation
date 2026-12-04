@@ -24,6 +24,8 @@ import FormValidationDialog from './dialogs/FormValidationDialog.jsx';
 import StampPickerDialog from './dialogs/StampPickerDialog.jsx';
 import StampEditorDialog from './dialogs/StampEditorDialog.jsx';
 import SetScaleDialog from './dialogs/SetScaleDialog.jsx';
+import ScaleCheckDialog from './dialogs/ScaleCheckDialog.jsx';
+import NoticesDialog from './dialogs/NoticesDialog.jsx';
 import ScaleReviewDialog from './dialogs/ScaleReviewDialog.jsx';
 import CropMarginsDialog from './dialogs/CropMarginsDialog.jsx';
 import StraightenDialog from './dialogs/StraightenDialog.jsx';
@@ -41,6 +43,7 @@ import AboutDialog from './dialogs/AboutDialog.jsx';
 import ShortcutsDialog from './dialogs/ShortcutsDialog.jsx';
 import ExtensionsDialog from './dialogs/ExtensionsDialog.jsx';
 import ConfirmDialog from './dialogs/ConfirmDialog.jsx';
+import ChoiceDialog from './field/ChoiceDialog.jsx';
 import LayerSelectionDialog from './dialogs/LayerSelectionDialog.jsx';
 import HandtekeningDetailDialog from './dialogs/HandtekeningDetailDialog.jsx';
 import ViewportScaleDialog from './dialogs/ViewportScaleDialog.jsx';
@@ -75,6 +78,9 @@ import CopyToPagesDialog from './dialogs/CopyToPagesDialog.jsx';
 
 // Large, rarely opened dialogs load on first open instead of with the editor.
 const PrintDialog = lazy(() => import('./dialogs/PrintDialog.jsx'));
+const IssueFormDialog = lazy(() => import('./field/IssueFormDialog.jsx'));
+const IssuesDialog = lazy(() => import('./field/IssuesDialog.jsx'));
+const SymbolLibraryDialog = lazy(() => import('./field/SymbolLibraryDialog.jsx'));
 const CadExportDialog = lazy(() => import('./dialogs/CadExportDialog.jsx'));
 const CadImportDialog = lazy(() => import('./dialogs/CadImportDialog.jsx'));
 const TitleBlockTemplateDialog = lazy(() => import('./dialogs/TitleBlockTemplateDialog.jsx'));
@@ -110,6 +116,8 @@ const DIALOG_MAP = {
   'stamp-picker': StampPickerDialog,
   'stamp-editor': StampEditorDialog,
   'setScale': SetScaleDialog,
+  'scaleCheck': ScaleCheckDialog,
+  'notices': NoticesDialog,
   'scaleReview': ScaleReviewDialog,
   'crop-margins': CropMarginsDialog,
   'straighten-page': StraightenDialog,
@@ -123,6 +131,10 @@ const DIALOG_MAP = {
   'shortcuts': ShortcutsDialog,
   'extensions': ExtensionsDialog,
   'confirm': ConfirmDialog,
+  'choice': ChoiceDialog,
+  'issue-form': IssueFormDialog,
+  'issues': IssuesDialog,
+  'symbol-library': SymbolLibraryDialog,
   'layer-selection': LayerSelectionDialog,
   'handtekening-detail': HandtekeningDetailDialog,
   'title-block-edit': TitleBlockDialog,

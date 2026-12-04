@@ -9,7 +9,7 @@
 // qualifies: then the file is exactly the open document. A drawing opened
 // from bytes (a small file, a reload after page edits) reads through PDF.js.
 
-import { invoke as platformInvoke, isTauri } from '../core/platform.js';
+import { invoke as platformInvoke, nativeRenderAvailable } from '../core/platform.js';
 
 // PDF.js's text normalization (getTextContent without disableNormalization).
 const NORMALIZE = /([ µ;ຳ -  Ωﬀ-ﬄﬆﬠ-זּטּ-לּמּנּסּףּפּצּ-ﮡﮤ-ﮩﮮ-ﮱﯓ-ﯜﯞ-ﯧﯪ-ﯸﯼﯽﰀ-ﱝﱤ-ﳱﳵ-ﴽﶈﷴﷺﷻﹱﹷﹹﹻﹽ]+)|(ﬅ+)/gu;
@@ -43,7 +43,7 @@ export function decodeNativeText(raw) {
  * or null: the caller then reads that page through PDF.js. After the first
  * failure (an older worker, a file that changed) it returns null for good.
  */
-export function nativePageTextReader(doc, { invoke = platformInvoke, desktop = isTauri() } = {}) {
+export function nativePageTextReader(doc, { invoke = platformInvoke, desktop = nativeRenderAvailable() } = {}) {
   const source = doc?._rangeSource;
   const pdfDoc = doc?.pdfDoc;
   if (!desktop || !enabled() || !source || !pdfDoc || !doc.filePath || source.path !== doc.filePath) return null;

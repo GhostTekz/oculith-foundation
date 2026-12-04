@@ -29,6 +29,7 @@
     "dialog:allow-ask",
     "dialog:allow-confirm",
     "fs:allow-read-file",
+    "fs:allow-resource-read-recursive",
     "fs:allow-write-file",
     "fs:allow-write-text-file",
     "fs:allow-read-dir",

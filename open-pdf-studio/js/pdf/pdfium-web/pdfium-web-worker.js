@@ -9,6 +9,9 @@
 //
 // Berichten (allemaal met `id` voor het antwoord):
 //   { type: 'open', docKey, bytes }                -> { ok, pages }
+//   { type: 'openUrl', docKey, url, length }       -> { ok, pages }
+//       by range: PDFium reads blocks of the file at `url` (Range requests,
+//       synchronous in this worker) instead of a copy of it in the heap
 //   { type: 'close', docKey }                      -> { ok }
 //   { type: 'render', docKey, pageIndex, width, height, matrix, show } ->
 //        { ok, width, height, rgba (ArrayBuffer, overgedragen), ms }
@@ -21,6 +24,7 @@
 
 import { init } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
+import { blockReader } from './pdfium-blocks.js';
 
 const FPDF_ANNOT = 0x01;
 const FPDF_REVERSE_BYTE_ORDER = 0x10;
@@ -40,6 +44,13 @@ function laadModule() {
       const wasmBinary = await res.arrayBuffer();
       const m = await init({ wasmBinary });
       m.PDFiumExt_Init();
+      // For the memory checks (a debugger reads it): the wasm heap's size and
+      // the open documents and pages.
+      self.__pdfiumStats = () => ({
+        heapBytes: m.pdfium.HEAPU8.length,
+        docs: docs.size,
+        pages: [...docs.values()].reduce((n, d) => n + d.pages.size, 0),
+      });
       return m;
     })();
   }
@@ -51,6 +62,68 @@ function sluitDoc(m, d) {
   d.pages.clear();
   m.FPDF_CloseDocument(d.doc);
   m.pdfium.wasmExports.free(d.ptr);
+  if (d.getBlock != null) { try { m.pdfium.removeFunction(d.getBlock); } catch { /* none */ } }
+}
+
+function syncRange(url, begin, end) {
+  const xhr = new XMLHttpRequest();
+  // The range in the query (a plain GET, no preflight): see staged-range.js.
+  xhr.open('GET', `${url}?range=${begin}-${end - 1}`, false);
+  xhr.responseType = 'arraybuffer';
+  xhr.send();
+  if (xhr.status !== 206 && xhr.status !== 200) throw new Error(`range ${begin}-${end}: HTTP ${xhr.status}`);
+  let b = new Uint8Array(xhr.response);
+  if (xhr.status === 200 && b.length > end - begin) b = b.slice(begin, end);
+  return b;
+}
+
+async function openUrl({ docKey, url, length }) {
+  const m = await laadModule();
+  const oud = docs.get(docKey);
+  if (oud) { sluitDoc(m, oud); docs.delete(docKey); }
+  const E = m.pdfium;
+  const read = blockReader(url, length, syncRange);
+  // int GetBlock(void* param, unsigned long position, unsigned char* buf, unsigned long size)
+  const getBlock = E.addFunction((param, position, buf, size) => {
+    try {
+      const bytes = read(position >>> 0, size >>> 0);
+      E.HEAPU8.set(bytes, buf); // HEAPU8 read now: the heap may have grown
+      return 1;
+    } catch (e) {
+      return 0;
+    }
+  }, 'iiiii');
+  // FPDF_FILEACCESS { unsigned long m_FileLen; GetBlock; void* m_Param; } (wasm32)
+  const ptr = E.wasmExports.malloc(12);
+  E.setValue(ptr, length, 'i32');
+  E.setValue(ptr + 4, getBlock, 'i32');
+  E.setValue(ptr + 8, 0, 'i32');
+  const doc = m.FPDF_LoadCustomDocument(ptr, '');
+  if (!doc) {
+    E.wasmExports.free(ptr);
+    try { E.removeFunction(getBlock); } catch { /* none */ }
+    throw new Error(`FPDF_LoadCustomDocument faalde (${m.FPDF_GetLastError()})`);
+  }
+  docs.set(docKey, { doc, ptr, getBlock, pages: new Map(), lru: [], url, length, rendered: new Set() });
+  return { pages: m.FPDF_GetPageCount(doc) };
+}
+
+// PDFium keeps what it parsed of every page it drew (fonts, images, forms)
+// for as long as the document is open: flipping through a drawing set grew
+// the page's process by about 10 MB a sheet until it was killed (rt5:
+// 2.4 GB at sheet 111). A document read by range is opened again after this
+// many different sheets; that drops the parsed objects (a reopen reads only
+// the cross-reference table, a few hundred ms at most).
+const SHEETS_PER_OPEN = 8;
+
+async function verseIfNeeded(m, docKey, d, pageIndex) {
+  if (!d.url) return d;
+  d.rendered.add(pageIndex);
+  if (d.rendered.size <= SHEETS_PER_OPEN) return d;
+  await openUrl({ docKey, url: d.url, length: d.length });
+  const fresh = docs.get(docKey);
+  fresh.rendered.add(pageIndex);
+  return fresh;
 }
 
 function pagina(m, d, pageIndex) {
@@ -114,8 +187,9 @@ function zetAnnotatieZichtbaarheid(m, page, show) {
 
 async function render({ docKey, pageIndex, width, height, matrix, show }) {
   const m = await laadModule();
-  const d = docs.get(docKey);
+  let d = docs.get(docKey);
   if (!d) throw new Error('document niet geopend');
+  d = await verseIfNeeded(m, docKey, d, pageIndex);
   const page = pagina(m, d, pageIndex);
   const E = m.pdfium;
   const t0 = performance.now();
@@ -145,7 +219,14 @@ async function render({ docKey, pageIndex, width, height, matrix, show }) {
       rgba = new Uint8Array(width * height * 4);
       for (let y = 0; y < height; y++) rgba.set(heap.subarray(buf + y * stride, buf + y * stride + width * 4), y * width * 4);
     }
-    return { width, height, rgba: rgba.buffer, ms: Math.round(performance.now() - t0) };
+    const ms = Math.round(performance.now() - t0);
+    // The pixels, not an ImageBitmap: an ImageBitmap drawn onto the page's
+    // canvas stays in the WebView's decoded-image cache after close()
+    // (measured: 30 sheet bitmaps drawn and closed held 686 MB in
+    // cc/image_memory; putImageData of the same pixels held none). Flipping
+    // a set grew the page's process by a sheet's pixels per turn until it
+    // was killed.
+    return { width, height, rgba: rgba.buffer, ms, heapBytes: E.HEAPU8.length };
   } finally {
     E.wasmExports.free(mp);
     m.FPDFBitmap_Destroy(bitmap);
@@ -182,11 +263,12 @@ self.onmessage = async (e) => {
   try {
     let uit;
     if (msg.type === 'open') uit = await open(msg);
+    else if (msg.type === 'openUrl') uit = await openUrl(msg);
     else if (msg.type === 'close') uit = await close(msg);
     else if (msg.type === 'render') uit = await render(msg);
     else if (msg.type === 'ping') { await laadModule(); uit = {}; }
     else throw new Error(`onbekend bericht ${msg.type}`);
-    self.postMessage({ id: msg.id, ok: true, ...uit }, uit?.rgba ? [uit.rgba] : []);
+    self.postMessage({ id: msg.id, ok: true, ...uit }, uit?.bitmap ? [uit.bitmap] : (uit?.rgba ? [uit.rgba] : []));
   } catch (err) {
     self.postMessage({ id: msg.id, ok: false, error: String(err?.message || err) });
   }

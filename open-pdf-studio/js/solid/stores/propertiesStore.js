@@ -41,7 +41,7 @@ import {
 } from '../../annotations/systeem-typen-registry.js';
 import { recalculateAllMeasurements, calculateArea, calculatePerimeter, calculateDistance, formatMeasurement, formatDimensionText, getMeasureScale, refreshMeasureExtras } from '../../annotations/measurement.js';
 import { setMeasureExtraProp, effectiveCaption, measureKindType } from '../../annotations/measure-extras.js';
-import { fittingsText } from '../../annotations/raceway.js';
+import { fittingsText, runQuantitiesText } from '../../annotations/raceway.js';
 import {
   isRuimteVlak, isRuimteTag, ruimteVanTag, tagWeergaveParams, tagWijziging,
 } from '../../plattegrond/ruimte-koppeling.js';
@@ -161,6 +161,7 @@ const [annotProps, setAnnotProps] = createStore({
   raceway: null,
   measureFittingsText: '',
   measureBendText: '',
+  measureRunText: '',
   measureDepth: '',
   measureDepthUnit: '',
   measureSlopeMode: '',
@@ -437,6 +438,7 @@ export function storeShowProperties(annotation) {
     measureFittingsText: annotation.measureKind === 'raceway' ? fittingsText(annotation.measureFittings) : '',
     measureBendText: annotation.measureKind === 'raceway' && annotation.raceway?.kind === 'conduit'
       && Number.isFinite(annotation.measureBendTotal) ? `Bends ${Math.round(annotation.measureBendTotal)}°` : '',
+    measureRunText: annotation.measureKind === 'raceway' ? runQuantitiesText(annotation, formatMeasurement) : '',
     measureDepth: annotation.measureDepth ?? '',
     measureDepthUnit: annotation.measureDepthUnit || '',
     measureSlopeMode: annotation.measureSlopeMode || '',

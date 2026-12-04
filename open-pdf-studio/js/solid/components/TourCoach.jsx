@@ -7,6 +7,7 @@ import { Show, createEffect, createSignal, onCleanup, onMount, untrack } from 's
 import { activeTour, resolveAnchor, tourBack, tourNext, tourPause, tourSkip } from '../../tour/tours.js';
 import { tourText } from '../../tour/tour-model.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 
 const GAP = 12;
 const CARD_W = 300;
@@ -99,11 +100,13 @@ export default function TourCoach() {
 
   // Drag by the header (the cursor stays the default one).
   let drag = null;
+  let stopDrag = null;
   const onDown = (e) => {
     if (e.button !== 0 || e.target.closest('button')) return;
     const r = card.getBoundingClientRect();
     drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
-    e.preventDefault();
+    stopDrag?.();
+    stopDrag = trackPointerDrag(e, { onMove, onEnd: onUp, preventMouseDown: true });
   };
   const onMove = (e) => {
     if (!drag || !card) return;
@@ -112,9 +115,8 @@ export default function TourCoach() {
     setDragged(true);
     setPos({ left, top });
   };
-  const onUp = () => { drag = null; };
-  onMount(() => { window.addEventListener('mousemove', onMove); window.addEventListener('mouseup', onUp); });
-  onCleanup(() => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp); });
+  const onUp = () => { drag = null; stopDrag = null; };
+  onCleanup(() => stopDrag?.());
 
   return (
     <Show when={activeTour()}>
@@ -130,7 +132,7 @@ export default function TourCoach() {
           </Show>
           <div class="tour-card" ref={card} role="dialog" aria-modal="false" aria-labelledby="tour-card-title"
             data-tour-card style={{ left: `${pos().left}px`, top: `${pos().top}px` }}>
-            <div class="tour-card-header" onMouseDown={onDown}>
+            <div class="tour-card-header" onPointerDown={onDown}>
               <span class="tour-card-eyebrow">{words().tourTitle}</span>
               <button type="button" class="tour-card-close" title={t('tour.closeTitle')}
                 aria-label={t('tour.close')} onClick={() => tourPause()} data-tour-close>

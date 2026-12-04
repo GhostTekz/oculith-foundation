@@ -16,10 +16,14 @@ import { sumMeasurements } from '../../../../quantities/measurement-summary.js';
 import { measureKindType, summaryValue, MEASURE_KIND_NAMES } from '../../../../annotations/measure-extras.js';
 import { formatMeasurement, showSetScaleDialog } from '../../../../annotations/measurement.js';
 import { measurementLegend, legendTotalText, legendTable } from '../../../../quantities/measurement-legend.js';
-import { racewaySchedule, racewayLengthText, racewayBendText, racewayScheduleTable } from '../../../../quantities/raceway-schedule.js';
+import {
+  runTakeoff, runTakeoffTable, runTakeoffCsv, runLengthText, runAreaText, runSchedulesPresent, RUN_SCHEDULE_TITLES, RUN_GROUPINGS,
+} from '../../../../quantities/run-schedule.js';
 import { fittingsText } from '../../../../annotations/raceway.js';
+import { fittingTitle } from '../../../../annotations/runs/fittings.js';
 import { createAnnotation } from '../../../../annotations/factory.js';
 import { recordAdd } from '../../../../core/undo-manager.js';
+import { exportFileName } from '../../../../core/document-name.js';
 
 function redraw() {
   const doc = getActiveDocument();
@@ -196,17 +200,40 @@ export default function MeasurementsPanel() {
     redraw();
   }
 
-  // ── Raceway schedule (the external editor: Legend / Markups Summary for raceways) ──
-  // Per run tag and size: runs, developed length, fittings, worst bends.
+  // ── Run takeoff: one discipline-aware schedule of every run (conduit,
+  // cable tray, wireway, pipe, duct), by system, material and size, as the
+  // Raceway, Piping or Duct schedule or all of them (quantities/run-schedule.js).
   const [racewayScope, setRacewayScope] = createSignal('page');
-  const hasRaceways = createMemo(() => racewaySchedule(measurements()).length > 0);
+  const [runSchedule, setRunSchedule] = createSignal('all');
+  const [runGroup, setRunGroup] = createSignal('size');
+  const hasRaceways = createMemo(() => runTakeoff(measurements()).length > 0);
+  const scopePage = () => (racewayScope() === 'page' ? currentPage() : null);
+  const runTabs = createMemo(() => {
+    measurements();
+    const doc = getActiveDocument();
+    return doc ? runSchedulesPresent(doc.annotations, { page: scopePage() }) : [];
+  });
+  // A tab that has no runs (any more) falls back to All.
+  const scheduleNow = () => (runTabs().includes(runSchedule()) ? runSchedule() : 'all');
   const racewayRows = createMemo(() => {
     measurements();
     const doc = getActiveDocument();
     if (!doc) return [];
-    return racewaySchedule(doc.annotations, { page: racewayScope() === 'page' ? currentPage() : null });
+    return runTakeoff(doc.annotations, { page: scopePage(), schedule: scheduleNow(), groupBy: runGroup() });
   });
   const rt = (key, def, opts = {}) => t(`racewaySchedule.${key}`, { defaultValue: def, ...opts });
+  const scheduleTitle = (k = scheduleNow()) => rt({ all: 'titleAll', raceway: 'title', piping: 'titlePipe', duct: 'titleDuct' }[k], RUN_SCHEDULE_TITLES[k]);
+  const takeoffLabels = () => ({
+    title: scheduleTitle(), tag: rt('tag', 'Tag'), system: rt('system', 'System'), material: rt('material', 'Material'),
+    size: rt('sizeOnly', 'Size'), runs: rt('runs', 'Runs'), length: rt('length', 'Length'), bends: rt('bends', 'Max bends'),
+    supports: rt('supports', 'Supports'), area: rt('area', 'Area'), discipline: rt('discipline', 'Discipline'),
+    unit: rt('unit', 'Unit'), pageLength: rt('pageLength', 'Page length (pt)'), areaUnit: rt('areaUnit', 'Area unit'),
+    scaleNotSet: rt('scaleNotSet', 'Scale not set'),
+    disciplineName: (d) => rt(`discipline_${d}`, { electrical: 'Electrical', plumbing: 'Plumbing', mechanical: 'Mechanical', fire: 'Fire protection' }[d]),
+    fitting: (k) => fittingTitle(k),
+    ...legendLabels(),
+  });
+  const rowName = (row) => [row.tag, row.system, row.material, row.size].filter(Boolean).join(' \u2022 ');
 
   // Place the schedule on the current page as a table, like the legend.
   // Its columns narrow to fit the page width (36 pt margins).
@@ -223,26 +250,36 @@ export default function MeasurementsPanel() {
       if (vp?.width > 0) maxWidth = vp.width - 72;
     } catch { /* no page size: natural width */ }
     if (getActiveDocument() !== doc) return;
-    const fittingNames = { pull: rt('pull', 'Pull box'), up: rt('up', '90° up'), down: rt('down', '90° down'),
-      tee: rt('tee', 'Tee'), cross: rt('cross', 'Cross'), reducer: rt('reducer', 'Reducer'),
-      custom: rt('custom', 'Custom') };
-    const table = racewayScheduleTable(rows, {
-      title: rt('title', 'Raceway schedule'),
-      tag: rt('tag', 'Tag'), size: rt('size', 'Raceway'), runs: rt('runs', 'Runs'),
-      length: rt('length', 'Length'), bends: rt('bends', 'Max bends'),
-      fitting: (k) => fittingNames[k] ?? `${k}°`,
-      ...legendLabels(),
-    }, formatMeasurement, { maxWidth });
+    const table = runTakeoffTable(rows, takeoffLabels(), formatMeasurement, { maxWidth });
     const ann = createAnnotation({
       type: 'scheduleTable', page: pageNum, x: 36, y: 36,
       width: table.width, height: table.height, title: table.title,
       columns: table.columns, rows: table.rows,
-      subject: rt('title', 'Raceway schedule'),
+      subject: table.title,
       color: '#000000', lineWidth: 0.5, opacity: 1,
     });
     doc.annotations.push(ann);
     recordAdd(ann);
     redraw();
+  }
+
+  // The takeoff as CSV (UTF-8 with a BOM so spreadsheets read it as such).
+  async function exportRunCsv() {
+    const rows = racewayRows();
+    if (!rows.length) return;
+    const bytes = new TextEncoder().encode('\ufeff' + runTakeoffCsv(rows, takeoffLabels()));
+    // Named after the drawing, like the markups CSV: "<drawing>-takeoff.csv".
+    const fileName = exportFileName(getActiveDocument(), scheduleTitle() || 'Takeoff', 'csv');
+    const { isTauri, saveFileDialog, writeBinaryFile } = await import('../../../../core/platform.js');
+    if (!isTauri()) {
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'text/csv' }));
+      const a = document.createElement('a');
+      a.href = url; a.download = fileName; a.click();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const path = await saveFileDialog(fileName, [{ name: 'CSV', extensions: ['csv'] }]);
+    if (path) await writeBinaryFile(path, bytes);
   }
 
   // ── Click to navigate ──
@@ -465,14 +502,24 @@ export default function MeasurementsPanel() {
         </For>
       </div>
 
-      {/* ── Raceway schedule Section ── */}
+      {/* ── Run takeoff Section (Raceway / Piping / Duct schedule, or all) ── */}
       <Show when={hasRaceways()}>
         <div class="measurements-section" id="measurements-raceway-schedule">
           <div class="measurements-section-header">
-            <span>{rt('title', 'Raceway schedule')}</span>
+            <span>{scheduleTitle()}</span>
             <span class="measurements-count">{racewayRows().length}</span>
           </div>
-          <div class="measurements-legend-scope" role="radiogroup" aria-label={rt('title', 'Raceway schedule')}>
+          <Show when={runTabs().length > 2}>
+            <div class="measurements-legend-scope" role="tablist" aria-label={scheduleTitle('all')}>
+              <For each={runTabs()}>{(k) => (
+                <button type="button" role="tab" class="measurements-viewport-btn" data-run-schedule={k}
+                  aria-selected={scheduleNow() === k} classList={{ active: scheduleNow() === k }}
+                  style={scheduleNow() === k ? { 'border-color': 'var(--ox-accent)', color: 'var(--ox-accent)' } : {}}
+                  onClick={() => setRunSchedule(k)}>{scheduleTitle(k)}</button>
+              )}</For>
+            </div>
+          </Show>
+          <div class="measurements-legend-scope" role="radiogroup" aria-label={scheduleTitle()}>
             <label>
               <input type="radio" name="raceway-schedule-scope" checked={racewayScope() === 'page'}
                 onChange={() => setRacewayScope('page')} />
@@ -485,32 +532,46 @@ export default function MeasurementsPanel() {
             </label>
           </div>
           <div class="measurements-viewport-actions">
+            <label style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>{rt('groupBy', 'Totals by')}
+              <select id="measurements-run-group" value={runGroup()} onChange={(e) => setRunGroup(e.currentTarget.value)}>
+                <For each={RUN_GROUPINGS}>{(g) => <option value={g}>{rt(`group_${g}`, { size: 'System, material, size', tag: 'Tag and size', material: 'System and material', system: 'System' }[g])}</option>}</For>
+              </select>
+            </label>
+          </div>
+          <div class="measurements-viewport-actions">
             <button type="button" class="measurements-viewport-btn" id="measurements-place-raceway-schedule"
-              title={rt('placeTitle', 'Place the raceway schedule as a table on this page')}
+              title={rt('placeTitle', 'Place the schedule as a table on this page')}
               disabled={racewayRows().length === 0} onClick={placeRacewaySchedule}>
               {rt('place', 'Place on page')}
             </button>
+            <button type="button" class="measurements-viewport-btn" id="measurements-run-csv"
+              title={rt('csvTitle', 'Save the schedule as a CSV file')}
+              disabled={racewayRows().length === 0} onClick={exportRunCsv}>
+              {rt('csv', 'Export CSV')}
+            </button>
           </div>
           <Show when={racewayRows().length === 0}>
-            <div class="measurements-empty">{rt('none', 'No raceway runs on this page')}</div>
+            <div class="measurements-empty">{rt('none', 'No runs on this page')}</div>
           </Show>
           <For each={racewayRows()}>
             {(row) => (
               <div class="measurements-item measurements-legend-row measurements-raceway-row"
-                data-raceway-kind={row.kind} data-raceway-tag={row.tag}>
+                data-raceway-kind={row.kind} data-raceway-tag={row.tag} data-discipline={row.discipline}>
                 <span class="measurements-legend-swatch" style={{ background: row.color }} aria-hidden="true" />
                 <span class="measurements-item-info">
-                  <span class="measurements-item-name">{row.tag ? `${row.tag} \u2022 ${row.size}` : row.size}</span>
+                  <span class="measurements-item-name" title={row.systemName}>{rowName(row)}</span>
                   <span class="measurements-item-detail">
                     {rt('runsValue', `${row.count}\u00D7`, { count: row.count })}
                     {row.fittings.length ? ` \u2022 ${fittingsText(row.fittings)}` : ''}
-                    {row.bendMax != null ? ` \u2022 ${rt('bendsValue', `Bends ${racewayBendText(row)}`, { value: racewayBendText(row) })}` : ''}
+                    {row.bendMax > 0 ? ` \u2022 ${rt('bendsValue', `Bends ${Math.round(row.bendMax)}°`, { value: `${Math.round(row.bendMax)}°${row.over360 ? ' ⚠' : ''}` })}` : ''}
+                    {row.hangers != null ? ` \u2022 ${rt('supportsValue', `${row.hangers} supports`, { count: row.hangers })}` : ''}
+                    {row.area ? ` \u2022 ${rt('areaValue', runAreaText(row, formatMeasurement), { value: runAreaText(row, formatMeasurement) })}` : ''}
                   </span>
                 </span>
                 <span class="measurements-group-total measurements-legend-total"
                   classList={{ 'measurements-raceway-over': row.over360 }}
                   title={row.over360 ? rt('over360', 'Over 360° between pull points') : undefined}>
-                  {racewayLengthText(row, formatMeasurement, legendLabels())}
+                  {runLengthText(row, formatMeasurement, legendLabels())}
                 </span>
               </div>
             )}

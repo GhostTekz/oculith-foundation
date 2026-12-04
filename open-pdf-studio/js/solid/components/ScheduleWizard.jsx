@@ -6,6 +6,7 @@
 // deze config voor (via addScheduleFromTemplate) en blijven zo werken.
 import { Show, For, createSignal, createMemo, createEffect, onMount, onCleanup } from 'solid-js';
 import { pinOntoDevicePixels, snapDevice } from '../snap-device.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 import { CATEGORY_ORDER, categoryLabel, fieldsForCategories } from '../../quantities/categories.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import {
@@ -117,13 +118,14 @@ export default function ScheduleWizard() {
 
   // --- Draggable, Windows-stijl modal (sluit niet bij buitenklik) ---
   let dialogRef;
-  let dragging = false, offX = 0, offY = 0;
+  let dragging = false, offX = 0, offY = 0, stopDrag = null;
   function onHeaderDown(e) {
     if (e.target.closest('.modal-close-btn')) return;
     dragging = true;
     const r = dialogRef.getBoundingClientRect();
     offX = e.clientX - r.left; offY = e.clientY - r.top;
-    e.preventDefault();
+    stopDrag?.();
+    stopDrag = trackPointerDrag(e, { onMove, onEnd: onUp, preventMouseDown: true });
   }
   function onMove(e) {
     if (!dragging) return;
@@ -136,20 +138,18 @@ export default function ScheduleWizard() {
     dialogRef.style.top = snapDevice(ny) + 'px';
     dialogRef.style.transform = 'none';
   }
-  function onUp() { dragging = false; }
+  function onUp() { dragging = false; stopDrag = null; }
   onMount(() => {
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
     requestAnimationFrame(() => pinOntoDevicePixels(dialogRef));
   });
-  onCleanup(() => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); });
+  onCleanup(() => stopDrag?.());
 
   function close() { setConfiguringId(null); }
 
   return (
     <Show when={current()}>
       <div ref={dialogRef} class="modal-dialog q-props-dialog schedule-wizard" role="dialog" aria-label={t('wizard.title')}>
-        <div class="modal-header" onMouseDown={onHeaderDown}>
+        <div class="modal-header" onPointerDown={onHeaderDown}>
           <h2>{t('wizard.title')} — {current().name}</h2>
           <button class="modal-close-btn" onClick={close} title={t('wizard.close')}>
             <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2" /><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2" /></svg>

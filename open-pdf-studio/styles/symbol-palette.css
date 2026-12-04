@@ -35,6 +35,7 @@
   background: linear-gradient(to bottom, var(--theme-ribbon-bg-start), var(--theme-ribbon-bg-end));
   border-bottom: 1px solid var(--theme-border);
   cursor: default;
+  touch-action: none;
 }
 .sp-float-title {
   font-size: 11px;

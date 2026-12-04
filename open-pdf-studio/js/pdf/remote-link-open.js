@@ -6,11 +6,13 @@
 // for the rest of the session.
 
 import { state, getActiveDocument } from '../core/state.js';
-import { isTauri, fileExists, readBinaryFile, extractFileName, authorizePathState } from '../core/platform.js';
+import { isTauri, fileExists, readBinaryFile, extractFileName, authorizePathState, isContentUri } from '../core/platform.js';
 import i18next from '../i18n/config.js';
 import {
   resolveRelativePdfPath, directoryOf, isInsideDirectory, commonDirectory,
 } from './remote-link.js';
+
+import { noteLinkJump } from './link-trail.js';
 
 const trustedFolders = new Set();
 
@@ -36,6 +38,20 @@ async function confirmOutside(path) {
 
 /** Where the linked file is, or null (with a status message) when it cannot be opened. */
 async function locate(base, file) {
+  // A tablet drawing is a content URI: no folder path to resolve against.
+  // The linked file is found by name among the open drawings and in the
+  // set folders the user chose (sets/set-folder.js); those folders were
+  // granted by the user, so no further confirmation is asked.
+  if (isContentUri(base)) {
+    const name = extractFileName(file);
+    const open = state.documents.find((d) => d?.filePath && extractFileName(d.filePath).toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (open) return open.filePath;
+    const { findInSetFolders } = await import('../sets/set-folder.js');
+    const found = await findInSetFolders(file).catch(() => null);
+    if (found) return found.uri;
+    await status('notInSetFolder', { file: name });
+    return null;
+  }
   if (!isTauri()) {
     // The browser build only has the files picked in this session, by name.
     for (const name of [resolveRelativePdfPath(base, file), extractFileName(file)]) {
@@ -73,6 +89,7 @@ export async function openRemotePdfLink(target) {
   if (!doc || !target?.file) return false;
   const path = await locate(doc.filePath || '', target.file);
   if (!path) return false;
+  const from = { filePath: doc.filePath, page: doc.currentPage || 1 };
   try {
     const [{ createTab }, { loadPDFIfNeeded }, { goToPage }] = await Promise.all([
       import('../ui/chrome/tabs.js'), import('./loader.js'), import('./renderer.js'),
@@ -84,9 +101,11 @@ export async function openRemotePdfLink(target) {
     if (target.dest) {
       const { handleInternalLink } = await import('./link-layer.js');
       await handleInternalLink(target.dest);
+      noteLinkJump(from, { filePath: opened.filePath, page: opened.currentPage || 1 });
       return true;
     }
     await goToPage(Math.min(Math.max(1, target.page || 1), opened.pdfDoc.numPages));
+    noteLinkJump(from, { filePath: opened.filePath, page: opened.currentPage || 1 });
     return true;
   } catch (error) {
     console.warn('[remote-link] Could not open the linked file:', error);

@@ -160,7 +160,8 @@
     "darkModeTitle": "Dark Mode: darken the document content, not the app (Ctrl+3)",
     "profile": "Profile",
     "navigationBar": "Navigation Bar",
-    "statusBar": "Status Bar"
+    "statusBar": "Status Bar",
+    "pageShort": "p.{{page}}"
   },
   "syncNeedsSplit": "Sync (needs a split view)",
   "syncMode": "Sync mode",

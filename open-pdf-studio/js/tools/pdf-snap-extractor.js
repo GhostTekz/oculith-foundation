@@ -35,6 +35,27 @@ const DRAW_CLOSEPATH = 4;
 // Cache: pageNum → { points, edges, index: { pointTree, edgeTree } }
 const pageCache = new Map();
 
+// The geometry of the last few sheets only: a sheet of a CAD set holds tens
+// of thousands of snap points and edges, and kept for every sheet visited it
+// grew the page by about 1.3 MB a sheet while flipping through a set.
+export const MAX_GEOMETRY_PAGES = 4;
+
+// Extraction when the page is idle (requestIdleCallback where there is one).
+function scheduleGeometry(pageNum) {
+  if (pendingExtractions.has(pageNum) || scheduled.has(pageNum)) return;
+  scheduled.add(pageNum);
+  const run = () => { scheduled.delete(pageNum); prefetchPdfVectorGeometry(pageNum); };
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1500 });
+  else setTimeout(run, 50);
+}
+const scheduled = new Set();
+
+function rememberPageGeometry(pageNum, result) {
+  pageCache.delete(pageNum);
+  pageCache.set(pageNum, result);
+  while (pageCache.size > MAX_GEOMETRY_PAGES) pageCache.delete(pageCache.keys().next().value);
+}
+
 // Currently running extraction promises (to avoid duplicate work)
 const pendingExtractions = new Map();
 
@@ -53,7 +74,7 @@ export function prefetchPdfVectorGeometry(pageNum) {
     .then(result => {
       if (pendingExtractions.get(pageNum) !== promise) return;
       if (getActiveDocument() !== doc || nativeOcgSelectionForDocument(doc).revision !== layerRevision) return;
-      pageCache.set(pageNum, result);
+      rememberPageGeometry(pageNum, result);
     })
     .catch(() => {
       // Silently ignore extraction errors
@@ -218,6 +239,9 @@ function hasSnapIndex(idx) {
  * Uses the spatial index so cost scales with local density, not page total.
  */
 export function getPdfSnapPointsNear(pageNum, x, y, radius) {
+  // Extracted on first use (a pointer move with snapping on), not on every
+  // page turn: a sheet's geometry costs main-thread time and memory.
+  if (!pageCache.has(pageNum)) { scheduleGeometry(pageNum); return []; }
   const cached = pageCache.get(pageNum);
   if (!cached) return [];
   if (!hasSnapIndex(cached.index)) return cached.points;
@@ -307,13 +331,13 @@ export async function extractPageGeometry(pageNum, options = {}) {
   // JavaScript decoderen (seconden per pagina) voor een lege snap-set.
   // Zie snap-extractie-beleid.js voor de smalle regel.
   if (doc.filePath) {
-    const [{ getCachedPageType, cachePageType }, { pageContentBytes }, { isTauri, invoke }] = await Promise.all([
+    const [{ getCachedPageType, cachePageType }, { pageContentBytes }, { nativePathAccess, invoke }] = await Promise.all([
       import('../pdf/page-type-cache.js'),
       import('../pdf/progressive-render.js'),
       import('../core/platform.js'),
     ]);
     let pageType = getCachedPageType(doc.filePath, pageNum - 1);
-    if (!pageType && isTauri()) {
+    if (!pageType && nativePathAccess()) {
       try {
         pageType = await invoke('analyze_page_type', { path: doc.filePath, pageIndex: pageNum - 1 });
         cachePageType(doc.filePath, pageNum - 1, pageType);

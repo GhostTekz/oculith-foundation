@@ -1,0 +1,841 @@
+/* Tablet layout (js/core/tablet-layout.js). Everything here is under
+   html.tablet-ui, which only a tablet gets: the desktop is untouched.
+
+   --touch-target is 48px (48 dp: one CSS px is one dp in the WebView), 64px
+   in glove mode (html.tablet-glove). Every control the user can touch is at
+   least that tall and wide. */
+
+html.tablet-ui {
+  --tt: var(--touch-target, 48px);
+  --tt-icon: 22px;
+}
+
+html.tablet-ui.tablet-glove {
+  --tt-icon: 28px;
+}
+
+/* ── Top row: Menu button + workflow tabs + Quick Access ─────────────────── */
+html.tablet-ui .tablet-top-row {
+  position: relative; /* the dropped-down tools hang from it */
+  z-index: 30;
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: calc(var(--tt) + 1px); /* the border is below the targets */
+  background: var(--ox-chrome);
+  border-bottom: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tablet-top-row > .menu-bar {
+  height: auto;
+  border-bottom: 0;
+  border-right: 1px solid var(--ox-line);
+  padding: 0;
+}
+
+html.tablet-ui .menu-bar .menu-bar-logo,
+html.tablet-ui .menu-bar .menu-bar-drag {
+  display: none;
+}
+
+html.tablet-ui .menu-bar .menu-bar-menus {
+  height: 100%;
+}
+
+html.tablet-ui .menu-bar .menu-bar-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tt);
+  height: 100%;
+  padding: 0;
+}
+
+html.tablet-ui .menu-bar-title-icon,
+html.tablet-ui .menu-bar-title-icon svg {
+  display: block;
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui .tablet-top-row > #workflow-bar {
+  position: static; /* the tools drop down from the whole row */
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+html.tablet-ui #workflow-bar .wf-head {
+  height: 100%;
+  padding: 0;
+  border-bottom: 0;
+}
+
+html.tablet-ui #workflow-bar .wf-tabs {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  min-width: 0;
+}
+
+html.tablet-ui #workflow-bar .wf-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html.tablet-ui #workflow-bar .wf-tab {
+  min-width: var(--tt);
+  min-height: var(--tt);
+  padding: 0 14px;
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui #workflow-bar .wf-tab-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+html.tablet-ui #workflow-bar .wf-fold,
+html.tablet-ui #workflow-bar .wf-search-text,
+html.tablet-ui #workflow-bar .wf-search-keys {
+  display: none;
+}
+
+html.tablet-ui #workflow-bar .wf-head-end {
+  gap: 0;
+  padding-left: 4px;
+}
+
+html.tablet-ui #workflow-bar .wf-search,
+html.tablet-ui #workflow-bar .wf-quick-btn,
+html.tablet-ui #workflow-bar .wf-quick-menu {
+  width: var(--tt);
+  min-width: var(--tt);
+  height: var(--tt);
+  padding: 0;
+  margin: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+html.tablet-ui #workflow-bar .wf-quick {
+  height: 100%;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+html.tablet-ui #workflow-bar .wf-search-icon {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui #workflow-bar .wf-search svg,
+html.tablet-ui #workflow-bar .wf-quick-btn svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+/* Undo and redo are on the tool strip. */
+html.tablet-ui #workflow-bar .wf-quick-btn:is([data-command='edit.undo'], [data-command='edit.redo']) {
+  display: none;
+}
+
+/* A narrow screen: the tabs show their icons, the open one its name too. */
+@media (max-width: 900px) {
+  html.tablet-ui #workflow-bar .wf-tab:not([aria-selected='true']) .wf-tab-label {
+    display: none;
+  }
+}
+
+/* A tab's tools, dropped down over the page. */
+html.tablet-ui #workflow-bar .wf-tools {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: auto;
+  min-height: calc(var(--tt) + 12px);
+  padding: 6px 8px;
+  background: var(--ox-surface-1);
+  border-bottom: 1px solid var(--ox-line);
+  box-shadow: var(--ox-shadow-2, 0 8px 24px rgb(0 0 0 / 0.35));
+}
+
+html.tablet-ui #workflow-bar .wf-tool,
+html.tablet-ui #workflow-bar .wf-more {
+  min-width: var(--tt);
+  min-height: var(--tt);
+}
+
+html.tablet-ui #workflow-bar .wf-tool-icon svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+/* ── Second row: document tabs + properties ──────────────────────────────── */
+html.tablet-ui .tablet-second-row {
+  display: flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  height: calc(var(--tt) + 1px);
+  min-width: 0;
+  background: var(--theme-panel-bg);
+  border-bottom: 1px solid var(--theme-panel-border, var(--ox-line));
+}
+
+html.tablet-ui .tablet-second-row > #document-tabs.document-tabs {
+  flex: 0 1 auto;
+  max-width: 46%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  box-shadow: none;
+}
+
+html.tablet-ui #document-tabs .document-tab {
+  min-width: 140px;
+  padding: 0 0 0 12px;
+}
+
+html.tablet-ui #document-tabs .document-tab-select {
+  min-height: var(--tt);
+  min-width: var(--tt);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui #document-tabs .document-tab-close,
+html.tablet-ui #document-tabs .document-tabs-list {
+  width: var(--tt);
+  min-width: var(--tt);
+  height: var(--tt);
+  font-size: 20px;
+}
+
+html.tablet-ui #document-tabs .document-tab.dragging {
+  box-shadow: inset 0 0 0 2px var(--ox-accent);
+}
+
+html.tablet-ui .tablet-second-row > .properties-toolbar {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border-bottom: 0;
+  border-left: 1px solid var(--theme-panel-border, var(--ox-line));
+}
+
+html.tablet-ui .tablet-second-row > .properties-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+html.tablet-ui .properties-toolbar :is(button, select, input:not([type=checkbox]):not([type=radio]), .pref-combo, .ptb-combo) {
+  min-height: var(--tt);
+  min-width: var(--tt);
+}
+
+/* ── The tool strip ──────────────────────────────────────────────────────── */
+html.tablet-ui .tablet-strip {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: calc(var(--tt) + 8px);
+  background: var(--ox-chrome);
+  border-left: 1px solid var(--ox-line);
+  overflow: hidden;
+}
+
+/* In the DOM before the page: right-handed moves it after the page. */
+html.tablet-ui[data-strip-side='right'] .tablet-strip {
+  order: 1;
+}
+
+html.tablet-ui[data-strip-side='left'] .tablet-strip {
+  border-left: 0;
+  border-right: 1px solid var(--ox-line);
+}
+
+/* The bottom keeps one target free: no button in the screen's corner, where
+   the hand resting on the edge would press it. */
+html.tablet-ui .tablet-strip-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 0 calc(16px + var(--tt));
+}
+
+html.tablet-ui .tablet-strip-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--tt);
+  height: var(--tt);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--theme-text);
+}
+
+html.tablet-ui .tablet-strip-btn svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui .tablet-strip-btn.active {
+  background: var(--ox-accent-soft, rgb(255 122 26 / 0.18));
+  color: var(--ox-accent);
+  box-shadow: inset 0 0 0 1px var(--ox-accent);
+}
+
+html.tablet-ui .tablet-strip-btn:disabled {
+  opacity: 0.4;
+}
+
+html.tablet-ui .tablet-strip-sep {
+  flex: none;
+  width: 60%;
+  height: 1px;
+  margin: 4px 0;
+  background: var(--ox-line);
+}
+
+/* ── Panels are drawers ──────────────────────────────────────────────────── */
+html.tablet-ui .ws-host-edge {
+  display: none;
+}
+
+html.tablet-ui .ws-host.collapsed > .ws-access-bar {
+  display: none;
+}
+
+html.tablet-ui .ws-host-left.open,
+html.tablet-ui .ws-host-right.open {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 50;
+  max-width: calc(100vw - var(--tt) - 24px);
+  background: var(--theme-panel-bg);
+  box-shadow: var(--ox-shadow-3, 0 12px 32px rgb(0 0 0 / 0.45));
+}
+
+html.tablet-ui .ws-host-left.open { left: 0; }
+html.tablet-ui .ws-host-right.open { right: 0; }
+
+html.tablet-ui .ws-host-left.open .ws-host-panel,
+html.tablet-ui .ws-host-right.open .ws-host-panel {
+  max-width: calc(100vw - 2 * var(--tt) - 24px);
+}
+
+html.tablet-ui .ws-host-bottom.collapsed {
+  display: none;
+}
+
+html.tablet-ui .ws-host-bottom.open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tt) + 1px); /* above the navigation bar */
+  z-index: 50;
+  max-height: 62vh;
+  background: var(--theme-panel-bg);
+  box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
+}
+
+html.tablet-ui .ws-host-bottom.open .ws-host-panel {
+  max-height: calc(62vh - 8px);
+}
+
+html.tablet-ui .ws-access-bar {
+  width: var(--tt);
+  min-width: var(--tt);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+html.tablet-ui .ws-access-bar :is(.ws-access-tab, .ws-access-toggle) {
+  flex: 0 0 var(--tt);
+  width: var(--tt);
+  min-width: var(--tt);
+  height: var(--tt);
+}
+
+/* Inside a drawer or a dialog every control is a touch target. */
+html.tablet-ui :is(.ws-host, .modal-dialog, .pref-combo-dropdown) :is(button, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden]),
+  [role=button], [role=tab], [role=option], [role=treeitem], .tc-section-header) {
+  /* over the panels' own (often id-scoped) desktop sizes */
+  min-height: var(--tt) !important;
+  min-width: var(--tt) !important;
+}
+
+html.tablet-ui :is(.ws-host, .modal-dialog) label:has(> input[type=checkbox], > input[type=radio]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tt);
+  min-width: var(--tt);
+}
+
+html.tablet-ui .ws-access-bar :is(.ws-access-tab, .ws-access-toggle) svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui .tablet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgb(0 0 0 / 0.32);
+}
+
+/* ── Page area ───────────────────────────────────────────────────────────── */
+html.tablet-ui .canvas-scrollbar {
+  display: none;
+}
+
+/* ── Navigation bar ──────────────────────────────────────────────────────── */
+html.tablet-ui .nav-bar {
+  height: calc(var(--tt) + 1px); /* the top border is above the targets */
+  gap: 4px;
+  padding: 0 4px 0 16px; /* the first button clear of the screen corner */
+}
+
+html.tablet-ui .nav-bar :is(.nav-btn, .nav-caret) {
+  width: var(--tt);
+  min-width: var(--tt);
+  height: var(--tt);
+}
+
+html.tablet-ui .nav-bar .nav-icon svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui .nav-bar :is(.nav-page-input, .nav-zoom-input, .nav-scale) {
+  height: var(--tt);
+  min-width: var(--tt);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+/* On the strip or rarely used on a tablet: split view, book and facing
+   layouts, Hand / Select / Select Text, first / last page, view history,
+   page size, document properties, dimmer and profile. */
+html.tablet-ui .nav-bar :is(#nav-unsplit, #nav-splitVertical, #nav-splitHorizontal, .nav-sep-split,
+  #nav-layout-book, #nav-layout-facing, #nav-tool-pan, #nav-tool-select, #nav-tool-select-text,
+  #nav-first, #nav-last, #nav-previous-view, #nav-next-view, #nav-page-size, #nav-doc-properties,
+  .nav-split-btn, .nav-sep-zoom),
+html.tablet-ui .nav-bar .nav-bar-left > .nav-sep,
+html.tablet-ui .nav-bar .nav-bar-center > .nav-sep:not(.nav-sep-drawers) {
+  display: none;
+}
+
+/* The bar on a tablet: in the middle the drawer buttons and the page
+   controls, at the right the zoom (-, %, +), the scale and More (the
+   drawing aids of the folded status bar, the page layouts, the document's
+   properties). A narrower bar moves the scale into More first, then
+   narrows the page field; glove mode then drops - and + (pinch zooms). */
+html.tablet-ui .nav-bar .nav-bar-left {
+  display: none;
+}
+
+html.tablet-ui .nav-bar .nav-bar-right {
+  display: flex;
+  flex: none;
+  overflow: visible;
+}
+
+html.tablet-ui .nav-bar .nav-bar-center {
+  flex: 1 1 auto;
+  justify-content: center;
+  overflow: hidden;
+}
+
+html.tablet-ui .nav-bar .nav-zoom {
+  display: flex;
+}
+
+html.tablet-ui .nav-bar :is(#nav-zoom-out, #nav-zoom-in) {
+  display: inline-flex;
+}
+
+html.tablet-ui .nav-bar .nav-page-input {
+  width: 110px;
+}
+
+html.tablet-ui .nav-bar .nav-zoom-input {
+  width: 72px;
+}
+
+@container navbar (max-width: 799px) {
+  html.tablet-ui .nav-bar #nav-scale {
+    display: none;
+  }
+}
+
+/* An 8" tablet upright: the page field narrows and - and + go (pinch and
+   the % field zoom), so the drawer buttons stay clear of the corner. */
+@container navbar (max-width: 599px) {
+  html.tablet-ui .nav-bar .nav-page-input {
+    width: 72px;
+  }
+
+  html.tablet-ui .nav-bar :is(.nav-sep-drawers, #nav-zoom-out, #nav-zoom-in) {
+    display: none;
+  }
+}
+
+@container navbar (max-width: 859px) {
+  html.tablet-glove .nav-bar #nav-scale {
+    display: none;
+  }
+}
+
+@container navbar (max-width: 759px) {
+  html.tablet-glove .nav-bar :is(#nav-zoom-out, #nav-zoom-in, .nav-sep-drawers) {
+    display: none;
+  }
+
+  html.tablet-glove .nav-bar .nav-page-input {
+    width: 72px;
+  }
+}
+
+/* ── Status bar: folded away ─────────────────────────────────────────────── */
+/* Its drawing aids are in the navigation bar's More menu. What stays is the
+   live value of a measurement being placed, as a chip over the bottom-left
+   corner of the page. */
+html.tablet-ui .status-bar {
+  position: fixed;
+  left: 12px;
+  bottom: calc(var(--tt) + 12px);
+  z-index: 25;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: none;
+}
+
+html.tablet-ui .status-bar .status-bar-right,
+html.tablet-ui .status-bar .status-bar-left > :not(#status-measure-readout) {
+  display: none;
+}
+
+html.tablet-ui .status-bar #status-measure-readout {
+  padding: 6px 10px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+  font-size: var(--ox-fs-md, 14px);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The document's Name / Pages (nothing selected) are in the tab's menu. */
+html.tablet-ui .properties-toolbar .properties-toolbar-document {
+  display: none;
+}
+
+/* ── Menus ───────────────────────────────────────────────────────────────── */
+html.tablet-ui :is(.context-menu .context-menu-item, .menu-popup [role='menuitem'], .ws-menu-item, .pref-combo-option) {
+  min-height: var(--tt);
+}
+
+html.tablet-ui :is(.ws-menu, .context-menu, .menu-popup) {
+  font-size: var(--ox-fs-md, 14px);
+}
+
+/* With touch-sized rows a long menu can be taller than the window: it
+   scrolls. */
+html.tablet-ui :is(.context-menu, .menu-popup) {
+  max-height: calc(100vh - 16px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+html.tablet-ui .context-menu .context-menu-item {
+  height: auto;
+}
+
+/* A context submenu opens in place, below its item (a flyout would be cut
+   off by the scrolling menu): a tap opens it, not a hover. */
+html.tablet-ui .context-menu .context-menu-submenu {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu > :is(.context-menu-icon, .context-menu-label) {
+  min-height: var(--tt);
+  display: inline-flex;
+  align-items: center;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu > .context-menu-label {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu-content {
+  box-sizing: border-box;
+  position: static;
+  flex: 0 0 100%;
+  min-width: 0;
+  margin: 0 0 4px;
+  padding: 0 0 0 16px;
+  border: 0;
+  border-left: 2px solid var(--ox-line-2, var(--theme-border));
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu:not([aria-expanded='true']) > .context-menu-submenu-content {
+  display: none;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu > .context-menu-arrow {
+  align-self: center;
+}
+
+html.tablet-ui .context-menu .context-menu-submenu[aria-expanded='true'] > .context-menu-arrow svg {
+  transform: rotate(90deg);
+}
+
+html.tablet-ui #annotations-panel .annotations-filters-btn {
+  min-width: var(--tt) !important;
+  margin-left: 0;
+}
+
+/* ── Dialogs ─────────────────────────────────────────────────────────────── */
+html.tablet-ui .modal-dialog {
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+}
+
+html.tablet-ui .modal-dialog .modal-close-btn {
+  width: var(--tt);
+  height: var(--tt);
+}
+
+/* A combo (Label size, opacity) is one touch target: it grows to the
+   touch height its input and arrow get, instead of a 22 px box they spill
+   out of; its input may narrow to fit the suffix and the arrow. */
+html.tablet-ui :is(.modal-dialog, .ws-host) :is(.pref-combo, .pref-select-display) {
+  min-height: var(--tt);
+  display: inline-flex;
+  align-items: center;
+}
+html.tablet-ui :is(.modal-dialog, .ws-host) .pref-combo input[type="text"].pref-combo-input {
+  min-width: 0 !important;
+  align-self: stretch;
+}
+
+html.tablet-ui .modal-dialog .pref-checkbox-label {
+  gap: 10px;
+}
+
+html.tablet-ui .modal-dialog input:is([type=checkbox], [type=radio]) {
+  width: 20px;
+  height: 20px;
+}
+
+/* Preferences ▸ Behavior ▸ Pen and touch: the strip side, one choice a row. */
+html.tablet-ui .modal-dialog .pref-radio-row {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+html.tablet-ui .modal-dialog .pref-radio-row > label:first-child {
+  flex: 0 0 100%;
+}
+
+/* A fitted page sits in the middle of its area (upright, a landscape sheet
+   leaves room above and below); a page larger than the area scrolls as
+   before. */
+html.tablet-ui #pdf-container > #canvas-wrapper:not(.continuous-mode) {
+  min-height: 100%;
+  justify-content: center;
+}
+
+/* The start screen's buttons. */
+html.tablet-ui .draw-empty-actions :is(.draw-open-button, .draw-extension-button) {
+  min-height: var(--tt);
+  min-width: var(--tt);
+}
+
+/* Notices ("Pen detected", undo by gesture): over the top of the page, clear
+   of the Undo point / Done bar at the bottom. */
+html.tablet-ui .tablet-notice {
+  position: fixed;
+  left: 50%;
+  top: calc(2 * (var(--tt) + 1px) + 12px);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 2 * var(--tt) - 32px);
+  padding: 4px 4px 4px 16px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-3, 0 12px 32px rgb(0 0 0 / 0.45));
+  color: var(--theme-text);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui .tablet-notice-action,
+html.tablet-ui .tablet-notice-close {
+  flex: none;
+  min-width: var(--tt);
+  min-height: var(--tt);
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--ox-accent);
+  font: inherit;
+  font-weight: 600;
+}
+
+html.tablet-ui .tablet-notice-close {
+  padding: 0;
+  color: var(--theme-text-secondary);
+  font-size: 22px;
+}
+
+/* A second notice (undo by gesture) sits below the first. */
+html.tablet-ui .tablet-notice-upper {
+  top: calc(3 * (var(--tt) + 1px) + 24px);
+}
+
+/* Placing points: a hint, Undo point and Done, over the bottom of the page
+   in the middle, where a hand reaches it. */
+html.tablet-ui .tablet-done-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--tt) + 16px);
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 2 * var(--tt) - 32px);
+  padding: 4px 4px 4px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+  color: var(--theme-text);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui .tablet-done-hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--theme-text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html.tablet-ui :is(.tablet-done, .tablet-done-undo) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: var(--tt);
+  min-height: var(--tt);
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  font: inherit;
+  font-weight: 600;
+}
+
+html.tablet-ui .tablet-done {
+  background: var(--ox-accent);
+  color: var(--ox-on-accent, #111);
+}
+
+html.tablet-ui .tablet-done-undo {
+  background: transparent;
+  color: var(--theme-text);
+  box-shadow: inset 0 0 0 1px var(--ox-line-2, var(--theme-border));
+}
+
+html.tablet-ui .tablet-done-icon svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+/* The loupe over a finger placing a measuring point (touch-loupe.js). */
+.touch-loupe {
+  position: fixed;
+  z-index: 70;
+  display: none;
+  width: 132px;
+  height: 132px;
+  border: 2px solid var(--ox-accent, #ff7a00);
+  border-radius: var(--ox-r-md, 7px);
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+  pointer-events: none;
+}
+
+/* No selecting the app's own words (button labels, menus, panel headings)
+   with a long press: only what is meant to be read or typed out is
+   selectable, the drawing's text layer and the fields. */
+html.tablet-ui body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditable='false']),
+  .textLayer, .textLayer *, .modal-dialog .selectable, .ml-comment-cell) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* A downloaded app update (mobile/self-update.js): what it waits for, and
+   Install now. Above the page, below the top bar. */
+.update-banner {
+  position: fixed;
+  top: calc(var(--tt, 48px) + 64px);
+  left: 50%;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 4px 4px 4px 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  color: var(--theme-text);
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+}
+.update-banner button {
+  min-width: var(--tt, 48px);
+  min-height: var(--tt, 48px);
+  padding: 0 12px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--ox-surface-3, var(--theme-surface));
+  color: inherit;
+}
+.update-banner .update-banner-install {
+  border-color: var(--ox-accent);
+  color: var(--ox-accent);
+}

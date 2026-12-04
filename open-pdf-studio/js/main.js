@@ -95,10 +95,16 @@ import App from './solid/App.jsx';
 import { addRecentFile } from './mobile/recent-files.js';
 
 // Tauri API
-import { setWindowTitle, isTauri, isMobile, isDevMode, getOpenedFiles, loadSession, saveSession, fileExists, authorizePaths, isDefaultPdfApp, openDefaultAppsSettings, extractFileName } from './core/platform.js';
+import { setWindowTitle, isTauri, isMobile, isDevMode, getOpenedFiles, loadSession, saveSession, fileExists, authorizePaths, isDefaultPdfApp, openDefaultAppsSettings, extractFileName, adoptOpenedDocuments } from './core/platform.js';
 import { sessieHerstelBeleid } from './core/sessie-herstel.js';
 import { clearCrashRecovery, offerCrashRecovery, startCrashRecoveryAutosave, takeWebviewTermination } from './core/crash-recovery-runtime.js';
+import { markStartRestored } from './core/start-restored.js';
+import { rendererWasGone } from './core/unclean-end.js';
+
+// Android: the app was restarted because its page's web process died.
+let endedUncleanly = false;
 import { setupAddonFileOpen } from './core/addon-file-install.js';
+import { hasCapability, fullEditorUi } from './core/capabilities.js';
 import { startupUpdateCheckWanted, updaterConfigured } from './ui/chrome/update-check-policy.js';
 
 assertEditionContract(edition);
@@ -121,9 +127,10 @@ const openFiles = createFileOpenQueue({
 let appReady = false;
 let pendingOpenFiles = [];
 if (window.__TAURI__?.event) {
-  window.__TAURI__.event.listen('open-files', (event) => {
-    const files = event.payload;
-    if (!Array.isArray(files)) return;
+  window.__TAURI__.event.listen('open-files', async (event) => {
+    if (!Array.isArray(event.payload)) return;
+    // A document from another app is kept (adoptOpenedDocuments).
+    const files = await adoptOpenedDocuments(event.payload);
     if (appReady) {
       openFiles(files);
     } else {
@@ -236,7 +243,7 @@ async function init() {
   // render so the hosts mount in their saved layout.
   restoreWorkspaceLayout();
   // AI-koppeling volgens de instelling (niet wachten: bindt alleen een poort).
-  import('./core/mcp-koppeling.js').then(m => m.pasMcpInstellingToe());
+  if (hasCapability('mcp')) import('./core/mcp-koppeling.js').then(m => m.pasMcpInstellingToe());
 
   // Single render call — mounts the entire UI tree
   // render() is synchronous, so DOM elements exist immediately after
@@ -258,16 +265,33 @@ async function init() {
   // Re-register downloaded parametric steel catalogs from preferences so the
   // palette entries (parametricId) resolve to templates after a restart.
   initSteelCatalogs();
+  // The electrical starter symbols and imported symbols, as count tools in the Tool Chest.
+  import('./symbols/symbol-library.js').then(m => m.initSymbolLibrary()).catch(e => console.warn('symbol library', e));
   initLineworkCatalogs();
 
   // Load installed plugins (extension palettes, custom annotation types, etc.)
   initPlugins();
 
+  // Tablet: keep the screen on while a drawing is worked on, and place a
+  // camera photo the previous run did not get to (js/mobile/).
+  // Company tablet presets (managed configurations) before the rest uses the preferences.
+  if (hasCapability('managedConfig') && isTauri()) {
+    import('./core/managed-config.js').then(m => m.installManagedConfig()).catch(e => console.warn('managed config', e));
+  }
+  if (hasCapability('keepAwake') && isTauri()) {
+    import('./mobile/keep-awake.js').then(m => m.installKeepAwake()).catch(e => console.warn('keep-awake', e));
+  }
+  if (hasCapability('camera') && isTauri()) {
+    import('./mobile/camera-actions.js').then(m => m.recoverCameraPhoto()).catch(() => {});
+  }
+
   // Screenshot-annotate mode: wire the PrtScn hotkey event and apply the
   // (opt-in) preference. No-op outside Tauri. Lazy so it never blocks startup.
-  import('./tools/screenshot-annotate.js')
-    .then(m => m.initScreenshotAnnotate())
-    .catch(() => {});
+  if (hasCapability('screenshotHotkey')) {
+    import('./tools/screenshot-annotate.js')
+      .then(m => m.initScreenshotAnnotate())
+      .catch(() => {});
+  }
 
   // Wire the MCP <-> WebView bridge early. The bridge is just
   // event-listener registration on window.__TAURI__.event — it does not need
@@ -275,7 +299,7 @@ async function init() {
   // MCP server's `app_*` tools are available during the remaining startup.
   // Inert outside Tauri. Loaded on demand: the bridge is a large module that
   // the editor's first paint does not need, and the web build never loads it.
-  if (window.__TAURI__?.core?.invoke) {
+  if (window.__TAURI__?.core?.invoke && hasCapability('mcp')) {
     import('./mcp-bridge.js')
       .then(m => m.initMcpBridge())
       .catch(e => console.warn('initMcpBridge failed:', e));
@@ -284,15 +308,17 @@ async function init() {
   // "Open PDF Printer" job queue: watch the spool so prints from ANY
   // application pop the in-app sort/merge dialog. No-op when the virtual
   // printer isn't installed.
-  import('./solid/stores/printQueueStore.js')
-    .then(m => m.startPrintQueueWatcher())
-    .catch(() => {});
+  if (hasCapability('print')) {
+    import('./solid/stores/printQueueStore.js')
+      .then(m => m.startPrintQueueWatcher())
+      .catch(() => {});
 
-  // Lazy-load printer enumeration so the print dialog shows the OS default
-  // printer instantly (Ctrl+P) instead of waiting on PowerShell/lpstat.
-  import('./solid/stores/printerStore.js')
-    .then(m => m.loadPrinters())
-    .catch(() => {});
+    // Lazy-load printer enumeration so the print dialog shows the OS default
+    // printer instantly (Ctrl+P) instead of waiting on PowerShell/lpstat.
+    import('./solid/stores/printerStore.js')
+      .then(m => m.loadPrinters())
+      .catch(() => {});
+  }
 
   // The native window is visible from creation; frontend startup cannot keep
   // it hidden. Now that Solid has rendered, grab canvas and container refs.
@@ -302,8 +328,9 @@ async function init() {
   // automatically whenever any cursor-relevant state changes.
   initCursor();
 
-  // Initialize UI components (desktop-only UI modules)
-  if (!mobile) {
+  // The editor's UI modules: the desktop and tablets (a phone has the small
+  // viewer, MobileApp.jsx).
+  if (fullEditorUi()) {
     initMenus();
     initFullscreen();
     initContextMenus();
@@ -388,6 +415,7 @@ async function init() {
   // the whole app FEEL frozen until every previously-open tab finished
   // reloading. Tabs still appear and load the same way, just without
   // blocking "ready" on it. restoreLastSession() has its own try/catch.
+  if (isMobile()) endedUncleanly = await rendererWasGone();
   void restoreAfterStart({ session: !hasCommandLineFile });
 
   // Dev convenience: ALWAYS have Desktop\test.pdf open on boot — the standing
@@ -437,8 +465,19 @@ async function init() {
           .catch((e) => console.warn('update check unavailable:', e));
       }, 8000);
     }
+  } else if (window.__TAURI__?.os?.type?.() === 'android') {
+    // Android: "What's new" after an update; the update check only when the
+    // same setting allows it, and only in a build with an update channel
+    // (mobile/self-update.js, src-tauri/src/mobile_update.rs).
+    import('./mobile/self-update.js')
+      .then((m) => m.startAndroidSelfUpdate())
+      .catch((e) => console.warn('self-update unavailable:', e));
   }
 
+  // Tablet set folders: the ones Android still grants are listed again (sets/set-folder.js).
+  if (mobile) import('./sets/set-folder.js').then((m) => m.restoreSetFolders()).catch(() => {});
+  // The acceptance harness's hook (core/test-hooks.js).
+  import('./core/test-hooks.js').then((m) => m.installTestHooks()).catch(() => {});
   recordStartupDiagnostic('frontend-ready');
   // The launch screen (boot.js) waits for this before it steps aside.
   window.dispatchEvent(new Event('ocudraw:ready'));
@@ -449,8 +488,9 @@ async function checkCommandLineArgs() {
   if (!isTauri()) return false;
 
   try {
-    const files = await getOpenedFiles();
-    if (Array.isArray(files) && files.length > 0) {
+    const opened = await getOpenedFiles();
+    if (Array.isArray(opened) && opened.length > 0) {
+      const files = await adoptOpenedDocuments(opened);
       await openFiles(files);
       return true;
     }
@@ -499,9 +539,16 @@ async function saveSessionData() {
       .filter(doc => doc.filePath && !doc.isUntitled)
       .map(doc => doc.filePath);
 
+    // Each drawing's page and zoom: a restart after the page's web process
+    // ended puts the user back where they were (restoreLastSession).
+    const views = {};
+    for (const doc of state.documents) {
+      if (doc.filePath && !doc.isUntitled) views[doc.filePath] = { page: doc.currentPage || 1, scale: doc.scale || null };
+    }
     const sessionData = {
       openFiles: openFiles,
-      activeIndex: state.activeDocumentIndex
+      activeIndex: state.activeDocumentIndex,
+      views,
     };
 
     await saveSession(sessionData);
@@ -532,16 +579,53 @@ window.__OPDS_SESSION_SAVE__ = scheduleSessionSave;
 // autosave starts only after the offer: before it, the file still holds what
 // the previous run left.
 async function restoreAfterStart({ session }) {
-  const notice = await takeWebviewTermination();
+  try {
+    await restoreAfterStartSteps({ session });
+  } finally {
+    markStartRestored();
+  }
+}
+
+async function restoreAfterStartSteps({ session }) {
+  // Android: the page's web process ended while the app was in front (the
+  // shell restarts the app; no notice survives that), so the drawings come
+  // back as they were (unclean-end.js).
+  const notice = (await takeWebviewTermination()) || (isMobile() && endedUncleanly ? { reason: 'renderer-gone' } : null);
   if (session) await restoreLastSession({ afterCrash: !!notice });
   let offerFailed = false;
+  let carried = [];
   try {
-    await offerCrashRecovery({ openFiles, notice });
+    // Drawings whose presence could not be checked keep the file (kept) and
+    // stay in it from now on (carried).
+    const offer = await offerCrashRecovery({ openFiles, notice });
+    offerFailed = !!offer?.kept;
+    carried = offer?.carried || [];
   } catch (e) {
     offerFailed = true;
     console.warn('Crash recovery failed:', e);
   }
-  startCrashRecoveryAutosave({ keepExisting: offerFailed });
+  startCrashRecoveryAutosave({ keepExisting: offerFailed, carried });
+}
+
+// The page and zoom each drawing had (saveSessionData), once it is open again.
+async function restoreSessionViews(views) {
+  if (!views || typeof views !== 'object') return;
+  try {
+    const active = state.documents[state.activeDocumentIndex];
+    for (const doc of state.documents) {
+      const v = doc?.filePath ? views[doc.filePath] : null;
+      const page = Number(v?.page);
+      if (!doc?.pdfDoc || !Number.isInteger(page) || page < 1 || page > doc.pdfDoc.numPages) continue;
+      if (doc === active) {
+        const { goToPage } = await import('./pdf/renderer.js');
+        if (page !== doc.currentPage) await goToPage(page, { skipHistory: true });
+      } else {
+        doc.currentPage = page;
+      }
+    }
+  } catch (e) {
+    console.warn('Restoring the pages of the session failed:', e);
+  }
 }
 
 // Restore last session if preference is enabled.
@@ -588,6 +672,7 @@ async function restoreLastSession({ afterCrash = false } = {}) {
         // If the user already opened a document meanwhile, restore the old
         // tabs in the background instead of yanking focus away from it.
         await openFiles(validFiles, { activate: state.documents.length === 0 });
+        await restoreSessionViews(sessionData.views);
       }
     }
   } catch (e) {

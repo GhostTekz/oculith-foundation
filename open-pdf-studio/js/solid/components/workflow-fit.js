@@ -10,26 +10,32 @@ export const ROW_PADDING_PX = 8;
 
 /**
  * How the tool row fits `available` px: { compactFrom, visibleCount }.
- * groups: [{ full: width with labels, count: tools }] in order. Groups from
+ * groups: [{ full: width with labels, count: tools }] in order; iconPx,
+ * separatorPx and morePx: the widths on screen (default: the desktop's). Groups from
  * compactFrom on show icons only (Infinity = none); tools from visibleCount
  * on move into More (Infinity = none). Pure, for tests.
  */
-export function planFit({ available, groups }) {
-  const icons = (g) => g.count * ICON_BUTTON_PX;
-  const seps = Math.max(0, groups.length - 1) * SEPARATOR_PX;
+export function planFit({ available, groups, iconPx = ICON_BUTTON_PX, separatorPx = SEPARATOR_PX, morePx = MORE_PX }) {
+  // The tablet's buttons are touch targets (48 px, not 31): the caller
+  // passes the widths it measured, else these are the desktop's.
+  const ICON = iconPx > 0 ? iconPx : ICON_BUTTON_PX;
+  const SEP = separatorPx > 0 ? separatorPx : SEPARATOR_PX;
+  const MORE = morePx > 0 ? morePx : MORE_PX;
+  const icons = (g) => g.count * ICON;
+  const seps = Math.max(0, groups.length - 1) * SEP;
   for (let from = groups.length; from >= 0; from--) {
     const width = seps + groups.reduce((sum, g, i) => sum + (i < from ? g.full : icons(g)), 0);
     if (width <= available) return { compactFrom: from === groups.length ? Infinity : from, visibleCount: Infinity };
   }
   // Icons only and still too wide: cut tools off the end, room for More.
-  const room = available - MORE_PX;
+  const room = available - MORE;
   let used = 0;
   let index = 0;
   for (let gi = 0; gi < groups.length; gi++) {
-    if (gi > 0) used += SEPARATOR_PX;
+    if (gi > 0) used += SEP;
     for (let k = 0; k < groups[gi].count; k++) {
-      if (used + ICON_BUTTON_PX > room) return { compactFrom: 0, visibleCount: Math.max(1, index) };
-      used += ICON_BUTTON_PX;
+      if (used + ICON > room) return { compactFrom: 0, visibleCount: Math.max(1, index) };
+      used += ICON;
       index++;
     }
   }

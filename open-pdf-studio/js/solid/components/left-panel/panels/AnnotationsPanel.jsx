@@ -35,9 +35,12 @@ import { openPanelMenu } from '../../panels/PanelMenu.jsx';
 import { toolIcon } from '../../../data/oculithToolIcons.js';
 import { addSavedFilter, readSavedFilters, writeSavedFilters } from '../../../../ui/panels/markup-saved-filters.js';
 import { isTauri, saveFileDialog, writeBinaryFile } from '../../../../core/platform.js';
+import { exportSink } from '../../../../mobile/share-actions.js';
+import { exportBaseName, isContentUri } from '../../../../core/document-name.js';
 import { directoryOf } from '../../../../pdf/remote-link.js';
 import { joinOutputPath } from '../../../../batch/runner.js';
 import { buildVirtualRows, virtualRowKey, virtualRowWindow } from '../../../../ui/panels/markup-virtual-rows.js';
+import { stepMarkupRowIndex, nextMarkupPage } from '../../../../ui/panels/markup-step.js';
 import {
   cutIcon, copyIcon, deleteIcon, flattenIcon, exportIcon, deselectIcon, propertiesIcon
 } from '../../../data/contextMenuIcons.js';
@@ -101,7 +104,7 @@ function storedFilterList() {
 
 /** A markup export's default path: beside its saved source drawing. */
 function markupExportPath(doc, name) {
-  if (!isTauri() || doc?.isUntitled || doc?._renderTemp) return name;
+  if (!isTauri() || doc?.isUntitled || doc?._renderTemp || isContentUri(doc?.filePath)) return name;
   return joinOutputPath(directoryOf(doc?.filePath || doc?.currentPdfPath), name);
 }
 
@@ -1389,16 +1392,16 @@ export default function AnnotationsPanel() {
     try {
       await ensureMarkupColumnsReady(doc);
       if (getActiveDocument() !== doc) return;
-      const fileName = (doc.filePath || doc.currentPdfPath || 'drawing').split(/[\\/]/u).pop().replace(/\.pdf$/iu, '');
+      const fileName = exportBaseName(doc);
       const suffix = selectionOnly ? '-selected-markups.csv' : '-markups.csv';
-      const path = await saveFileDialog(markupExportPath(doc, `${fileName}${suffix}`), [{ name: 'CSV', extensions: ['csv'] }]);
-      if (!path) return;
+      const sink = await exportSink(markupExportPath(doc, `${fileName}${suffix}`), [{ name: 'CSV', extensions: ['csv'] }]);
+      if (!sink) return;
       const csv = markupCsv(doc.annotations, selected, doc.markupTextColumnName,
         doc.markupChoiceColumn, doc.markupNumberColumn, doc.markupCheckmarkColumn,
         doc.markupFormulaColumn, doc.markupTextColumn2Name, doc.markupChoiceColumn2,
         doc.markupNumberColumn2, { replyRows: true, layerName: await markupLayerNamer(doc),
           spaceOf: await markupSpaceNamer(doc) });
-      await writeBinaryFile(path, new TextEncoder().encode(csv));
+      await sink.write(new TextEncoder().encode(csv));
       setExportMessage(`Exported ${selectionOnly ? 'selected ' : ''}markups CSV.`);
     } catch (error) {
       setExportMessage(`Could not export markups: ${error.message}`);
@@ -1440,11 +1443,10 @@ export default function AnnotationsPanel() {
         layerName: annotation => list.markupLayerName(doc, annotation),
         pageLabel: annotation => list.markupPageLabel(doc, annotation.page),
         spaceOf: await markupSpaceNamer(doc) };
-      const sourcePath = doc.filePath || doc.currentPdfPath || 'drawing.pdf';
-      const base = String(sourcePath).split(/[\\/]/u).pop().replace(/\.pdf$/iu, '') || 'drawing';
-      const path = await saveFileDialog(markupExportPath(doc, `${base}-markups-summary.${format}`),
+      const base = exportBaseName(doc);
+      const sink = await exportSink(markupExportPath(doc, `${base}-markups-summary.${format}`),
         [{ name: format.toUpperCase(), extensions: [format] }]);
-      if (!path) return;
+      if (!sink) return;
       const columns = { customTextColumn: doc.markupTextColumnName, customSecondTextColumn: doc.markupTextColumn2Name,
         customChoiceColumn: doc.markupChoiceColumn, customSecondChoiceColumn: doc.markupChoiceColumn2,
         customNumberColumn: doc.markupNumberColumn, customSecondNumberColumn: doc.markupNumberColumn2,
@@ -1472,7 +1474,7 @@ export default function AnnotationsPanel() {
           showStatusHistory: true, latestStatusOnly: latestStatusOnly() },
         new Uint8Array(await response.arrayBuffer()));
       }
-      await writeBinaryFile(path, bytes);
+      await sink.write(bytes);
       setExportMessage(t('markupsList.summaryDone', { count: markups.length, format: format.toUpperCase() }));
     } catch (error) {
       setExportMessage(`Could not export markups: ${error.message}`);
@@ -1594,6 +1596,30 @@ export default function AnnotationsPanel() {
     selectionQueue = operation.catch(() => {});
     return { activation, operation };
   };
+  // Previous/Next (the header buttons, and the arrow keys past the last row):
+  // the markup row before or after the selected markup, in list order. With
+  // the list on the sheet on screen, past its last row is the next sheet
+  // with markups.
+  const stepMarkup = async (step) => {
+    const doc = getActiveDocument();
+    if (!doc) return;
+    let rows = visibleRows();
+    let index = stepMarkupRowIndex(rows, doc.selectedAnnotation?.id ?? null, step);
+    if (index < 0 && filterMode() === 'current') {
+      const page = nextMarkupPage(doc.annotations, doc.currentPage || 1, step);
+      if (page == null) return;
+      const renderer = await import('../../../../pdf/renderer.js');
+      await renderer.goToPage(page);
+      if (getActiveDocument() !== doc) return;
+      (await import('../../../../ui/panels/annotations-list.js')).updateAnnotationsList();
+      rows = visibleRows();
+      index = stepMarkupRowIndex(rows, null, step);
+    }
+    const next = rows[index];
+    if (!next) return;
+    scrollToRowIndex(index);
+    activateMarkup(next, { ctrlKey: false, metaKey: false });
+  };
   const onMarkupKeyDown = (item, event) => {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
@@ -1607,7 +1633,7 @@ export default function AnnotationsPanel() {
           && (rows[nextIndex].isHeader || rows[nextIndex].isMarkupGroup
             || rows[nextIndex].isReply || rows[nextIndex].isReplyInput)) nextIndex += step;
       const nextItem = rows[nextIndex];
-      if (!nextItem) return;
+      if (!nextItem) { void stepMarkup(step); return; }
       scrollToRowIndex(nextIndex);
       focusMarkupRow(nextItem.id, item.id);
       const { activation, operation } = activateMarkup(nextItem, { ctrlKey: false, metaKey: false });
@@ -1718,6 +1744,14 @@ export default function AnnotationsPanel() {
           aria-label={allMarkupsHidden() ? t('markupsList.showMarkups') : t('markupsList.hideMarkups')}
           onClick={() => setAllMarkupsHidden(!allMarkupsHidden())}
           innerHTML={lucide('eye-off')}></button>
+        <button type="button" class="annotations-toolbar-btn ml-step" id="markups-prev"
+          title={t('markupsList.previousMarkup')} aria-label={t('markupsList.previousMarkup')}
+          disabled={!getActiveDocument()?.annotations?.length}
+          onClick={() => void stepMarkup(-1)} innerHTML={lucide('chevron-up')}></button>
+        <button type="button" class="annotations-toolbar-btn ml-step" id="markups-next"
+          title={t('markupsList.nextMarkup')} aria-label={t('markupsList.nextMarkup')}
+          disabled={!getActiveDocument()?.annotations?.length}
+          onClick={() => void stepMarkup(1)} innerHTML={lucide('chevron-down')}></button>
         <div class="ml-search" role="search">
           <span class="ml-search-icon" innerHTML={lucide('search')}></span>
           <input

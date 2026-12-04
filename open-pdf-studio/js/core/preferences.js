@@ -9,6 +9,7 @@ import { voegSamenMetStandaarden } from './preferences-merge.js';
 import { randkleurVoorVoorkeur, randkleurenUitVoorkeur } from '../annotations/fill-utils.js';
 import { zetRanddikte } from '../annotations/rendering/textbox-layout.js';
 import { refreshDefaultAuthor } from './default-author.js';
+import { enforceManaged } from './managed-config.js';
 
 // Load preferences from Rust file storage, with localStorage migration fallback
 export async function loadPreferences() {
@@ -36,6 +37,12 @@ export async function loadPreferences() {
       // Angle snap: old default 30° → 45° (Shift snapt dan ook diagonaal).
       // Only the stale default is rewritten; a custom value stays.
       if (loaded.angleSnapDegrees === 30) loaded.angleSnapDegrees = 45;
+      // Draw with finger (a check box) became the three-way fingerDraw:
+      // on -> Always, off -> Auto.
+      if ('drawWithFinger' in loaded) {
+        if (loaded.fingerDraw === undefined) loaded.fingerDraw = loaded.drawWithFinger === true ? 'always' : 'auto';
+        delete loaded.drawWithFinger;
+      }
       // Tekstvak: oude default was géén vulling (crèmekleur ongebruikt) —
       // nieuwe default is wit. Alleen de onaangeroerde oude default-combinatie
       // wordt herschreven; wie zelf een kleur of vulling koos, behoudt die.
@@ -105,6 +112,8 @@ export async function loadPreferences() {
 // (het enige dat het pre-boot-themascript leest) zodat het quotum niet
 // eens in beeld komt.
 export function savePreferences() {
+  // A company tablet preset wins over the dialog (core/managed-config.js).
+  enforceManaged(state.preferences);
   if (isTauri()) {
     savePreferencesFile(state.preferences).catch(e =>
       console.error('Failed to save preferences file:', e)

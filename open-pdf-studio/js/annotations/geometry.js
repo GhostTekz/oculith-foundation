@@ -1,3 +1,4 @@
+import { issuePinDisplayBox } from './issue-pin-draw.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { edition } from '../editions/active.js';
 import { annotationCtx } from '../ui/dom-elements.js';
@@ -491,6 +492,12 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         break;
       }
       case 'comment':
+        // An issue pin is hit where it shows (its minimum screen size).
+        if (ann.issue) {
+          const b = issuePinDisplayBox(ann);
+          if (x >= b.x - tol / 2 && x <= b.x + b.width + tol / 2 && y >= b.y - tol / 2 && y <= b.y + b.height + tol / 2) return ann;
+          break;
+        }
         const cw = ann.width || 24;
         const ch = ann.height || 24;
         // Transform click point by inverse rotation if annotation is rotated
@@ -866,6 +873,10 @@ export function isPointInsideAnnotation(x, y, annotation) {
       return Math.sqrt(dcx * dcx + dcy * dcy) <= countMarkerRadius(annotation);
     }
     case 'comment':
+      if (annotation.issue) {
+        const b = issuePinDisplayBox(annotation);
+        return localX >= b.x && localX <= b.x + b.width && localY >= b.y && localY <= b.y + b.height;
+      }
       const commentW = annotation.width || 24;
       const commentH = annotation.height || 24;
       return localX >= annotation.x && localX <= annotation.x + commentW &&

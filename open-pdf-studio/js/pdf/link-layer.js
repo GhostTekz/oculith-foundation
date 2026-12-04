@@ -225,6 +225,7 @@ function openExternalLink(url) {
  * @param {string|Array} dest - Destination (named or explicit)
  */
 export async function handleInternalLink(dest) {
+  import('./link-trail.js').then((m) => m.noteLinkFollowed()).catch(() => {});
   const doc = getActiveDocument();
   if (!doc?.pdfDoc) return;
 
