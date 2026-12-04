@@ -6,7 +6,7 @@ import { PDFName, PDFArray, PDFDict, PDFRef, PDFHexString, PDFString, decodePDFR
 import { CAPTURE_KEY, CAPTURE_FILE_MARK } from '../saver/capture-files.js';
 import {
   CAPTURE_MAX_PHOTOS, CAPTURE_MAX_INPUT_BYTES, FILE_ATTACHMENT_ICON, FILE_ATTACHMENT_SIZE,
-  bytesToDataUrl, safeFileName, safeMimeType, mimeTypeForName,
+  bytesToDataUrl, safeFileName, safeMimeType, mimeTypeForName, photoCaption,
 } from '../../annotations/capture.js';
 
 function lookupDict(context, raw) {
@@ -64,6 +64,7 @@ function photoFromSpec(context, spec) {
     height: Math.max(0, Math.round(Number(meta.height) || 0)),
     size: bytes.length,
     dataUrl: bytesToDataUrl(bytes, mimeType),
+    ...(photoCaption(meta) ? { caption: photoCaption(meta) } : {}),
   };
 }
 

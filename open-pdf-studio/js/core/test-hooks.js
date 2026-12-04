@@ -15,6 +15,16 @@ function summary() {
       markups: (d.annotations || []).length,
       photos: (d.annotations || []).reduce((n, a) => n + (Array.isArray(a.capturePhotos) ? a.capturePhotos.length : 0), 0),
       types: [...new Set((d.annotations || []).map((a) => a.type))],
+      // How many of each: markup types, photo pins ('photoPin') and the
+      // photos per markup id (the photo placement checks).
+      counts: (d.annotations || []).reduce((c, a) => {
+        const k = a.issue?.look === 'photo' ? 'photoPin' : a.type;
+        c[k] = (c[k] || 0) + 1;
+        return c;
+      }, {}),
+      photosOn: Object.fromEntries((d.annotations || []).filter((a) => Array.isArray(a.capturePhotos) && a.capturePhotos.length)
+        .map((a) => [a.id, a.capturePhotos.length])),
+      selected: (d.selectedAnnotations || []).map((a) => a.id),
     })),
   };
 }

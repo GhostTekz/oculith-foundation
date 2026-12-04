@@ -79,7 +79,7 @@ const CORE_DIALOG_IDS = new Set(`doc-properties preferences new-doc insert-page
   capture-viewer page-labels title-block-template batch-link multiply offset undoHistory compare
   cad-export cad-import annotation-layer-delete batch-summary batch-ops
   set-batch-link manage-tool-sets add-to-tool-chest assemblies copy-to-pages
-  markup-name addon-tool-log ai-connections choice issue-form issues symbol-library`.split(/\s+/).filter(Boolean));
+  markup-name addon-tool-log ai-connections choice issue-form issues symbol-library photo-placement`.split(/\s+/).filter(Boolean));
 
 function unique(name, values) {
   const ids = new Set();

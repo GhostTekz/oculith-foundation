@@ -5,7 +5,8 @@
 //   1. an open dialog closes (as its close button does);
 //   2. an open menu closes;
 //   3. an open drawer closes;
-//   4. a shape being placed point by point is finished, as Esc does;
+//   4. Move mode for a just-placed photo ends;
+//      a shape being placed point by point is finished, as Esc does;
 //   5. the drawing on screen closes; with unsaved changes the usual
 //      Save / Don't Save / Cancel question comes first;
 //   6. nothing open: 'exit' (the shell sends the app to the background).
@@ -17,6 +18,7 @@ export function backStep(page) {
   if (page.dialog) return 'dialog';
   if (page.menu) return 'menu';
   if (page.drawer) return 'drawer';
+  if (page.photo) return 'photo';
   if (page.placing) return 'placing';
   if (page.documents > 0) return 'document';
   return 'exit';
@@ -33,6 +35,7 @@ function pageNow() {
     dialog: !!document.querySelector('.modal-overlay, .modal-dialog'),
     menu: !!document.querySelector('.context-menu.visible, .ws-menu-layer'),
     drawer: !!document.querySelector('.ws-host.open'),
+    photo: state.currentTool === 'photoMove',
     placing: !!((state.measurePoints && state.measurePoints.length) || state.isDrawingPolyline
       || state.isDrawingCloudPolyline || state.isDrawingDimension || state.measurePhase === 'holes'),
     documents: state.documents.length,
@@ -54,6 +57,9 @@ export function goBack() {
       break;
     case 'drawer':
       import('../solid/components/tablet/TabletShell.jsx').then((m) => m.closeDrawers()).catch(() => escape());
+      break;
+    case 'photo':
+      import('../annotations/photo-pin.js').then((m) => m.cancelPhotoPlacement()).catch(() => escape());
       break;
     case 'placing':
       import('../tools/keyboard-handlers.js').then((m) => m.finishDrawingInProgress()).catch(() => escape());

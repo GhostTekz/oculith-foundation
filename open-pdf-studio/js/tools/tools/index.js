@@ -41,7 +41,7 @@ import { typewriterTool, hyperlinkTool, flagTool, snapshotTool } from './ext-too
 import { formatPainterTool } from './format-painter-tool.js';
 import { fileAttachmentTool } from './file-attachment-tool.js';
 import { issuePinTool } from './issue-pin-tool.js';
-import { photoPinTool } from './photo-pin-tool.js';
+import { photoMoveTool } from './photo-move-tool.js';
 import { toolChestGroupTool } from './tool-chest-group-tool.js';
 import { lassoTool, offsetTool } from './edit-tools.js';
 import { spaceRectTool, spacePolygonTool } from './space-tool.js';
@@ -181,8 +181,8 @@ export function registerAllTools() {
   registerTool('fileAttachment', fileAttachmentTool);
   // Issue Pin: punch items, RFIs, observations, safety (annotations/issue-actions.js).
   registerTool('issuePin', issuePinTool);
-  // Placing a photo taken or picked with no markup selected (annotations/photo-pin.js).
-  registerTool('photoPin', photoPinTool);
+  // Move on the "Photo added" snackbar: the next touch picks the photo up (annotations/photo-pin.js).
+  registerTool('photoMove', photoMoveTool);
   // Tool Chest group tools: place a saved group (docs/reference/editor/tool-chest.md).
   registerTool('toolChestGroup', toolChestGroupTool);
   // Lasso (Shift+O) and Offset (O), Edit menu (edit-tools.js).

@@ -11,7 +11,8 @@ import { commitAnnotationMutation } from './mutations.js';
 import {
   CAPTURE_MAX_INPUT_BYTES, CAPTURE_MAX_PHOTOS, captureMaxEdge, attachmentMaxBytes, fitWithinEdge,
   sniffImageType, readExifDate, makePhoto, withAddedPhotos, capturePhotos, hasAttachedFile,
-  makeAttachedFile, dataUrlToBytes, safeFileName, isOpenableAttachment, formatBytes, isCaptureEditable,
+  makeAttachedFile, dataUrlToBytes, safeFileName, isOpenableAttachment, formatBytes, isCaptureEditable, photoCaption,
+  orientedImageSize, stripExifGps,
 } from './capture.js';
 
 const tr = (key, options = {}) => i18next.t(`capture.${key}`, { ns: 'common', ...options });
@@ -96,22 +97,40 @@ async function canvasBlob(canvas, type, quality) {
  * longest edge. JPEG files that already fit keep their bytes (and EXIF).
  * Throws an Error whose message is shown to the user.
  */
-export async function preparePhoto(bytes, name, maxEdge = captureMaxEdge(state.preferences)) {
+export async function preparePhoto(bytes, name, maxEdge = captureMaxEdge(state.preferences), { keepLocation = !!state.preferences?.captureKeepLocation } = {}) {
   const kind = sniffImageType(bytes, name);
   if (kind === 'heic') throw new Error(tr('heicRejected', { name: safeFileName(name) }));
   if (kind !== 'jpeg' && kind !== 'png') throw new Error(tr('notAnImage', { name: safeFileName(name) }));
   const date = kind === 'jpeg' ? readExifDate(bytes) : null;
   const mimeType = kind === 'png' ? 'image/png' : 'image/jpeg';
+  // The size from the file's header: a photo that already fits keeps its
+  // bytes and is not decoded at all (the camera's photos come sized).
+  const size = orientedImageSize(bytes);
+  if (size && size.width > 0 && size.height > 0) {
+    const fit = fitWithinEdge(size.width, size.height, maxEdge);
+    if (!fit.scaled) {
+      // Where the photo was taken stays out unless the user keeps it.
+      const kept = kind === 'jpeg' && !keepLocation ? stripExifGps(bytes).bytes : bytes;
+      return makePhoto(kept, { name, mimeType, width: fit.width, height: fit.height, date });
+    }
+  }
+  // Larger: decoded straight to the target size (Chromium scales while it
+  // decodes, off the main thread), then encoded. The new file has no EXIF.
+  const target = size ? fitWithinEdge(size.width, size.height, maxEdge) : null;
   let bitmap;
   try {
-    bitmap = await createImageBitmap(new Blob([bytes], { type: mimeType }), { imageOrientation: 'from-image' });
+    const blob = new Blob([bytes], { type: mimeType });
+    bitmap = await createImageBitmap(blob, target
+      ? { imageOrientation: 'from-image', resizeWidth: target.width, resizeHeight: target.height, resizeQuality: 'high' }
+      : { imageOrientation: 'from-image' });
   } catch {
     throw new Error(tr('unreadableImage', { name: safeFileName(name) }));
   }
   try {
     const fit = fitWithinEdge(bitmap.width, bitmap.height, maxEdge);
-    if (!fit.scaled) {
-      return makePhoto(bytes, { name, mimeType, width: fit.width, height: fit.height, date });
+    if (!fit.scaled && !target && kind === 'jpeg') {
+      const kept = !keepLocation ? stripExifGps(bytes).bytes : bytes;
+      return makePhoto(kept, { name, mimeType, width: fit.width, height: fit.height, date });
     }
     const canvas = typeof OffscreenCanvas === 'function'
       ? new OffscreenCanvas(fit.width, fit.height)
@@ -120,8 +139,7 @@ export async function preparePhoto(bytes, name, maxEdge = captureMaxEdge(state.p
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, fit.width, fit.height);
-    const blob = await canvasBlob(canvas, mimeType, kind === 'jpeg' ? 0.88 : undefined);
-    const out = new Uint8Array(await blob.arrayBuffer());
+    const out = new Uint8Array(await (await canvasBlob(canvas, mimeType, kind === 'jpeg' ? 0.88 : undefined)).arrayBuffer());
     return makePhoto(out, { name, mimeType, width: fit.width, height: fit.height, date });
   } finally {
     bitmap.close?.();
@@ -156,7 +174,7 @@ async function pickPhotos() {
 }
 
 /** Context menu / Properties / command: "Attach photo…" for a markup. */
-export async function attachPhotosTo(ann) {
+export async function attachPhotosTo(ann, { announce = false } = {}) {
   if (!ann) return 0;
   if (!canEditCapture(ann)) { notify(tr('locked')); return 0; }
   if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
@@ -164,24 +182,49 @@ export async function attachPhotosTo(ann) {
   if (!picked) return 0;
   // The markup may have been deleted or locked while files were read.
   if (!getActiveDocument()?.annotations?.includes(ann)) return 0;
+  const before = new Set(capturePhotos(ann).map((p) => p.id));
   const added = addPhotosToAnnotation(ann, photos);
   if (problems.length) warn(problems.join('\n'));
-  if (added) notify(tr('photosAdded', { count: added }));
+  if (added && announce) {
+    const { announcePhotosOnto } = await import('./photo-pin.js');
+    await announcePhotosOnto(getActiveDocument(), ann, capturePhotos(ann).filter((p) => !before.has(p.id)));
+  } else if (added) notify(tr('photosAdded', { count: added }));
   return added;
 }
 
 /**
- * The Attach Photo command with no markup selected: pick the photos, then a
- * tap on the sheet places them as a photo pin (photo-pin.js).
+ * The Attach Photo command with no markup selected (or a placement picked
+ * in its menu): pick the photos, then a tap on the sheet places them as a
+ * photo pin or a picture (photo-pin.js).
  */
-export async function attachPhotosToPlace() {
+export async function attachPhotosToPlace({ mode, ontoId = null } = {}) {
   const doc = getActiveDocument();
   if (!doc) return false;
   const { picked, photos, problems } = await pickPhotos();
   if (problems.length) warn(problems.join('\n'));
   if (!picked || !photos.length || getActiveDocument() !== doc) return false;
   const { startPhotoPlacement } = await import('./photo-pin.js');
-  return startPhotoPlacement(photos, doc);
+  return startPhotoPlacement(photos, doc, { mode, ontoId });
+}
+
+/** Sets the caption of one photo (one undo step). */
+export function setPhotoCaption(ann, photoId, caption) {
+  if (!canEditCapture(ann)) return false;
+  const list = capturePhotos(ann);
+  const at = list.findIndex(p => p.id === photoId);
+  if (at < 0) return false;
+  const text = photoCaption({ caption });
+  if ((list[at].caption || '') === text) return false;
+  commitAnnotationMutation(ann, a => {
+    a.capturePhotos = capturePhotos(a).map(p => {
+      if (p.id !== photoId) return p;
+      const next = { ...p };
+      if (text) next.caption = text; else delete next.caption;
+      return next;
+    });
+  });
+  refresh();
+  return true;
 }
 
 export function removePhoto(ann, photoId) {

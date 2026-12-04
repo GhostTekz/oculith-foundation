@@ -30,10 +30,16 @@ export const MULTI_TAP_MAX_MS = 400;
 export const MULTI_TAP_AFTER_PEN_MS = 1500;
 /** A contact wider or taller than this (CSS px) is a palm, not a fingertip. */
 export const PALM_CONTACT_PX = 48;
-/** A single-finger tap is over within this time (ms). */
-export const TAP_MAX_MS = 350;
-/** A finger that moves less than this (CSS px) is still a tap or a press. */
-export const TAP_SLOP_PX = 12;
+/**
+ * A single-finger tap is over within this time (ms): up to the long press,
+ * so a slow, careful tap (a glove, a cold hand) is not lost in between.
+ */
+export const TAP_MAX_MS = 480;
+/**
+ * A finger that moves less than this (CSS px) is still a tap or a press. A
+ * real fingertip rolls 10-20 px while it taps (more with a glove).
+ */
+export const TAP_SLOP_PX = 20;
 /** One finger starts panning after this much movement (CSS px). */
 export const PAN_SLOP_PX = 6;
 
@@ -66,6 +72,8 @@ export function fingerDraws(prefs = {}, { tablet = false } = {}) {
 
 /** Tools a finger never draws with: a tap selects and a drag pans. */
 export const NAVIGATION_TOOLS = Object.freeze(['select', 'hand']);
+/** Tools a finger always works, whatever the finger mode: moving a photo. */
+export const FINGER_TOOLS = Object.freeze(['photoMove']);
 
 /**
  * What a pointer does on the drawing surface.
@@ -78,6 +86,7 @@ export function pointerRole(e, prefs = {}, { tool = null, tablet = false } = {})
   if (e.pointerType === 'pen') return 'pen';
   if (e.pointerType === 'touch') {
     if (NAVIGATION_TOOLS.includes(tool)) return 'touch-navigate';
+    if (FINGER_TOOLS.includes(tool)) return 'touch-draw';
     return fingerDraws(prefs, { tablet }) ? 'touch-draw' : 'touch-navigate';
   }
   return 'mouse';
@@ -263,7 +272,13 @@ export function createTouchGestures({
       pts.delete(id);
       clearPress();
       if (phase === 'pan') {
-        if (pts.size === 0) { emit({ type: 'pan-end' }); finishAll(); }
+        if (pts.size === 0) {
+          emit({ type: 'pan-end' });
+          // A quick touch that only rolled a little is a tap, though the
+          // page followed it by those few pixels.
+          if (!moved && maxFingers === 1 && now - startedAt <= TAP_MAX_MS) emit({ type: 'tap', x: p.x, y: p.y, id });
+          finishAll();
+        }
         return;
       }
       if (phase === 'pinch') {

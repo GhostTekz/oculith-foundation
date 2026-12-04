@@ -333,6 +333,19 @@ function mixNum(h, n) {
   return Math.imul(h ^ ((Number.isFinite(n) ? Math.round(n * 100) : 0x7fffffff) | 0), 0x01000193) >>> 0;
 }
 
+// A picture's data URL or a stamp's SVG can be megabytes: hashing all of it
+// on every redraw cost 6 ms per 3 MB. Its length, both ends and samples in
+// between tell a new image from the old one.
+const LONG_STRING = 4096;
+function mixLong(h, v) {
+  h = mixNum(h, v.length);
+  h = mixStr(h, v.slice(0, 512));
+  h = mixStr(h, v.slice(-512));
+  const step = Math.floor(v.length / 64);
+  for (let i = 1; i < 64; i++) h = mixStr(h, v.substr(i * step, 16));
+  return h;
+}
+
 function listInputsToken() {
   const doc = state.documents[state.activeDocumentIndex];
   let h = 0x811c9dc5;
@@ -347,7 +360,7 @@ function listInputsToken() {
     h = mixNum(h, i);
     for (const k in a) {
       const v = a[k];
-      if (typeof v === 'string') h = mixStr(h, v);
+      if (typeof v === 'string') h = v.length > LONG_STRING ? mixLong(h, v) : mixStr(h, v);
       else if (typeof v === 'number') h = mixNum(h, v);
       else if (typeof v === 'boolean') h = mixNum(h, v ? 1 : 2);
       else if (Array.isArray(v)) h = mixNum(h, v.length + 3);
