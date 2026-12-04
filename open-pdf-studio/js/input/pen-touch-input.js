@@ -180,6 +180,15 @@ function tapAt(x, y, id) {
   // Select and Hand: a tap selects (or opens) the markup under the finger.
   // A tap on the markup that is already the selection opens it for editing,
   // as a double-click does on the desktop (its text, a note's popup, ...).
+  // Placing a photo (annotations/photo-pin.js): a finger tap places it even
+  // when fingers pan, since the tap is all the tool needs.
+  if (state.currentTool === 'photoPin' && hasDoc()) {
+    const base = { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y,
+      screenX: x, screenY: y, pressure: 0.5, button: 0, target };
+    redispatch(base, 'pointerdown', { buttons: 1 });
+    redispatch(base, 'pointerup', { buttons: 0, pressure: 0 });
+    return;
+  }
   if (['select', 'hand'].includes(state.currentTool) && hasDoc()) {
     const doc = getActiveDocument();
     const before = doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotation : null;
