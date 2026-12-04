@@ -4,7 +4,8 @@
 // (capture.js). Everything lives in the PDF: no account, no server.
 //
 //   ann.issue = { v: 1, kind, number, title, status, assignee, due,
-//                 location, notes, question, answer, createdAt, closedAt }
+//                 location, notes, question, answer, createdAt, closedAt,
+//                 look? }   look 'photo': a photo pin (photo-pin-draw.js)
 //
 // The saver writes the record as JSON in /OPS_IssueV1, sets /Contents to a
 // readable summary and draws a numbered pin as the appearance, so other
@@ -51,6 +52,8 @@ export function normalizeIssue(raw) {
     createdAt: isoTime(raw.createdAt),
     closedAt: status === 'closed' ? isoTime(raw.closedAt) : '',
   };
+  // A photo pin (photo-pin.js) is an observation drawn as a camera bubble.
+  if (raw.look === 'photo') out.look = 'photo';
   if (kind === 'rfi') {
     out.question = cleanText(raw.question, TEXT_MAX.question, { multiline: true });
     out.answer = cleanText(raw.answer, TEXT_MAX.answer, { multiline: true });
@@ -75,6 +78,9 @@ export function parseIssueJson(text) {
     return null;
   }
 }
+
+/** A photo pin: an issue pin drawn as a camera bubble with its photo count. */
+export const isPhotoPin = (ann) => !!(ann && ann.type === 'comment' && ann.issue && ann.issue.look === 'photo');
 
 export const isIssuePin = (ann) => !!(ann && ann.type === 'comment' && ann.issue && typeof ann.issue === 'object');
 

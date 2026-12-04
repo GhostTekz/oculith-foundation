@@ -179,7 +179,9 @@ export default function WorkflowBar() {
 
   const toolMenu = (e, id) => {
     e.preventDefault();
-    openPanelMenu(e.clientX, e.clientY, pinMenuItems(id, t));
+    // A command's own choices (Take Photo: where the photo goes) come first.
+    const own = getCommand(id)?.menu?.() || [];
+    openPanelMenu(e.clientX, e.clientY, own.length ? [...own, { separator: true }, ...pinMenuItems(id, t)] : pinMenuItems(id, t));
   };
   const openMore = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -247,6 +249,20 @@ export default function WorkflowBar() {
       </button>
     );
   };
+  // A command with its own choices (Take Photo: where the photo goes) shows
+  // a caret beside its button; the long press opens the same menu.
+  const ToolCaret = (props) => (
+    <Show when={getCommand(props.item.id)?.menu}>
+      <button type="button" class="wf-tool-caret" classList={{ 'wf-hidden': props.hidden }}
+        data-command-menu={props.item.id} aria-haspopup="menu"
+        aria-label={`${commandLabel(getCommand(props.item.id), t)}: ${t('workflow.options')}`}
+        data-tip={t('workflow.options')}
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          openPanelMenu(r.left, r.bottom + 2, getCommand(props.item.id).menu());
+        }} innerHTML={lucide('chevron-down')} />
+    </Show>
+  );
 
   // Groups of the active workflow with each item's flat index.
   const groups = createMemo(() => {
@@ -338,7 +354,8 @@ export default function WorkflowBar() {
                 <Show when={gi() > 0}><span class="wf-sep" role="separator" /></Show>
                 <div class="wf-group" role="group" aria-label={t(group.label)} data-group={group.id}>
                   <For each={group.items}>{({ item, index }) => (
-                    <ToolButton item={item} index={index} hidden={index >= visibleCount()} compact={gi() >= compactFrom()} />
+                    <><ToolButton item={item} index={index} hidden={index >= visibleCount()} compact={gi() >= compactFrom()} />
+                      <ToolCaret item={item} hidden={index >= visibleCount()} /></>
                   )}</For>
                 </div>
               </Show>

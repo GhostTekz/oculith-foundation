@@ -182,7 +182,10 @@
     "keepScreenAwakeAfter": "Tot inactief gedurende",
     "keepScreenAwakeMinutes_one": "{{count}} minuut",
     "keepScreenAwakeMinutes_other": "{{count}} minuten",
-    "keepScreenAwakeAlways": "Geen limiet"
+    "keepScreenAwakeAlways": "Geen limiet",
+    "photos": "Foto's",
+    "captureKeepLocation": "Bewaren waar foto's zijn gemaakt (GPS-locatie in de foto)",
+    "captureKeepLocationHint": "Uit: de locatie die een telefoon of tablet in een foto schreef, wordt verwijderd als de foto aan een tekening wordt toegevoegd, zodat hij niet met de PDF meereist."
   },
   "fileAssoc": {
     "defaultPdfApplication": "Standaard PDF-toepassing",

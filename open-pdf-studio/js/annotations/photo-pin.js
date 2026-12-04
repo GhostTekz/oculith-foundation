@@ -1,78 +1,353 @@
-// Photo pins: Take Photo and Attach Photo with no markup selected (or more
-// than one). The photo is taken or picked first; then a tap on the sheet
-// places it as an issue pin (issue-pin.js, kind 'observation') that holds
-// the photo as a capture photo, so it is saved in the PDF like the photos
-// on any other pin. A bar over the page says "Tap the sheet to place the
-// photo" and has Cancel (PhotoPlaceBar.jsx); Cancel keeps nothing.
+// Where a photo from Take Photo or Attach Photo goes. Context decides, with
+// no question asked:
+//   - one markup selected that may change: onto that markup;
+//   - otherwise the last placement used (a pin by default), put on the sheet
+//     at once, in the middle of the view: a photo pin (an observation issue
+//     pin drawn as a camera bubble, photo-pin-draw.js) or a picture (an image
+//     markup, a quarter of the view wide).
+// The new pin or picture is selected and "just placed" (just-placed.js): a
+// pulsing ring and "Drag to move". A drag moves it (with a finger too, even
+// when fingers pan), and a tap elsewhere on the sheet moves it there. A
+// snackbar says "Photo added to the drawing" with Move (the next touch
+// anywhere picks it up, photo-move-tool.js), Change (a bottom sheet with
+// the three places, converting it in place) and Undo. The first time, a
+// callout says where the photo is. The Take Photo button's menu (its caret,
+// or a long press) picks the placement for the next photo.
 
-import { createSignal } from 'solid-js';
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
-import { CAPTURE_MAX_PHOTOS } from './capture.js';
+import { CAPTURE_MAX_PHOTOS, photoTarget } from './capture.js';
 import { newIssue } from './issue-pin.js';
+import { PHOTO_PIN_COLOR, photoPinBoxAt } from './photo-pin-draw.js';
 
 export const PHOTO_PIN_KIND = 'observation';
-export const PHOTO_PIN_TOOL = 'photoPin';
+export const PHOTO_MOVE_TOOL = 'photoMove';
+/** How long the snackbar (and with it the just-placed state) stays. */
+export const PLACED_MS = 8000;
+export const PHOTO_PIN_SIZE = 30;
+export const PLACEMENTS = Object.freeze(['onto', 'pin', 'picture']);
+const PLACEMENT_KEY = 'ocudraw.photoPlacement';
 
 const tr = (key, options = {}) => i18next.t(`capture.${key}`, { ns: 'common', ...options });
 
 /** The record of a new photo pin (pure; tested). */
 export function photoPinIssue(annotations, title, now = new Date()) {
-  return { ...newIssue(PHOTO_PIN_KIND, annotations, { now }), title: String(title || '').slice(0, 160) };
+  return { ...newIssue(PHOTO_PIN_KIND, annotations, { now }), title: String(title || '').slice(0, 160), look: 'photo' };
 }
 
-// { doc, photos } while a photo waits for its tap.
-const [pending, setPending] = createSignal(null);
-export const pendingPhotoPlacement = pending;
+/** The placement used when no markup is selected: 'pin' (default) or 'picture'. */
+export function lastPlacement() {
+  try { return localStorage.getItem(PLACEMENT_KEY) === 'picture' ? 'picture' : 'pin'; } catch { return 'pin'; }
+}
+
+export function rememberPlacement(mode) {
+  if (mode !== 'pin' && mode !== 'picture') return;
+  try { localStorage.setItem(PLACEMENT_KEY, mode); } catch { /* no storage */ }
+}
+
+// A placement picked in the Take Photo menu for the next photo only.
+let chosen = null;
+/** The Take Photo / Attach Photo menu: where the next photo goes. */
+export function choosePlacement(mode) {
+  if (!PLACEMENTS.includes(mode)) return;
+  chosen = mode;
+  rememberPlacement(mode);
+}
+/** The menu's pick, once. */
+export function takeChosenPlacement() {
+  const c = chosen;
+  chosen = null;
+  return c;
+}
+
+/**
+ * Where a photo goes (pure; tested): { kind: 'onto'|'pin'|'picture', target }.
+ * `target` is the one selected markup that may change (null when none);
+ * `choice` a pick from the menu; `last` the remembered placement.
+ */
+export function photoRoute(selected, choice = null, last = 'pin') {
+  const target = photoTarget(selected);
+  if (choice === 'onto') return target ? { kind: 'onto', target } : { kind: last, target: null };
+  if (choice === 'pin' || choice === 'picture') return { kind: choice, target };
+  return target ? { kind: 'onto', target } : { kind: last, target: null };
+}
+
+/** The placements the Change sheet offers: 'onto' only with a markup to put it on. */
+export function placementOptions(placed) {
+  return PLACEMENTS.filter((m) => m !== 'onto' || !!placed?.ontoId);
+}
+
+/** A picture's size in page units: a quarter of the view's width, in the photo's proportions (pure; tested). */
+export function pictureSize(photo, viewCssWidth, cssPerUnit) {
+  const w = Math.max(40, (viewCssWidth > 0 ? viewCssWidth : 800) / 4 / (cssPerUnit > 0 ? cssPerUnit : 1));
+  const ratio = photo?.width > 0 && photo?.height > 0 ? photo.height / photo.width : 0.75;
+  return { width: w, height: w * ratio };
+}
+
 
 // The editor around the placement; the unit tests replace these.
 const deps = {
   setTool: (name) => import('../tools/manager.js').then((m) => m.setTool(name)),
-  addPin: (doc, pin) => import('./issue-actions.js').then((m) => m.addIssuePin(doc, pin)),
   title: () => tr('photoPinTitle'),
-  mountBar: () => import('../solid/components/PhotoPlaceBar.jsx').then((m) => m.mountPhotoPlaceBar()),
-  placed: (count) => {
-    import('./capture-actions.js').then((c) => c.bumpCapture()).catch(() => {});
-    import('../ui/chrome/status-bar.js')
-      .then((m) => m.updateStatusMessage(tr('photosAdded', { count }), 5000)).catch(() => {});
+  // Where the photo goes: the middle of the view on the sheet in front.
+  centre: async (doc) => {
+    const page = doc.currentPage || 1;
+    const { visibleCenterOnPage } = await import('./clipboard.js');
+    const c = visibleCenterOnPage(page);
+    return { page, x: c?.x ?? 200, y: c?.y ?? 200 };
   },
+  justPlaced: (doc, ids) => {
+    import('../solid/components/PhotoPlaceBar.jsx').then((m) => m.mountPhotoPlaceBar()).catch(() => {});
+    return import('./just-placed.js').then((m) => m.startJustPlaced(doc, ids, tr('dragToMove')));
+  },
+  coach: (doc, ann) => import('../solid/components/PhotoPlaceBar.jsx').then((m) => m.showPhotoCoach(doc, ann)).catch(() => {}),
+  move: async (doc, anns, page, x, y) => {
+    const { commitAnnotationMutation } = await import('./mutations.js');
+    for (const ann of anns) commitAnnotationMutation(ann, (a) => movePlaced(a, page, x, y));
+  },
+  // Each adds the placed form and resolves to the new (or changed) markups.
+  addPin: async (doc, { page, x, y, issue, photos }) => {
+    const [{ createAnnotation }, { recordAdd }, { issueContents }] = await Promise.all([
+      import('./factory.js'), import('../core/undo-manager.js'), import('./issue-pin.js'),
+    ]);
+    const box = photoPinBoxAt(x, y, PHOTO_PIN_SIZE);
+    const ann = createAnnotation({
+      type: 'comment', page, ...box, icon: 'comment', color: PHOTO_PIN_COLOR, fillColor: PHOTO_PIN_COLOR, popupOpen: false,
+      issue, text: issueContents(issue), subject: tr('photoPinTitle'), capturePhotos: photos,
+    });
+    doc.annotations.push(ann);
+    recordAdd(ann);
+    doc.selectedAnnotations = [ann];
+    doc.selectedAnnotation = ann;
+    return [ann];
+  },
+  addPictures: async (doc, { page, x, y, photos }) => {
+    const { plaatsAfbeeldingAnnotatie } = await import('./image-drop.js');
+    const cssPerUnit = doc.scale || 1;
+    const viewW = document.getElementById('pdf-container')?.clientWidth || 800;
+    const out = [];
+    let dx = 0;
+    for (const photo of photos) {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('image'));
+        el.src = photo.dataUrl;
+      });
+      const size = pictureSize(photo, viewW, cssPerUnit);
+      const ann = plaatsAfbeeldingAnnotatie(img, photo.dataUrl, {
+        page, x: x - size.width / 2 + dx, y: y - size.height / 2, width: size.width, height: size.height,
+        subject: photo.name || tr('photoPinTitle'),
+      });
+      if (ann) out.push(ann);
+      dx += size.width + 8;
+    }
+    return out;
+  },
+  addOnto: async (doc, ann, photos) => {
+    const actions = await import('./capture-actions.js');
+    return actions.addPhotosToAnnotation(ann, photos) ? [ann] : [];
+  },
+  remove: async (doc, anns) => {
+    const { deleteAnnotationsWithUndo } = await import('./mutations.js');
+    deleteAnnotationsWithUndo(doc, anns);
+  },
+  removePhotos: async (doc, ann, ids) => {
+    const { commitAnnotationMutation } = await import('./mutations.js');
+    const set = new Set(ids);
+    commitAnnotationMutation(ann, (a) => {
+      a.capturePhotos = (a.capturePhotos || []).filter((p) => !set.has(p.id));
+      if (!a.capturePhotos.length) delete a.capturePhotos;
+    });
+  },
+  transaction: async (fn) => {
+    const undo = await import('../core/undo-manager.js');
+    undo.beginUndoTransaction();
+    try { return await fn(); } finally { undo.endUndoTransaction(); }
+  },
+  undo: () => import('../core/undo-manager.js').then((m) => m.undo()),
+  refresh: () => {
+    import('./capture-actions.js').then((c) => c.bumpCapture()).catch(() => {});
+    import('./rendering.js').then((m) => {
+      if (getActiveDocument()?.viewMode === 'continuous') m.redrawContinuous(); else m.redrawAnnotations();
+    }).catch(() => {});
+    import('../ui/panels/annotations-list.js').then((m) => m.updateAnnotationsList()).catch(() => {});
+  },
+  snackbar: (opts) => import('../ui/chrome/snackbar.js').then((m) => m.showSnackbar({ ms: PLACED_MS, ...opts })),
+  snackbarGone: (fn) => import('../ui/chrome/snackbar.js').then((m) => m.onSnackbarHidden(fn)),
+  openSheet: (placed) => import('../solid/stores/dialogStore.js').then((m) => m.openDialog('photo-placement', { placed })),
+  name: (ann, doc) => import('../utils/helpers.js').then((m) => m.getAnnotationDisplayName(ann, doc.annotations)).catch(() => ''),
 };
 export const _forTests = { deps };
 
+// The last placement, for the snackbar's Change and Undo.
+let lastPlaced = null;
+export const lastPhotoPlacement = () => lastPlaced;
+
+/** A placed photo's new spot: a pin's tip, or a picture's middle, at (x, y) on `page` (pure; tested). */
+export function movePlaced(ann, page, x, y) {
+  ann.page = page;
+  if (ann.type === 'image') {
+    ann.x = x - (ann.width || 0) / 2;
+    ann.y = y - (ann.height || 0) / 2;
+  } else {
+    const w = ann.width || PHOTO_PIN_SIZE;
+    const box = photoPinBoxAt(x, y, w);
+    ann.x = box.x;
+    ann.y = box.y;
+  }
+  return ann;
+}
+
 /**
- * Holds `photos` (prepared capture photos) until the user taps the sheet
- * of `doc`. Returns false when there is nothing to place.
+ * Puts `photos` (prepared capture photos) on the sheet of `doc` at once, in
+ * the middle of the view, as `mode` ('pin' or 'picture'); selected and just
+ * placed, with the snackbar. `ontoId`: the markup that was selected, which
+ * Change can still put them on. Resolves to the new markups.
  */
-export async function startPhotoPlacement(photos, doc = getActiveDocument()) {
+export async function startPhotoPlacement(photos, doc = getActiveDocument(), { mode = lastPlacement(), ontoId = null } = {}) {
   if (!doc || !state.documents.includes(doc) || !photos?.length) return false;
-  setPending({ doc, photos: photos.slice(0, CAPTURE_MAX_PHOTOS) });
-  deps.mountBar().catch(() => {});
-  await deps.setTool(PHOTO_PIN_TOOL);
+  const kind = mode === 'picture' ? 'picture' : 'pin';
+  const list = photos.slice(0, CAPTURE_MAX_PHOTOS);
+  const at = await deps.centre(doc);
+  if (state.currentTool !== 'select') await deps.setTool('select');
+  const anns = await deps.transaction(() => addForm(doc, kind, { ...at, photos: list }));
+  if (!anns.length) return false;
+  deps.refresh();
+  await announce({ doc, mode: kind, anns, photos: list, ...at, ontoId });
   return true;
 }
 
-/** Cancel: the photo is dropped and the select tool comes back. */
+/** Ends Move mode (Back, Esc, another tool). */
 export async function cancelPhotoPlacement() {
-  if (!pending()) return;
-  setPending(null);
-  if (state.currentTool === PHOTO_PIN_TOOL) await deps.setTool('select');
+  if (state.currentTool !== PHOTO_MOVE_TOOL) return false;
+  await deps.setTool('select');
+  return true;
 }
 
-/** The tool was left for another one: nothing is kept. */
-export function dropPhotoPlacement() {
-  setPending(null);
+/** The markups of the last placement, while it is just placed (null otherwise). */
+async function placedNow() {
+  const placed = lastPlaced;
+  if (!placed || placed.mode === 'onto') return null;
+  const { activeJustPlaced } = await import('./just-placed.js');
+  if (!activeJustPlaced(placed.doc)) return null;
+  const ids = new Set(placed.anns.map((a) => String(a.id)));
+  const anns = placed.doc.annotations.filter((a) => ids.has(String(a.id)));
+  return anns.length ? { placed, anns } : null;
 }
 
-/** The tap: a photo pin with the waiting photos, its tip at (x, y) on `page`. */
-export async function placePendingPhoto(page, x, y) {
-  const waiting = pending();
-  setPending(null);
-  const doc = getActiveDocument();
-  if (state.currentTool === PHOTO_PIN_TOOL) await deps.setTool('select');
-  if (!waiting) return null;
-  // The drawing was closed or another tab came forward meanwhile.
-  if (!doc || doc !== waiting.doc || !state.documents.includes(doc)) return null;
-  const ann = await deps.addPin(doc, { page, x, y, issue: photoPinIssue(doc.annotations, deps.title()), photos: waiting.photos });
-  if (ann) deps.placed(waiting.photos.length);
-  return ann;
+/** A tap elsewhere on the sheet while a photo is just placed: it moves there. Resolves true when it did. */
+export async function moveJustPlacedTo(page, x, y) {
+  const now = await placedNow();
+  if (!now) return false;
+  const { justPlacedMoved } = await import('./just-placed.js');
+  if (justPlacedMoved()) return false;
+  await deps.move(now.placed.doc, now.anns, page, x, y);
+  Object.assign(now.placed, { page, x, y });
+  deps.refresh();
+  return true;
+}
+
+/** Move on the snackbar: the next touch anywhere picks the photo up (photo-move-tool.js). */
+export async function startMoveMode() {
+  if (!movingMarkups().length) return false;
+  await deps.setTool(PHOTO_MOVE_TOOL);
+  return true;
+}
+
+/** The markups Move mode carries (photo-move-tool.js). */
+export function movingMarkups() {
+  const placed = lastPlaced;
+  if (!placed || placed.mode === 'onto') return [];
+  const ids = new Set(placed.anns.map((a) => String(a.id)));
+  return placed.doc.annotations.filter((a) => ids.has(String(a.id)));
+}
+
+async function addForm(doc, mode, { page, x, y, photos, ontoId }) {
+  if (mode === 'onto') {
+    const target = doc.annotations.find((a) => a.id === ontoId);
+    return target ? deps.addOnto(doc, target, photos) : [];
+  }
+  if (mode === 'picture') return deps.addPictures(doc, { page, x, y, photos });
+  return deps.addPin(doc, { page, x, y, issue: photoPinIssue(doc.annotations, deps.title()), photos });
+}
+
+async function announce(placed) {
+  lastPlaced = placed;
+  let text;
+  if (placed.mode === 'onto') {
+    const target = placed.doc.annotations.find((a) => a.id === placed.ontoId);
+    text = tr('snackAddedTo', { name: (target && await deps.name(target, placed.doc)) || tr('snackMarkup') });
+  } else {
+    text = tr('snackAddedDrawing');
+  }
+  const actions = [
+    ...(placed.mode === 'onto' ? [] : [{ id: 'move', label: tr('move'), run: () => startMoveMode() }]),
+    { id: 'change', label: tr('change'), run: () => deps.openSheet(placed) },
+    { id: 'undo', label: tr('undo'), run: () => undoPlacement(placed) },
+  ];
+  const id = await deps.snackbar({ text, actions });
+  if (placed.mode !== 'onto') {
+    await deps.justPlaced(placed.doc, placed.anns.map((a) => a.id));
+    // The just-placed state ends with the snackbar (Move keeps the photo it carries).
+    let off = null;
+    off = await deps.snackbarGone?.((gone) => {
+      if (gone !== id) return;
+      off?.();
+      if (lastPlaced === placed) import('./just-placed.js').then((m) => m.endJustPlaced()).catch(() => {});
+    });
+    deps.coach(placed.doc, placed.anns[0]);
+  }
+}
+
+/** The anchor of photos put onto a markup: the top right of its box. */
+function anchorOf(ann) {
+  const pts = Array.isArray(ann.points) && ann.points.length ? ann.points : null;
+  const x0 = pts ? Math.min(...pts.map((p) => p.x)) : (ann.x ?? ann.x1 ?? 0);
+  const y0 = pts ? Math.min(...pts.map((p) => p.y)) : (ann.y ?? ann.y1 ?? 0);
+  const x1 = pts ? Math.max(...pts.map((p) => p.x)) : x0 + (ann.width || 0);
+  return { page: ann.page || 1, x: x1, y: y0 };
+}
+
+/** Photos put straight onto a markup (its own command path): announced like a placement. */
+export async function announcePhotosOnto(doc, target, photos) {
+  if (!doc || !target || !photos?.length) return;
+  await announce({ doc, mode: 'onto', anns: [target], photos, ...anchorOf(target), ontoId: target.id });
+}
+
+/** Snackbar Undo: takes the placement back (one undo step). */
+export async function undoPlacement(placed) {
+  if (!placed || lastPlaced !== placed) return false;
+  lastPlaced = null;
+  await deps.undo();
+  deps.refresh();
+  return true;
+}
+
+/**
+ * Change: the placed photos become `to` ('onto', 'pin' or 'picture') at the
+ * same spot, as one undo step. Resolves to the new placement (or null).
+ */
+export async function changePlacement(placed, to) {
+  if (!placed || !PLACEMENTS.includes(to) || to === placed.mode) return null;
+  if (to === 'onto' && !placed.ontoId) return null;
+  const doc = placed.doc;
+  if (!doc || !state.documents.includes(doc)) return null;
+  const photoIds = placed.photos.map((p) => p.id);
+  const anns = await deps.transaction(async () => {
+    if (placed.mode === 'onto') {
+      const target = doc.annotations.find((a) => a.id === placed.ontoId);
+      if (target) await deps.removePhotos(doc, target, photoIds);
+    } else {
+      const ids = new Set(placed.anns.map((a) => a.id));
+      const live = doc.annotations.filter((a) => ids.has(a.id));
+      if (live.length) await deps.remove(doc, live);
+    }
+    return addForm(doc, to, placed);
+  });
+  if (to !== 'onto') rememberPlacement(to);
+  deps.refresh();
+  const next = { ...placed, mode: to, anns };
+  await announce(next);
+  return next;
 }

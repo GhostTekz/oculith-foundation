@@ -807,10 +807,31 @@
     "cameraFailed": "De camera kon geen foto maken: {{error}}",
     "photoRecovered": "Een foto die vóór het sluiten van de app is gemaakt, is aan de geselecteerde markering toegevoegd.",
     "photoRecoveredNoMarkup": "Een foto die vóór het sluiten van de app is gemaakt, kon niet worden geplaatst: selecteer een markering en maak hem opnieuw.",
-    "placeHint": "Tik op het blad om de foto te plaatsen",
     "cancelPlace": "Annuleren",
     "photoPinTitle": "Foto",
-    "photoRecoveredPlace": "Een foto die is gemaakt voordat de app sloot, staat klaar: tik op het blad om hem te plaatsen."
+    "photoRecoveredPlace": "Een foto die is gemaakt voordat de app sloot, staat nu op de tekening.",
+    "snackAddedTo": "Foto toegevoegd aan {{name}}",
+    "snackMarkup": "de markering",
+    "change": "Wijzigen",
+    "undo": "Ongedaan maken",
+    "photoDeleted": "Foto verwijderd",
+    "addPhoto": "Foto toevoegen",
+    "addCaption": "Bijschrift toevoegen",
+    "placement": {
+      "title": "Foto plaatsen",
+      "onto": "Op de geselecteerde markering",
+      "ontoHint": "Bewaard bij de markering; opent vanuit de markering",
+      "pin": "Speld op de tekening",
+      "pinHint": "Een cameraspeld die de foto opent",
+      "picture": "Afbeelding op de tekening",
+      "pictureHint": "De foto zelf op het blad, met aanpasbare grootte"
+    },
+    "snackAddedDrawing": "Foto toegevoegd aan de tekening",
+    "move": "Verplaatsen",
+    "dragToMove": "Sleep om te verplaatsen",
+    "moveHint": "Raak aan waar de foto moet komen",
+    "coach": "Je foto staat hier. Sleep hem naar de juiste plek. Tik erop om hem te bekijken.",
+    "placementMenu": "Waar de foto komt"
   },
   "commands": {
     "markupActions": {
@@ -1713,7 +1734,8 @@
     "moveRight": "Naar rechts",
     "resetQuickAccess": "Snelle toegang herstellen",
     "quickAccessEmpty": "Klik met rechts op gereedschap en kies Toevoegen aan Snelle toegang.",
-    "moreShort": "Meer"
+    "moreShort": "Meer",
+    "options": "Opties"
   },
   "markupsList": {
     "empty": "Nog geen markeringen in dit document. Teken er een met een gereedschap van het tabblad Markering of Meten.",

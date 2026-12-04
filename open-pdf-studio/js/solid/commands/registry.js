@@ -78,6 +78,9 @@ export function registerCommand(def) {
     enabled: typeof def.enabled === 'function' ? def.enabled : null,
     checked: typeof def.checked === 'function' ? def.checked : null,
     keywords: Object.freeze([...(def.keywords || [])]),
+    // Optional: () => menu items ({ label, icon?, checked?, disabled?, run })
+    // a tool button offers on a long press or right-click, before its own.
+    menu: typeof def.menu === 'function' ? def.menu : null,
   });
   commands.set(command.id, command);
   notifyCommandsChanged();

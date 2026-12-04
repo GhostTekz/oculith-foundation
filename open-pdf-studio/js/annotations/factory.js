@@ -1,3 +1,4 @@
+import { unwrap } from 'solid-js/store';
 import { state } from '../core/state.js';
 import { normaliseerVormMaat } from './minimummaat.js';
 import { layerForNewAnnotation } from './annotatie-lagen.js';
@@ -68,6 +69,13 @@ export function createAnnotation(baseProps) {
 // immutable, so a clone can share them; drag, resize and G-move clone the
 // original on every frame, and serialising a 2 MB image cost ~10 ms each.
 const GEDEELDE_TEKST = ['imageData', 'stampSvg'];
+// Photos and an attached file hold megabytes of data URL too. Nothing
+// changes a photo entry or the attached file in place (a caption change
+// copies the entry, capture-actions.js), so a clone shares them: an undo
+// step then costs the array, not two more copies of every photo.
+const GEDEELDE_OBJECTEN = ['capturePhotos', 'attachedFile'];
+
+const raw = (v) => (v && typeof v === 'object' ? (unwrap(v) ?? v) : v);
 
 // Deep clone annotation for undo/restore
 export function cloneAnnotation(annotation) {
@@ -79,8 +87,13 @@ export function cloneAnnotation(annotation) {
     const v = annotation[key];
     if (typeof v === 'string' && v.length > 4096) (groot ??= new Map()).set(key, v);
   }
+  for (const key of GEDEELDE_OBJECTEN) {
+    const v = raw(annotation[key]);
+    if (Array.isArray(v)) (groot ??= new Map()).set(key, v.map(raw));
+    else if (v && typeof v === 'object') (groot ??= new Map()).set(key, v);
+  }
   if (!groot) return JSON.parse(JSON.stringify(annotation));
-  // Everything else as before; the shared strings go back in their own place
+  // Everything else as before; the shared values go back in their own place
   // so the key order (and any JSON of the clone) stays the same.
   const keys = Object.keys(annotation);
   const rest = {};

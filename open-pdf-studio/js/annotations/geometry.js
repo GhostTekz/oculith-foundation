@@ -1,4 +1,4 @@
-import { issuePinDisplayBox } from './issue-pin-draw.js';
+import { issuePinDisplayBox, issuePinHitBox } from './issue-pin-draw.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { edition } from '../editions/active.js';
 import { annotationCtx } from '../ui/dom-elements.js';
@@ -494,7 +494,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
       case 'comment':
         // An issue pin is hit where it shows (its minimum screen size).
         if (ann.issue) {
-          const b = issuePinDisplayBox(ann);
+          const b = issuePinHitBox(ann);
           if (x >= b.x - tol / 2 && x <= b.x + b.width + tol / 2 && y >= b.y - tol / 2 && y <= b.y + b.height + tol / 2) return ann;
           break;
         }

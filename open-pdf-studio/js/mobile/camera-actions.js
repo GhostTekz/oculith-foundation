@@ -66,7 +66,7 @@ async function shoot(target) {
  * Takes a photo and adds it to `ann`. Resolves to the number of photos
  * added (0 on cancel or failure; the user is told why).
  */
-export async function takePhotoOnto(ann) {
+export async function takePhotoOnto(ann, { announce = false } = {}) {
   const actions = await import('../annotations/capture-actions.js');
   if (!ann || !actions.canEditCapture(ann)) { status(tr('locked')); return 0; }
   if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
@@ -78,7 +78,10 @@ export async function takePhotoOnto(ann) {
   try {
     const photo = await photoEntry(native, actions.preparePhoto);
     const added = actions.addPhotosToAnnotation(ann, [photo]);
-    if (added) status(tr('photosAdded', { count: added }));
+    if (added && announce) {
+      const { announcePhotosOnto } = await import('../annotations/photo-pin.js');
+      await announcePhotosOnto(doc, ann, [photo]);
+    } else if (added) status(tr('photosAdded', { count: added }));
     return added;
   } catch (e) {
     warn(e?.message || String(e));
@@ -87,20 +90,20 @@ export async function takePhotoOnto(ann) {
 }
 
 /**
- * Take Photo with no markup selected: the photo first, then a tap on the
- * sheet places it as a photo pin. Resolves true when the photo waits for
- * its tap.
+ * Take Photo with no markup selected (or a placement picked in its menu):
+ * the photo first, then a tap on the sheet places it as a photo pin or a
+ * picture (`mode`). Resolves true when the photo waits for its tap.
  */
-export async function takePhotoToPlace() {
+export async function takePhotoToPlace({ mode = 'pin', ontoId = null } = {}) {
   const doc = getActiveDocument();
   if (!doc) return false;
-  const native = await shoot({ file: doc.filePath || '', place: true });
+  const native = await shoot({ file: doc.filePath || '', place: true, mode, ontoId });
   if (!native || !state.documents.includes(doc) || getActiveDocument() !== doc) return false;
   try {
     const actions = await import('../annotations/capture-actions.js');
     const photo = await photoEntry(native, actions.preparePhoto);
     const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
-    return startPhotoPlacement([photo], doc);
+    return startPhotoPlacement([photo], doc, { mode, ontoId });
   } catch (e) {
     warn(e?.message || String(e));
     return false;
@@ -156,7 +159,8 @@ export async function recoverCameraPhoto() {
         clearInterval(timer);
         try {
           const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
-          const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc);
+          const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc,
+            { mode: target.mode === 'picture' ? 'picture' : 'pin', ontoId: target.ontoId || null });
           if (ok) status(tr('photoRecoveredPlace'));
           resolve(ok);
         } catch (e) {

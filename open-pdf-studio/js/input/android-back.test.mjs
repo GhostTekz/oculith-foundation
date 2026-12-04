@@ -14,6 +14,8 @@ test('back closes the innermost thing first', () => {
   assert.equal(backStep({ ...none, menu: true, drawer: true, documents: 1 }), 'menu');
   assert.equal(backStep({ ...none, drawer: true, placing: true, documents: 1 }), 'drawer');
   assert.equal(backStep({ ...none, placing: true, documents: 1 }), 'placing');
+  assert.equal(backStep({ ...none, drawer: true, photo: true, documents: 1 }), 'drawer');
+  assert.equal(backStep({ ...none, photo: true, placing: true, documents: 1 }), 'photo', 'a waiting photo is dropped first');
   assert.equal(backStep({ ...none, documents: 1 }), 'document');
 });
 

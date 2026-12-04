@@ -297,6 +297,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // the last keepScreenAwakeMinutes minutes (0: no limit; js/mobile/keep-awake.js).
   keepScreenAwake: true,
   keepScreenAwakeMinutes: 10,
+  // Photos keep the place they were taken (EXIF GPS) only when this is on.
+  captureKeepLocation: false,
 
   // Startup
   restoreLastSession: false,

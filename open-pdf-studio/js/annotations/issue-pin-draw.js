@@ -6,6 +6,12 @@
 // point that was tapped, is the bottom centre of the box.
 
 import { issueStatusColor } from './issue-pin.js';
+import {
+  photoPinDisplayBox, photoPinHitBox, drawPhotoPinBox, photoPinAppearance, clusterPhotoPins,
+} from './photo-pin-draw.js';
+
+const isPhotoLook = (ann) => ann?.issue?.look === 'photo';
+const photoCount = (ann) => (Array.isArray(ann?.capturePhotos) ? ann.capturePhotos.length : 0);
 
 export const PIN_ASPECT = 1.3;
 const SHORT = { punch: '', rfi: 'R', observation: 'O', safety: 'S' };
@@ -59,6 +65,7 @@ export const pinScreenScale = () => lastCssPerUnit;
  * box, or a larger one round the same tip. `minPx` is injectable for tests.
  */
 export function issuePinDisplayBox(ann, cssPerUnit = lastCssPerUnit, minPx = minPinPx()) {
+  if (isPhotoLook(ann)) return photoPinDisplayBox(ann, cssPerUnit);
   const w0 = ann.width || 30;
   const h0 = ann.height || w0 * PIN_ASPECT;
   const w = cssPerUnit > 0 ? Math.max(w0, minPx / cssPerUnit) : w0;
@@ -69,12 +76,34 @@ export function issuePinDisplayBox(ann, cssPerUnit = lastCssPerUnit, minPx = min
   return { x: tipX - w / 2, y: tipY - h, width: w, height: h };
 }
 
+/** The area that takes a tap: a photo pin's is at least 48 CSS px square. */
+export function issuePinHitBox(ann, cssPerUnit = lastCssPerUnit) {
+  return isPhotoLook(ann) ? photoPinHitBox(ann, cssPerUnit) : issuePinDisplayBox(ann, cssPerUnit);
+}
+
+// The clusters of the photo pins on a page, kept while nothing moves.
+let clusterKey = '';
+let clusterMap = new Map();
+/** The cluster `ann` is in at the last screen scale (null: on its own). */
+export function photoPinCluster(ann, pageAnnotations, cssPerUnit = lastCssPerUnit) {
+  if (!isPhotoLook(ann) || !Array.isArray(pageAnnotations)) return null;
+  const pins = pageAnnotations.filter((a) => a && a.page === ann.page && isPhotoLook(a) && !a.hidden);
+  if (pins.length < 2) return null;
+  const key = `${Math.round(cssPerUnit * 1000)}|${pins.map((a) => `${a.id}:${Math.round(a.x)}:${Math.round(a.y)}`).join(',')}`;
+  if (key !== clusterKey) { clusterKey = key; clusterMap = clusterPhotoPins(pins, cssPerUnit); }
+  return clusterMap.get(ann.id) || null;
+}
+
 function fontSizeFor(text, r) {
   return r * (text.length <= 2 ? 1.05 : text.length === 3 ? 0.85 : 0.7);
 }
 
-/** Draws the pin on a 2D canvas context (page units, y down). */
-export function drawIssuePin(ctx, ann, { screen = true } = {}) {
+/**
+ * Draws the pin on a 2D canvas context (page units, y down). A photo pin
+ * is drawn as a camera bubble; with `pageAnnotations` (the page's markups)
+ * pins that overlap on screen draw as one cluster bubble.
+ */
+export function drawIssuePin(ctx, ann, { screen = true, pageAnnotations = null } = {}) {
   let box = { x: ann.x, y: ann.y, width: ann.width || 30 };
   if (screen && typeof ctx.getTransform === 'function') {
     const m = ctx.getTransform();
@@ -84,6 +113,12 @@ export function drawIssuePin(ctx, ann, { screen = true } = {}) {
       lastCssPerUnit = cssPerUnit;
       box = issuePinDisplayBox(ann, cssPerUnit);
     }
+  }
+  if (isPhotoLook(ann)) {
+    const cluster = screen ? photoPinCluster(ann, pageAnnotations) : null;
+    if (cluster && cluster.leader !== ann) return;
+    drawPhotoPinBox(ctx, box, { count: photoCount(ann), cluster: cluster ? cluster.members.length : 0 });
+    return;
   }
   const g = pinGeometry(box.width);
   const color = issueStatusColor(ann.issue?.status);
@@ -147,7 +182,8 @@ function arcOps(cx, cy, r, a0, a1) {
  * Helvetica-Bold as /F1. `textWidth(text, size)` measures the label (the
  * saver passes the standard font's metrics).
  */
-export function issuePinAppearance(issue, width, textWidth = (t, s) => t.length * s * 0.6) {
+export function issuePinAppearance(issue, width, textWidth = (t, s) => t.length * s * 0.6, photos = 0) {
+  if (issue?.look === 'photo') return photoPinAppearance(width, photos, textWidth);
   const g = pinGeometry(width);
   const [r, gr, b] = hexRgb(issueStatusColor(issue?.status));
   // y up: flip the y-down geometry.

@@ -25,6 +25,8 @@ import { findAnnotationsAt } from '../../annotations/geometry.js';
 import { notifySelectPointerMove } from '../../annotations/extension-overlay.js';
 import { edition } from '../../editions/active.js';
 import { commentPopupOnRelease, startCommentPress } from '../comment-press.js';
+import { tapMovesJustPlaced } from '../../annotations/just-placed.js';
+import { isPlacingTap, PLACE_SLOP_PX, TOUCH_PLACE_SLOP_PX } from './photo-move-tool.js';
 import { typeName } from '../../quantities/categories.js';
 import { CYCLE_SPOT_PX, sameSpot, nextCycleId, cyclePosition } from '../selection-cycle.js';
 
@@ -241,6 +243,12 @@ export const selectTool = {
     // Auto-exit edit-contour mode when clicking outside the currently edited annotation
     if (state.editingContour && (!clickedAnnotation || clickedAnnotation.id !== state.editingContour)) {
       state.editingContour = null;
+    }
+    // A photo just put on the sheet (annotations/just-placed.js): a tap on an
+    // empty spot moves it there (on release, when the press stayed put).
+    if (!clickedAnnotation && e.button === 0 && !(e.ctrlKey || e.metaKey || e.shiftKey) && tapMovesJustPlaced(doc)) {
+      state._justPlacedTap = { page: ctx.pageNum || doc.currentPage, x, y, cx: e.clientX, cy: e.clientY, touch: e.pointerType === 'touch' || e.pointerType === 'pen' };
+      return;
     }
     if (clickedAnnotation) {
       // Double-click to edit textbox/callout
@@ -582,7 +590,18 @@ export const selectTool = {
   onPointerUp(ctx, e) {
     const { x, y, state } = ctx;
     if (edition.pointer?.event?.('up', ctx, e)) return;
-    commentPopupOnRelease(state, (ann) => ctx.openStickyPopup(ann));
+    const jp = state._justPlacedTap;
+    if (jp) {
+      state._justPlacedTap = null;
+      if (isPlacingTap({ x: jp.cx, y: jp.cy }, { x: e.clientX, y: e.clientY }, jp.touch ? TOUCH_PLACE_SLOP_PX : PLACE_SLOP_PX)) {
+        import('../../annotations/photo-pin.js').then((m) => m.moveJustPlacedTo(jp.page, jp.x, jp.y)).catch(() => {});
+      }
+      return;
+    }
+    // A photo pin opens its photos (or, in a cluster, zooms in on it).
+    commentPopupOnRelease(state, (ann) => (ann?.issue?.look === 'photo'
+      ? import('../../annotations/photo-pin-open.js').then((m) => m.openPhotoPin(ann, e)).catch(() => ctx.openStickyPopup(ann))
+      : ctx.openStickyPopup(ann)));
 
     // Rubber band selection end
     if (state.isRubberBanding) {
