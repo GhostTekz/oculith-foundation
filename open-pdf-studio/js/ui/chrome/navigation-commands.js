@@ -15,6 +15,7 @@
 import { getCommand, registerCommand } from '../../solid/commands/registry.js';
 import { isToolbarVisible, setToolbarVisible } from '../../solid/stores/workspaceLayout.js';
 import { goBackView, goForwardView, canGoBackView, canGoForwardView } from '../../core/view-history.js';
+import { canTrailBack, canTrailForward, trailBack, trailForward } from '../../pdf/link-trail.js';
 import { isDimmerOn, toggleDimmer, isDarkContentOn, toggleDarkContent } from '../../solid/stores/contentDisplay.js';
 import { state } from '../../core/state.js';
 import { lucide } from '../../solid/data/lucideIcons.js';
@@ -24,17 +25,22 @@ export const toggleNavigationBar = () => setToolbarVisible('navigation', !isTool
 export const toggleStatusBar = () => setToolbarVisible('status', !isToolbarVisible('status'));
 
 const hasPdf = () => !!state.documents?.[state.activeDocumentIndex]?.pdfDoc;
+const activeFile = () => state.documents?.[state.activeDocumentIndex]?.filePath || '';
+// Back after a jump from another drawing (pdf/link-trail.js) returns to that
+// drawing, unless the user moved on within this one since.
+const activePage = () => state.documents?.[state.activeDocumentIndex]?.currentPage;
+const trailBackFirst = () => canTrailBack(activeFile(), activePage());
 
 export const NAVIGATION_COMMANDS = [
   {
     id: 'view.previousView', label: 'statusbar:navbar.previousView', icon: lucide('circle-arrow-left'),
-    shortcut: 'Alt+Left', category: 'view', enabled: () => canGoBackView(), keywords: ['back', 'history'],
-    run: () => goBackView(),
+    shortcut: 'Alt+Left', category: 'view', enabled: () => canGoBackView() || canTrailBack(activeFile()), keywords: ['back', 'history', 'link'],
+    run: () => (trailBackFirst() || !canGoBackView() ? trailBack() : goBackView()),
   },
   {
     id: 'view.nextView', label: 'statusbar:navbar.nextView', icon: lucide('circle-arrow-right'),
-    shortcut: 'Alt+Right', category: 'view', enabled: () => canGoForwardView(), keywords: ['forward', 'history'],
-    run: () => goForwardView(),
+    shortcut: 'Alt+Right', category: 'view', enabled: () => canGoForwardView() || canTrailForward(activeFile()), keywords: ['forward', 'history', 'link'],
+    run: () => (canGoForwardView() ? goForwardView() : trailForward()),
   },
   {
     id: 'view.dimmer', label: 'statusbar:navbar.dimmer', icon: lucide('sun'),

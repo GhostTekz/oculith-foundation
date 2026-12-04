@@ -4,6 +4,7 @@ import { handlePointerDown, handlePointerMove, handlePointerUp, handleDblClick }
 import { registerAllTools } from '../tools/tools/index.js';
 import { initKeyboardHandlers } from '../tools/keyboard-handlers.js';
 import { installeerMiddelmuisPan } from '../tools/middelmuis-pan.js';
+import { installPenTouchInput } from '../input/pen-touch-input.js';
 import { loadPDFIfNeeded } from '../pdf/loader.js';
 import { cacheWebFile, isTauri } from '../core/platform.js';
 import { openGesleepteBestanden } from './setup/gesleept-bestand.js';
@@ -156,6 +157,11 @@ export function setupEventListeners() {
 
   // Middelmuis-slepen pant bij elk gereedschap en overal in de weergave
   installeerMiddelmuisPan();
+
+  // Pen draws, fingers pan and zoom, palms are ignored (js/input/).
+  installPenTouchInput();
+  // The Android back button and gesture step back one level (android-back.js).
+  import('../input/android-back.js').then((m) => m.installAndroidBack()).catch(() => {});
 
   // Catch pointerup outside canvas to stop stuck drawing/shape state
   document.addEventListener('pointerup', handlePointerUp);

@@ -45,7 +45,7 @@ test('opening a large file does not warm every sheet up front', () => {
   assert.match(load, /doc\._largeOpen = largeOpen/);
   assert.match(load, /doc\.pdfDoc\.numPages > 0/);
   assert.match(load, /if \(largeOpen\) doc\._deferSharedPdfLib = true/);
-  assert.match(load, /if \(filePath && isTauri\(\) && !doc\._largeOpen && window\.__aecVectorPath === true\)/);
+  assert.match(load, /if \(filePath && nativeRenderAvailable\(\) && !doc\._largeOpen && window\.__aecVectorPath === true\)/);
   // The page types are read only for the vector path, which alone uses them.
   assert.match(load, /doc\.pdfDoc\.numPages > 0 && window\.__aecVectorPath === true\)/);
   const existing = loader.slice(loader.indexOf('export async function loadExistingAnnotations'));

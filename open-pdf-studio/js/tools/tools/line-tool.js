@@ -200,6 +200,11 @@ export const lineTool = {
     return _cancelLineDrawing(ctx);
   },
 
+  // The pointer was cancelled (palm rejection, a pinch): the segment stops.
+  onPointerCancel(ctx) {
+    return _cancelLineDrawing(ctx);
+  },
+
   onDeactivate(ctx) {
     _lineState.pressed = false;
     _lineState.lockDirX = null;

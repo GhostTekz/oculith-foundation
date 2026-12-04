@@ -12,8 +12,8 @@ const near = (actual, expected, msg) =>
   assert.ok(Math.abs(actual - expected) < 1e-9 * Math.max(1, Math.abs(expected)), `${msg ?? ''} ${actual} != ${expected}`);
 const target = { pageNum: 2, pageCount: 5 };
 
-test('a page without a scale opens on 1:100 for the current page', () => {
-  const form = initialSetScaleForm({ pageNum: 2 });
+test('a page without a scale opens on 1:100 for the current page (metric)', () => {
+  const form = initialSetScaleForm({ pageNum: 2 }, null, [], { system: 'metric' });
   assert.equal(form.presetId, 'metric:100');
   assert.equal(form.pagesMode, 'current');
   assert.deepEqual([form.paperText, form.paperUnit, form.realText, form.realUnit], ['1', 'mm', '100', 'mm']);
@@ -124,4 +124,20 @@ test('reopening on a page at a fractional preset keeps its ratio', async () => {
     const form = initialSetScaleForm({}, { pixelsPerUnit: ppu, unit: 'ft', method: 'ratio' });
     assert.equal(formRatioText(form), ratio, `${form.paperText} ${form.paperUnit} = ${form.realText} ${form.realUnit}`);
   }
+});
+
+test('where feet and inches are used, a page without a scale opens on 1/4" = 1\'-0"', async () => {
+  const { defaultScaleSystem } = await import('./set-scale-form.js');
+  assert.equal(defaultScaleSystem('en-US'), 'imperial');
+  assert.equal(defaultScaleSystem('nl-NL'), 'metric');
+  assert.equal(defaultScaleSystem('en-GB'), 'metric');
+  assert.equal(defaultScaleSystem('en'), 'metric');
+  const form = initialSetScaleForm({ pageNum: 2 }, null, [], { system: 'imperial' });
+  assert.equal(form.presetId, 'arch:1/4');
+  assert.deepEqual([form.paperText, form.paperUnit, form.realText, form.realUnit], ['1/4', 'in', '1', 'ft']);
+  const r = setScaleCommit(form, target);
+  near(r.scaleData.pixelsPerUnit, ratioPixelsPerUnit(48, 'ft'));
+  // Metric stays one choice away: a scale already set opens as it is.
+  const metric = initialSetScaleForm({ pageNum: 2 }, { pixelsPerUnit: ratioPixelsPerUnit(50, 'mm'), unit: 'mm', method: 'ratio', scaleRatio: 50 }, [], { system: 'imperial' });
+  assert.equal(metric.presetId, 'metric:50');
 });

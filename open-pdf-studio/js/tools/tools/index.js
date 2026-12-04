@@ -40,6 +40,7 @@ import { radiusTool, diameterTool } from './dimension-radius-tool.js';
 import { typewriterTool, hyperlinkTool, flagTool, snapshotTool } from './ext-tools.js';
 import { formatPainterTool } from './format-painter-tool.js';
 import { fileAttachmentTool } from './file-attachment-tool.js';
+import { issuePinTool } from './issue-pin-tool.js';
 import { toolChestGroupTool } from './tool-chest-group-tool.js';
 import { lassoTool, offsetTool } from './edit-tools.js';
 import { spaceRectTool, spacePolygonTool } from './space-tool.js';
@@ -177,6 +178,8 @@ export function registerAllTools() {
   registerTool('formatPainter', formatPainterTool);
   // File Attachment (F): a push pin with an embedded file (docs/reference/editor/markup-tools.md).
   registerTool('fileAttachment', fileAttachmentTool);
+  // Issue Pin: punch items, RFIs, observations, safety (annotations/issue-actions.js).
+  registerTool('issuePin', issuePinTool);
   // Tool Chest group tools: place a saved group (docs/reference/editor/tool-chest.md).
   registerTool('toolChestGroup', toolChestGroupTool);
   // Lasso (Shift+O) and Offset (O), Edit menu (edit-tools.js).

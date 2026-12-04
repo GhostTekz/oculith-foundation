@@ -26,12 +26,13 @@ import { state, getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
 import {
   nextCorner, isRacewayRun, racewayCentre, nearestOnPath, normalizeRaceway, bandWidthIn, validRunId,
-  racewayName, branchJunction, BRANCH_TOL, drawPxPerIn,
+  racewayName, branchJunction, BRANCH_TOL, drawPxPerIn, kindAngles,
 } from '../../annotations/raceway.js';
+import { verticalMark } from '../../annotations/runs/fittings.js';
 import { computeMeasureExtras, pxPerInchOf } from '../../annotations/measure-extras.js';
 import { getMeasureScale, formatMeasurement, formatDimensionText } from '../../annotations/measurement.js';
 import { activeRaceway, settings, drawing, setDrawing } from '../raceway/session.js';
-import { createRacewayAnnotation, racewayColor } from '../raceway/raceway-creator.js';
+import { createRacewayAnnotation, runColor } from '../raceway/raceway-creator.js';
 import {
   annotationFrame, clearRacewayGesture, setRacewayGesture, setRacewaySkipLive, strokeRacewayLiveLeg,
 } from '../raceway/live-preview.js';
@@ -115,13 +116,16 @@ function drawBranchHover(ctx, hit) {
 }
 
 /**
- * Bar buttons: mark the last placed point as a pull box, riser (up) or drop
- * (down); the same kind again clears it. Returns the mark now on the point.
+ * Bar buttons: mark the last placed point as a pull or junction box, a riser
+ * (up) or drop (down) at the bar's vertical angle, an end cap ...; the same
+ * mark again clears it. Returns the mark now on the point.
  */
 export function markLastPoint(kind) {
   const i = run.points.length - 1;
   if (i < 0) return null;
-  if (run.marks[i] === kind) delete run.marks[i]; else run.marks[i] = kind;
+  const key = kind === 'up' || kind === 'down' ? verticalMark(kind, settings().vertical)
+    : kind === 'valve' ? settings().valve : kind === 'damper' ? settings().damper : kind;
+  if (run.marks[i] === key) delete run.marks[i]; else run.marks[i] = key;
   show(labelText());
   if (run.lastCtx) paintSheet(run.lastCtx);
   return run.marks[i] || null;
@@ -161,8 +165,11 @@ function cursorPoint(ctx, e) {
     return { x: a.x + d * Math.cos(r), y: a.y + d * Math.sin(r) };
   }
   const st = settings();
+  // The bar's elbow toggles, limited to the elbows this kind comes in.
+  const own = kindAngles(activeRaceway().kind);
+  const angles = st.angles.filter((a) => own.includes(a));
   return nextCorner(run.points, ctx.x, ctx.y, {
-    free: e.altKey || !st.snapBends, angles: st.angles, snap, tol: 6 / (ctx.scale || 1),
+    free: e.altKey || !st.snapBends, angles: angles.length ? angles : own, snap, tol: 6 / (ctx.scale || 1),
   });
 }
 
@@ -245,7 +252,7 @@ function publishGesture(ctx) {
   setRacewayGesture({
     page: run.page,
     ann: info.ann,
-    color: racewayColor(activeRaceway().kind),
+    color: runColor(activeRaceway()),
     screenScale: ctx.scale || 1,
     live,
   });
@@ -377,12 +384,44 @@ function finish(ctx) {
 
 
 
+// Touch and pen have no right-click, Enter or Backspace: the bar's Finish,
+// Undo point and Cancel buttons call these with the last canvas context.
+const withUndo = (ctx) => ({ ...ctx, recordAdd: (a) => import('../../core/undo-manager.js').then((m) => m.recordAdd(a)) });
+
+/** Finish the run being drawn (2+ points); false when there is none. */
+export function finishRun() {
+  const ctx = run.lastCtx;
+  if (!ctx || run.points.length < 2) return false;
+  finish(withUndo(ctx));
+  return true;
+}
+
+/** Remove the last placed point (Backspace). */
+export function undoPoint() {
+  const ctx = run.lastCtx;
+  if (!ctx || !run.points.length) return false;
+  run.points.pop();
+  delete run.marks[run.points.length];
+  if (!run.points.length) reset();
+  show(labelText());
+  paintSheet(ctx);
+  return true;
+}
+
+/** Drop the run being drawn (Esc without finishing). */
+export function cancelRun() {
+  const ctx = run.lastCtx;
+  reset();
+  ctx?.redraw?.();
+}
+
 export const racewayTool = {
   name: 'raceway',
   cursor: 'crosshair',
 
   onPointerDown(ctx, e) {
     ensureRacewayBar();
+    run.lastCtx = ctx;
     if (e.button === 2) {
       if (run.points.length >= 2) finish(ctx); else { reset(); ctx.redraw(); }
       return;
@@ -468,11 +507,8 @@ export const racewayTool = {
       finish({ ...ctx, recordAdd: (a) => import('../../core/undo-manager.js').then((m) => m.recordAdd(a)) });
     } else if (e.key === 'Backspace' && run.points.length) {
       e.preventDefault();
-      run.points.pop();
-      delete run.marks[run.points.length];
-      if (!run.points.length) reset();
-      show(labelText());
-      paintSheet(ctx);
+      run.lastCtx = ctx;
+      undoPoint();
     }
   },
 

@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "cargoLockSha256": "6809917f413d1ace62e2a443b650e600666bd7242ecac47a615c892309be7fcb",
+  "cargoLockSha256": "297e6ebf58507d531598681eecdefb627f3cce5271b194313371ef111c78fd04",
   "metadataCommand": "cargo metadata --locked --format-version 1",
-  "packageCount": 786,
+  "packageCount": 791,
   "missingLicenseMetadata": [],
   "packages": [
     {
@@ -974,6 +974,22 @@
       "licenseFileField": null
     },
     {
+      "name": "curve25519-dalek",
+      "version": "4.1.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "workspace": false,
+      "licenseField": "BSD-3-Clause",
+      "licenseFileField": null
+    },
+    {
+      "name": "curve25519-dalek-derive",
+      "version": "0.1.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "workspace": false,
+      "licenseField": "MIT/Apache-2.0",
+      "licenseFileField": null
+    },
+    {
       "name": "darling",
       "version": "0.23.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1238,6 +1254,22 @@
       "licenseFileField": null
     },
     {
+      "name": "ed25519",
+      "version": "2.2.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "workspace": false,
+      "licenseField": "Apache-2.0 OR MIT",
+      "licenseFileField": null
+    },
+    {
+      "name": "ed25519-dalek",
+      "version": "2.2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "workspace": false,
+      "licenseField": "BSD-3-Clause",
+      "licenseFileField": null
+    },
+    {
       "name": "either",
       "version": "1.15.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -1395,6 +1427,14 @@
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "workspace": false,
       "licenseField": "MIT/Apache-2.0",
+      "licenseFileField": null
+    },
+    {
+      "name": "fiat-crypto",
+      "version": "0.2.9",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "workspace": false,
+      "licenseField": "MIT OR Apache-2.0 OR BSD-1-Clause",
       "licenseFileField": null
     },
     {

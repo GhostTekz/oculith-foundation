@@ -19,7 +19,9 @@ const N = (s) => PDFName.of(s);
 /** the external editor's default Subject per OcuDraw markup type (external plan-review files tool names). */
 export function extOnderwerp(ann) {
   if (!ann) return '';
-  if (ann.measureKind === 'raceway') return ann.raceway?.kind === 'tray' ? 'Cable Tray' : 'Conduit';
+  if (ann.measureKind === 'raceway') {
+    return { tray: 'Cable Tray', wireway: 'Wireway', pipe: 'Pipe', duct: 'Duct' }[ann.raceway?.kind] || 'Conduit';
+  }
   switch (ann.type) {
     case 'box': return 'Rectangle';
     case 'circle': return 'Ellipse';

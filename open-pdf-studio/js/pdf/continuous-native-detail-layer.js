@@ -1,5 +1,5 @@
 import { getActiveDocument } from '../core/state.js';
-import { isTauri } from '../core/platform.js';
+import { nativeRenderAvailable } from '../core/platform.js';
 import { nativeOcgSelectionForDocument } from './native-ocg-selection.js';
 import { pageCanvasContext } from './page-canvas-context.js';
 import { sourceRenderCurrent, sourceRenderRevision } from './source-render-revision.js';
@@ -59,7 +59,7 @@ export class ContinuousNativeDetailLayer {
 
   _candidate() {
     const doc = getActiveDocument();
-    if (!isTauri() || !doc?.filePath || doc.viewMode !== 'continuous') return null;
+    if (!nativeRenderAvailable() || !doc?.filePath || doc.viewMode !== 'continuous') return null;
     const container = document.getElementById('pdf-container');
     const pages = document.getElementById('continuous-container');
     if (!container || !pages || pages.style.display === 'none') return null;

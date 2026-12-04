@@ -40,7 +40,9 @@
 }
 
 .nav-bar-right {
-  justify-content: flex-end;
+  /* safe: when the controls do not fit they overflow at the end, never over
+     the zoom field at the start (it showed "46%" as a clipped "6%"). */
+  justify-content: safe flex-end;
 }
 
 .nav-bar-center {
@@ -275,6 +277,11 @@
   #nav-unsplit, #nav-splitVertical, #nav-splitHorizontal, .nav-sep-split { display: none; }
   .nav-profile { display: none; }
   .nav-page-input { width: 150px; }
+}
+/* Page size before the zoom field: from here the right side (zoom field,
+   page size, scale, info, dimmer) no longer fits beside the page controls. */
+@container navbar (max-width: 960px) {
+  #nav-page-size { display: none; }
 }
 @container navbar (max-width: 820px) {
   #nav-page-size, .nav-zoom, .nav-sep-zoom, #nav-tool-select-text { display: none; }

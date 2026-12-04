@@ -149,3 +149,20 @@ test('Orthogonal: the Shift constraint rounds the angle to the snap step', () =>
   assert.equal(snapAngle(-100, step), -90);
   assert.equal(snapAngle(170, step), 180);
 });
+
+test('a finger snaps from further away than a pen or the mouse', async () => {
+  const { snapRadiusPx, setSnapPointer, FINGER_SNAP_RADIUS_PX } = await import('./snap-engine.js');
+  assert.equal(snapRadiusPx(12, 'mouse'), 12);
+  assert.equal(snapRadiusPx(12, 'pen'), 12);
+  assert.equal(snapRadiusPx(12, 'touch'), FINGER_SNAP_RADIUS_PX);
+  assert.equal(snapRadiusPx(40, 'touch'), 40, 'a larger preference stays');
+  // performSnap follows the last pointer: a markup corner 18 px away snaps for a finger only.
+  resetPrefs({ enableObjectSnap: true, snapToMarkup: true, snapToGrid: false, enablePolarTracking: false });
+  const box = { id: 'b', type: 'box', page: 1, x: 100, y: 100, width: 50, height: 50 };
+  setSnapPointer('pen');
+  assert.equal(performSnap(82, 100, [box], 1, 1).snapped, false, '18 px off: no snap for a pen');
+  setSnapPointer('touch');
+  const r = performSnap(82, 100, [box], 1, 1);
+  assert.equal(r.snapped, true);
+  setSnapPointer('mouse');
+});

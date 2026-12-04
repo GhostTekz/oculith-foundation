@@ -3,7 +3,7 @@ import { perfRecord } from '../../core/perf.js';
 // pdf_signature_list) en de balk boven de pagina bijwerken. Start alleen bij
 // handtekeningvelden (spec §7.3); het openen wacht hier niet op.
 import { state } from '../../core/state.js';
-import { invoke, isTauri } from '../../core/platform.js';
+import { invoke, nativePathAccess } from '../../core/platform.js';
 import i18next from '../../i18n/config.js';
 import {
   foutSleutel, heeftHandtekeningvelden, isGewijzigdSindsLijst, ondertekendeVersieArgumenten,
@@ -73,7 +73,7 @@ async function verifieer(doc, pad) {
   // ongeldig — ook als dit verzoek hieronder direct stopt.
   const verzoek = (doc._handtekeningVerzoek || 0) + 1;
   doc._handtekeningVerzoek = verzoek;
-  if (!isTauri()) return;
+  if (!nativePathAccess()) return;
   const bron = pad || doc.saveTargetPath || doc.filePath;
   if (!bron || String(bron).startsWith('__memory__') || !doc.pdfDoc) return;
   const _sv0 = performance.now();
@@ -125,7 +125,7 @@ export function openHandtekeningDetails(info) {
  */
 export async function openOndertekendeVersie(info) {
   const doc = state.documents[state.activeDocumentIndex];
-  if (!doc || !isTauri() || !Number.isInteger(info?.nummer)) return;
+  if (!doc || !nativePathAccess() || !Number.isInteger(info?.nummer)) return;
   const { nummer } = info;
   const bron = doc.saveTargetPath || doc.filePath;
   let nieuw = null;

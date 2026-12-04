@@ -808,6 +808,18 @@ function markeringenNabij(annotations, page, x, y, radius) {
   return [...nabij];
 }
 
+// The pointer that drives the snap (pen-touch-input.js): a finger covers
+// more of the page than a pen tip or the mouse, so its snap reaches further.
+let snapPointer = 'mouse';
+export const FINGER_SNAP_RADIUS_PX = 24;
+export function setSnapPointer(type) { snapPointer = type || 'mouse'; }
+
+/** The snap radius in CSS px for a pointer type (the preference for a pen or the mouse). */
+export function snapRadiusPx(prefRadius, pointer = snapPointer) {
+  const base = prefRadius || 12;
+  return pointer === 'touch' ? Math.max(base, FINGER_SNAP_RADIUS_PX) : base;
+}
+
 export function performSnap(cursorX, cursorY, annotations, currentPage, scale, excludeId, inProgressPoints) {
   const prefs = state.preferences;
 
@@ -823,7 +835,7 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
     return { x: cursorX, y: cursorY, snapped: false };
   }
 
-  const snapRadius = (prefs.objectSnapRadius || 12) / scale;
+  const snapRadius = snapRadiusPx(prefs.objectSnapRadius) / scale;
 
   // Snap to Markup off: existing annotations stop being snap targets (points,
   // edges, intersections, perpendicular/tangent/nearest). PDF content, the

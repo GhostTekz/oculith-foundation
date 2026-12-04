@@ -16,7 +16,7 @@
       },
       {
         "name": "ocudraw:cargoLockSha256",
-        "value": "6809917f413d1ace62e2a443b650e600666bd7242ecac47a615c892309be7fcb"
+        "value": "297e6ebf58507d531598681eecdefb627f3cce5271b194313371ef111c78fd04"
       },
       {
         "name": "ocudraw:npmLockSha256",
@@ -3423,6 +3423,62 @@
     },
     {
       "type": "library",
+      "name": "curve25519-dalek-derive",
+      "version": "0.1.1",
+      "bom-ref": "pkg:cargo/curve25519-dalek-derive@0.1.1",
+      "purl": "pkg:cargo/curve25519-dalek-derive@0.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT/Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "curve25519-dalek",
+      "version": "4.1.3",
+      "bom-ref": "pkg:cargo/curve25519-dalek@4.1.3",
+      "purl": "pkg:cargo/curve25519-dalek@4.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "darling",
       "version": "0.23.0",
       "bom-ref": "pkg:cargo/darling@0.23.0",
@@ -4347,6 +4403,62 @@
     },
     {
       "type": "library",
+      "name": "ed25519-dalek",
+      "version": "2.2.0",
+      "bom-ref": "pkg:cargo/ed25519-dalek@2.2.0",
+      "purl": "pkg:cargo/ed25519-dalek@2.2.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD-3-Clause"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ed25519",
+      "version": "2.2.3",
+      "bom-ref": "pkg:cargo/ed25519@2.2.3",
+      "purl": "pkg:cargo/ed25519@2.2.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "either",
       "version": "1.15.0",
       "bom-ref": "pkg:cargo/either@1.15.0",
@@ -4887,6 +4999,34 @@
         {
           "license": {
             "name": "MIT/Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "fiat-crypto",
+      "version": "0.2.9",
+      "bom-ref": "pkg:cargo/fiat-crypto@0.2.9",
+      "purl": "pkg:cargo/fiat-crypto@0.2.9",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0 OR BSD-1-Clause"
           }
         }
       ],

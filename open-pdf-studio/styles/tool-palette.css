@@ -100,6 +100,7 @@
   color: var(--theme-text-secondary);
   border-bottom: 1px solid var(--theme-border);
   margin-bottom: 2px;
+  touch-action: none;
 }
 .tp-grip:hover { background: var(--theme-hover); color: var(--theme-ribbon-icon-stroke); }
 .tp-grip:active { cursor: grabbing; }
@@ -137,6 +138,7 @@
   background: linear-gradient(to bottom, var(--theme-ribbon-bg-start), var(--theme-ribbon-bg-end));
   border-bottom: 1px solid var(--theme-border);
   cursor: default;
+  touch-action: none;
 }
 .tp-float-title {
   font-size: 11px;

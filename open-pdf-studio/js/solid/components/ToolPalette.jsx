@@ -14,6 +14,7 @@ import { useTranslation } from '../../i18n/useTranslation.js';
 import { savePreferences } from '../../core/preferences.js';
 import { registerPaletteDock, unregisterPaletteDock } from '../stores/paletteOrder.js';
 import { isToolbarVisible, setToolbarVisible } from '../stores/workspaceLayout.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 
 
 // --- State ---
@@ -138,7 +139,6 @@ const tools = [
 // --- Shared drag logic ---
 function startDrag(e, fromDocked) {
   if (e.button !== 0) return;
-  e.preventDefault();
   const mainViewEl = document.querySelector('.main-view');
   if (!mainViewEl) return;
   let hasMoved = false;
@@ -182,8 +182,6 @@ function startDrag(e, fromDocked) {
   }
 
   function onUp(ev) {
-    document.removeEventListener('mousemove', onMove);
-    document.removeEventListener('mouseup', onUp);
     setIsDragging(false);
     setDockPreview(null);
 
@@ -199,8 +197,7 @@ function startDrag(e, fromDocked) {
     savePaletteState();
   }
 
-  document.addEventListener('mousemove', onMove);
-  document.addEventListener('mouseup', onUp);
+  trackPointerDrag(e, { onMove, onEnd: onUp, preventMouseDown: true });
 }
 
 // --- Context menu for icon size toggle ---
@@ -311,7 +308,7 @@ export function FloatingToolPalette() {
         style={`left:${floatPos().x}px; top:${floatPos().y}px`}
         onContextMenu={showPaletteCtxMenu}
       >
-        <div class="tp-float-header" onMouseDown={(e) => {
+        <div class="tp-float-header" onPointerDown={(e) => {
           if (e.target.closest('.tp-float-close')) return;
           startDrag(e, false);
         }}>

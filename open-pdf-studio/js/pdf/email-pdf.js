@@ -10,6 +10,7 @@
 // sleept. De app verstuurt zelf nooit mail; er opent alleen een concept.
 import { getActiveDocument } from '../core/state.js';
 import { openExternal } from '../core/platform.js';
+import { hasCapability } from '../core/capabilities.js';
 import { showMessage } from '../bridge.js';
 import { savePDF } from './saver.js';
 import { moetOpslaanVoorVerzenden } from './handtekeningen/opslaan.js';
@@ -27,6 +28,13 @@ export function buildMailtoUrl(subject, body) {
 }
 
 export async function emailCurrentPdf() {
+  // A tablet attaches the drawing through the share sheet (mail apps take
+  // the file there; mailto: cannot carry an attachment).
+  if (hasCapability('share')) {
+    const { shareActiveDocument } = await import('../mobile/share-actions.js');
+    await shareActiveDocument();
+    return;
+  }
   const doc = getActiveDocument();
   if (!doc?.pdfDoc) {
     showMessage(i18next.t('noPdfLoaded'));

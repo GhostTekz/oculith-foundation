@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Company tablet presets (Android managed configurations): an EMM or
+     device policy app sets them; the editor applies them over the user's
+     preferences and shows "Set by your organisation" on each one
+     (FieldPlugin.restrictions, js/core/managed-config.js). Every key is
+     optional: an unset key leaves the user's choice. -->
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+    <restriction
+        android:key="gloveMode"
+        android:title="@string/restriction_glove_mode"
+        android:description="@string/restriction_glove_mode_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_tristate_entries"
+        android:entryValues="@array/restriction_tristate_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="fingerDraw"
+        android:title="@string/restriction_finger_draw"
+        android:description="@string/restriction_finger_draw_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_finger_draw_entries"
+        android:entryValues="@array/restriction_finger_draw_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="tabletHand"
+        android:title="@string/restriction_hand"
+        android:description="@string/restriction_hand_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_hand_entries"
+        android:entryValues="@array/restriction_hand_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="measureDisplayUnit"
+        android:title="@string/restriction_units"
+        android:description="@string/restriction_units_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_units_entries"
+        android:entryValues="@array/restriction_units_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="checkForUpdatesOnStart"
+        android:title="@string/restriction_update_check"
+        android:description="@string/restriction_update_check_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_tristate_entries"
+        android:entryValues="@array/restriction_tristate_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="keepScreenAwake"
+        android:title="@string/restriction_keep_awake"
+        android:description="@string/restriction_keep_awake_description"
+        android:restrictionType="choice"
+        android:entries="@array/restriction_tristate_entries"
+        android:entryValues="@array/restriction_tristate_values"
+        android:defaultValue="unset" />
+    <restriction
+        android:key="hiddenTools"
+        android:title="@string/restriction_hidden_tools"
+        android:description="@string/restriction_hidden_tools_description"
+        android:restrictionType="string"
+        android:defaultValue="" />
+</restrictions>

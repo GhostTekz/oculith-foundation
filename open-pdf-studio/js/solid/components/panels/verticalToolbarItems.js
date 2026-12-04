@@ -14,7 +14,7 @@ export const TOOLBAR_GROUPS = Object.freeze([
   { id: 'draw', toolbar: 'markup', items: [
     'tools.markup.line', 'tools.markup.arrow', 'tools.markup.polyline', 'tools.markup.rectangle',
     'tools.markup.ellipse', 'tools.markup.polygon', 'tools.markup.arc',
-    'tools.raceway.conduit', 'tools.raceway.cableTray',
+    'tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct',
   ] },
   { id: 'measure', toolbar: 'measure', items: [
     'tools.measure.length', 'tools.measure.polylength', 'tools.measure.area', 'tools.measure.perimeter',

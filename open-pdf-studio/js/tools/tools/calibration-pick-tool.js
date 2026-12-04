@@ -48,6 +48,15 @@ export const calibrationPickTool = {
 
       const pageNum = p1.pageNum;
       state.calibrationPoints = [];
+      // Checking a scale just calibrated (ScaleCheckDialog): the picked
+      // distance goes there, not to Set Scale.
+      if (state._scaleCheck) {
+        state._scaleCheck = null;
+        import('../../solid/stores/dialogStore.js').then((m) => m.openDialog('scaleCheck', { step: 'result', pickedPoints: pixelDist, pageNum }));
+        setTool('select');
+        ctx.redraw();
+        return;
+      }
       // Open first: switching tools runs onDeactivate, which drops the
       // Set Scale draft that this dialog takes back.
       showCalibrationDialog(pixelDist, { pageNum });
@@ -138,6 +147,7 @@ export const calibrationPickTool = {
 
   onDeactivate(ctx) {
     ctx.state.calibrationPoints = [];
+    ctx.state._scaleCheck = null; // a check given up
     forgetSetScaleDraft();
     ctx.redraw();
   },

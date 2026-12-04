@@ -20,6 +20,14 @@ import { isToolbarVisible, PROFILE_IDS, activeProfile } from '../stores/workspac
 import { getCommand, commandLabel, runCommand, isCommandEnabled } from '../commands/index.js';
 import { splitOrientation } from '../stores/multiViewStore.js';
 import { openPanelMenu } from './panels/PanelMenu.jsx';
+import { getPanelEntry, panelTitle } from './panels/panelRegistry.js';
+import { isPanelShown } from './panels/panelHostLogic.js';
+import { togglePanel } from './panels/panelActions.js';
+import { workspaceLayout } from '../stores/workspaceLayout.js';
+import { tabletLayout } from '../stores/tabletStore.js';
+import { DRAWER_PANELS, TABLET_ICONS } from '../../core/tablet-layout.js';
+import { STATUS_TOGGLES, TOGGLE_ICONS } from './StatusBar.jsx';
+import { isSnapToggleOn, toggleSnapPreference } from '../../tools/snap-toggles.js';
 import { pageScaleStatus } from '../../annotations/scale-entry.js';
 import { scaleChip, openScaleChip } from '../../ui/chrome/scale-chip.js';
 import {
@@ -131,7 +139,12 @@ export default function NavigationBar() {
     const s = scaleStatus();
     return s ? scaleChip(s, t, s.kind === 'set' ? scaleLabel(scale()) : '') : null;
   };
-  const scaleText = () => chip()?.text || '';
+  // Tablet: the page the scale belongs to, so a page without one stands out
+  // when paging through a set (a scale is per page).
+  const scaleText = () => {
+    const text = chip()?.text || '';
+    return tabletLayout && text ? `${text} · ${t('navbar.pageShort', { page: page() })}` : text;
+  };
   const scaleUnset = () => chip()?.tone !== 'ok';
 
   // ── Page navigation ──
@@ -246,6 +259,27 @@ export default function NavigationBar() {
     openPanelMenu(Math.max(4, r.right - 220), Math.max(4, r.top - items.length * 26 - 10), items);
   };
 
+  // Tablet: the status bar is folded away, so its drawing aids (snapping,
+  // grid, ortho, reuse) are here, with what the bar drops when it is narrow
+  // (the scale, the page layouts) and the document properties.
+  const openTabletMore = () => {
+    const r = document.getElementById('nav-tablet-more').getBoundingClientRect();
+    const items = [
+      ...STATUS_TOGGLES.map((toggle) => ({
+        label: t(`snapToggles.${toggle.id}`), title: t(`snapToggles.${toggle.id}Title`), icon: TOGGLE_ICONS[toggle.id],
+        checked: isSnapToggleOn(state.preferences, toggle.id), run: () => toggleSnapPreference(toggle.id),
+      })),
+      { separator: true },
+      { label: scaleText(), icon: lucide('ruler'), run: openSetScale },
+      { label: t('viewSingle'), icon: ICON.single, checked: layoutActive('single'), run: () => setLayout('single') },
+      { label: t('viewContinuous'), icon: ICON.continuous, checked: layoutActive('continuous'), run: () => setLayout('continuous') },
+      { separator: true },
+      { label: t('navbar.documentProperties'), icon: ICON.info, run: openDocProperties },
+    ];
+    const row = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--touch-target')) || 26;
+    openPanelMenu(Math.max(4, r.right - 260), Math.max(4, r.top - items.length * row - 12), items);
+  };
+
   return (
     <Show when={isToolbarVisible('navigation') && hasPdf()}>
       <div class="nav-bar" id="navigation-bar" role="toolbar" aria-label={t('navbar.label')}>
@@ -270,6 +304,16 @@ export default function NavigationBar() {
         </div>
 
         <div class="nav-bar-section nav-bar-center">
+          {/* Tablet: the drawers (Tool Chest, Pages, Markups List) open from
+              here, beside the page controls in the middle of the bottom edge
+              (not in a screen corner); Hand and Select are on the tool strip. */}
+          <Show when={tabletLayout}>
+            <For each={DRAWER_PANELS.filter((id) => getPanelEntry(id))}>{(id) => (
+              <Btn id={`nav-drawer-${id}`} icon={getPanelEntry(id).icon} title={panelTitle(id, t)}
+                active={isPanelShown(workspaceLayout(), id)} onClick={() => togglePanel(id)} />
+            )}</For>
+            <span class="nav-sep nav-sep-drawers" />
+          </Show>
           <Btn id="nav-first" icon={ICON.first} title={t('firstPage')} disabled={page() <= 1} onClick={() => go(1)} />
           <Btn id="nav-prev" icon={ICON.prev} title={`${t('previousPage')} (PageUp)`} disabled={page() <= 1} onClick={() => step(-1)} />
           <input ref={(el) => {
@@ -344,6 +388,9 @@ export default function NavigationBar() {
           <For each={edition.toolbarItems || []}>{(item) => (
             <Btn id={`nav-${item.id}`} icon={item.icon} title={item.title} onClick={() => item.run()} />
           )}</For>
+          <Show when={tabletLayout}>
+            <Btn id="nav-tablet-more" icon={TABLET_ICONS.more} title={t('common:tablet.moreNav')} onClick={openTabletMore} />
+          </Show>
           {/* Profile switcher (the external editor): the Oculith ▸ Profiles commands. */}
           <div class="nav-split-btn nav-profile">
             <Btn id="nav-profile" icon={ICON.profile} title={profileTitle()} onClick={openProfileMenu} />

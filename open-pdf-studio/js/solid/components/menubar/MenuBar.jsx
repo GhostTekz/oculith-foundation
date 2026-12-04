@@ -15,7 +15,7 @@
 
 import { For, Show, createSignal, createMemo, onMount, onCleanup, untrack } from 'solid-js';
 import { Portal } from 'solid-js/web';
-import { MENUS, menuItem, menuIndexForMnemonic } from '../../commands/menus.js';
+import { MENUS as BAR_MENUS, menuItem, menuIndexForMnemonic } from '../../commands/menus.js';
 import {
   getCommand, listCommands, commandLabel, isCommandEnabled, isCommandChecked, runCommand, commandsVersion,
 } from '../../commands/index.js';
@@ -28,6 +28,16 @@ import GoToSheet from '../GoToSheet.jsx';
 import { AppLogo, WindowControls, hasDialogs } from '../TitleBar.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { isTauri } from '../../../core/platform.js';
+import { hasCapability } from '../../../core/capabilities.js';
+import { TABLET_ICONS } from '../../../core/tablet-layout.js';
+import { tabletLayout } from '../../stores/tabletStore.js';
+
+// On a tablet the bar is one Menu button (js/core/tablet-layout.js): its
+// menu holds the bar's menus as submenus, so the row is left to the
+// workflow tabs. Alt+letter opens that menu at the letter's submenu.
+const MENUS = tabletLayout
+  ? [{ id: 'tablet', label: 'common:tablet.menu', mnemonic: '', items: BAR_MENUS.map((m) => ({ submenu: m.label, items: m.items })) }]
+  : BAR_MENUS;
 
 const stylePresets = lazyModule(() => import('../../stores/stylePresetsStore.js'));
 
@@ -131,18 +141,20 @@ export default function MenuBar() {
     setPath((p) => [...p.slice(0, level), index]);
   }
 
-  function openSubmenu(level, index) {
+  // From the keyboard the submenu's first item is highlighted; opened by a
+  // tap on a tablet it shows none (no keyboard highlight under a finger).
+  function openSubmenu(level, index, { highlightFirst = true } = {}) {
     const item = itemsAt(level)[index];
     if (!item || item.kind !== 'submenu' || !item.enabled) return;
     const p = [...path().slice(0, level), index];
-    setPath([...p, edgeIndex(untrack(() => resolve(rawLevel(level + 1, p))), 1)]);
+    setPath([...p, highlightFirst ? edgeIndex(untrack(() => resolve(rawLevel(level + 1, p))), 1) : -1]);
     setDepth(level + 1);
   }
 
-  function activate(level, index) {
+  function activate(level, index, byPointer = false) {
     const item = itemsAt(level)[index];
     if (!item || !isNavigable(item)) return;
-    if (item.kind === 'submenu') { openSubmenu(level, index); return; }
+    if (item.kind === 'submenu') { openSubmenu(level, index, { highlightFirst: !byPointer }); return; }
     closeMenus();
     runCommand(item.command, ...item.args);
   }
@@ -231,7 +243,7 @@ export default function MenuBar() {
       if (index >= 0 && !altBindingTaken(letter) && !hasDialogs()) {
         e.preventDefault();
         e.stopPropagation();
-        openMenu(index, { focusFirst: true });
+        if (tabletLayout) { openMenu(0); openSubmenu(0, index); } else openMenu(index, { focusFirst: true });
       }
     }
   }
@@ -256,13 +268,14 @@ export default function MenuBar() {
   onMount(() => {
     window.addEventListener('keydown', onKeyDown, true);
     window.addEventListener('keyup', onKeyUp, true);
-    document.addEventListener('pointerdown', onPointerDown, true);
+    // On window: a finger on the page is stopped before the document.
+    window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('blur', closeMenus);
   });
   onCleanup(() => {
     window.removeEventListener('keydown', onKeyDown, true);
     window.removeEventListener('keyup', onKeyUp, true);
-    document.removeEventListener('pointerdown', onPointerDown, true);
+    window.removeEventListener('pointerdown', onPointerDown, true);
     window.removeEventListener('blur', closeMenus);
   });
 
@@ -279,7 +292,7 @@ export default function MenuBar() {
     <div
       ref={rowEl}
       class="menu-bar"
-      classList={{ 'dialogs-open': hasDialogs(), 'menus-hidden': !revealed(), 'no-window-controls': !isTauri() }}
+      classList={{ 'dialogs-open': hasDialogs(), 'menus-hidden': !revealed(), 'no-window-controls': !isTauri() || !hasCapability('windowControls') }}
       data-tauri-drag-region
     >
       <div class="menu-bar-logo" data-tauri-drag-region><AppLogo /></div>
@@ -295,6 +308,7 @@ export default function MenuBar() {
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={openIndex() === i()}
+              aria-label={tabletLayout ? t(menu.label) : undefined}
               tabIndex={-1}
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
@@ -303,7 +317,9 @@ export default function MenuBar() {
               }}
               onPointerEnter={() => { if (isOpen() && openIndex() !== i()) openMenu(i()); }}
             >
-              {titleText(menu)}
+              <Show when={tabletLayout} fallback={titleText(menu)}>
+                <span class="menu-bar-title-icon" innerHTML={TABLET_ICONS.menu} />
+              </Show>
             </button>
           )}
         </For>
@@ -327,7 +343,7 @@ export default function MenuBar() {
                   anchor={(parentIndex(), anchorFor(level))}
                   itemRef={(index, el) => { (itemEls[level] ||= [])[index] = el; }}
                   onHover={(index) => hover(level, index)}
-                  onActivate={(index) => activate(level, index)}
+                  onActivate={(index) => activate(level, index, tabletLayout)}
                 />
               );
             }}

@@ -97,6 +97,8 @@ export default function PreferencesDialog(props) {
     }
     savePreferences();
     applyTheme(state.preferences.theme);
+    // Tablet: the tool strip side and glove mode (no-op on the desktop).
+    import('../../stores/tabletStore.js').then(m => m.applyTabletPreferences());
     // AI-koppeling aan/uit of naar een andere poort.
     import('../../../core/mcp-koppeling.js').then(m => m.pasMcpInstellingToe());
     // Apply properties panel visibility change

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+  <external-path name="my_images" path="." />
+  <cache-path name="my_cache_images" path="." />
+  <!-- Documents another app handed over, kept by the app (DocumentPlugin.adopt). -->
+  <files-path name="opened" path="opened/" />
+  <!-- A photo the system camera writes for the app (FieldPlugin.cameraCapture). -->
+  <cache-path name="camera" path="camera/" />
+  <!-- Files handed to the share sheet (FieldPlugin.shareCommit). -->
+  <cache-path name="share" path="share/" />
+</paths>

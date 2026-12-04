@@ -18,6 +18,19 @@ let checking = false;
  * @param {boolean} silent - If true, don't show "no update" or error messages
  */
 export async function checkForUpdates(silent = true) {
+  // Android updates itself from the Foundation releases (mobile/self-update.js).
+  if (window.__TAURI__?.os?.type?.() === 'android') {
+    const { checkForAndroidUpdate } = await import('../../mobile/self-update.js');
+    const r = await checkForAndroidUpdate({ manual: !silent }).catch((e) => ({ state: 'error', reason: String(e?.message || e) }));
+    if (!silent && r?.state !== 'available') {
+      const { showMessage } = await import('../../solid/stores/dialogStore.js');
+      const text = r?.state === 'upToDate' ? `${edition.productName} ${r.current} is up to date.`
+        : r?.configured === false ? `This ${edition.productName} build updates through its app store.`
+        : `Could not check for updates${r?.reason ? `: ${r.reason}` : ''}.`;
+      showMessage(text, 'Software Update');
+    }
+    return;
+  }
   // Only a signed release build (scripts/build-community.mjs, with the update
   // signing key) has a release endpoint and the key to verify its updates.
   // Other builds never consult an updater.

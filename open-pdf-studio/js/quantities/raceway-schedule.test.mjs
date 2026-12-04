@@ -131,12 +131,13 @@ test('the placed table has the legend table shape', () => {
   const table = racewayScheduleTable(rows, labels, formatMeasurement);
   assert.deepEqual(Object.keys(table).sort(), ['columns', 'height', 'rows', 'title', 'width']);
   assert.equal(table.title, 'Raceway schedule');
-  assert.deepEqual(table.columns, ['Tag', 'Raceway', 'Runs', 'Length', '90°', '45°', 'Pull box', 'Max bends']);
+  assert.deepEqual(table.columns, ['Tag', 'Raceway', 'Runs', 'Length', '90°', '45°', 'Pull box', 'Max bends', 'Supports']);
   assert.equal(table.rows.length, 2);
   assert.deepEqual(table.rows[0].cells.slice(0, 3), ['F-3', '3/4" EMT', '2']);
   assert.match(table.rows[0].cells[3], /^\d+'-\d/u);
-  assert.deepEqual(table.rows[0].cells.slice(4), ['1', '1', '1', '90°']);
-  assert.deepEqual(table.rows[1].cells, ['', '24" Ladder tray, 4" rail', '1', '15\'-0"', '', '', '', '']);
+  assert.deepEqual(table.rows[0].cells.slice(4, 8), ['1', '1', '1', '90°']);
+  assert.equal(table.rows[0].cells[8], String(rows[0].hangers));
+  assert.deepEqual(table.rows[1].cells, ['', '24" Ladder tray, 4" rail', '1', '15\'-0"', '', '', '', '', '2']);
   assert.ok(table.rows.every(r => r.cells.length === table.columns.length));
   assert.equal(table.height, 22 + 2 * 18);
   assert.equal(table.width % table.columns.length, 0);
@@ -145,7 +146,7 @@ test('the placed table has the legend table shape', () => {
   assert.deepEqual(narrow.rows, table.rows);
   // Untagged tray only: no Tag and no bends column.
   const trayOnly = racewayScheduleTable(racewaySchedule([ladder(straight(220, 270))]), labels, formatMeasurement);
-  assert.deepEqual(trayOnly.columns, ['Raceway', 'Runs', 'Length']);
+  assert.deepEqual(trayOnly.columns, ['Raceway', 'Runs', 'Length', 'Supports']);
 });
 
 test('schedule strings exist in English and Dutch', () => {

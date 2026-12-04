@@ -20,6 +20,18 @@ import { hergebruikKlikSnap, paintHoverSnap } from '../pointer-snap.js';
 import { subtractAreaCutout, applyAreaCutout, cutoutInsideArea } from '../../annotations/area-cutout.js';
 import { deleteAnnotationsWithUndo } from '../../annotations/mutations.js';
 import { updateStatusMessage } from '../../ui/chrome/status-bar.js';
+import { isTabletLayout, touchTargetDp } from '../../core/tablet-layout.js';
+
+// On a tablet a pen or finger measures a length in one go: two taps, or a
+// drag (down = first point, lift = second). The third click that picks the
+// dimension's side with a mouse has no pen equivalent (a hovering pen moved
+// the unfinished line about, and lifting it left the line unplaced): the
+// dimension takes the default side and is made at once.
+const TABLET = isTabletLayout();
+const touchLike = (e) => TABLET && (e?.pointerType === 'pen' || e?.pointerType === 'touch');
+// A lift this far (CSS px) from the first point is a drag, not a tap.
+const DRAG_SLOP_PX = 8;
+let _dimDown = null; // { x, y } in CSS px of the pen/finger that placed point 1
 
 // Last cursor position for measurement tools — used when Enter commits at
 // typed length so we know the direction.
@@ -99,6 +111,7 @@ export const measureDistanceTool = {
 
     if (state.dimPoints.length === 0) {
       // Click 1: first measurement point
+      _dimDown = touchLike(e) ? { x: e.clientX, y: e.clientY } : null;
       state.dimPoints.push({ x: dimX, y: dimY });
       state.isDrawingDimension = true;
       _dimPrev.x = dimX; _dimPrev.y = dimY;
@@ -136,6 +149,11 @@ export const measureDistanceTool = {
       let finalPt = { x: pt2X, y: pt2Y };
       if (e.ctrlKey) finalPt = ctx.snapDistanceTo10(state.dimPoints[0].x, state.dimPoints[0].y, pt2X, pt2Y);
       state.dimPoints.push(finalPt);
+      // Pen or finger on a tablet: the second point makes the dimension.
+      if (touchLike(e)) {
+        _dimDown = null;
+        _commitMeasureDistance(ctx, finalPt, { revert: true });
+      }
     } else if (state.dimPoints.length === 2) {
       // Click 3: the cursor only picks the side. The offset distance is fixed.
       _commitMeasureDistance(ctx, { x: dimX, y: dimY }, { revert: true });
@@ -240,6 +258,17 @@ export const measureDistanceTool = {
     }
   },
 
+  // A pen or finger lifted after a drag from the first point: that is the
+  // second point (tablet). A lift where it went down is a tap: wait for the
+  // second tap.
+  onPointerUp(ctx, e) {
+    if (!touchLike(e) || !_dimDown || state.dimPoints?.length !== 1) return false;
+    const moved = Math.hypot(e.clientX - _dimDown.x, e.clientY - _dimDown.y);
+    if (moved < DRAG_SLOP_PX) return false;
+    measureDistanceTool.onPointerDown(ctx, e);
+    return true;
+  },
+
   // Escape: two placed points become the dimension (same fixed offset as
   // click 3). One point is still only a preview and is dropped. The
   // keyboard handler then switches to the select tool.
@@ -266,6 +295,7 @@ export const measureDistanceTool = {
 // was actually cleared.
 function _cancelDimensionDrawing(ctx) {
   const { state } = ctx;
+  _dimDown = null;
   const hadDrawing = state.isDrawingDimension || (state.dimPoints && state.dimPoints.length > 0);
   state.dimPoints = [];
   state.isDrawingDimension = false;
@@ -489,11 +519,18 @@ function _measureMultiClickDown(ctx, e, toolType) {
     ptX = s.x; ptY = s.y;
   }
 
-  // Close polygon when clicking near the first point
+  // Close polygon when clicking near the first point. A pen or finger on a
+  // tablet: the first point is a touch target (half the target size around
+  // it), and closing the area makes it at once (holes stay a mouse task).
   if (isArea && state.measurePoints.length >= 3) {
     const first = state.measurePoints[0];
     const dx = ptX - first.x, dy = ptY - first.y;
-    if (Math.sqrt(dx * dx + dy * dy) < 10 / ctx.scale) {
+    const closeRadius = touchLike(e) ? touchTargetDp(document.documentElement.classList.contains('tablet-glove')) / 2 : 10;
+    if (Math.sqrt(dx * dx + dy * dy) < closeRadius / ctx.scale) {
+      if (touchLike(e) && state.measurePhase !== 'holes') {
+        _finishMeasure(ctx, 'measureArea');
+        return;
+      }
       if (state.measurePhase === 'holes') {
         // Close the current hole
         _closeCurrentHole(ctx, state);

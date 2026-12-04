@@ -574,13 +574,16 @@ async fn ask_consent<R: Runtime>(window: &tauri::WebviewWindow<R>, title: &str, 
         }
     }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    window
+    let builder = window
         .dialog()
         .message(message)
         .title(title)
         .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom("Allow".to_string(), "Cancel".to_string()))
-        .parent(window)
+        .buttons(MessageDialogButtons::OkCancelCustom("Allow".to_string(), "Cancel".to_string()));
+    // A mobile app has one window, so its dialogs need no parent.
+    #[cfg(desktop)]
+    let builder = builder.parent(window);
+    builder
         .show(move |allowed| {
             let _ = tx.send(allowed);
         });

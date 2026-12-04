@@ -82,6 +82,8 @@ import { paginaMaat, paginaNaarWeergave, weergaveTransform, weergaveRectNaarPagi
 import { drawEditToolOverlay } from '../tools/edit-tool-overlay.js';
 import { drawRegionSelection } from '../tools/region-selection.js';
 import { drawStampDesign } from './stamp-draw.js';
+import { drawIssuePin } from './issue-pin-draw.js';
+import { pageNeedsHighlightCanvas } from './highlight-canvas-need.js';
 
 // Re-export everything that external code needs
 export { drawPolygonShape, drawCloudShape, buildPolygonPath, buildCloudPath } from './rendering/shapes.js';
@@ -1251,6 +1253,8 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       break;
 
     case 'comment': {
+      // Issue pin (issue-pin-draw.js): the numbered pin in its status colour.
+      if (annotation.issue) { drawIssuePin(ctx, annotation); break; }
       // Draw comment icon using proper vector icon rendering
       const cSize = annotation.width || 24;
       const iconCX = annotation.x + cSize / 2;
@@ -3131,6 +3135,7 @@ export function forgetDocumentDrawState(doc) {
 /** Laat de volgende teken-frame de markeringenlaag vers opbouwen. */
 export function invalidateMarkupLayer() { _laagVers = true; }
 
+
 function redrawAnnotationsNow(lightweight = false) {
   bumpAnnotationFrame();
   notifyRedrawn(lightweight);
@@ -3164,7 +3169,18 @@ function redrawAnnotationsNow(lightweight = false) {
 
   // Sync the dedicated text-highlight canvas with the annotation canvas.
   // It uses CSS mix-blend-mode: multiply so it blends with #pdf-canvas below.
-  if (textHighlightCanvas && textHighlightCtx) {
+  // A page without text highlights or multiply markups (most sheets) parks
+  // it at 0 x 0: no viewport-sized backing store and no full clear per redraw.
+  const hlNodig = textHighlightCanvas && textHighlightCtx
+    && pageNeedsHighlightCanvas(annotations, doc?.currentPage);
+  if (textHighlightCanvas && textHighlightCtx && !hlNodig) {
+    textHighlightCanvas.dataset.parked = '1';
+    if (textHighlightCanvas.width !== 0 || textHighlightCanvas.height !== 0) {
+      textHighlightCanvas.width = 0;
+      textHighlightCanvas.height = 0;
+    }
+  } else if (textHighlightCanvas && textHighlightCtx) {
+    delete textHighlightCanvas.dataset.parked;
     if (textHighlightCanvas.width !== annotationCanvas.width ||
         textHighlightCanvas.height !== annotationCanvas.height) {
       textHighlightCanvas.width = annotationCanvas.width;

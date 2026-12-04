@@ -1,5 +1,6 @@
 import { huidigeSymboolSchaal } from '../symbols/symbol-scale-store.js';
 import { schaalVakOmMidden } from '../symbols/symbol-scale.js';
+import { highlightBox } from './highlight-band.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { getColorPickerValue, getLineWidthValue } from '../bridge.js';
 import { createAnnotation } from '../annotations/factory.js';
@@ -124,7 +125,7 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
       return null;
 
     case 'highlight': {
-      const b = bbox(startX, startY, endX, endY);
+      const b = highlightBox(startX, startY, endX, endY);
       return {
         type: 'highlight',
         page: getActiveDocument()?.currentPage || 1,

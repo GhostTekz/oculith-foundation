@@ -81,3 +81,28 @@ export function rankSheets(sheets, query, limit = SHEET_LIMIT) {
     .slice(0, limit)
     .map((s) => s.sheet);
 }
+
+// A sheet number at the start of a file name: a 1-2 letter discipline
+// designator, an optional hyphen or dot, digits ("E-101", "EP201",
+// "A1.01", "M-001A"), then the title ("E-101 Lighting Plan.pdf").
+const SHEET_FILE = /^([A-Z]{1,2}[-.]?\d{1,4}(?:\.\d{1,3})?[A-Z]?)(?:[\s_\-–]+(.*?))?\.pdf$/iu;
+
+/**
+ * Rows for drawings in the set folders that are not open (tablet): their
+ * sheet number and title from the file name. files: [{ uri, name, folder }];
+ * openPaths: the open documents' paths or URIs.
+ */
+export function folderSheetCandidates(files, openPaths = []) {
+  const open = new Set(openPaths.map((p) => String(p).toLowerCase()));
+  const out = [];
+  for (const f of files || []) {
+    if (!f?.uri || open.has(String(f.uri).toLowerCase())) continue;
+    const m = SHEET_FILE.exec(f.name || '');
+    out.push({
+      key: `file:${f.uri}`, file: f.uri, docIndex: -1, page: 1,
+      number: m ? m[1].toUpperCase() : '', title: m ? clean(m[2] || '').replace(/[_]+/gu, ' ') : clean(String(f.name || '').replace(/\.pdf$/iu, '')),
+      docName: f.folder || '', active: false,
+    });
+  }
+  return out;
+}

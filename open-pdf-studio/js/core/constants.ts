@@ -281,6 +281,22 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // Previous / Next buttons, the page field, PageUp / PageDown, thumbnails
   // and links (js/pdf/wheel-page-turn.js). 'edge' turns at the edge.
   wheelChangesPage: 'never',
+  // Pen and touch (js/input/pointer-policy.js): the pen draws; a finger
+  // draws with a drawing tool or pans, as fingerDraw says: 'auto' (on a
+  // tablet until the first pen is seen, then pans; penSeen remembers it),
+  // 'always' or 'never'. Two fingers pan and zoom in every mode; two- and
+  // three-finger taps undo and redo unless touchUndoGestures is off.
+  fingerDraw: 'auto',
+  penSeen: false,
+  touchUndoGestures: true,
+  // Tablet layout (js/core/tablet-layout.js): the writing hand puts the
+  // tool strip on its side; glove mode makes every control 64 dp (10 mm).
+  tabletHand: 'right',
+  gloveMode: false,
+  // Tablet: keep the screen on while a drawing is open and was touched in
+  // the last keepScreenAwakeMinutes minutes (0: no limit; js/mobile/keep-awake.js).
+  keepScreenAwake: true,
+  keepScreenAwakeMinutes: 10,
 
   // Startup
   restoreLastSession: false,

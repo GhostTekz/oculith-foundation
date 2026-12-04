@@ -28,8 +28,9 @@ import {
 } from '../stores/quickAccess.js';
 import { openPanelMenu } from './panels/PanelMenu.jsx';
 import { lucide } from '../data/lucideIcons.js';
-import { planFit, ROW_PADDING_PX } from './workflow-fit.js';
+import { planFit, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { tabletLayout, ribbonOpen, setRibbonOpen } from '../stores/tabletStore.js';
 
 /** Flat list of the tools of a workflow: { id, group, first } (registered ids only). */
 export function workflowItems(workflow, known = (id) => !!getCommand(id)) {
@@ -48,6 +49,39 @@ function pinMenuItems(id, t) {
 
 export default function WorkflowBar() {
   const { t } = useTranslation('common');
+  // On a tablet the bar is the row of tabs: a tab drops its tools down over
+  // the page, and they fold away after a tool is picked, on a tap outside or
+  // on Esc (js/core/tablet-layout.js).
+  const toolsShown = () => (tabletLayout ? ribbonOpen() : !workflowBarCollapsed());
+  const pickTab = (id) => {
+    if (tabletLayout) {
+      setRibbonOpen(!(ribbonOpen() && activeWorkflow() === id));
+      setActiveWorkflow(id);
+      return;
+    }
+    setActiveWorkflow(id);
+    if (workflowBarCollapsed()) setWorkflowBarCollapsed(false);
+  };
+  const afterTool = () => { if (tabletLayout) setRibbonOpen(false); };
+  if (tabletLayout) {
+    const outside = (e) => {
+      if (!ribbonOpen()) return;
+      if (e.type === 'keydown') {
+        if (e.key === 'Escape') { setRibbonOpen(false); e.preventDefault(); e.stopImmediatePropagation(); }
+        return;
+      }
+      if (e.target?.closest?.('#workflow-bar, .ws-menu-layer')) return;
+      setRibbonOpen(false);
+    };
+    // On window, ahead of the page's pen and touch handling (it keeps a
+    // finger on the page from reaching the document).
+    window.addEventListener('pointerdown', outside, true);
+    window.addEventListener('keydown', outside, true);
+    onCleanup(() => {
+      window.removeEventListener('pointerdown', outside, true);
+      window.removeEventListener('keydown', outside, true);
+    });
+  }
   const [compactFrom, setCompactFrom] = createSignal(Infinity);
   const [visibleCount, setVisibleCount] = createSignal(Infinity);
   let row;
@@ -66,6 +100,26 @@ export default function WorkflowBar() {
   // drop their labels first (one group at a time, from the end), then the
   // tools that still do not fit go into More. Measured once per change.
   let frame = 0;
+  // An icon-only tool with the gap after it, a separator with its margins and
+  // More, as drawn now: the tablet's touch targets are wider than the desktop's.
+  const measuredSizes = (el) => {
+    const out = {};
+    const tool = el.querySelector('[data-wf-index]');
+    if (tool) {
+      const group = tool.closest('.wf-group');
+      const gap = group ? parseFloat(getComputedStyle(group).columnGap) || 0 : 0;
+      const cs = getComputedStyle(tool);
+      const icon = Math.max(tool.getBoundingClientRect().height, parseFloat(cs.minWidth) || 0);
+      out.iconPx = Math.max(30, icon) + gap + 1;
+    }
+    const sep = el.querySelector('.wf-sep');
+    if (sep) {
+      const cs = getComputedStyle(sep);
+      out.separatorPx = sep.getBoundingClientRect().width + (parseFloat(cs.marginLeft) || 0) + (parseFloat(cs.marginRight) || 0);
+    }
+    if (out.iconPx) out.morePx = Math.round(out.iconPx * (MORE_PX / ICON_BUTTON_PX));
+    return out;
+  };
   const fit = () => {
     cancelAnimationFrame(frame);
     setCompactFrom(Infinity);
@@ -76,12 +130,13 @@ export default function WorkflowBar() {
       const plan = planFit({
         available: row.clientWidth - 2 * ROW_PADDING_PX,
         groups: groupEls.map((el) => ({ full: el.getBoundingClientRect().width, count: el.querySelectorAll('[data-wf-index]').length })),
+        ...measuredSizes(row),
       });
       setCompactFrom(plan.compactFrom);
       setVisibleCount(plan.visibleCount);
     });
   };
-  createEffect(on([activeWorkflow, () => items().length, workflowBarCollapsed], () => queueMicrotask(fit)));
+  createEffect(on([activeWorkflow, () => items().length, toolsShown], () => queueMicrotask(fit)));
   let observer = null;
   let lastWidth = 0;
   const bindRow = (el) => {
@@ -136,7 +191,7 @@ export default function WorkflowBar() {
       const cmd = getCommand(item.id);
       list.push({
         label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd),
-        disabled: !isCommandEnabled(cmd), run: () => runCommand(item.id),
+        disabled: !isCommandEnabled(cmd), run: () => { afterTool(); runCommand(item.id); },
       });
     }
     openPanelMenu(Math.max(4, r.right - 220), r.bottom + 2, list);
@@ -184,7 +239,7 @@ export default function WorkflowBar() {
         aria-label={label()}
         aria-pressed={checked() === undefined ? undefined : String(!!checked())}
         disabled={!isCommandEnabled(cmd())}
-        onClick={() => runCommand(props.item.id)}
+        onClick={() => { afterTool(); runCommand(props.item.id); }}
         onContextMenu={(e) => toolMenu(e, props.item.id)}
       >
         <span class="wf-tool-icon" innerHTML={cmd().icon || ''} />
@@ -206,7 +261,7 @@ export default function WorkflowBar() {
   return (
     <Show when={isToolbarVisible('standard')}>
       <div class="wf-bar" id="workflow-bar" role="region" aria-label={t('workflow.bar')}
-        classList={{ 'wf-contextual-active': !!getWorkflow(activeWorkflow())?.contextual }}>
+        classList={{ 'wf-contextual-active': !!getWorkflow(activeWorkflow())?.contextual, 'wf-tablet': tabletLayout, 'wf-tablet-open': tabletLayout && ribbonOpen() }}>
         <div class="wf-head">
           <div class="wf-tabs" role="tablist" aria-label={t('workflow.tabs')} ref={tabsEl} onKeyDown={onTabsKeyDown}>
             <For each={tabIds()}>{(id) => {
@@ -216,7 +271,8 @@ export default function WorkflowBar() {
                 <button type="button" role="tab" class="wf-tab" data-workflow={id}
                   aria-selected={activeWorkflow() === id} tabIndex={activeWorkflow() === id ? 0 : -1}
                   data-tip={t(wf.label)} data-tip-key={command?.shortcut || ''}
-                  onClick={() => { setActiveWorkflow(id); if (workflowBarCollapsed()) setWorkflowBarCollapsed(false); }}>
+                  aria-expanded={tabletLayout ? ribbonOpen() && activeWorkflow() === id : undefined}
+                  onClick={() => pickTab(id)}>
                   <span class="wf-tab-icon" innerHTML={wf.icon || ''} />
                   <span class="wf-tab-label">{t(wf.label)}</span>
                 </button>
@@ -230,7 +286,8 @@ export default function WorkflowBar() {
                   <button type="button" role="tab" class="wf-tab wf-tab-contextual" data-workflow={id}
                     aria-selected={activeWorkflow() === id} tabIndex={activeWorkflow() === id ? 0 : -1}
                     data-tip={t(wf.label)} data-tip-desc={t('workflow.contextual')}
-                    onClick={() => { setActiveWorkflow(id); if (workflowBarCollapsed()) setWorkflowBarCollapsed(false); }}>
+                    aria-expanded={tabletLayout ? ribbonOpen() && activeWorkflow() === id : undefined}
+                  onClick={() => pickTab(id)}>
                     <span class="wf-tab-icon" innerHTML={wf.icon || ''} />
                     <span class="wf-tab-label">{t(wf.label)}</span>
                   </button>
@@ -273,7 +330,7 @@ export default function WorkflowBar() {
               innerHTML={lucide(workflowBarCollapsed() ? 'panel-top-open' : 'panel-top-close')} />
           </div>
         </div>
-        <Show when={!workflowBarCollapsed()}>
+        <Show when={toolsShown()}>
           <div class="wf-tools" role="toolbar"
             aria-label={workflow() ? t(workflow().label) : ''} ref={bindRow} onKeyDown={onToolsKeyDown}>
             <For each={groups()}>{(group, gi) => (

@@ -900,6 +900,16 @@
   display: flex;
 }
 
+/* The page area takes every pen and finger gesture itself
+   (js/input/pen-touch-input.js): the pen draws, fingers pan and pinch. The
+   browser must not scroll or zoom on its own, or it cancels the stroke.
+   No effect on the mouse. */
+#pdf-container,
+#pdf-container canvas {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
 #canvas-wrapper {
   display: flex;
   flex-direction: column;

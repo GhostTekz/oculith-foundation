@@ -9,6 +9,7 @@ import { cloneAnnotation } from '../../annotations/factory.js';
 import { recordModify } from '../../core/undo-manager.js';
 import { paginaNaarClient, clientNaarPagina } from '../../pdf/weergave-ruimte.js';
 import { WEERGAVE_GEDRAAID } from '../../pdf/weergave-draaien.js';
+import { trackPointerDrag } from '../pointer-drag.js';
 
 // Icon name to label mapping
 const ICON_LABELS = {
@@ -157,9 +158,8 @@ function StickyNotePopup(props) {
     if (a) a._popupFocused = false;
   });
 
-  const handleMouseDown = (e) => {
+  const handlePointerDown = (e) => {
     if (e.button !== 0) return;
-    e.preventDefault();
     const before = cloneAnnotation(ann());
     setDragging(true);
     const pos = localPos();
@@ -189,8 +189,6 @@ function StickyNotePopup(props) {
 
     const handleMouseUp = () => {
       setDragging(false);
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
       const a = ann();
       if (a && (a.popupX !== before.popupX || a.popupY !== before.popupY)) {
         a.modifiedAt = new Date().toISOString();
@@ -202,15 +200,12 @@ function StickyNotePopup(props) {
       else redrawAnnotations();
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    trackPointerDrag(e, { onMove: handleMouseMove, onEnd: handleMouseUp, preventMouseDown: true });
   };
 
   // Resize from any edge or corner
   const handleEdgeResize = (edge, e) => {
     if (e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
     const startX = e.clientX;
     const startY = e.clientY;
     const startSize = size();
@@ -242,8 +237,6 @@ function StickyNotePopup(props) {
     };
 
     const handleMouseUp = () => {
-      document.removeEventListener('mousemove', handleMouseMove);
-      document.removeEventListener('mouseup', handleMouseUp);
       // Save dimensions to annotation for next open
       const s = size();
       const a = ann();
@@ -255,9 +248,10 @@ function StickyNotePopup(props) {
       }
     };
 
-    document.addEventListener('mousemove', handleMouseMove);
-    document.addEventListener('mouseup', handleMouseUp);
+    trackPointerDrag(e, { onMove: handleMouseMove, onEnd: handleMouseUp, preventMouseDown: true });
   };
+  // The mousedown after an edge's pointerdown stays with the edge, as before.
+  const keepEdgeMouseDown = (e) => { if (e.button === 0) e.stopPropagation(); };
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
@@ -334,7 +328,7 @@ function StickyNotePopup(props) {
         class="sticky-popup-header"
         ref={headerRef}
         style={{ background: headerBg(), 'border-color': borderColor() }}
-        onMouseDown={handleMouseDown}
+        onPointerDown={handlePointerDown}
       >
         <div class="sticky-popup-title-row">
           <span class="sticky-popup-label">
@@ -388,14 +382,14 @@ function StickyNotePopup(props) {
         <button class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}>Reply</button>
       </div>
       {/* Edge resize handles */}
-      <div class="sticky-popup-edge edge-t" onMouseDown={(e) => handleEdgeResize('t', e)} />
-      <div class="sticky-popup-edge edge-b" onMouseDown={(e) => handleEdgeResize('b', e)} />
-      <div class="sticky-popup-edge edge-l" onMouseDown={(e) => handleEdgeResize('l', e)} />
-      <div class="sticky-popup-edge edge-r" onMouseDown={(e) => handleEdgeResize('r', e)} />
-      <div class="sticky-popup-edge edge-tl" onMouseDown={(e) => handleEdgeResize('tl', e)} />
-      <div class="sticky-popup-edge edge-tr" onMouseDown={(e) => handleEdgeResize('tr', e)} />
-      <div class="sticky-popup-edge edge-bl" onMouseDown={(e) => handleEdgeResize('bl', e)} />
-      <div class="sticky-popup-edge edge-br" onMouseDown={(e) => handleEdgeResize('br', e)} />
+      <div class="sticky-popup-edge edge-t" onPointerDown={(e) => handleEdgeResize('t', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-b" onPointerDown={(e) => handleEdgeResize('b', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-l" onPointerDown={(e) => handleEdgeResize('l', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-r" onPointerDown={(e) => handleEdgeResize('r', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-tl" onPointerDown={(e) => handleEdgeResize('tl', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-tr" onPointerDown={(e) => handleEdgeResize('tr', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-bl" onPointerDown={(e) => handleEdgeResize('bl', e)} onMouseDown={keepEdgeMouseDown} />
+      <div class="sticky-popup-edge edge-br" onPointerDown={(e) => handleEdgeResize('br', e)} onMouseDown={keepEdgeMouseDown} />
     </div>
   );
 }

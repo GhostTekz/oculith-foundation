@@ -31,7 +31,19 @@ export default function TooltipLayer() {
     current = null;
     setTip(null);
   };
-  const onOver = (e) => show(e.target.closest?.('[data-tip]'));
+  // The last pen or finger event. The browser re-sends hover as a "mouse"
+  // pointerover when the layout moves under a still pointer, so shortly
+  // after a pen or finger a mouse-type pointerover is that pen or finger.
+  let penOrTouchAt = -Infinity;
+  const onPenOrTouch = (e) => { if (e.pointerType === 'pen' || e.pointerType === 'touch') penOrTouchAt = performance.now(); };
+  const onOver = (e) => {
+    // Tooltips follow the mouse only: a hovering pen previews where it
+    // lands on the page and a finger has no hover.
+    onPenOrTouch(e);
+    if (e.pointerType && e.pointerType !== 'mouse') { hide(); return; }
+    if (performance.now() - penOrTouchAt < 1500) { hide(); return; }
+    show(e.target.closest?.('[data-tip]'));
+  };
   // Keyboard focus shows the same label (NN/g: "support both mouse and
   // keyboard hover"); a click's focus does not.
   const onFocusIn = (e) => {
@@ -56,6 +68,7 @@ export default function TooltipLayer() {
 
   onMount(() => {
     document.addEventListener('pointerover', onOver, true);
+    document.addEventListener('pointermove', onPenOrTouch, true);
     document.addEventListener('focusin', onFocusIn, true);
     document.addEventListener('focusout', onFocusOut, true);
     document.addEventListener('pointerdown', hide, true);
@@ -64,6 +77,7 @@ export default function TooltipLayer() {
     window.addEventListener('blur', hide);
     onCleanup(() => {
       document.removeEventListener('pointerover', onOver, true);
+      document.removeEventListener('pointermove', onPenOrTouch, true);
       document.removeEventListener('focusin', onFocusIn, true);
       document.removeEventListener('focusout', onFocusOut, true);
       document.removeEventListener('pointerdown', hide, true);

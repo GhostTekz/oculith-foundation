@@ -1,5 +1,9 @@
+import ManagedNote from './ManagedNote.jsx';
+import { isManaged } from '../../../core/managed-config.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { For, Show } from 'solid-js';
 import PrefSelect from './PrefSelect.jsx';
+import { tabletLayout } from '../../stores/tabletStore.js';
 
 export default function BehaviorTab(props) {
   const { t } = useTranslation('preferences');
@@ -180,6 +184,65 @@ export default function BehaviorTab(props) {
               { value: 'edge', label: t('behavior.wheelChangesPageAtEdge') },
             ]} />
         </div>
+      </fieldset>
+
+      <fieldset class="pref-fieldset" id="pref-pen-touch">
+        <legend>{t('behavior.penAndTouch')}</legend>
+        {/* A finger draws with a drawing tool: Auto (until a pen is seen on
+            a tablet), Always or Never (pen only). Select and Hand always pan. */}
+        <div class="pref-row pref-radio-row" id="pref-finger-draw" role="radiogroup" aria-label={t('behavior.fingerDraw')} title={t('behavior.fingerDrawHint')}>
+          <label>{t('behavior.fingerDraw')}</label>
+          <For each={['auto', 'always', 'never']}>{(mode) => (
+            <label class="pref-checkbox-label">
+              <input type="radio" name="pref-finger-draw" id={`pref-finger-draw-${mode}`} value={mode}
+                checked={p.fingerDraw[0]() === mode} disabled={isManaged('fingerDraw')} onChange={() => p.fingerDraw[1](mode)} />
+              <span>{t(`behavior.fingerDraw_${mode}`)}</span>
+            </label>
+          )}</For>
+          <ManagedNote pref="fingerDraw" />
+        </div>
+        <div class="pref-row pref-checkbox-row">
+          <label class="pref-checkbox-label">
+            <input type="checkbox" checked={p.touchUndoGestures[0]()} onChange={e => p.touchUndoGestures[1](e.target.checked)} />
+            <span>{t('behavior.touchUndoGestures')}</span>
+          </label>
+        </div>
+        {/* Tablet layout only: the side of the tool strip and glove mode. */}
+        <Show when={tabletLayout}>
+          <div class="pref-row pref-radio-row" id="pref-tool-strip-side" role="radiogroup" aria-label={t('behavior.toolStripSide')}>
+            <label>{t('behavior.toolStripSide')}</label>
+            <label class="pref-checkbox-label">
+              <input type="radio" name="pref-tablet-hand" id="pref-hand-right" value="right"
+                checked={p.tabletHand[0]() !== 'left'} disabled={isManaged('tabletHand')} onChange={() => p.tabletHand[1]('right')} />
+              <span>{t('behavior.toolStripRight')}</span>
+            </label>
+            <label class="pref-checkbox-label">
+              <input type="radio" name="pref-tablet-hand" id="pref-hand-left" value="left"
+                checked={p.tabletHand[0]() === 'left'} disabled={isManaged('tabletHand')} onChange={() => p.tabletHand[1]('left')} />
+              <span>{t('behavior.toolStripLeft')}</span>
+            </label>
+            <ManagedNote pref="tabletHand" />
+          </div>
+          <div class="pref-row pref-checkbox-row" title={t('behavior.gloveModeHint')}>
+            <label class="pref-checkbox-label">
+              <input type="checkbox" id="pref-glove-mode" checked={p.gloveMode[0]()} disabled={isManaged('gloveMode')} onChange={e => p.gloveMode[1](e.target.checked)} />
+              <span>{t('behavior.gloveMode')}</span>
+            </label>
+            <ManagedNote pref="gloveMode" />
+          </div>
+          <div class="pref-row pref-checkbox-row" title={t('behavior.keepScreenAwakeHint')}>
+            <label class="pref-checkbox-label">
+              <input type="checkbox" id="pref-keep-awake" checked={p.keepScreenAwake[0]()} disabled={isManaged('keepScreenAwake')} onChange={e => p.keepScreenAwake[1](e.target.checked)} />
+              <span>{t('behavior.keepScreenAwake')}</span>
+            </label>
+            <ManagedNote pref="keepScreenAwake" />
+          </div>
+          <div class="pref-row" id="pref-keep-awake-minutes" title={t('behavior.keepScreenAwakeHint')}>
+            <label>{t('behavior.keepScreenAwakeAfter')}</label>
+            <PrefSelect value={() => String(p.keepScreenAwakeMinutes[0]())} setValue={(v) => p.keepScreenAwakeMinutes[1](Number(v))} style={{ width: '140px' }}
+              options={[5, 10, 30, 60, 0].map((m) => ({ value: String(m), label: m ? t('behavior.keepScreenAwakeMinutes', { count: m }) : t('behavior.keepScreenAwakeAlways') }))} />
+          </div>
+        </Show>
       </fieldset>
 
       <fieldset class="pref-fieldset">

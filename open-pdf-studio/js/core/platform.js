@@ -10,6 +10,9 @@
 // here so that readBinaryFile() can retrieve them by name.
 const _webFileCache = new Map(); // filename -> Uint8Array
 
+import { isContentUri, documentName, rememberDocumentName, mimeTypeFor } from './document-name.js';
+export { isContentUri, documentName } from './document-name.js';
+
 /**
  * Leg bytes onder een bestandsnaam klaar voor readBinaryFile(). Dit is de
  * in-geheugenroute van de webversie: de bestandskiezer gebruikt hem, en sinds
@@ -24,16 +27,7 @@ export function cacheWebFile(name, data) {
 // Extract a display-friendly file name from a path or content:// URI
 export function extractFileName(pathOrUri) {
   if (!pathOrUri) return 'Document';
-  // content:// URIs: try to decode and extract last segment
-  if (pathOrUri.startsWith('content://')) {
-    const decoded = decodeURIComponent(pathOrUri);
-    // Try common patterns: .../document/primary:Download/file.pdf or raw:/storage/.../file.pdf
-    const match = decoded.match(/[/:]([^/:]+\.pdf)$/i);
-    if (match) return match[1];
-    // Fallback: last path segment
-    const segments = decoded.split(/[/:]+/).filter(Boolean);
-    return segments[segments.length - 1] || 'Document';
-  }
+  if (isContentUri(pathOrUri)) return documentName(pathOrUri);
   // Regular filesystem path
   const parts = pathOrUri.replace(/\\/g, '/').split('/');
   return parts[parts.length - 1] || 'Document';
@@ -50,7 +44,7 @@ let _isMobile = null;
 export function isMobile() {
   if (_isMobile !== null) return _isMobile;
   // Allow forcing mobile mode via URL param for dev/testing
-  if (new URLSearchParams(window.location.search).has('mobile')) {
+  if (new URLSearchParams(window.location?.search || '').has('mobile')) {
     _isMobile = true;
     return _isMobile;
   }
@@ -65,6 +59,212 @@ export function isMobile() {
     _isMobile = false;
   }
   return _isMobile;
+}
+
+// A phone-sized screen: the shortest side under 600 CSS px (600 dp on
+// Android, the usual tablet threshold). Tablets run the full editor; phones
+// keep the small viewer.
+export function isPhoneScreen() {
+  const { width, height } = window.screen || {};
+  if (!width || !height) return false;
+  return Math.min(width, height) < 600;
+}
+
+// Can native PDFium (the Rust side) draw pages? Only in the desktop shell:
+// on Android and iOS there is no worker sidecar or loadable PDFium library,
+// so pages render in the WebView, as in the web version.
+export function nativeRenderAvailable() {
+  return isTauri() && !isMobile();
+}
+
+// Can the Rust side open a document by its path (render, read text, check
+// signatures, release caches)? Only on the desktop: on Android a document is
+// a content:// URI whose bytes the page holds (see mobileDocument* below).
+export function nativePathAccess() {
+  return isTauri() && !isMobile();
+}
+
+// ── Documents on Android (src-tauri/src/mobile_document.rs) ────────────────
+// The system picker hands out content:// URIs. The app reads the whole
+// document into the page and writes the whole new file back to the same URI;
+// the native side never sees a path. Bytes cross the bridge as base64 (the
+// Android WebView has no raw IPC body), in chunks of at most 2 MiB: a large
+// drawing as one string ran the app out of memory (DocumentPlugin.kt).
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text) {
+  const binary = atob(text || '');
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function rememberPicked(ref) {
+  if (!ref?.uri) return null;
+  if (ref.name) rememberDocumentName(ref.uri, ref.name);
+  return ref.uri;
+}
+
+/** The system picker for a PDF: its content URI, or null on cancel. */
+export async function mobileDocumentPick() {
+  // The answer of the pick call, or (when that is lost on its way back, as
+  // happened on a slow device) the picker's answer the plugin kept, asked
+  // for once the app is in front again (DocumentPlugin.lastPicked).
+  let settled = false;
+  let onVisible = null;
+  const kept = new Promise((resolve) => {
+    onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      const ask = async (tries) => {
+        if (settled) return;
+        try {
+          const res = await documentOp('lastPicked', {});
+          if (settled) return;
+          if (res && !res.pending) { console.warn('[document] the picker\'s answer came by the second way'); resolve(res); return; }
+        } catch { /* not available */ }
+        if (tries > 0) setTimeout(() => ask(tries - 1), 1500);
+      };
+      setTimeout(() => ask(6), 3000);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+  });
+  try {
+    const ref = await Promise.race([getTauriCore().invoke('mobile_document_pick'), kept]);
+    settled = true;
+    const picked = rememberPicked(ref?.document !== undefined ? ref.document : ref);
+    console.info(`[document] picker: ${picked ? 'a document' : 'nothing picked'}`);
+    return picked;
+  } finally {
+    settled = true;
+    document.removeEventListener('visibilitychange', onVisible);
+  }
+}
+
+/**
+ * The system "create document" picker: a new content URI, or null on
+ * cancel. The file's media type follows its name (mimeTypeFor).
+ */
+export async function mobileDocumentCreate(name) {
+  const file = name || 'document.pdf';
+  return rememberPicked(await getTauriCore().invoke('mobile_document_create', { name: file, mime: mimeTypeFor(file) }));
+}
+
+/**
+ * Name and access of a content URI the app was given (picker, "Open with").
+ * Also keeps the grant across restarts where the provider allows it.
+ */
+export async function mobileDocumentInfo(uri) {
+  const info = await getTauriCore().invoke('mobile_document_info', { uri });
+  if (info?.name) rememberDocumentName(uri, info.name);
+  return info;
+}
+
+const documentOp = (op, args) => getTauriCore().invoke('mobile_document_op', { op, args });
+
+/**
+ * Documents another app handed over ("Open with", share): a lasting grant
+ * where the provider gives one; otherwise the app keeps its own copy (the
+ * sending app may take its grant back at any time, and the drawing could
+ * then no longer be saved or recovered). Returns the URIs to open: the
+ * same, or the copy's. Anything but a content URI passes as it is.
+ */
+export async function adoptOpenedDocuments(uris) {
+  const out = [];
+  for (const uri of uris || []) {
+    if (!isContentUri(uri)) { out.push(uri); continue; }
+    try {
+      const res = await documentOp('adopt', { uri });
+      if (res?.uri) {
+        if (res.name) rememberDocumentName(res.uri, res.name);
+        out.push(res.uri);
+        continue;
+      }
+    } catch (e) {
+      console.warn('[document] could not keep', uri, e);
+    }
+    out.push(uri);
+  }
+  return out;
+}
+
+/**
+ * Whether a content URI's document is still there: true or false, or throws
+ * when that cannot be told (no grant any more, the provider did not answer).
+ */
+export async function mobileDocumentExists(uri) {
+  const res = await documentOp('exists', { uri });
+  return !!res?.exists;
+}
+
+/**
+ * Stages a content:// document in the app cache for range reads (StagedRangeSource):
+ * { file, size, end } with end() deleting the copy, or null when the
+ * plugin gives no staged file.
+ */
+export async function mobileDocumentStage(uri) {
+  await mobileDocumentInfo(uri).catch((e) => console.warn('[document] no details for', uri, e));
+  const { token, size, file } = await documentOp('readBegin', { uri });
+  if (!file) {
+    await documentOp('readEnd', { token }).catch(() => {});
+    return null;
+  }
+  return { file, size, end: () => documentOp('readEnd', { token }) };
+}
+
+async function mobileDocumentRead(uri) {
+  // The name for the tab, and a lasting grant where the provider gives one.
+  await mobileDocumentInfo(uri).catch((e) => console.warn('[document] no details for', uri, e));
+  const { token, size, chunk, file } = await documentOp('readBegin', { uri });
+  try {
+    // Straight from the staged file (no base64, no bridge); in chunks over
+    // the bridge when that is not available.
+    if (file) {
+      try {
+        const res = await fetch(`http://ocudoc.localhost/${encodeURIComponent(file)}`);
+        if (res.ok) {
+          const bytes = new Uint8Array(await res.arrayBuffer());
+          if (bytes.length === size) return bytes;
+        }
+      } catch (e) {
+        console.warn('[document] staged read failed, reading in chunks', e);
+      }
+    }
+    const bytes = new Uint8Array(size);
+    const step = chunk || 0x200000;
+    for (let offset = 0; offset < size; offset += step) {
+      const part = base64ToBytes((await documentOp('readChunk', { token, offset, length: Math.min(step, size - offset) }))?.data);
+      if (!part.length) throw new Error(`the document ended after ${offset} of ${size} bytes`);
+      bytes.set(part, offset);
+    }
+    return bytes;
+  } finally {
+    await documentOp('readEnd', { token }).catch(() => {});
+  }
+}
+
+async function mobileDocumentWrite(uri, data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const { token, chunk } = await documentOp('writeBegin', { uri });
+  const step = chunk || 0x200000;
+  try {
+    for (let offset = 0; offset < bytes.length; offset += step) {
+      await documentOp('writeChunk', { token, data: bytesToBase64(bytes.subarray(offset, offset + step)) });
+    }
+  } catch (e) {
+    await documentOp('writeAbort', { token }).catch(() => {});
+    throw e;
+  }
+  // The document is replaced only now, with all of it there.
+  await documentOp('writeCommit', { token, size: bytes.length });
+  return true;
 }
 
 // Get Tauri APIs from global object
@@ -171,6 +371,22 @@ export async function toggleWindowFullscreen() {
 //      first user click pays only the enumeration cost, not the DLL load.
 // Timings are logged when `localStorage.openPdfStudio.debugDialog === '1'`.
 export async function openFileDialog(extensions, options = {}) {
+  if (isTauri() && isMobile()) {
+    // Other files than drawings (XFDF, JSON, images): the general picker,
+    // read once under its grant (mobile/field-bridge.js pickDeviceFiles).
+    // A drawing goes through the document picker (mobile/pick-route.js).
+    const onlyPdf = (await import('../mobile/pick-route.js')).isDrawingPick(extensions);
+    if (!onlyPdf) {
+      const { pickDeviceFiles } = await import('../mobile/field-bridge.js');
+      const files = await pickDeviceFiles(extensions, { multiple: !!options.multiple });
+      if (!files.length) return null;
+      return options.multiple ? files.map((f) => f.uri) : files[0].uri;
+    }
+    // One PDF from the system picker (documents provider, Drive, ...).
+    const uri = await mobileDocumentPick();
+    if (!uri) return null;
+    return options.multiple ? [uri] : uri;
+  }
   if (isTauri()) {
     const filters = extensions
       ? [{ name: 'Files', extensions }]
@@ -237,6 +453,14 @@ export async function openFileDialog(extensions, options = {}) {
 }
 
 export async function saveFileDialog(defaultPath, filters) {
+  if (isTauri() && isMobile()) {
+    // The system "create document" picker, suggesting the file name only,
+    // with the filter's extension when the name has none.
+    let name = defaultPath ? extractFileName(defaultPath) : 'document.pdf';
+    const ext = filters?.[0]?.extensions?.find((e) => e && e !== '*');
+    if (ext && !/\.[a-z0-9]+$/i.test(name)) name = `${name}.${ext}`;
+    return await mobileDocumentCreate(name);
+  }
   if (isTauri()) {
     if (!filters) {
       filters = [{ name: 'PDF Files', extensions: ['pdf'] }];
@@ -264,6 +488,12 @@ export async function saveFileDialog(defaultPath, filters) {
 
 // Folder picker dialog
 export async function openFolderDialog(title) {
+  // A tablet: the system folder picker; the folder (a tree URI) is kept
+  // with a lasting grant (sets/set-folder.js).
+  if (isTauri() && isMobile()) {
+    const { pickSetFolder } = await import('../sets/set-folder.js');
+    return await pickSetFolder();
+  }
   if (!isTauri()) return null;
 
   if (window.__TAURI__.dialog) {
@@ -293,6 +523,8 @@ export async function readBinaryFile(path) {
     if (cached) return cached;
     return null;
   }
+
+  if (isContentUri(path)) return await mobileDocumentRead(path);
 
   // Use the fs plugin directly
   if (window.__TAURI__.fs) {
@@ -326,6 +558,8 @@ export async function writeBinaryFile(path, data) {
     return true;
   }
 
+  if (isContentUri(path)) return await mobileDocumentWrite(path, data);
+
   // Use the fs plugin directly - no fallback to slow base64 method
   if (window.__TAURI__.fs) {
     await window.__TAURI__.fs.writeFile(path, data);
@@ -338,6 +572,9 @@ export async function writeBinaryFile(path, data) {
 // PDF saves must never truncate the original before all bytes are safely staged.
 export async function writeBinaryFileAtomic(path, data) {
   if (!isTauri()) return writeBinaryFile(path, data);
+  // A content URI: the native side stages the bytes, then replaces the
+  // document's content in one write (mobile_document.rs).
+  if (isContentUri(path)) return await mobileDocumentWrite(path, data);
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const mobile = window.__TAURI__?.os?.type?.() === 'android';
   await getTauriCore().invoke('write_file_atomic', mobile ? { data: Array.from(bytes) } : bytes, {
@@ -350,7 +587,7 @@ export async function writeBinaryFileAtomic(path, data) {
 // has `original`'s length, first KB and last 64 KB. Rejects with an
 // "append-mismatch" error otherwise (the caller then writes the whole file).
 export async function appendBinaryFileAtomic(path, original, extra) {
-  if (!isTauri()) throw new Error('append-unavailable');
+  if (!isTauri() || isContentUri(path)) throw new Error('append-unavailable');
   const head = original.subarray(0, Math.min(1024, original.length));
   const tail = original.subarray(Math.max(0, original.length - 65536));
   const body = new Uint8Array(head.length + tail.length + extra.length);
@@ -371,6 +608,9 @@ export async function appendBinaryFileAtomic(path, original, extra) {
 
 export async function fileExists(path) {
   if (!isTauri()) return false;
+  // A document Android granted: whether it is still there shows when it is
+  // read (a stat of a content URI is not supported).
+  if (isContentUri(path)) return true;
 
   // Try using the fs plugin
   if (window.__TAURI__.fs) {
@@ -444,6 +684,9 @@ export function setDevelopmentInvokeProbe(probe) {
 export async function invoke(cmd, args = {}) {
   const core = getTauriCore();
   if (!core) throw new NietInBrowserError(cmd);
+  // A native command cannot open a content:// document by path: answer as
+  // the browser build does, so the caller takes its in-page route.
+  if (isContentUri(args?.path)) throw new NietInBrowserError(cmd);
   if (developmentInvokeProbe) {
     return developmentInvokeProbe(cmd, args, () => core.invoke(cmd, args));
   }
@@ -459,6 +702,8 @@ export async function invoke(cmd, args = {}) {
 export async function authorizePaths(paths, { prompt = false } = {}) {
   const list = (Array.isArray(paths) ? paths : [paths]).map(String);
   if (!isTauri() || !list.length) return list.map(() => true);
+  // A content URI is usable once the system granted it (picker, "Open with").
+  if (list.every(isContentUri)) return list.map(() => true);
   try {
     const answers = await invoke('authorize_paths', { paths: list, prompt: !!prompt });
     return list.map((_, i) => !!answers?.[i]);
@@ -473,7 +718,7 @@ export async function authorizePaths(paths, { prompt = false } = {}) {
  */
 export async function authorizePathState(path, { prompt = false } = {}) {
   if (!path) return 'refused';
-  if (!isTauri()) return 'granted';
+  if (!isTauri() || isContentUri(path)) return 'granted';
   try {
     const [answer] = await invoke('authorize_paths', { paths: [String(path)], prompt: !!prompt, explain: true });
     return typeof answer === 'string' ? answer : 'refused';
@@ -666,11 +911,17 @@ export async function downloadPdfFromUrl(url) {
 
 // List PDF files in a directory
 export async function listPdfFiles(dir) {
+  // A set folder on a tablet: its PDFs as document URIs (names remembered).
+  if (isContentUri(dir)) {
+    const { listSetFolder } = await import('../sets/set-folder.js');
+    return (await listSetFolder(dir, { refresh: true })).map((f) => f.uri);
+  }
   return await invoke('list_pdf_files', { dir });
 }
 
 // File locking - prevent other apps from writing to an open file
 export async function lockFile(path) {
+  if (isContentUri(path)) return false; // no file lock through a content URI
   try {
     return await invoke('lock_file', { path });
   } catch (e) {
@@ -684,6 +935,7 @@ export async function renameFile(oldPath, newPath) {
 }
 
 export async function unlockFile(path) {
+  if (isContentUri(path)) return false;
   try {
     return await invoke('unlock_file', { path });
   } catch (e) {

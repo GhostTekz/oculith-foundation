@@ -24,7 +24,7 @@ let worker = null;
 let volgnummer = 0;
 const wachtend = new Map();
 let moduleKapot = false;
-const geopend = new WeakMap(); // bytes (Uint8Array) -> Promise<docKey>
+let geopend = new WeakMap(); // bytes (Uint8Array) or range source -> Promise<docKey>
 const kapotteBytes = new WeakSet();
 let docTeller = 0;
 
@@ -47,6 +47,32 @@ function zorgVoorWorker() {
   return worker;
 }
 
+// A WebAssembly heap never shrinks: after a heavy sheet the worker kept its
+// high-water mark (185 MB on a scanned run of a drawing set) for the rest of
+// the session. Above RECYCLE_BYTES, once nothing waits on the worker, it is ended
+// and the next render starts a fresh one; documents read by range reopen
+// cheaply (the cross-reference table only).
+export const RECYCLE_BYTES = 128 * 1024 * 1024;
+// Right after the render that passed the mark (as soon as nothing waits on the
+// worker): a scanned sheet took the heap to 1.5 GB and it held that until the
+// worker was idle for a while.
+const RECYCLE_DELAY_MS = 50;
+let recycleTimer = null;
+
+function recycleWhenIdle() {
+  if (recycleTimer) return;
+  recycleTimer = setTimeout(() => {
+    recycleTimer = null;
+    if (!worker) return;
+    if (wachtend.size > 0) { recycleWhenIdle(); return; }
+    try { worker.terminate(); } catch { /* gone */ }
+    worker = null;
+    geopend = new WeakMap();
+    openLijst.length = 0;
+    console.log('[pdfium-web] worker renewed: its heap passed the mark');
+  }, RECYCLE_DELAY_MS);
+}
+
 function vraag(bericht, transfer = []) {
   const w = zorgVoorWorker();
   const id = ++volgnummer;
@@ -61,6 +87,39 @@ function vraag(bericht, transfer = []) {
 // exemplaar valt er dan vanzelf uit.
 export const MAX_OPEN_DOCS = 3;
 const openLijst = []; // [{ bytes, docKey }] oudste eerst
+
+// A document read by range (staged-range.js: { url, length }): the worker
+// reads its blocks itself; nothing of it is copied here.
+function openSource(source) {
+  let p = geopend.get(source);
+  const i = openLijst.findIndex((o) => o.bytes === source);
+  if (i >= 0) openLijst.push(...openLijst.splice(i, 1));
+  if (!p) {
+    const docKey = `d${++docTeller}`;
+    p = vraag({ type: 'openUrl', docKey, url: source.url, length: source.length }).then(() => docKey);
+    p.catch(() => { kapotteBytes.add(source); geopend.delete(source); });
+    geopend.set(source, p);
+    openLijst.push({ bytes: source, docKey });
+    while (openLijst.length > MAX_OPEN_DOCS) {
+      const oud = openLijst.shift();
+      geopend.delete(oud.bytes);
+      vraag({ type: 'close', docKey: oud.docKey }).catch(() => {});
+    }
+  }
+  return p;
+}
+
+const isRangeSource = (b) => !!b && typeof b.url === 'string' && Number.isFinite(b.length) && !(b instanceof Uint8Array);
+const openDoc = (b) => (isRangeSource(b) ? openSource(b) : openBytes(b));
+
+/** Closes a document's copy in the PDFium worker (its tab closed). */
+export function closePdfiumWeb(bytesOrSource) {
+  const i = openLijst.findIndex((o) => o.bytes === bytesOrSource);
+  if (i < 0) return;
+  const [oud] = openLijst.splice(i, 1);
+  geopend.delete(oud.bytes);
+  vraag({ type: 'close', docKey: oud.docKey }).catch(() => {});
+}
 
 function openBytes(bytes) {
   let p = geopend.get(bytes);
@@ -82,14 +141,13 @@ function openBytes(bytes) {
   return p;
 }
 
-function naarCanvas(antwoord) {
-  const canvas = document.createElement('canvas');
-  canvas.width = antwoord.width;
-  canvas.height = antwoord.height;
-  const ctx = canvas.getContext('2d');
-  ctx.putImageData(new ImageData(new Uint8ClampedArray(antwoord.rgba), antwoord.width, antwoord.height), 0, 0);
-  return canvas;
+// The worker's pixels, written straight into the canvas that shows them
+// (pixelsInto): no second canvas or ImageBitmap in between. Drawing either
+// onto the page canvas made the WebView keep a decoded copy per render.
+function naarRaster(antwoord) {
+  return { pixels: true, width: antwoord.width, height: antwoord.height, rgba: antwoord.rgba };
 }
+
 
 /**
  * Het rasterizer-object voor dit document, of null (PDF.js tekent).
@@ -113,7 +171,7 @@ export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, to
       // Ontbrekende of ongeldige metadata blijft bij de PDF.js-renderroute.
       const userUnit = page.userUnit;
       if (!Number.isFinite(userUnit) || userUnit <= 0) return null;
-      const docKey = await openBytes(bytes);
+      const docKey = await openDoc(bytes);
       const basis = page.getViewport({ scale: 1, rotation: page.rotate || 0 });
       const matrix = pdfiumMatrix({
         W: basis.width, H: basis.height,
@@ -123,7 +181,8 @@ export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, to
       const t0 = performance.now();
       const antwoord = await vraag({ type: 'render', docKey, pageIndex: page.pageNumber - 1,
         width: breedte, height: hoogte, matrix, show: toonNms(page, renderParams) });
-      const canvas = naarCanvas(antwoord);
+      const canvas = naarRaster(antwoord);
+      if (antwoord.heapBytes > RECYCLE_BYTES) recycleWhenIdle();
       console.log(`[pdfium-web] render ${breedte}x${hoogte}: PDFium ${antwoord.ms} ms, totaal ${Math.round(performance.now() - t0)} ms`);
       return canvas;
     } catch (e) {
@@ -142,6 +201,16 @@ export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, to
     renderUitsnede: ({ page, viewport, uitsnede, dpr, breedte, hoogte, renderParams }) =>
       teken(page, viewport, dpr, uitsnede, breedte, hoogte, renderParams),
   };
+}
+
+/**
+ * Opens the document in the PDFium worker ahead of the first render, while
+ * PDF.js reads the structure: the copy into the worker and PDFium's load of
+ * a large set no longer wait in front of the first page.
+ */
+export function preopenPdfiumWeb(bytes) {
+  if (moduleKapot || !bytes?.length || kapotteBytes.has(bytes)) return;
+  openDoc(bytes).catch(() => {});
 }
 
 /** Vroeg opstarten (wasm ophalen en compileren) zodra een document opent. */

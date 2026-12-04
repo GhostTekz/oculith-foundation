@@ -1,4 +1,5 @@
 import { state, getActiveDocument, getPageRotation } from '../../core/state.js';
+import { nativeRenderAvailable } from '../../core/platform.js';
 import { nativeOcgHasGroups, nativeOcgPdfJsConfig, nativeOcgSelectionForDocument } from '../../pdf/native-ocg-selection.js';
 import { drawAnnotation } from '../../annotations/rendering.js';
 import { edition } from '../../editions/active.js';
@@ -896,7 +897,9 @@ async function renderThumbnailToDataURL(pdfDoc, pageNum, doc) {
     } catch { /* a cache miss still has the worker path */ }
   }
 
-  if (doc?.filePath && window.__TAURI__) {
+  // A cold thumbnail from a PDFium worker: desktop only (on a tablet
+  // the WebView draws it below).
+  if (doc?.filePath && nativeRenderAvailable()) {
     try {
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
