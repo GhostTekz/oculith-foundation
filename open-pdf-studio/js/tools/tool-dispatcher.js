@@ -600,7 +600,15 @@ export function handleDblClick(e) {
     const synth = { detail: 2, button: 0, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, clientX: e.clientX, clientY: e.clientY, target: e.target, preventDefault: ()=>e.preventDefault?.(), stopPropagation: ()=>e.stopPropagation?.() };
     const ctx = buildToolContext(synth, coords);
     if (ctx) {
+      const was = { dragging: state.isDragging, resizing: state.isResizing, band: state.isRubberBanding };
       try { activeTool.onPointerDown(ctx, synth); } catch(err) { console.error('[dispatcher] tool dblclick delegation error', err); }
+      // The double click is not a press: no pointer is down and no pointer-up
+      // will follow. A drag, resize or rubber band the tool started for it
+      // (a second click on a grip of the selection) would stay running and
+      // move the markup on the next touch: end it here.
+      if (!was.resizing && state.isResizing) { state.isResizing = false; state.activeHandle = null; state.originalAnnotation = null; }
+      if (!was.dragging && state.isDragging) { state.isDragging = false; state.originalAnnotation = null; state.originalAnnotations = []; state._commentPopupPending = null; }
+      if (!was.band && state.isRubberBanding) state.isRubberBanding = false;
     }
   }
 
@@ -995,7 +1003,11 @@ function _handleDrag(ctx, e, coords) {
 
   // Deadzone: don't start moving until cursor exceeds 3 screen-pixels from click point
   const dragScale = getEffectiveScale();
-  const deadzone = 3 / dragScale;
+  // A photo pin or callout opens its photos on a tap: a finger or pen tap
+  // that rolls up to 20 px (Android slop) is still a tap, not a move.
+  const _photoTap = (e.pointerType === 'touch' || e.pointerType === 'pen')
+    && (getActiveDocument()?.selectedAnnotations || []).some((a) => a.type === 'photoCallout' || a.issue?.look === 'photo');
+  const deadzone = (_photoTap ? 22 : 3) / dragScale;
   if (!state._dragExitedDeadzone) {
     if (Math.abs(deltaX) < deadzone && Math.abs(deltaY) < deadzone) return;
     state._dragExitedDeadzone = true;

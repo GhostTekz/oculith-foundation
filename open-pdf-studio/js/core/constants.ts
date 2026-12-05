@@ -290,9 +290,14 @@ export const DEFAULT_PREFERENCES: Preferences = {
   penSeen: false,
   touchUndoGestures: true,
   // Tablet layout (js/core/tablet-layout.js): the writing hand puts the
-  // tool strip on its side; glove mode makes every control 64 dp (10 mm).
+  // tool strip on its side; glove mode makes every control at least 80 dp
+  // (13 mm) and the tool strip 96 dp (15 mm).
   tabletHand: 'right',
   gloveMode: false,
+  // Tablet: the interface text size in per cent (100, 115, 130, 150), or 0
+  // to follow the system font size (js/ui/text-scale.js). The drawing zooms
+  // on its own and is never scaled by it.
+  tabletTextScale: 0,
   // Tablet: keep the screen on while a drawing is open and was touched in
   // the last keepScreenAwakeMinutes minutes (0: no limit; js/mobile/keep-awake.js).
   keepScreenAwake: true,

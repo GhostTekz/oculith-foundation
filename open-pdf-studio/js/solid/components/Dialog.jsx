@@ -2,7 +2,9 @@ import { onMount, onCleanup } from 'solid-js';
 import { nudgeOntoDevicePixels, snapDevice } from '../snap-device.js';
 import { isTopmostDialog } from './dialog-stack.js';
 import { trackPointerDrag } from '../pointer-drag.js';
-import { orderFooter } from './dialog-footer.js';
+import { orderFooter, primaryLast } from './dialog-footer.js';
+import { isMobile } from '../../core/platform.js';
+import { numberInputMode } from '../../ui/text-entry.js';
 import i18next from '../../i18n/config.js';
 
 // The safe button's label in the current language (and in English, for
@@ -119,6 +121,30 @@ export default function Dialog(props) {
     }
   }
 
+  // The footer's order for this platform (dialog-footer.js).
+  const order = () => orderFooter(footerRef, dismissLabels(), { mac: primaryLast({ mobile: isMobile() }) }, { pair: isMobile() });
+
+  // Touch devices. A number field asks for the number pad that fits it.
+  function onFocusIn(e) {
+    const field = e.target;
+    if (field?.matches?.('input[type="number"]:not([inputmode])')) {
+      field.setAttribute('inputmode', numberInputMode({ step: field.getAttribute('step'), min: field.getAttribute('min') }));
+    }
+  }
+  // The on-screen keyboard makes the window shorter: the field being typed
+  // in stays in view inside the dialog (its body scrolls).
+  let revealFrame = 0;
+  function revealFocusedField() {
+    cancelAnimationFrame(revealFrame);
+    revealFrame = requestAnimationFrame(() => {
+      const field = document.activeElement;
+      if (!field || !bodyRef?.contains(field) || !field.matches('input, textarea, select, [contenteditable="true"]')) return;
+      const box = field.getBoundingClientRect();
+      const body = bodyRef.getBoundingClientRect();
+      if (box.top < body.top || box.bottom > body.bottom) field.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
   function triggerBump() {
     if (!dialogRef) return;
     // Remove class first to allow re-triggering
@@ -165,6 +191,12 @@ export default function Dialog(props) {
     if (!dialogRef.contains(document.activeElement)) dialogRef.focus();
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', placeOnDevicePixels);
+    if (isMobile()) {
+      dialogRef.addEventListener('focusin', onFocusIn);
+      dialogRef.addEventListener('focusin', revealFocusedField);
+      window.addEventListener('resize', revealFocusedField);
+      window.visualViewport?.addEventListener('resize', revealFocusedField);
+    }
     // Place after first layout (content height is only known then), before paint.
     requestAnimationFrame(placeOnDevicePixels);
     // Taller than the cap (85 % of the window): the body scrolls inside.
@@ -176,8 +208,8 @@ export default function Dialog(props) {
     if (bodyRef) sizeObserver.observe(bodyRef);
     // One button order in every footer; again when the footer's buttons change.
     if (footerRef) {
-      orderFooter(footerRef, dismissLabels());
-      footerObserver = new MutationObserver(() => orderFooter(footerRef, dismissLabels()));
+      order();
+      footerObserver = new MutationObserver(order);
       footerObserver.observe(footerRef, { childList: true, subtree: true, characterData: true });
     }
   });
@@ -189,6 +221,9 @@ export default function Dialog(props) {
     sizeObserver?.disconnect();
     document.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('resize', placeOnDevicePixels);
+    cancelAnimationFrame(revealFrame);
+    window.removeEventListener('resize', revealFocusedField);
+    window.visualViewport?.removeEventListener('resize', revealFocusedField);
     // Solid removes the dialog after cleanup. Restore the opener only if focus
     // fell back to the document; a newly opened modal or an explicit focus
     // change takes precedence. Menus that were removed cannot receive focus.

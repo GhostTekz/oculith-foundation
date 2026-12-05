@@ -1,9 +1,11 @@
 /* Tablet layout (js/core/tablet-layout.js). Everything here is under
    html.tablet-ui, which only a tablet gets: the desktop is untouched.
 
-   --touch-target is 48px (48 dp: one CSS px is one dp in the WebView), 64px
+   --touch-target is 48px (48 dp: one CSS px is one dp in the WebView), 80px
    in glove mode (html.tablet-glove). Every control the user can touch is at
-   least that tall and wide. */
+   least that tall and wide. The tool strip's buttons (--tt-strip, set by
+   TabletToolStrip.jsx) are 56 or 64 px, 96 px in glove mode with 20 px
+   (--tt-strip-gap) between them. */
 
 html.tablet-ui {
   --tt: var(--touch-target, 48px);
@@ -144,11 +146,10 @@ html.tablet-ui #workflow-bar .wf-quick-btn:is([data-command='edit.undo'], [data-
   display: none;
 }
 
-/* A narrow screen: the tabs show their icons, the open one its name too. */
-@media (max-width: 900px) {
-  html.tablet-ui #workflow-bar .wf-tab:not([aria-selected='true']) .wf-tab-label {
-    display: none;
-  }
+/* A window narrower than expanded (840 dp, core/window-class.js): the tabs
+   show their icons, the open one its name too. */
+html.tablet-ui:not([data-window-class='expanded']) #workflow-bar .wf-tab:not([aria-selected='true']) .wf-tab-label {
+  display: none;
 }
 
 /* A tab's tools, dropped down over the page. */
@@ -245,7 +246,7 @@ html.tablet-ui .tablet-strip {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  width: calc(var(--tt) + 8px);
+  width: calc(var(--tt-strip, var(--tt)) + 8px);
   background: var(--ox-chrome);
   border-left: 1px solid var(--ox-line);
   overflow: hidden;
@@ -261,13 +262,27 @@ html.tablet-ui[data-strip-side='left'] .tablet-strip {
   border-right: 1px solid var(--ox-line);
 }
 
+/* Glove mode with two columns: the outer column at the screen edge on the
+   writing hand's side, the inner one toward the page. */
+html.tablet-ui .tablet-strip[data-columns='2'] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--tt-strip-gap, 20px);
+  width: calc(2 * var(--tt-strip) + var(--tt-strip-gap, 20px) + 16px);
+  padding: 0 4px;
+}
+html.tablet-ui .tablet-strip[data-columns='2'][data-side='left'] { flex-direction: row-reverse; }
+html.tablet-ui .tablet-strip:is([data-columns='2'], [data-corner='0']) .tablet-strip-column { padding-bottom: 16px; }
+html.tablet-ui .tablet-strip[data-columns='2'] .tablet-strip-inner { align-self: flex-start; }
+
 /* The bottom keeps one target free: no button in the screen's corner, where
    the hand resting on the edge would press it. */
 html.tablet-ui .tablet-strip-column {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 0 calc(16px + var(--tt));
+  gap: var(--tt-strip-gap, 0px);
+  padding: 16px 0 calc(16px + var(--tt-strip, var(--tt)));
 }
 
 html.tablet-ui .tablet-strip-btn {
@@ -275,8 +290,8 @@ html.tablet-ui .tablet-strip-btn {
   align-items: center;
   justify-content: center;
   flex: none;
-  width: var(--tt);
-  height: var(--tt);
+  width: var(--tt-strip, var(--tt));
+  height: var(--tt-strip, var(--tt));
   padding: 0;
   border: 0;
   border-radius: var(--ox-r-sm, 5px);
@@ -529,6 +544,20 @@ html.tablet-ui .status-bar .status-bar-left > :not(#status-measure-readout) {
   display: none;
 }
 
+/* A passing message (an open large set, a wait for the snap geometry, an
+   export) shows on a tablet as a chip; the tool's name does not. */
+html.tablet-ui .status-bar.has-message .status-bar-left > #status-hint {
+  display: block;
+  max-width: min(640px, calc(100vw - 2 * var(--tt) - 48px));
+  padding: 6px 10px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+  font-size: var(--ox-fs-md, 14px);
+  white-space: normal;
+}
+
 html.tablet-ui .status-bar #status-measure-readout {
   padding: 6px 10px;
   border: 1px solid var(--ox-line-2, var(--theme-border));
@@ -779,7 +808,8 @@ html.tablet-ui .tablet-done-icon svg {
   height: var(--tt-icon);
 }
 
-/* The loupe over a finger placing a measuring point (touch-loupe.js). */
+/* The loupe beside a finger or pen placing a measuring point (touch-loupe.js):
+   a circle, like the platform's magnifier, not a panel. */
 .touch-loupe {
   position: fixed;
   z-index: 70;
@@ -787,7 +817,7 @@ html.tablet-ui .tablet-done-icon svg {
   width: 132px;
   height: 132px;
   border: 2px solid var(--ox-accent, #ff7a00);
-  border-radius: var(--ox-r-md, 7px);
+  border-radius: 50%;
   box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
   pointer-events: none;
 }
@@ -840,6 +870,377 @@ html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditab
   color: var(--ox-accent);
 }
 
+/* ── The Markups list (TabletMarkupsPane.jsx) ────────────────────────────────
+   Docked by window width: .tml-side beside the drawing (it pushes the page
+   aside), .tml-bottom under it, .tml-sheet over it in a narrow window. */
+html.tablet-ui .tml-pane {
+  position: relative;
+  flex: none;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  background: var(--theme-panel-bg);
+  color: var(--theme-text);
+  font-family: var(--ox-font, inherit);
+  overflow: hidden;
+}
+
+html.tablet-ui .tml-side {
+  flex-direction: row;
+  border-left: 1px solid var(--ox-line);
+  max-width: 50vw;
+}
+
+/* Left-handed: the strip is on the left, the pane beside it, the page after. */
+html.tablet-ui[data-strip-side='left'] .main-view { order: 1; }
+html.tablet-ui .tml-side[data-side='left'] {
+  flex-direction: row-reverse;
+  border-left: 0;
+  border-right: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tml-bottom {
+  flex-direction: column;
+  border-top: 1px solid var(--ox-line);
+  max-height: 50vh;
+}
+
+html.tablet-ui .tml-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tt) + 1px);
+  z-index: 50;
+  flex-direction: column;
+  margin: 0 auto;
+  max-width: 640px;
+  border-radius: var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0;
+  box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
+}
+
+html.tablet-ui .tml-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgb(0 0 0 / 0.32);
+}
+
+/* The handle: a 4 x 48 bar to see, 48 px across to touch (12 x 52 while dragged). */
+html.tablet-ui .tml-handle {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  cursor: default;
+  outline-offset: -3px;
+}
+
+/* Its own 48 px strip: never over the list's buttons. */
+html.tablet-ui .tml-handle-v { width: 48px; }
+html.tablet-ui .tml-handle-h { height: 48px; }
+
+html.tablet-ui .tml-handle-bar {
+  display: block;
+  border-radius: 2px;
+  background: var(--ox-line-2, var(--theme-text-secondary));
+}
+
+html.tablet-ui .tml-handle-v .tml-handle-bar { width: 4px; height: 48px; }
+html.tablet-ui .tml-handle-h .tml-handle-bar { width: 48px; height: 4px; }
+html.tablet-ui .tml-handle.dragging .tml-handle-v .tml-handle-bar,
+html.tablet-ui .tml-handle-v.dragging .tml-handle-bar { width: 12px; height: 52px; border-radius: 6px; }
+html.tablet-ui .tml-handle-h.dragging .tml-handle-bar { width: 52px; height: 12px; border-radius: 6px; }
+
+html.tablet-ui .tml-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+html.tablet-ui .tml-header {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap; /* a narrow pane puts the row controls on a second line */
+  align-items: center;
+  gap: 0 4px;
+  padding: 0 4px 0 12px;
+  min-height: 48px;
+  border-bottom: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tml-pane[data-narrow='true'] .tml-title { order: 0; flex: 1 1 auto; }
+html.tablet-ui .tml-pane[data-narrow='true'] #tml-fold,
+html.tablet-ui .tml-pane[data-narrow='true'] #tml-size,
+html.tablet-ui .tml-pane[data-narrow='true'] #tml-close { order: 1; }
+html.tablet-ui .tml-pane[data-narrow='true'] .tml-density { order: 2; margin-left: -8px; }
+html.tablet-ui .tml-pane[data-narrow='true'] .tml-spacer { order: 2; }
+html.tablet-ui .tml-pane[data-narrow='true'] :is(#tml-prev, #tml-next, #tml-more-menu) { order: 3; }
+html.tablet-ui .tml-pane[data-narrow='true'] .tml-header { padding-left: 4px; }
+html.tablet-ui .tml-pane[data-narrow='true'] .tml-header::after { content: ''; order: 1; flex-basis: 100%; }
+
+html.tablet-ui .tml-title { font-size: 16px; font-weight: 600; white-space: nowrap; }
+html.tablet-ui .tml-count {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: var(--ox-r-xs, 3px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  color: var(--theme-text-secondary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+html.tablet-ui .tml-spacer { flex: 1 1 auto; }
+html.tablet-ui .tml-density { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; }
+html.tablet-ui .tml-density-name { min-width: 64px; text-align: center; font-size: 14px; color: var(--theme-text-secondary); }
+
+html.tablet-ui .tml-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tt);
+  height: var(--tt);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--theme-text);
+}
+
+html.tablet-ui .tml-btn:disabled { opacity: 0.4; }
+html.tablet-ui .tml-btn svg { width: var(--tt-icon); height: var(--tt-icon); }
+
+html.tablet-ui .tml-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding-left: 12px;
+  min-height: 48px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--ox-surface-1, var(--theme-input-bg));
+}
+
+html.tablet-ui .tml-search svg { width: 20px; height: 20px; color: var(--theme-text-secondary); }
+html.tablet-ui .tml-search input {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 48px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+}
+
+/* Filter chips: 32 px to see, 48 px to touch, 8 px apart; the row scrolls sideways. */
+html.tablet-ui .tml-chips {
+  flex: none;
+  display: flex;
+  gap: 8px;
+  padding: 0 24px 0 12px;
+  min-height: 48px;
+  /* The row scrolls sideways: a fade at the edge says there is more. */
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html.tablet-ui .tml-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  min-width: 48px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--theme-text);
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+html.tablet-ui .tml-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+}
+
+html.tablet-ui .tml-chip.on .tml-pill { border-color: var(--ox-accent); background: var(--ox-accent-soft, rgb(255 122 26 / 0.18)); }
+html.tablet-ui .tml-pill svg { width: 16px; height: 16px; }
+
+html.tablet-ui .tml-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+html.tablet-ui .tml-group-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ox-line);
+  background: var(--ox-surface-2, var(--theme-surface));
+  color: var(--theme-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+html.tablet-ui .tml-group-header svg { width: 20px; height: 20px; }
+html.tablet-ui .tml-group-sheet { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.tablet-ui .tml-group-count { color: var(--theme-text-secondary); font-weight: 500; }
+
+html.tablet-ui .tml-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--ox-line);
+  user-select: none;
+}
+
+html.tablet-ui .tml-row.selected {
+  background: var(--ox-accent-soft, rgb(255 122 26 / 0.18));
+  box-shadow: inset 3px 0 0 var(--ox-accent);
+}
+
+/* The type in the text colour, the markup's colour as a swatch with an outline. */
+html.tablet-ui .tml-icon { flex: none; position: relative; width: 32px; height: 24px; }
+html.tablet-ui .tml-glyph { position: absolute; left: 0; top: 0; width: 24px; height: 24px; color: var(--theme-text); }
+html.tablet-ui .tml-glyph svg { width: 24px; height: 24px; }
+html.tablet-ui .tml-swatch {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--theme-text), 0 0 0 2px var(--theme-panel-bg);
+}
+
+html.tablet-ui .tml-main { flex: 1 1 auto; min-width: 120px; display: flex; flex-direction: column; overflow: hidden; }
+html.tablet-ui .tml-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Comfortable and default: the title wraps to two lines before it is cut. */
+html.tablet-ui .tml-row.wrap { padding-top: 4px; padding-bottom: 4px; }
+html.tablet-ui .tml-row.wrap .tml-label {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+html.tablet-ui .tml-sub { font-size: 14px; color: var(--theme-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.tablet-ui .tml-pane[data-density='dense'] .tml-sub,
+html.tablet-ui .tml-pane[data-density='compact'] .tml-sub { display: none; }
+
+html.tablet-ui .tml-col { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--theme-text-secondary); font-size: 14px; }
+html.tablet-ui .tml-col-value { width: calc(72px * var(--ui-text-scale, 1)); color: var(--theme-text); font-variant-numeric: tabular-nums; text-align: right; }
+/* No value: the title takes the room. */
+html.tablet-ui .tml-col-value:empty { display: none; }
+html.tablet-ui .tml-col-author { width: calc(96px * var(--ui-text-scale, 1)); }
+html.tablet-ui .tml-col-date { width: calc(92px * var(--ui-text-scale, 1)); }
+html.tablet-ui .tml-col-status { width: calc(88px * var(--ui-text-scale, 1)); }
+html.tablet-ui .tml-col-sheet { width: calc(72px * var(--ui-text-scale, 1)); }
+html.tablet-ui .tml-badge { flex: none; width: 32px; display: flex; justify-content: flex-end; }
+html.tablet-ui .tml-photo { display: inline-flex; align-items: center; gap: 2px; font-size: 14px; color: var(--theme-text); }
+html.tablet-ui .tml-photo svg { width: 16px; height: 16px; }
+html.tablet-ui .tml-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  width: 48px;
+  min-height: 48px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--theme-text-secondary);
+}
+html.tablet-ui .tml-pane[data-density='dense'] .tml-more { min-height: 32px; }
+html.tablet-ui .tml-pane[data-density='compact'] .tml-more { min-height: 44px; }
+html.tablet-ui .tml-more svg { width: 20px; height: 20px; }
+
+/* A row's detail: every field, under the row (the neighbours stay in view). */
+html.tablet-ui .tml-detail {
+  padding: 8px 12px 12px 52px;
+  border-bottom: 1px solid var(--ox-line);
+  background: var(--ox-surface-2, var(--theme-surface));
+  font-size: 14px;
+}
+html.tablet-ui .tml-detail-field { display: flex; gap: 12px; padding: 2px 0; }
+html.tablet-ui .tml-detail-field > span:first-child { flex: none; width: 96px; color: var(--theme-text-secondary); }
+html.tablet-ui .tml-detail-field > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+html.tablet-ui .tml-detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+html.tablet-ui .tml-detail-btn {
+  min-height: 48px;
+  min-width: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--theme-text);
+  font: inherit;
+  font-size: 14px;
+}
+
+/* The Filters sheet: every filter at once, over the bottom of the window. */
+html.tablet-ui .tml-filter-scrim { position: fixed; inset: 0; z-index: 1700; background: rgb(0 0 0 / 0.32); }
+html.tablet-ui .tml-filter-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: auto;
+  bottom: 0;
+  z-index: 1701;
+  width: min(640px, 100vw);
+  max-width: none;
+  max-height: 70vh;
+  margin: 0 auto;
+  transform: none;
+  display: flex;
+  flex-direction: column;
+  border: 0;
+  border-radius: var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0;
+  background: var(--theme-panel-bg);
+  color: var(--theme-text);
+  box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
+}
+html.tablet-ui .tml-filter-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--ox-line); }
+html.tablet-ui .tml-filter-head > span { flex: 1 1 auto; }
+html.tablet-ui .tml-filter-body { overflow-y: auto; padding: 0 12px 12px; }
+html.tablet-ui .tml-filter-title { padding: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--theme-text-secondary); }
+html.tablet-ui .tml-filter-option { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 16px; }
+html.tablet-ui .tml-filter-option input { width: 20px; height: 20px; }
+html.tablet-ui .tml-empty { padding: 24px 16px; color: var(--theme-text-secondary); font-size: 15px; }
+
 /* The tool caret is a touch target too. */
 html.tablet-ui #workflow-bar .wf-tool-caret {
   width: var(--tt);
@@ -848,3 +1249,834 @@ html.tablet-ui #workflow-bar .wf-tool-caret {
   margin-left: -8px;
 }
 html.tablet-ui #workflow-bar .wf-tool-caret svg { width: 18px; height: 18px; }
+
+/* ── Tool picking and tool options for a finger ──────────────────────────
+   (js/core/tablet-options.js; TabletPopover.jsx, TabletToolStrip.jsx,
+   TabletOptionFields.jsx). A pop-over lies on a layer over the whole
+   screen: a tap beside it closes it and reaches nothing under it. */
+html.tablet-ui .tablet-pop-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 10040;
+  touch-action: none;
+}
+
+html.tablet-ui .tablet-pop {
+  position: absolute;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 8px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-3, 0 12px 32px rgb(0 0 0 / 0.45));
+  color: var(--theme-text);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+/* The strip's More: labelled tiles, three across. A tile is a primary
+   target: 96 x 72 dp (15 x 11 mm), in glove mode 112 x 96 dp. */
+html.tablet-ui .tablet-more-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--tablet-more-columns, 3), 96px);
+  gap: 8px;
+}
+
+html.tablet-ui .tablet-more-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 72px;
+  padding: 6px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--theme-text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.15;
+}
+
+html.tablet-ui .tablet-more-tile.active {
+  border-color: var(--ox-accent);
+  background: var(--ox-accent-soft, rgb(255 122 26 / 0.18));
+  color: var(--ox-accent);
+}
+
+html.tablet-ui .tablet-more-tile:disabled { opacity: 0.4; }
+html.tablet-ui .tablet-more-tile:active:not(:disabled) { background: var(--theme-hover); }
+
+html.tablet-ui .tablet-more-icon,
+html.tablet-ui .tablet-more-icon svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+html.tablet-ui .tablet-more-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+html.tablet-ui.tablet-glove .tablet-more-grid { grid-template-columns: repeat(var(--tablet-more-columns, 3), 112px); gap: 12px; }
+html.tablet-ui.tablet-glove .tablet-more-tile { min-height: 96px; font-size: 15px; }
+html.tablet-ui.tablet-glove .tablet-more-icon,
+html.tablet-ui.tablet-glove .tablet-more-icon svg { width: 32px; height: 32px; }
+
+/* The place above More: the tool behind More that was used last. */
+html.tablet-ui .tablet-strip-recent { display: contents; }
+
+/* The properties row (PropertiesToolbar.jsx on a tablet): no sideways
+   scroll. What does not fit is on further lines, clipped until the row's
+   More options button opens them over the page. */
+html.tablet-ui .tablet-second-row > .properties-toolbar.ptb-tablet {
+  position: relative;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  row-gap: 0;
+  overflow: hidden;
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui .properties-toolbar.ptb-tablet.ptb-wraps {
+  padding-right: calc(var(--tt) + 8px);
+}
+
+html.tablet-ui .tablet-second-row > .properties-toolbar.ptb-tablet.ptb-expanded {
+  z-index: 35;
+  align-self: flex-start;
+  height: auto;
+  overflow: visible;
+  border-bottom: 1px solid var(--theme-panel-border, var(--ox-line));
+  background: var(--theme-panel-bg);
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+}
+
+html.tablet-ui .properties-toolbar .ptb-more {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--tt);
+  height: var(--tt);
+}
+
+html.tablet-ui .properties-toolbar .ptb-more[aria-expanded='true'] {
+  color: var(--ox-accent);
+}
+
+html.tablet-ui .properties-toolbar .ptb-more .ptb-icon,
+html.tablet-ui .properties-toolbar .ptb-more .ptb-icon svg {
+  width: var(--tt-icon);
+  height: var(--tt-icon);
+}
+
+html.tablet-ui .properties-toolbar.ptb-tablet .ptb-select {
+  height: 36px;
+}
+
+/* A field's button: the value, in a touch target. */
+html.tablet-ui .tablet-opt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  box-sizing: border-box;
+  height: var(--tt);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--theme-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+html.tablet-ui .tablet-opt-btn:disabled { opacity: 0.5; }
+html.tablet-ui .tablet-opt-btn[aria-expanded='true'] { background: var(--ox-accent-soft, var(--theme-hover)); }
+
+/* A number: a 36 dp box drawn inside the 48 dp target. */
+html.tablet-ui .tablet-opt-number {
+  position: relative;
+  padding: 0 10px;
+}
+
+html.tablet-ui .tablet-opt-number::before {
+  content: '';
+  position: absolute;
+  inset: calc((var(--tt) - 36px) / 2) 0;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--ox-r-xs, 3px);
+  background: var(--theme-surface);
+  pointer-events: none;
+}
+
+html.tablet-ui .tablet-opt-number > * { position: relative; }
+
+html.tablet-ui .tablet-opt-btn[aria-expanded='true'].tablet-opt-number { background: transparent; }
+html.tablet-ui .tablet-opt-btn[aria-expanded='true'].tablet-opt-number::before { border-color: var(--ox-accent); }
+
+html.tablet-ui .tablet-opt-chip {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--ox-line-2, rgb(128 128 128 / 0.6));
+  border-radius: 6px;
+}
+
+html.tablet-ui .tablet-opt-color:is(.none, .mixed) .tablet-opt-chip {
+  background: linear-gradient(135deg, transparent 44%, var(--ox-danger, #d33) 44%, var(--ox-danger, #d33) 56%, transparent 56%);
+}
+
+html.tablet-ui .tablet-opt-color.mixed .tablet-opt-chip {
+  background: linear-gradient(135deg, #f00, #0c0, #00f);
+}
+
+/* Text colour: the letter over a bar of the colour. */
+html.tablet-ui .tablet-opt-color.text {
+  flex-direction: column;
+  gap: 2px;
+}
+
+html.tablet-ui .tablet-opt-color.text .tablet-opt-letter {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+html.tablet-ui .tablet-opt-color.text .tablet-opt-chip {
+  width: 26px;
+  height: 8px;
+  border-width: 1px;
+  border-radius: 2px;
+}
+
+html.tablet-ui .tablet-opt-icon,
+html.tablet-ui .tablet-opt-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+html.tablet-ui .tablet-opt-line {
+  display: block;
+  width: 22px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+html.tablet-ui .properties-toolbar.ptb-tablet input.tablet-opt-native[type=color] {
+  position: absolute;
+  width: 0;
+  height: 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The pop-overs of the fields. */
+html.tablet-ui .tablet-opt-title {
+  padding: 2px 4px 8px;
+  color: var(--theme-text-secondary);
+  font-size: var(--ox-fs-md, 14px);
+}
+
+html.tablet-ui .tablet-palette {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--tablet-palette-rows, 6), var(--tt));
+  grid-auto-columns: var(--tt);
+}
+
+/* One touch target per colour; the chip leaves 8 dp between colours. */
+html.tablet-ui .tablet-swatch {
+  width: var(--tt);
+  height: var(--tt);
+  padding: 4px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+}
+
+html.tablet-ui .tablet-swatch-chip {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgb(128 128 128 / 0.55);
+  border-radius: 6px;
+}
+
+html.tablet-ui .tablet-swatch.selected {
+  box-shadow: inset 0 0 0 3px var(--ox-accent);
+}
+
+html.tablet-ui .tablet-opt-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+html.tablet-ui :is(.tablet-opt-action, .tablet-preset, .tablet-step) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: var(--tt);
+  min-width: var(--tt);
+  padding: 0 10px;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--theme-surface);
+  color: var(--theme-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+html.tablet-ui .tablet-opt-action { flex: 1; }
+
+html.tablet-ui :is(.tablet-opt-action[aria-pressed='true'], .tablet-preset.selected) {
+  border-color: var(--ox-accent);
+  background: var(--ox-accent-soft, rgb(255 122 26 / 0.18));
+  color: var(--ox-accent);
+}
+
+html.tablet-ui .tablet-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* - and + are pressed again and again: 56 dp, as the strip's buttons. */
+html.tablet-ui .tablet-step {
+  flex: none;
+  width: max(56px, var(--tt));
+  height: max(56px, var(--tt));
+  padding: 0;
+}
+
+html.tablet-ui .tablet-step svg { width: 24px; height: 24px; }
+html.tablet-ui .tablet-step:disabled { opacity: 0.4; }
+
+html.tablet-ui .tablet-step-value {
+  flex: 1;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+html.tablet-ui .tablet-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+html.tablet-ui .tablet-preset { white-space: nowrap; }
+
+/* ── The selection bar (SelectionBar.jsx; js/core/selection-bar.js) ──────────
+   Beside the selected markup: one touch target per action, 8 dp apart (20 dp
+   in glove mode), Delete 24 dp from the rest. */
+html.tablet-ui .tsb {
+  position: fixed;
+  z-index: 54;
+  display: flex;
+  align-items: center;
+  gap: var(--tsb-gap, 8px);
+  padding: 4px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-2, 0 6px 16px rgb(0 0 0 / 0.35));
+  color: var(--theme-text);
+  touch-action: none;
+  user-select: none;
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) .tsb-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tsb-target, 48px);
+  height: var(--tsb-target, 48px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: inherit;
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) :is(.tsb-btn, .tsb-row, .tsb-swatch):active:not(:disabled),
+html.tablet-ui .tsb .tsb-btn.on {
+  background: var(--ox-accent-soft, rgb(255 140 40 / 0.18));
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) :is(.tsb-btn, .tsb-row):disabled {
+  opacity: 0.38;
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) .tsb-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tt-icon, 24px);
+  height: var(--tt-icon, 24px);
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) .tsb-icon svg {
+  width: var(--tt-icon, 24px);
+  height: var(--tt-icon, 24px);
+}
+
+html.tablet-ui .tsb .tsb-delete {
+  color: var(--ox-danger, #f87171);
+}
+
+/* With the gaps on both sides: Delete 24 dp from More. */
+html.tablet-ui .tsb .tsb-sep {
+  flex: none;
+  width: 1px;
+  height: 24px;
+  margin: 0 calc(max(24px, var(--tsb-gap, 8px)) / 2 - var(--tsb-gap, 8px) - 0.5px);
+  background: var(--ox-line, var(--theme-border));
+}
+
+html.tablet-ui .tsb .tsb-count {
+  flex: none;
+  min-width: 28px;
+  padding: 0 6px 0 8px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The current colour: a 24 dp dot with an outline that shows on any colour. */
+html.tablet-ui :is(.tsb, .tsb-menu) .tsb-color {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--theme-text);
+  box-shadow: inset 0 0 0 1px var(--theme-panel-bg, #111);
+}
+
+html.tablet-ui :is(.tsb, .tsb-menu) .tsb-color.mixed {
+  background: conic-gradient(#ff0000, #ffff00, #00b050, #00b0f0, #0000ff, #ff00ff, #ff0000);
+}
+
+html.tablet-ui .tsb-menu {
+  position: fixed;
+  z-index: 56;
+  display: flex;
+  flex-direction: column;
+  min-width: 232px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-md, 7px);
+  background: var(--ox-surface-2, var(--theme-surface));
+  box-shadow: var(--ox-shadow-3, 0 12px 32px rgb(0 0 0 / 0.45));
+  color: var(--theme-text);
+  font-size: 16px;
+}
+
+html.tablet-ui .tsb-menu .tsb-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--tsb-target, 48px);
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+html.tablet-ui .tsb-menu .tsb-row-all {
+  margin-top: 4px;
+  border-top: 1px solid var(--ox-line, var(--theme-border));
+  border-radius: 0 0 var(--ox-r-sm, 5px) var(--ox-r-sm, 5px);
+}
+
+html.tablet-ui .tsb-menu :is(.tsb-swatches, .tsb-grid) {
+  display: grid;
+  grid-template-columns: repeat(4, var(--tsb-target, 48px));
+  gap: 8px;
+  padding: 4px;
+  justify-content: center;
+}
+
+html.tablet-ui .tsb-menu .tsb-grid {
+  grid-template-columns: repeat(3, var(--tsb-target, 48px));
+}
+
+html.tablet-ui .tsb-menu .tsb-swatch {
+  width: var(--tsb-target, 48px);
+  height: var(--tsb-target, 48px);
+  padding: 4px;
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+}
+
+html.tablet-ui .tsb-menu .tsb-swatch > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--ox-r-xs, 3px);
+  border: 1px solid var(--theme-text-secondary);
+}
+
+html.tablet-ui .tsb-menu .tsb-swatch[aria-checked='true'] {
+  outline: 2px solid var(--ox-accent);
+  outline-offset: -2px;
+}
+
+/* "Select more": the bar at the top of the page (the drawing bar's look). */
+html.tablet-ui .tablet-done-bar.tsb-mode {
+  top: calc(2 * var(--tt) + 24px);
+  bottom: auto;
+}
+
+/* ── The Properties pane (TabletPropertiesPane.jsx) ──────────────────────────
+   .tpp-side beside the drawing, on the side away from the writing hand (it
+   pushes the page aside); .tpp-bottom under it; .tpp-sheet over it in a
+   narrow window. */
+html.tablet-ui .tpp-pane {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--theme-panel-bg);
+  color: var(--theme-text);
+  font-family: var(--ox-font, inherit);
+  overflow: hidden;
+}
+
+html.tablet-ui .tpp-side {
+  max-width: 50vw;
+  border-right: 1px solid var(--ox-line);
+}
+
+/* Left-handed: the strip is on the left, so the pane goes to the right. */
+html.tablet-ui[data-strip-side='left'] .tpp-side {
+  order: 2;
+  border-right: 0;
+  border-left: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tpp-bottom {
+  max-height: 50vh;
+  border-top: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tpp-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tt) + 1px);
+  z-index: 50;
+  margin: 0 auto;
+  max-width: 640px;
+  border-radius: var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0;
+  box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
+}
+
+html.tablet-ui .tpp-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgb(0 0 0 / 0.32);
+}
+
+html.tablet-ui .tpp-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--tt);
+  padding: 0 4px 0 16px;
+  border-bottom: 1px solid var(--ox-line);
+}
+
+html.tablet-ui .tpp-title { font-size: 16px; font-weight: 600; white-space: nowrap; }
+
+html.tablet-ui .tpp-what {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--theme-text-secondary);
+  font-size: 14px;
+}
+
+html.tablet-ui .tpp-close {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tt);
+  height: var(--tt);
+  border: 0;
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: inherit;
+}
+
+html.tablet-ui .tpp-close svg { width: var(--tt-icon); height: var(--tt-icon); }
+
+html.tablet-ui .tpp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+html.tablet-ui .tpp-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--theme-text-secondary);
+  font-size: 14px;
+}
+
+html.tablet-ui .tpp-body .properties-panel {
+  position: static;
+  width: auto;
+  max-width: none;
+  height: auto;
+  overflow: visible;
+  border: 0;
+  font-size: 14px;
+}
+
+/* Every control one touch target, as in a drawer. */
+html.tablet-ui .tpp-pane :is(button, select, textarea, input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=color]),
+  [role=button], [role=tab], [role=option]) {
+  min-height: var(--tt) !important;
+  min-width: var(--tt) !important;
+  font-size: 16px; /* and no zoom-in when a field takes the keyboard */
+}
+
+html.tablet-ui .tpp-pane label:has(> input[type=checkbox], > input[type=radio]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tt);
+  min-width: var(--tt);
+}
+
+html.tablet-ui .tpp-pane input:is([type=checkbox], [type=radio]) {
+  width: 22px;
+  height: 22px;
+}
+
+html.tablet-ui .tpp-pane .property-section-header {
+  min-height: var(--tt);
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+html.tablet-ui .tpp-pane .property-section-content {
+  padding: 8px 0;
+}
+
+/* The label above its field: the field gets the pane's whole width, so a
+   long label or value never pushes the pane sideways. */
+html.tablet-ui .tpp-pane .property-group {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  padding: 0 16px;
+}
+
+html.tablet-ui .tpp-pane .property-group > label:first-child {
+  flex: 0 0 100%;
+  width: auto;
+  text-align: left;
+  font-size: 13px;
+}
+
+html.tablet-ui .tpp-pane .property-group :is(input[type=text], input[type=number], select, textarea, .color-palette-wrapper, .pref-combo) {
+  flex: 1 1 0;
+  min-width: 0 !important;
+  max-width: 100%;
+}
+
+html.tablet-ui .tpp-pane .property-group :is(input[type=text], input[type=number], select, textarea) {
+  padding: 0 12px;
+  border-radius: var(--ox-r-sm, 5px);
+}
+
+html.tablet-ui .tpp-pane .property-group textarea {
+  padding: 12px;
+  font-family: inherit;
+}
+
+/* A value that cannot be changed is text, not a field to tap. */
+html.tablet-ui .tpp-pane .property-group input[readonly] {
+  min-height: 32px !important;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+html.tablet-ui .tpp-pane :is(.pref-combo, .pref-select-display) {
+  min-height: var(--tt);
+  display: inline-flex;
+  align-items: center;
+}
+
+html.tablet-ui .tpp-pane .pref-combo input[type="text"].pref-combo-input {
+  align-self: stretch;
+}
+
+/* - and + beside a number: 48 dp each, 8 dp from the field. */
+html.tablet-ui .tpp-pane .tpp-step {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* As the tool options' steppers (.tablet-step): 56 dp, the glove size when larger. */
+  width: max(56px, var(--tt));
+  height: max(56px, var(--tt));
+  padding: 0;
+  border: 1px solid var(--theme-border);
+  border-radius: var(--ox-r-sm, 5px);
+  background: var(--theme-surface);
+  color: var(--theme-text);
+}
+
+html.tablet-ui .tpp-pane .tpp-step:disabled { opacity: 0.38; }
+html.tablet-ui .tpp-pane .tpp-step svg { width: 20px; height: 20px; }
+html.tablet-ui .tpp-pane input[type=number] { text-align: center; appearance: textfield; -moz-appearance: textfield; }
+html.tablet-ui .tpp-pane input[type=number]::-webkit-inner-spin-button { display: none; }
+html.tablet-ui .tpp-pane .tpp-size input { text-align: center; }
+html.tablet-ui .tpp-pane .tpp-size-block { padding-top: 12px; border-bottom: 1px solid var(--ox-line); }
+
+/* The measured points of a Length, Polylength or Area: X and Y per point,
+   each with - and +, the origin they count from above them. */
+html.tablet-ui .tpp-pane .tpp-points-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 0 16px 8px;
+}
+html.tablet-ui .tpp-pane .tpp-points-title { font-weight: 600; }
+html.tablet-ui .tpp-pane .tpp-points-origin { display: inline-flex; align-items: center; gap: 8px; }
+html.tablet-ui .tpp-pane .tpp-points-origin select { min-height: var(--tt); max-width: 190px; }
+html.tablet-ui .tpp-pane .tpp-points-hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: var(--ox-fs-sm, 12px);
+  color: var(--theme-text-secondary, var(--theme-text));
+}
+html.tablet-ui .tpp-pane .tpp-point + .tpp-point { border-top: 1px solid var(--ox-line); padding-top: 8px; }
+
+/* Colours: the button shows the colour; its palette opens in place, with
+   48 dp swatches in rows of six (one row per hue). */
+html.tablet-ui .tpp-pane .color-picker-button {
+  height: var(--tt);
+  gap: 12px;
+  padding: 0 12px;
+  border-radius: var(--ox-r-sm, 5px);
+}
+
+html.tablet-ui .tpp-pane .color-picker-button .color-preview {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ox-r-xs, 3px);
+}
+
+html.tablet-ui .tpp-pane .color-picker-button .color-hex { font-size: 14px; }
+
+html.tablet-ui .tpp-pane .color-palette-wrapper { flex: 1 1 100%; }
+
+html.tablet-ui .tpp-pane .color-palette-dropdown.show {
+  position: static;
+  display: block;
+  width: auto;
+  margin-top: 8px;
+  padding: 4px;
+  box-shadow: none;
+}
+
+html.tablet-ui .tpp-pane .color-palette {
+  flex-direction: column;
+  gap: 2px !important;
+  padding: 0 !important;
+}
+
+html.tablet-ui .tpp-pane .color-palette .color-column {
+  flex-direction: row !important;
+  justify-content: center;
+  gap: 2px !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+html.tablet-ui .tpp-pane .color-palette .color-swatch {
+  flex: 0 0 48px;
+  width: 48px !important;
+  height: 48px !important;
+  transform: none !important; /* no hover growth under a finger */
+  border-radius: var(--ox-r-xs, 3px) !important;
+}
+
+html.tablet-ui .tpp-pane :is(.color-none-btn, .color-custom-btn) {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+html.tablet-ui .tpp-pane .pp-set-default { padding: 8px 16px 16px; }
+html.tablet-ui .tpp-pane .pp-set-default-btn { width: 100%; }
+
+/* Sliders in the tablet Properties pane (opacity): the whole 48 dp row is
+   the touch target, the track stays thin, the thumb is finger-sized. */
+html.tablet-ui .tpp-pane input[type="range"] {
+  height: var(--tt);
+  min-height: var(--tt);
+  background: transparent;
+  margin: 0;
+}
+html.tablet-ui .tpp-pane input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--theme-hover);
+}
+html.tablet-ui .tpp-pane input[type="range"]::-webkit-slider-thumb {
+  width: 28px;
+  height: 28px;
+  margin-top: -12px;
+}
+
+/* A pen or finger point waits for the drawing's snap geometry
+   (pen-touch-input.js holdForGeometry): busy over the drawing only. */
+html.snap-reading #pdf-container { cursor: progress; }

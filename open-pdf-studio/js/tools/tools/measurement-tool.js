@@ -1159,7 +1159,7 @@ export const addHoleTool = {
 
     // Live area text (measureArea only)
     if (ann.type === 'measureArea' && ann.points && ann.points.length >= 3) {
-      const area = ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1);
+      const area = ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1, ann.measureScaleChoice);
       ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
     }
 
@@ -1252,7 +1252,7 @@ function _recalcMeasureAreaText(ann, ctx) {
 
   // Always use calculateArea (resolves scale from scaleBar / document / prefs)
   // + formatMeasurement (auto-converts mm² → m²)
-  const area = calculateArea(ann.points, ann.holes, ann.page || 1);
+  const area = calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice);
   ann.measureText = formatMeasurement(area);
   ann.measureValue = area.value;
   ann.measureUnit = area.unit;
@@ -1282,7 +1282,7 @@ function _drawAddHolePreview(ctx, cursorX, cursorY) {
 
   // Show area text (measureArea only)
   if (ann.type === 'measureArea') {
-    const area = ctx.calculateArea(ann.points, ann.holes, ann.page || 1);
+    const area = ctx.calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice);
     ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
   }
 

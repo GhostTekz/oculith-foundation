@@ -1,4 +1,5 @@
 import { issuePinDisplayBox, issuePinHitBox } from './issue-pin-draw.js';
+import { calloutBox, calloutAnchor, leaderStart } from './photo-callout.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { edition } from '../editions/active.js';
 import { annotationCtx } from '../ui/dom-elements.js';
@@ -551,6 +552,18 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
           }
         }
         break;
+      case 'photoCallout': {
+        // The box, the leader and the arrow tip.
+        const pb = calloutBox(ann);
+        if (x >= pb.x - tol / 2 && x <= pb.x + pb.width + tol / 2 && y >= pb.y - tol / 2 && y <= pb.y + pb.height + tol / 2) return ann;
+        if (ann.leader !== false) {
+          const pa = calloutAnchor(ann);
+          const ps = leaderStart(pb, pa);
+          if (ps && distanceToLine(x, y, ps.x, ps.y, pa.x, pa.y) < tol) return ann;
+          if (Math.hypot(x - pa.x, y - pa.y) < tol * 1.5) return ann;
+        }
+        break;
+      }
       case 'callout':
         const coWidth = ann.width || 150;
         const coHeight = ann.height || 50;
@@ -817,6 +830,7 @@ export function isPointInsideAnnotation(x, y, annotation) {
     case 'cloud':
     case 'textbox':
     case 'callout':
+    case 'photoCallout':
       const w = annotation.width || 150;
       const h = annotation.height || 50;
       return localX >= annotation.x && localX <= annotation.x + w &&

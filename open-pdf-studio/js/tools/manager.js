@@ -386,6 +386,14 @@ export function setTool(tool) {
   }
   // "M" in the shortcut table returns to the last measurement tool.
   if (MEASURE_TOOL_NAMES.includes(tool)) state.lastMeasureTool = tool;
+  // A tool that snaps: the shown page's snap geometry when the page is idle
+  // (as a page drawn with such a tool gets it), so that a finger's first
+  // tap, which has no hover before it, already snaps.
+  const snapDoc = getActiveDocument();
+  if (state.preferences?.snapToPdfContent && snapDoc?.pdfDoc && !['select', 'hand'].includes(tool)) {
+    const page = snapDoc.currentPage || 1;
+    import('./pdf-snap-extractor.js').then((m) => m.scheduleSnapGeometry(page)).catch(() => {});
+  }
   // Benoemde viewports lichten alleen op bij een meetgereedschap: bij een
   // wissel naar of van zo'n gereedschap opnieuw tekenen.
   if (viewportsWaren !== viewportsZichtbaarBij(tool) && getActiveDocument()) {

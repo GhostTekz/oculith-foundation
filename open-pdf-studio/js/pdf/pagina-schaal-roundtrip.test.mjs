@@ -319,3 +319,29 @@ test('save, Undo, save: the file returns to the calibration before the change', 
   near(restored.pixelsPerUnit, FT_48.pixelsPerUnit);
   assert.equal(paginaSchaal(again.doc, 2), null, 'page 2 is untouched');
 });
+
+test('a page scale reopens exactly as it was set, not as /Measure rounds it; another program\'s change still counts', async () => {
+  // 1:100 mm, and a calibration on two picked points (399.656... pt = 12.5 ft),
+  // on a rotated, cropped page with a UserUnit of 2.
+  const src = await PDFDocument.create();
+  src.addPage([1191, 842]);
+  const odd = src.addPage([800, 600]);
+  odd.setCropBox(13.5, 21.25, 700, 500);
+  odd.setRotation(degrees(90));
+  odd.node.set(PDFName.of('UserUnit'), src.context.obj(2));
+  const calibrated = { pixelsPerUnit: 399.65661641541044 / 12.5, unit: 'ft', method: 'reference', scaleRatio: '1:27' };
+  openDocument();
+  applyPageScale(MM_100, [1]);
+  applyPageScale(calibrated, [2]);
+  const first = await save(await src.save());
+  const { lib, doc } = await reopen(first);
+  assert.equal(paginaSchaal(doc, 1).pixelsPerUnit, MM_100.pixelsPerUnit, '1:100 exactly (28.346456692913385)');
+  assert.equal(paginaSchaal(doc, 2).pixelsPerUnit, calibrated.pixelsPerUnit, 'the calibration exactly');
+  // /Measure keeps its 10 significant digits for other readers.
+  const c = ownVps(lib, 0)[0].lookup(PDFName.of('Measure')).lookup(PDFName.of('X')).lookup(0).lookup(PDFName.of('C')).asNumber();
+  assert.equal(c, Number((1 / MM_100.pixelsPerUnit).toPrecision(10)));
+  // Another program sets 1:50 in /Measure and leaves our key: its scale wins.
+  ownVps(lib, 0)[0].lookup(PDFName.of('Measure')).lookup(PDFName.of('X')).lookup(0).set(PDFName.of('C'), lib.context.obj(25.4 / 72 * 50));
+  const { doc: changed } = await reopen(await lib.save());
+  near(changed.pdfViewports[1].find((v) => v.paginaSchaal).pixelsPerUnit, ratioPixelsPerUnit(50, 'mm'), 'the changed /Measure');
+});

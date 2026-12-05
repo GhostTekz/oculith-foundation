@@ -1,4 +1,6 @@
 import { SYMBOL_DEF_KEY, registerSymbolFromPdf } from '../../symbols/symbol-in-pdf.js';
+import { PHOTO_CALLOUT_KEY, parseCalloutRecord } from '../../annotations/photo-callout.js';
+import { EXACT_VALUES_KEY, readExactValues } from '../exact-values.js';
 import { ISSUE_KEY, ISSUE_JSON_MAX, parseIssueJson } from '../../annotations/issue-pin.js';
 import { parseEditorDom } from '../../text/editor-dom-parse.js';
 import { PDFName, PDFDict, PDFArray, PDFHexString, PDFString } from 'pdf-lib';
@@ -249,7 +251,7 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
     const refMetadataKeys = ['OPS_MarkupTextValue', 'OPS_MarkupTextValue2V1',
       'OPS_MarkupChoiceValue', 'OPS_MarkupChoiceValue2V1', 'OPS_MarkupNumberValue',
       'OPS_MarkupNumberValue2V1', 'OPS_MarkupCheckmarkValue', 'OPS_MarkupIdV1',
-      'OPS_Capture', 'OPS_CarriedFromV1', 'OPS_AssemblyIdV1', ISSUE_KEY,
+      'OPS_Capture', 'OPS_CarriedFromV1', 'OPS_AssemblyIdV1', ISSUE_KEY, PHOTO_CALLOUT_KEY,
       'OPS_GroupPathV1', 'OPS_Subtype', ...annotationKeys].map((name) => PDFName.of(name));
     const hasRefMetadata = annots.asArray().some(ref => {
       const dict = context.lookup(ref);
@@ -353,6 +355,15 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         && assemblyRaw.value.length <= (ASSEMBLY_ID_MAX + 1) * 4
         ? assemblyIdText(leesPdfTekst(context, assemblyRaw)) : '';
       if (assemblyId) colors.assemblyId = assemblyId;
+      // Photo callout record (annotations/photo-callout.js), bounded before decoding.
+      if (subtypeName === '/Stamp') {
+        const pcKey = annotDict.get(PDFName.of(PHOTO_CALLOUT_KEY));
+        const pcRaw = pcKey ? context.lookup(pcKey) : null;
+        const pc = (pcRaw instanceof PDFHexString || pcRaw instanceof PDFString)
+          && pcRaw.value.length <= 2049 * 4
+          ? parseCalloutRecord(leesPdfTekst(context, pcRaw)) : null;
+        if (pc) colors.photoCallout = pc;
+      }
       // Issue pin record (annotations/issue-pin.js), bounded before decoding.
       if (subtypeName === '/Text') {
         const issueKey = annotDict.get(PDFName.of(ISSUE_KEY));
@@ -563,6 +574,14 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       if (opsFsRaw) {
         const fs = pdfNum(context.lookup(opsFsRaw) || opsFsRaw);
         if (fs !== null && fs > 0) colors.opsFontSize = fs;
+      }
+
+      // The markup's exact values (exact-values.js): its geometry and
+      // colours as saved, put back where the PDF form differs by rounding.
+      const exactRaw = annotDict.get(PDFName.of(EXACT_VALUES_KEY));
+      if (exactRaw) {
+        const exact = readExactValues(context.lookup(exactRaw) || exactRaw);
+        if (exact) colors.exactValues = exact;
       }
 
       // Read /OPS_Precision (our custom decimal precision for measurement annotations)

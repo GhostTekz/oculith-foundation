@@ -1344,18 +1344,18 @@ function recomputeMeasureText(ann) {
     // No per-annotation scale override (cleared or never set): fall back to
     // the document/region scale so clearing the override actually reverts
     // the shown value instead of leaving the old text.
-    const dist = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page);
+    const dist = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice);
     ann.measureText = formatDimensionText(dist);
     ann.measureValue = dist.value;
     ann.measureUnit = dist.unit;
     ann.measurePixels = dist.pixels;
   } else if (ann.type === 'measureArea' && ann.points && ann.points.length >= 3) {
-    const area = calculateArea(ann.points, ann.holes, ann.page);
+    const area = calculateArea(ann.points, ann.holes, ann.page, ann.measureScaleChoice);
     ann.measureText = formatMeasurement(area);
     ann.measureValue = area.value;
     ann.measureUnit = area.unit;
   } else if (ann.type === 'measurePerimeter' && ann.points && ann.points.length >= 2) {
-    const perim = calculatePerimeter(ann.points, ann.page);
+    const perim = calculatePerimeter(ann.points, ann.page, ann.measureScaleChoice);
     ann.measureText = formatMeasurement(perim);
     ann.measureValue = perim.value;
     ann.measureUnit = perim.unit;

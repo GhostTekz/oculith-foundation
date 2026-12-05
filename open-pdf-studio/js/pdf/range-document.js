@@ -23,6 +23,7 @@ const WINDOW = 4096;          // first read of an object
 const GAP = 16 * 1024;        // reads closer than this are joined
 const MAX_DEPTH = 64;
 const MAX_OBJECTS = 2_000_000;
+const SAVE_BATCH = 512;       // objects a save reads at once
 const SKIP_ON_PAGE = new Set(['Contents', 'Resources', 'Thumb']);
 
 const latin1 = (bytes, a = 0, b = bytes.length) => {
@@ -246,7 +247,14 @@ class FileReader {
   }
 }
 
-/** The cross-reference entries (newest first wins) and the newest trailer. */
+/**
+ * The cross-reference entries (newest first wins; a free entry hides the
+ * object from older sections) and the newest trailer, with what an appended
+ * update needs: the last startxref, the newest section's kind ('table' for a
+ * classic or hybrid section, 'stream') and its trailer bytes, the number of
+ * sections on the /Prev chain, the largest /Size and the file's last byte.
+ * A hybrid section's /XRefStm entries count as part of that section.
+ */
 async function crossReference(file) {
   const tail = await file.read(Math.max(0, file.length - 2048), file.length);
   const text = latin1(tail);
@@ -254,25 +262,42 @@ async function crossReference(file) {
   if (at < 0) return null;
   const m = /^startxref\s+(\d+)/.exec(text.slice(at));
   if (!m) return null;
-  const entries = new Map(); // n -> { offset, g } | { stream, index }
+  let entries = null; // Map n -> { offset, g } | { stream, index } | { free: true }
   let trailer = null;
+  let newest = null;
+  let revisions = 0;
+  let size = 0;
   const seen = new Set();
-  const pending = [Number(m[1])];
-  while (pending.length) {
-    const offset = pending.shift();
-    if (seen.has(offset)) continue;
-    if (offset >= file.length) return null;
+  let offset = Number(m[1]);
+  while (offset != null) {
+    if (seen.has(offset) || offset >= file.length || seen.size > 4096) return null;
     seen.add(offset);
     const section = await xrefSection(file, offset);
     if (!section) return null;
-    for (const [n, e] of section.entries) if (!entries.has(n)) entries.set(n, e);
-    if (!trailer) trailer = section.trailer;
+    const own = section.entries;
     const stm = section.trailer.map.get('XRefStm');
-    if (stm?.t === 'num') pending.unshift(stm.v);
+    if (stm?.t === 'num' && section.kind === 'table') {
+      if (seen.has(stm.v) || stm.v >= file.length) return null;
+      seen.add(stm.v);
+      const hybrid = await xrefSection(file, stm.v);
+      if (!hybrid || hybrid.kind !== 'stream') return null;
+      for (const [n, e] of hybrid.entries) if (!own.has(n) || own.get(n).free) own.set(n, e);
+    }
+    if (!entries) entries = own;
+    else for (const [n, e] of own) if (!entries.has(n)) entries.set(n, e);
+    if (!trailer) { trailer = section.trailer; newest = section; }
+    revisions += 1;
+    const s = section.trailer.map.get('Size');
+    if (s?.t === 'num') size = Math.max(size, s.v);
     const prev = section.trailer.map.get('Prev');
-    if (prev?.t === 'num') pending.push(prev.v);
+    offset = prev?.t === 'num' ? prev.v : null;
+    if (prev && prev.t !== 'num') return null;
   }
-  return trailer ? { entries, trailer } : null;
+  if (!trailer) return null;
+  return {
+    entries: entries || new Map(), trailer, startxref: Number(m[1]), kind: newest.kind, trailerBytes: newest.trailerBytes,
+    revisions, size, lastByte: tail[tail.length - 1],
+  };
 }
 
 async function xrefSection(file, offset) {
@@ -288,30 +313,44 @@ async function xrefSection(file, offset) {
   }
 }
 
+const FREE = Object.freeze({ free: true });
+
+/** An unsigned integer at `i` of `b` (no sign, no fraction): [value, end] or null. */
+function readUint(b, i) {
+  let j = i;
+  let v = 0;
+  while (j < b.length && isDigit(b[j])) { v = v * 10 + (b[j] - 0x30); j++; }
+  if (j >= b.length) throw new Truncated();
+  if (j === i || j - i > 15 || (!isSpace(b[j]) && !isDelim(b[j]))) return null;
+  return [v, j];
+}
+
 async function parseXrefSection(file, b, offset) {
   let i = skipSpace(b, 0);
-  const entries = [];
+  const entries = new Map(); // n -> entry, as crossReference keeps them
   if (latin1(b, i, i + 4) === 'xref') {
     i += 4;
     for (;;) {
       i = skipSpace(b, i);
       if (latin1(b, i, i + 7) === 'trailer') {
-        const trailer = parseValue(b, i + 7).node;
-        if (trailer.t !== 'dict') return null;
-        return { entries, trailer };
+        const value = parseValue(b, i + 7);
+        if (value.node.t !== 'dict') return null;
+        return { entries, trailer: value.node, kind: 'table', trailerBytes: b.slice(i + 7, value.end) };
       }
-      const [start, a] = readToken(b, i);
-      const [count, c] = readToken(b, skipSpace(b, a));
-      if (!isUint(start) || !isUint(count)) return null;
-      i = c;
-      for (let k = 0; k < Number(count); k++) {
-        const [off, d] = readToken(b, skipSpace(b, i));
-        const [gen, e] = readToken(b, skipSpace(b, d));
-        const kindAt = skipSpace(b, e);
+      const start = readUint(b, i);
+      const count = start && readUint(b, skipSpace(b, start[1]));
+      if (!count) return null;
+      i = count[1];
+      for (let k = 0; k < count[0]; k++) {
+        const off = readUint(b, skipSpace(b, i));
+        const gen = off && readUint(b, skipSpace(b, off[1]));
+        if (!gen) return null;
+        const kindAt = skipSpace(b, gen[1]);
         const kind = b[kindAt];
         i = kindAt + 1;
-        if (kind === 0x6e) entries.push([Number(start) + k, { offset: Number(off), g: Number(gen) }]);
-        else if (kind !== 0x66) return null;
+        if (kind === 0x6e) entries.set(start[0] + k, { offset: off[0], g: gen[0] });
+        else if (kind === 0x66) entries.set(start[0] + k, FREE);
+        else return null;
       }
     }
   }
@@ -349,11 +388,12 @@ async function parseXrefSection(file, b, offset) {
       const f3 = field(p + w[0] + w[1], w[2], 0);
       p += rowLen;
       const n = index[s] + k;
-      if (type === 1) entries.push([n, { offset: f2, g: f3 }]);
-      else if (type === 2) entries.push([n, { stream: f2, index: f3 }]);
+      if (type === 1) entries.set(n, { offset: f2, g: f3 });
+      else if (type === 2) entries.set(n, { stream: f2, index: f3 });
+      else if (type === 0) entries.set(n, FREE);
     }
   }
-  return { entries, trailer: dict };
+  return { entries, trailer: dict, kind: 'stream', trailerBytes: b.slice(head.end, end) };
 }
 
 /**
@@ -370,8 +410,12 @@ function objectReader(file, entries) {
         const e = entries.get(n);
         if (!e || e.offset == null) throw new Error('object stream not found');
         const obj = await readObject(e.offset, n);
-        if (!obj.stream || !onlyFlate(obj.dict)) throw new Error('object stream filter');
-        const unpacked = await inflate(obj.data);
+        if (!obj.stream) throw new Error('object stream filter');
+        // Flate-compressed (with or without a predictor) or stored as is.
+        let unpacked;
+        if (!obj.dict.map.get('Filter')) unpacked = obj.data;
+        else if (onlyFlate(obj.dict)) unpacked = unpredict(await inflate(obj.data), parmsOf(obj.dict));
+        else throw new Error('object stream filter');
         // A word after the last object, so a number there is not read as cut off.
         const data = new Uint8Array(unpacked.length + 8);
         data.set(unpacked);
@@ -433,7 +477,7 @@ function objectReader(file, entries) {
     if (!nodes.has(n)) {
       nodes.set(n, (async () => {
         const e = entries.get(n);
-        if (!e) return null;
+        if (!e || e.free) return null;
         if (e.offset != null) {
           const obj = await readObject(e.offset, n, first);
           return { ...obj, g: e.g };
@@ -455,7 +499,7 @@ function objectReader(file, entries) {
     if (!dicts.has(n)) {
       dicts.set(n, (async () => {
         const e = entries.get(n);
-        if (!e) return null;
+        if (!e || e.free) return null;
         if (e.offset != null) return (await readObject(e.offset, n, first, true)).node;
         return (await getNode(n))?.node ?? null;
       })());
@@ -463,7 +507,13 @@ function objectReader(file, entries) {
     return dicts.get(n);
   }
 
-  return { getNode, getDict };
+  /** Drops what is kept of object `n` (a walk that visits each object once). */
+  function forget(n) {
+    nodes.delete(n);
+    dicts.delete(n);
+  }
+
+  return { getNode, getDict, forget };
 }
 
 /**
@@ -482,37 +532,60 @@ export async function readRangeDocument(source, options = {}) {
   }
 }
 
-async function build(source, { maxShare = 0.5 } = {}) {
+/**
+ * For a save by range (saver/range-save.js): the same small file, with what
+ * an appended update needs to know of the whole one. Optional content does
+ * not stop it (a save does not walk page resources); `maxBytes` caps the
+ * small file. Resolves to { bytes, objects, bytesRead, reads, xref, loaded }
+ * (xref: crossReference's answer; loaded: the object numbers in the small
+ * file) or { reason } when the file cannot take a save by range.
+ */
+export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 1024 } = {}) {
+  try {
+    return await build(source, { forSave: true, maxBytes });
+  } catch (e) {
+    return { reason: e instanceof Refusal ? e.message : `unreadable: ${e?.message || e}` };
+  }
+}
+
+class Refusal extends Error {}
+
+async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity } = {}) {
+  // Open-time reads: any file this does not follow goes to the whole read.
+  const refuse = (reason) => { if (forSave) throw new Refusal(reason); return null; };
   const file = new FileReader(source);
   const xref = await crossReference(file);
-  if (!xref) return null;
+  if (!xref) return refuse('cross-reference');
   const { entries, trailer } = xref;
-  if (trailer.map.has('Encrypt')) return null;
+  if (trailer.map.has('Encrypt')) return refuse('encrypted');
   const root = trailer.map.get('Root');
-  if (root?.t !== 'ref') return null;
+  if (root?.t !== 'ref') return refuse('no-root');
 
   const out = new Map(); // n -> { g, bytes }
   let total = 0;
-  const limit = file.length * maxShare;
+  const limit = forSave ? maxBytes : file.length * maxShare;
 
-  const { getNode } = objectReader(file, entries);
+  const { getNode, forget } = objectReader(file, entries);
 
   // The catalog first: optional content makes the layer reader walk page
   // resources, which this document leaves out.
   const catalog = await getNode(root.n);
-  if (!catalog || catalog.node.t !== 'dict') return null;
-  if (catalog.node.map.has('OCProperties')) return null;
+  if (!catalog || catalog.node.t !== 'dict') return refuse('no-catalog');
+  if (!forSave && catalog.node.map.has('OCProperties')) return null;
 
   const visited = new Set();
   let level = [];
-  const add = (refs) => { for (const r of refs) if (!visited.has(r.n) && entries.has(r.n)) { visited.add(r.n); level.push(r.n); } };
+  const add = (refs) => { for (const r of refs) if (!visited.has(r.n) && entries.has(r.n) && !entries.get(r.n).free) { visited.add(r.n); level.push(r.n); } };
   const start = [];
   refsOf(trailer, start, new Set(['Prev', 'XRefStm', 'Encrypt', 'Size', 'Index', 'W', 'Length', 'Filter', 'DecodeParms']));
   add(start);
+  // A save reads a level in batches: what one batch read and parsed can go
+  // before the next (a level can be every markup of the set).
+  const batch = forSave ? SAVE_BATCH : Infinity;
   while (level.length) {
-    if (visited.size > MAX_OBJECTS) return null;
-    const now = level;
-    level = [];
+    if (visited.size > MAX_OBJECTS) return refuse('too-many-objects');
+    const now = level.length > batch ? level.splice(0, batch) : level;
+    if (now === level) level = [];
     // One joined read for the first window of every object of this level.
     const windows = now.map((n) => entries.get(n)).filter((e) => e.offset != null).map((e) => [e.offset, e.offset + WINDOW]);
     const firsts = await file.readMany(windows);
@@ -523,16 +596,20 @@ async function build(source, { maxShare = 0.5 } = {}) {
     for (let k = 0; k < now.length; k++) {
       const obj = objects[k];
       if (!obj) continue;
-      const parts = obj.raw.map((p) => (typeof p === 'string' ? new TextEncoder().encode(p) : p));
+      // For a save, a copy of just the object's bytes: the joined read it
+      // came from (and its parsed form) can go, so memory follows the small
+      // file rather than everything read to make it.
+      const parts = obj.raw.map((p) => (typeof p === 'string' ? new TextEncoder().encode(p) : forSave ? p.slice() : p));
       const size = parts.reduce((s, p) => s + p.length, 0);
       total += size;
-      if (total > limit) return null;
+      if (total > limit) return refuse('too-large');
       out.set(now[k], { g: obj.g, parts });
       const type = typeOf(obj.node);
       const skip = type === 'Page' ? SKIP_ON_PAGE : type === 'Pages' ? new Set(['Resources']) : null;
       const refs = [];
       refsOf(obj.node, refs, skip);
       add(refs);
+      if (forSave) forget(now[k]);
     }
   }
 
@@ -548,8 +625,10 @@ async function build(source, { maxShare = 0.5 } = {}) {
     for (const p of parts) { chunks.push(p); pos += p.length; }
   }
   const max = numbers.length ? numbers[numbers.length - 1] : 0;
-  const lines = ['xref', `0 ${max + 1}`, '0000000000 65535 f\r'];
-  for (let n = 1; n <= max; n++) {
+  const lines = ['xref', `0 ${forSave ? 1 : max + 1}`, '0000000000 65535 f\r'];
+  // pdf-lib reads the objects in order and not the table: for a save, whose
+  // file can have a million object numbers, the table stays one line.
+  for (let n = 1; n <= max && !forSave; n++) {
     const at = offsets.get(n);
     lines.push(at == null ? '0000000000 65535 f\r' : `${String(at).padStart(10, '0')} ${String(out.get(n).g).padStart(5, '0')} n\r`);
   }
@@ -560,7 +639,13 @@ async function build(source, { maxShare = 0.5 } = {}) {
   const bytes = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
   let at = 0;
   for (const c of chunks) { bytes.set(c, at); at += c.length; }
-  return { bytes, objects: out.size, bytesRead: file.bytesRead, reads: file.reads };
+  const result = { bytes, objects: out.size, bytesRead: file.bytesRead, reads: file.reads };
+  if (forSave) {
+    result.xref = xref;
+    result.loaded = new Set(out.keys());
+    result.length = file.length;
+  }
+  return result;
 }
 
 // One reader per source: the cross-reference is read once.

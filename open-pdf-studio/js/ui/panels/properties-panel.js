@@ -2,6 +2,7 @@ import { state, getActiveDocument } from '../../core/state.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
 import { clearTextSelection } from '../../text/text-selection.js';
 import { replaceParentOf } from '../../annotations/corrections/model.js';
+import { isTabletLayout } from '../../core/tablet-layout.js';
 import {
   storeShowProperties,
   storeHideProperties,
@@ -53,6 +54,11 @@ export function closePropertiesPanel() {
 // Toggle the Properties panel (F12, Alt+P, ribbon): shown → collapse its
 // host; otherwise bring it up where it lives (left host in the Oculith profile).
 export function togglePropertiesPanel() {
+  // A tablet has its own Properties pane (solid/components/tablet/TabletPropertiesPane.jsx).
+  if (isTabletLayout()) {
+    import('../../solid/stores/tabletSelection.js').then((m) => m.toggleTabletProperties());
+    return;
+  }
   const opening = !isPanelShown('properties');
   if (opening) {
     setPanelVisible(true);

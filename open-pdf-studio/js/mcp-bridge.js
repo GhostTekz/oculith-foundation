@@ -1076,18 +1076,18 @@ function _summarizeAnnotation(a) {
 function _recomputeMeasureFields(ann, meas, userProps = {}) {
   const keepText = typeof userProps.measureText === 'string';
   if (ann.type === 'measureDistance') {
-    const d = meas.calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page);
+    const d = meas.calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice);
     ann.measureValue = d.value;
     ann.measureUnit = d.unit;
     ann.measurePixels = d.pixels;
     if (!keepText) ann.measureText = meas.formatMeasurement(d);
   } else if (ann.type === 'measureArea') {
-    const a = meas.calculateArea(ann.points, ann.holes, ann.page);
+    const a = meas.calculateArea(ann.points, ann.holes, ann.page, ann.measureScaleChoice);
     ann.measureValue = a.value;
     ann.measureUnit = a.unit;
     if (!keepText) ann.measureText = meas.formatMeasurement(a);
   } else if (ann.type === 'measurePerimeter') {
-    const p = meas.calculatePerimeter(ann.points, ann.page);
+    const p = meas.calculatePerimeter(ann.points, ann.page, ann.measureScaleChoice);
     ann.measureValue = p.value;
     ann.measureUnit = p.unit;
     if (!keepText) ann.measureText = meas.formatMeasurement(p);

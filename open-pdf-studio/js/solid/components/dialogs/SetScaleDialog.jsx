@@ -13,6 +13,7 @@ import {
   initialSetScaleForm, setScaleCommit, setScalePages, formRatioText, presetAfterEdit, equationForDetected,
 } from '../../../annotations/set-scale-form.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { calibrationSummaryText } from '../../../annotations/calibration-record.js';
 
 // Set Scale: pages (all / current / range), a preset or a custom equation,
 // Calibrate (two-point pick, the dialog comes back with the picked paper
@@ -31,7 +32,10 @@ export default function SetScaleDialog(props) {
   };
 
   const [userPresets, setUserPresets] = createSignal(loadUserScalePresets());
-  const initial = initialSetScaleForm(data, paginaOfDocumentSchaal(doc, pageNum), userPresets());
+  // The page's scale as the dialog opened: kept bit for bit when only the
+  // precision or the pages change (setScaleCommit).
+  const openedScale = paginaOfDocumentSchaal(doc, pageNum);
+  const initial = initialSetScaleForm(data, openedScale, userPresets());
   const [form, setFormRaw] = createSignal(initial);
   const [error, setError] = createSignal('');
   const [detecting, setDetecting] = createSignal(false);
@@ -65,8 +69,16 @@ export default function SetScaleDialog(props) {
     if (selected) import('../../../bridge.js').then(m => m.storeShowProperties(selected));
   }
 
+  // Who set a two-point calibration and when (calibration-record.js).
+  const operator = () => state.defaultAuthor || state.preferences?.authorName || '';
+  // How the page's current scale was calibrated, while no new pick replaces it.
+  const calibrationNote = () => (form().fromReference ? ''
+    : calibrationSummaryText(paginaOfDocumentSchaal(getActiveDocument(), pageNum)?.calibration,
+      (key, fallback, vars) => t(key, { defaultValue: fallback, ...vars })));
+
   function handleApply() {
-    const result = setScaleCommit(form(), { pageNum, pageCount: pageCount() });
+    const result = setScaleCommit(form(), { pageNum, pageCount: pageCount(), operator: operator(), at: new Date().toISOString(),
+      opened: { scale: openedScale, form: initial } });
     if (result.error) {
       setError(errorText(result.error));
       return;
@@ -189,6 +201,9 @@ export default function SetScaleDialog(props) {
           </div>
           <Show when={form().fromReference}>
             <div class="set-scale-hint">{t('setScale.pickedHint')}</div>
+          </Show>
+          <Show when={calibrationNote()}>
+            <div class="set-scale-hint" id="set-scale-calibration">{calibrationNote()}</div>
           </Show>
         </ScaleEquationEditor>
         <div class="set-scale-row">

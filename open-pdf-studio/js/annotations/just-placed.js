@@ -77,7 +77,39 @@ export function ringFrame(t) {
   return { grow: p, alpha: 0.9 * (1 - p) };
 }
 
-/** Draws the pulsing ring and the label round the just-placed markups on `pageNum`. */
+function drawLabel(ctx, label, cx, top, px) {
+  if (!label) return;
+  const fs = px(14);
+  ctx.font = `600 ${fs}px Helvetica, Arial, sans-serif`;
+  const w = ctx.measureText(label).width + px(16);
+  const h = px(26);
+  ctx.fillStyle = 'rgba(31,35,41,0.92)';
+  ctx.fillRect(cx - w / 2, top, w, h);
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(label, cx, top + h / 2);
+}
+
+// A photo callout: its frame pulses outward instead of a circle round it.
+function drawFramePulse(ctx, b, label, px, t) {
+  const f = ringFrame(t);
+  const g0 = px(5);
+  const g = g0 + px(14) * f.grow;
+  ctx.save();
+  ctx.lineWidth = px(3);
+  ctx.strokeStyle = `rgba(255,122,0,${f.alpha.toFixed(3)})`;
+  ctx.strokeRect(b.x - g, b.y - g, b.width + 2 * g, b.height + 2 * g);
+  ctx.lineWidth = px(2.5);
+  ctx.strokeStyle = '#ff7a00';
+  ctx.setLineDash([px(6), px(4)]);
+  ctx.strokeRect(b.x - g0, b.y - g0, b.width + 2 * g0, b.height + 2 * g0);
+  ctx.setLineDash([]);
+  drawLabel(ctx, label, b.x + b.width / 2, b.y + b.height + g0 + px(8), px);
+  ctx.restore();
+}
+
+/** Draws the pulsing ring (a pin) or frame (a callout) and the label round the just-placed markups on `pageNum`. */
 export function drawJustPlaced(ctx, pageNum) {
   const p = activeJustPlaced();
   if (!p || justPlacedMoved(p)) return;
@@ -90,6 +122,7 @@ export function drawJustPlaced(ctx, pageNum) {
     if (!p.ids.includes(String(ann.id)) || ann.page !== pageNum) continue;
     let b = getAnnotationBounds(ann);
     if (!b) continue;
+    if (ann.type === 'photoCallout') { drawFramePulse(ctx, b, p.label, px, t); continue; }
     // A pin shows larger than its box when zoomed out: ring its shown box.
     if (ann.issue?.look === 'photo' && b.width * css < 32) {
       const w = px(32), h = w * 1.25;

@@ -218,6 +218,8 @@ export interface Preferences {
   touchUndoGestures: boolean;
   tabletHand: 'right' | 'left';
   gloveMode: boolean;
+  /** Tablet interface text size in per cent (100, 115, 130, 150); 0 follows the system font size. */
+  tabletTextScale: number;
   /** Tablet: keep the screen on while a drawing is open (js/mobile/keep-awake.js). */
   keepScreenAwake: boolean;
   /** Minutes without a touch before the screen may sleep; 0 = no limit. */

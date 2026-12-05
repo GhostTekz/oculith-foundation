@@ -294,7 +294,8 @@
     "run_tray": "Kabelgoottracé",
     "run_wireway": "Kabelkanaaltracé",
     "run_pipe": "Leidingtracé",
-    "run_duct": "Kanaaltracé"
+    "run_duct": "Kanaaltracé",
+    "photoCallout": "Fotocallout"
   },
   "leftPanel": {
     "togglePanel": "Paneel in-/uitschakelen",
@@ -974,5 +975,17 @@
     "IfcAudioVisualAppliance": "Spraak-/geluidsinstallatie",
     "IfcElectricFlowStorageDevice": "Noodvoeding / accu / UPS",
     "IfcElectricGenerator": "Aggregaat / generator"
+  },
+  "photoCallout": {
+    "title": "Fotocallout",
+    "leader": "Aanwijslijn",
+    "arrowStyle": "Pijlpunt",
+    "caption": "Bijschrift",
+    "arrow": {
+      "arrow": "Dichte pijl",
+      "open": "Open pijl",
+      "dot": "Punt",
+      "none": "Geen"
+    }
   }
 }

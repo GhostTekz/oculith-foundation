@@ -19,6 +19,8 @@ import { applyTabletPreferences } from '../../stores/tabletStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { pinchActief } from '../../../pdf/zoom-rek.js';
+import SelectionBar from './SelectionBar.jsx';
+import { TabletPropertiesControl } from './TabletPropertiesPane.jsx';
 
 const openHosts = () => HOSTS.filter((h) => isHostOpen(workspaceLayout(), h));
 
@@ -263,6 +265,8 @@ export default function TabletShell() {
       <PenNotice />
       <GestureUndoNotice />
       <DrawingDoneBar />
+      <SelectionBar />
+      <TabletPropertiesControl />
     </>
   );
 }

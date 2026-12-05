@@ -9,6 +9,7 @@ import { edition } from '../editions/active.js';
 import { buildXlsxSheets } from '../pdf/office-files.js';
 import { printable, wrap } from '../annotations/markup-pdf.js';
 import { drawBrandMark } from '../pdf/brand-mark-pdf.js';
+import { ambiguousTotalNote } from '../annotations/ambiguous-mark.js';
 
 // fontkit (about 0.5 MB) loads with the first report, not with the editor.
 const loadFontkit = () => import('@pdf-lib/fontkit').then((m) => m.default);
@@ -19,7 +20,9 @@ export const SUMMARY_FORMATS = Object.freeze(['csv', 'xlsx', 'pdf']);
 
 const SORT_HEADINGS = { file: 'File', subject: 'Subject', status: 'Status', author: 'Author', type: 'Type', pageLabel: 'Page Label' };
 const BASE_COLUMNS = ['File', 'Page Label', 'Page', 'Type', 'Subject', 'Status', 'Author', 'Date', 'Comments'];
-const MEASURE_COLUMNS = ['Measurement', 'Value', 'Unit'];
+// Scale: what a measurement's points lie under when that is more than one
+// scale ("ambiguous: …" until one is chosen); Value stays a plain number.
+const MEASURE_COLUMNS = ['Measurement', 'Value', 'Unit', 'Scale'];
 
 const roundValue = (value) => Number(Number(value).toFixed(4));
 const groupKey = (row, sortBy) => String(row[sortBy === 'file' ? 'file' : sortBy] ?? '').trim();
@@ -72,15 +75,22 @@ function customValue(row, name) {
 export function totalsOf(rows) {
   const units = new Map();
   let uncalibrated = 0;
+  // Values in the sums whose scale is unresolved (points under two scales).
+  let ambiguous = 0;
   for (const row of rows) {
     if (row.calibrated === false) uncalibrated++;
-    else if (row.calibrated && Number.isFinite(row.value) && row.unit) units.set(row.unit, (units.get(row.unit) || 0) + row.value);
+    else if (row.calibrated && Number.isFinite(row.value) && row.unit) {
+      units.set(row.unit, (units.get(row.unit) || 0) + row.value);
+      if (String(row.scale || '').startsWith('ambiguous')) ambiguous++;
+    }
   }
-  return { count: rows.length, sums: [...units].map(([unit, value]) => ({ unit, value: roundValue(value) })), uncalibrated };
+  return { count: rows.length, sums: [...units].map(([unit, value]) => ({ unit, value: roundValue(value) })), uncalibrated,
+    ...(ambiguous ? { unclearScale: ambiguous } : {}) };
 }
 
-export function totalsText({ sums, uncalibrated }) {
-  return [...sums.map(({ value, unit }) => `${value} ${unit}`), ...(uncalibrated ? [`Scale not set: ${uncalibrated}`] : [])].join('; ');
+export function totalsText({ sums, uncalibrated, unclearScale = 0 }) {
+  return [...sums.map(({ value, unit }) => `${value} ${unit}`), ...(uncalibrated ? [`Scale not set: ${uncalibrated}`] : []),
+    ...(unclearScale ? [ambiguousTotalNote(unclearScale)] : [])].join('; ');
 }
 
 /** Groups in summary order: [{ key, rows, totals }]. */
@@ -100,9 +110,9 @@ export function summaryTable(summary) {
   const rows = summary.rows.map((row) => [
     row.file, row.pageLabel, row.page, row.type, row.subject, row.status, row.author, row.date, row.comments,
     ...summary.customColumns.map((name) => customValue(row, name)),
-    row.measurement, row.value == null ? '' : roundValue(row.value), row.unit,
+    row.measurement, row.value == null ? '' : roundValue(row.value), row.unit, row.scale || '',
   ]);
-  return { header, rows, valueIndex: header.length - 2, pageIndex: 2 };
+  return { header, rows, valueIndex: header.length - 3, pageIndex: 2 };
 }
 
 /** The totals table: one row per group of the sort column and a grand total. */
@@ -190,7 +200,7 @@ export async function summaryPdf(summary, fontBytes) {
     { title: 'Date', weight: 0.85, get: (r) => shortDate(r.date) },
     { title: 'Comments', weight: 2.2, get: (r) => r.comments },
     ...summary.customColumns.map((name) => ({ title: name, weight: 0.85, get: (r) => customValue(r, name) })),
-    { title: 'Measurement', weight: 1.4, get: (r) => r.measurement },
+    { title: 'Measurement', weight: 1.4, get: (r) => (r.scale ? `${r.measurement} (scale ${r.scale})` : r.measurement) },
   ];
   const usable = WIDTH - 2 * MARGIN;
   const totalWeight = columns.reduce((sum, c) => sum + c.weight, 0);

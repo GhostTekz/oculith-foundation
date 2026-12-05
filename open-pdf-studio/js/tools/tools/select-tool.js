@@ -261,7 +261,7 @@ export const selectTool = {
       // popup opens on release when the press did not move it
       // (commentPopupOnRelease). With Ctrl the click goes to the copy branch,
       // so a note can be duplicated with Ctrl+click like every other type.
-      if (clickedAnnotation.type === 'comment' && !(e.ctrlKey || e.metaKey)) {
+      if ((clickedAnnotation.type === 'comment' || clickedAnnotation.type === 'photoCallout') && !(e.ctrlKey || e.metaKey)) {
         if (doc) { doc.selectedAnnotations = [clickedAnnotation]; doc.selectedAnnotation = clickedAnnotation; }
         ctx.showProperties(clickedAnnotation);
         if (pdfaLocked || clickedAnnotation.locked) {
@@ -599,7 +599,7 @@ export const selectTool = {
       return;
     }
     // A photo pin opens its photos (or, in a cluster, zooms in on it).
-    commentPopupOnRelease(state, (ann) => (ann?.issue?.look === 'photo'
+    commentPopupOnRelease(state, (ann) => (ann?.issue?.look === 'photo' || ann?.type === 'photoCallout'
       ? import('../../annotations/photo-pin-open.js').then((m) => m.openPhotoPin(ann, e)).catch(() => ctx.openStickyPopup(ann))
       : ctx.openStickyPopup(ann)));
 

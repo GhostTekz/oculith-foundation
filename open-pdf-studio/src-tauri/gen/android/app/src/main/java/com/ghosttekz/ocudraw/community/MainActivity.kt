@@ -2,6 +2,7 @@ package com.ghosttekz.ocudraw.community
 
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -98,14 +99,31 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     this.webView = webView
-    // The system font size must not scale the page's text: the layout sets
-    // its own sizes (touch targets included), and a larger font broke it.
+    // The WebView's text zoom stays 100: it would scale every text on the
+    // page, the drawing's text layer and markup editors too. The page reads
+    // the system font size here instead and scales its interface text by it
+    // (js/ui/text-scale.js; Preferences ▸ Behavior ▸ Text size).
     webView.settings.textZoom = 100
+    webView.addJavascriptInterface(SystemText(), "OcuSystemText")
     // The page's client is set right after this hook (wry): wrap it once it is.
     Handler(Looper.getMainLooper()).post {
       val inner = webView.webViewClient
       if (inner !is RecoveringClient) webView.webViewClient = RecoveringClient(inner)
     }
+  }
+
+  // The system font scale (Settings ▸ Display ▸ Font size: 1.0, 1.15, 1.3,
+  // 1.5 and up), read live. The activity handles a font scale change itself
+  // (configChanges in the manifest): tell the page, which applies it when
+  // its text size follows the system.
+  private inner class SystemText {
+    @android.webkit.JavascriptInterface
+    fun fontScale(): Float = resources.configuration.fontScale
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    sendToPage("window.dispatchEvent(new Event('ocudraw:font-scale'))")
   }
 
   // ── An Android System WebView too old for the page ──────────────────────

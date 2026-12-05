@@ -190,9 +190,13 @@ function customColumns(columns) {
 }
 
 /** The measurement a row shows and, when calibrated, the value totals add up. */
-function measurementOf(annotation, text) {
-  if (text === null || text === undefined) return { measurement: '', value: null, unit: '', calibrated: null };
-  const shown = String(text || '');
+function measurementOf(annotation, text, scale = '') {
+  if (text === null || text === undefined) return { measurement: '', value: null, unit: '', calibrated: null, scale: '' };
+  // The row's text comes without the (?) (markup-csv.js); the scale column says it.
+  return { ...measurementValueOf(annotation, String(text || '')), scale: scale || '' };
+}
+
+function measurementValueOf(annotation, shown) {
   if (annotation.type === 'measureAngle') {
     const value = Number.isFinite(annotation.measureValue) ? annotation.measureValue : null;
     return { measurement: shown, value, unit: value == null ? '' : '°', calibrated: true };
@@ -214,7 +218,7 @@ function measurementOf(annotation, text) {
  * One file's summary rows (Markups List projection, every markup, document
  * order; replies and correction children folded into their markup).
  * Row: { file, page, pageLabel, type, subject, status, author, date, comments,
- *        replies, custom: { [column]: text }, measurement, value, unit, calibrated }
+ *        replies, custom: { [column]: text }, measurement, value, unit, calibrated, scale }
  */
 export function fileSummaryRows(read, { file = '' } = {}) {
   const annotations = (read.annotations || []).filter((annotation) => annotation && annotation.type !== 'scaleRegion');
@@ -242,7 +246,7 @@ export function fileSummaryRows(read, { file = '' } = {}) {
       comments: row.text || '',
       replies: row.replyRows?.length || 0,
       custom: Object.fromEntries(pairs.map(([name, value]) => [name, String(value(row) ?? '')])),
-      ...measurementOf(annotation, row.measurementText),
+      ...measurementOf(annotation, row.measurementText, row.measurementScale),
     };
   });
 }

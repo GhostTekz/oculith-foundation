@@ -10,7 +10,7 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { placementOptions, changePlacement } from '../../../annotations/photo-pin.js';
 
-const ICONS = { onto: 'square-dashed-mouse-pointer', pin: 'message-square', picture: 'image' };
+const ICONS = { onto: 'square-dashed-mouse-pointer', pin: 'message-square', callout: 'image' };
 
 export default function PhotoPlacementSheet(props) {
   const { t } = useTranslation('common');

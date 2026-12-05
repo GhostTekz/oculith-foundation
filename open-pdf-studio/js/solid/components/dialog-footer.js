@@ -1,11 +1,13 @@
 // One footer order for every dialog, the platform's: the buttons sit at the
 // right; on Windows and Linux the affirmative button comes first and the safe
 // one (Cancel, Close) last (Microsoft's dialog guidance), on macOS the default
-// button is at the trailing end with Cancel to its left (Apple HIG). Any other
-// action (Reset to Defaults, Clear, Import…) keeps its place before them.
+// button is at the trailing end with Cancel to its left (Apple HIG), and so
+// it is on Android and iPadOS (Material dialogs: the confirming action at the
+// trailing edge, the dismissing one before it). Any other action (Reset to
+// Defaults, Clear, Import…) keeps its place before them.
 //
-//   Windows, Linux:   [other …]            [Primary] [Cancel]
-//   macOS:            [other …]            [Cancel] [Primary]
+//   Windows, Linux:          [other …]            [Primary] [Cancel]
+//   macOS, Android, iPadOS:  [other …]            [Cancel] [Primary]
 //
 // The other actions sit at the left edge unless the footer lays itself out
 // with a spacer.
@@ -19,12 +21,19 @@ import { isMacPlatform } from '../commands/shortcut-display.js';
 
 const PRIMARY_CLASS = /(^|[\s-])primary(\s|$)/;
 
+/** Whether the platform puts the primary button last (see above). */
+export function primaryLast({ mac = isMacPlatform(), mobile = false } = {}) {
+  return !!(mac || mobile);
+}
+
 function norm(text) {
   return String(text || '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-/** Classify the footer's buttons: { primary, dismiss } (either may be null). */
-export function footerRoles(footer, dismissLabels) {
+/** Classify the footer's buttons: { primary, dismiss } (either may be null).
+ *  `pair`: in a footer of exactly two buttons, the one that is not the safe
+ *  one is the primary even without a mark (Cancel + Apply). */
+export function footerRoles(footer, dismissLabels, { pair = false } = {}) {
   const buttons = [...footer.querySelectorAll('button')];
   const labels = new Set([...dismissLabels].map(norm));
   const dismiss = buttons.find((b) => b.dataset.dialogAction === 'cancel')
@@ -32,14 +41,15 @@ export function footerRoles(footer, dismissLabels) {
     || null;
   const primary = buttons.find((b) => b !== dismiss && b.dataset.dialogAction === 'primary')
     || buttons.find((b) => b !== dismiss && PRIMARY_CLASS.test(b.className))
+    || (pair && dismiss && buttons.length === 2 ? buttons.find((b) => b !== dismiss) : null)
     || null;
   return { primary, dismiss };
 }
 
 /** Put the action pair at the right in the platform's order (see above),
  *  and the other actions at the left. */
-export function orderFooter(footer, dismissLabels, { mac = isMacPlatform() } = {}) {
-  const { primary, dismiss } = footerRoles(footer, dismissLabels);
+export function orderFooter(footer, dismissLabels, { mac = isMacPlatform() } = {}, roles = {}) {
+  const { primary, dismiss } = footerRoles(footer, dismissLabels, roles);
   for (const el of footer.querySelectorAll('[data-dialog-ordered]')) {
     el.style.order = '';
     el.style.marginInlineEnd = '';

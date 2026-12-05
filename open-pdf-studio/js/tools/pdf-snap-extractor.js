@@ -50,7 +50,65 @@ function scheduleGeometry(pageNum) {
 }
 const scheduled = new Set();
 
+// The geometry around one point of a page whose whole read is still under
+// way (ensureSnapGeometryNear): pageNum -> { box, index }. The whole page's
+// geometry replaces it when it arrives.
+const regionCache = new Map();
+
+/** How long a point may wait for the whole page's geometry before only its surroundings are read (ms). */
+export const SNAP_WAIT_BUDGET_MS = 150;
+
+const insideBox = (b, x, y, r) => x - r >= b.minX && x + r <= b.maxX && y - r >= b.minY && y + r <= b.maxY;
+
+/**
+ * Snap geometry for a point about to be placed at (x, y) on a page whose
+ * geometry is not read yet: the whole page when that arrives within
+ * `budgetMs`, else the geometry within `radius` of the point (read from
+ * the same operator list, which PDF.js shares with the whole read that
+ * goes on). Resolves to 'page', 'region' or 'none' (no document, or the
+ * read failed).
+ */
+export async function ensureSnapGeometryNear(pageNum, x, y, radius, { budgetMs = SNAP_WAIT_BUDGET_MS } = {}) {
+  if (pageCache.has(pageNum)) return 'page';
+  const region = regionCache.get(pageNum);
+  if (region && insideBox(region.box, x, y, radius / 2)) return 'region';
+  const doc = getActiveDocument();
+  if (!doc?.pdfDoc) return 'none';
+  prefetchPdfVectorGeometry(pageNum);
+  const whole = pendingExtractions.get(pageNum);
+  if (whole) {
+    let timer = 0;
+    await Promise.race([whole, new Promise((resolve) => { timer = setTimeout(resolve, budgetMs); })]);
+    clearTimeout(timer);
+  }
+  if (pageCache.has(pageNum)) return 'page';
+  if (getActiveDocument() !== doc) return 'none';
+  const box = { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius };
+  try {
+    const part = await extractPageGeometry(pageNum, { region: box });
+    if (pageCache.has(pageNum)) return 'page';
+    if (getActiveDocument() !== doc) return 'none';
+    regionCache.set(pageNum, { box, index: part.index || pdfSnapIndex(part.points, part.edges) });
+    return 'region';
+  } catch {
+    return pageCache.has(pageNum) ? 'page' : 'none';
+  }
+}
+
+/** Whether snap geometry is at hand for (x, y) within `radius` on a page. */
+export function hasSnapGeometryAt(pageNum, x, y, radius) {
+  if (pageCache.has(pageNum)) return true;
+  const region = regionCache.get(pageNum);
+  return !!region && insideBox(region.box, x, y, radius);
+}
+
+/** Extract a page's geometry when the page is idle (unless it is cached or on its way). */
+export function scheduleSnapGeometry(pageNum) {
+  if (!pageCache.has(pageNum)) scheduleGeometry(pageNum);
+}
+
 function rememberPageGeometry(pageNum, result) {
+  regionCache.delete(pageNum);
   pageCache.delete(pageNum);
   pageCache.set(pageNum, result);
   while (pageCache.size > MAX_GEOMETRY_PAGES) pageCache.delete(pageCache.keys().next().value);
@@ -241,7 +299,11 @@ function hasSnapIndex(idx) {
 export function getPdfSnapPointsNear(pageNum, x, y, radius) {
   // Extracted on first use (a pointer move with snapping on), not on every
   // page turn: a sheet's geometry costs main-thread time and memory.
-  if (!pageCache.has(pageNum)) { scheduleGeometry(pageNum); return []; }
+  if (!pageCache.has(pageNum)) {
+    scheduleGeometry(pageNum);
+    const region = regionCache.get(pageNum);
+    return region && insideBox(region.box, x, y, radius) ? searchPdfSnapIndex(region.index, x, y, radius).points : [];
+  }
   const cached = pageCache.get(pageNum);
   if (!cached) return [];
   if (!hasSnapIndex(cached.index)) return cached.points;
@@ -254,7 +316,10 @@ export function getPdfSnapPointsNear(pageNum, x, y, radius) {
  */
 export function getPdfEdgeSegmentsNear(pageNum, x, y, radius) {
   const cached = pageCache.get(pageNum);
-  if (!cached) return [];
+  if (!cached) {
+    const region = regionCache.get(pageNum);
+    return region && insideBox(region.box, x, y, radius) ? searchPdfSnapIndex(region.index, x, y, radius).edges : [];
+  }
   if (!hasSnapIndex(cached.index)) return cached.edges;
   return searchPdfSnapIndex(cached.index, x, y, radius).edges;
 }
@@ -300,6 +365,7 @@ async function buildSpatialIndex(points, edges, pause = pacer()) {
  */
 export function clearPdfVectorCache() {
   pageCache.clear();
+  regionCache.clear();
   pendingExtractions.clear();
 }
 
@@ -313,6 +379,8 @@ export function clearPdfVectorCache() {
  * `options.reader` reads the page through another PDF.js document of the
  * same file (one that is never drawn, see openPageReaders), its page
  * cleaned up after; the document still gives the layers and rotation.
+ * `options.region` ({ minX, minY, maxX, maxY } in page space) keeps only the
+ * geometry that comes into that box.
  */
 export async function extractPageGeometry(pageNum, options = {}) {
   const doc = options.document || getActiveDocument();
@@ -391,6 +459,7 @@ export async function extractPageGeometry(pageNum, options = {}) {
   // Only the edges (a reader of the line work, not snapping): no snap
   // points and no index.
   const edgesOnly = !!options.edgesOnly;
+  const region = options.region || null;
 
   const ops = opList.fnArray;
   const argsArray = opList.argsArray;
@@ -476,7 +545,7 @@ export async function extractPageGeometry(pageNum, options = {}) {
           const paint = paintKind(a[0]);
           const meta = { paint, w: strokeWidthOnPage(lineWidth, ctm, viewportTransform),
             c: paint === 'f' ? fillColor : strokeColor, d: dashKey(dash, ctm, viewportTransform) };
-          await commitSegments(segments, ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause, meta);
+          await commitSegments(segments, ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause, meta, region);
         }
         break;
       }
@@ -490,7 +559,7 @@ export async function extractPageGeometry(pageNum, options = {}) {
           { x: rx, y: ry + rh },
           { x: rx, y: ry }
         ];
-        await commitSegments([rectPath], ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause);
+        await commitSegments([rectPath], ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause, null, region);
         break;
       }
     }
@@ -621,7 +690,9 @@ async function parseInterleavedPathData(data, pause = pacer()) {
 /**
  * Transform segments via CTM + viewport and produce snap points/edges.
  */
-async function commitSegments(segments, ctm, viewportTransform, points, edges, pointSet, pause = pacer(), meta = null) {
+async function commitSegments(segments, ctm, viewportTransform, points, edges, pointSet, pause = pacer(), meta = null, region = null) {
+  const inRegion = (ax, ay, bx, by) => !region || !(Math.max(ax, bx) < region.minX || Math.min(ax, bx) > region.maxX
+    || Math.max(ay, by) < region.minY || Math.min(ay, by) > region.maxY);
   for (let index = 0; index < segments.length; index++) {
     if (index > 0 && index % 100 === 0) await pause();
     const path = segments[index];
@@ -640,7 +711,7 @@ async function commitSegments(segments, ctm, viewportTransform, points, edges, p
 
       // Endpoint snap point
       const key = points && `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
-      if (points && !pointSet.has(key)) {
+      if (points && !pointSet.has(key) && inRegion(p.x, p.y, p.x, p.y)) {
         pointSet.add(key);
         points.push({ x: p.x, y: p.y, type: 'endpoint', annotation: null });
       }
@@ -651,7 +722,7 @@ async function commitSegments(segments, ctm, viewportTransform, points, edges, p
         const dx = q.x - p.x;
         const dy = q.y - p.y;
         const len = Math.sqrt(dx * dx + dy * dy);
-        if (len > 0.5) {
+        if (len > 0.5 && inRegion(p.x, p.y, q.x, q.y)) {
           edges.push(meta ? { x1: p.x, y1: p.y, x2: q.x, y2: q.y, paint: meta.paint, w: meta.w, c: meta.c, d: meta.d }
             : { x1: p.x, y1: p.y, x2: q.x, y2: q.y });
 

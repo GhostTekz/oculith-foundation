@@ -1,11 +1,11 @@
-import { Show, For, createMemo } from 'solid-js';
+import { Show, For, createMemo, createSignal, createEffect, on, onCleanup, onMount } from 'solid-js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { lineStylesVersion } from '../stores/lineStylesStore.js';
 import { annotProps, panelMode, updateAnnotProp, panelTargets, selectionRev } from '../stores/propertiesStore.js';
 import LayerField from './properties-panel/LayerField.jsx';
 import PrefComboBox from './preferences/PrefComboBox.jsx';
-import { selectionMeasureTotal } from '../../quantities/measurement-summary.js';
+import { selectionMeasureTotal, totalWithScaleNote } from '../../quantities/measurement-summary.js';
 import { formatMeasurement } from '../../annotations/measurement.js';
 import { systemFontList } from '../stores/fontStore.js';
 import { ensureFontInStore } from '../../utils/fonts.js';
@@ -15,6 +15,9 @@ import { toolbarFields, LINE_END_STYLES, LINE_STYLES, LINE_STYLE_DASH } from './
 import { lucide } from '../data/lucideIcons.js';
 import * as icons from '../data/ribbonIcons.js';
 import { edition } from '../../editions/active.js';
+import { tabletLayout } from '../stores/tabletStore.js';
+import { tabletFieldOrder } from '../../core/tablet-options.js';
+import { TabletColorField, TabletNumberField } from './tablet/TabletOptionFields.jsx';
 
 // external plan-review files Properties toolbar (docs/reference/editor/workspace.md, WP4): 36 px,
 // directly under the menu row, no caption. Nothing selected: the document
@@ -22,6 +25,12 @@ import { edition } from '../../editions/active.js';
 // tool active (its defaults): the fields from properties-toolbar-fields.js.
 // Edits go through updateAnnotProp, the same setter and undo path as the
 // Properties panel.
+//
+// On a tablet (js/core/tablet-options.js) the same fields, for a finger:
+// colour and the numbers are buttons that open a pop-over of swatches or
+// presets (TabletOptionFields.jsx); the row has the tablet's order, and what
+// does not fit moves to further lines that the row's More options button
+// shows, instead of scrolling sideways.
 
 const FONT_SIZE_OPTIONS = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
 const MEASURE_FONT_SIZES = [6, 8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 72];
@@ -43,6 +52,17 @@ const TYPE_ICONS = {
   measureVolume: icons.volumeIcon, count: icons.countIcon, scaleBar: icons.scaleBarIcon,
 };
 const typeIcon = (type) => TYPE_ICONS[type] || lucide('square-dashed');
+
+// A number field: the shared combo box; on a tablet a button with presets.
+function NumberField(props) {
+  if (tabletLayout) {
+    return <TabletNumberField option={props.option} label={props.title} value={props.value} onChange={props.setValue}
+      presets={props.options} fallback={props.fallback} suffix={props.suffix} disabled={props.disabled()}
+      icon={props.icon} sample={props.sample} />;
+  }
+  return <PrefComboBox value={props.value} setValue={props.setValue} options={props.options} min={props.min} max={props.max}
+    fallback={props.fallback} suffix={props.suffix} disabled={props.disabled} />;
+}
 
 function validColor(value) {
   return /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#000000';
@@ -77,7 +97,7 @@ function lineStyleSvg(style) {
 // draws the current value, the browser draws the list.
 function PreviewSelect(props) {
   return (
-    <span class={`ptb-select ${props.class || ''}`} classList={{ disabled: props.disabled }} title={props.title}>
+    <span class={`ptb-select ${props.class || ''}`} classList={{ disabled: props.disabled }} title={props.title} style={props.style}>
       <span class="ptb-select-preview" innerHTML={props.preview} />
       <span class="ptb-caret" innerHTML={lucide('chevron-down')} />
       <select aria-label={props.title} value={props.value} disabled={props.disabled}
@@ -88,10 +108,14 @@ function PreviewSelect(props) {
   );
 }
 
+// The tablet's place of a field on the row (CSS order); nothing on the desktop.
+const ord = (id) => (tabletLayout ? { order: tabletFieldOrder(id) } : undefined);
+
 function ColorSwatch(props) {
+  if (tabletLayout) return <TabletColorField {...props} label={props.title} />;
   return (
     <label class="ptb-swatch" classList={{ none: !props.color, mixed: props.color === 'mixed', disabled: props.disabled }}
-      title={props.title}>
+      title={props.title} style={props.style}>
       <span class="ptb-swatch-chip" style={{ 'background-color': props.color && props.color !== 'mixed' ? props.color : undefined }} />
       <input type="color" aria-label={props.title} value={validColor(props.color)} disabled={props.disabled}
         onChange={(e) => props.onChange(e.target.value)} />
@@ -129,7 +153,7 @@ export default function PropertiesToolbar() {
     ? selectionMeasureTotal(doc()?.selectedAnnotations) : null;
   const measureTotalText = () => {
     const total = measureTotal();
-    return total ? `${t(`measureTotal.${total.kind}`)}: ${formatMeasurement(total)}` : '';
+    return total ? totalWithScaleNote(`${t(`measureTotal.${total.kind}`)}: ${formatMeasurement(total)}`, total) : '';
   };
 
   const fonts = createMemo(() => {
@@ -166,6 +190,46 @@ export default function PropertiesToolbar() {
     const r = e.currentTarget.getBoundingClientRect();
     open(Math.round(r.left), Math.round(r.bottom + 2));
   };
+  // Tablet: the fields that do not fit on the row are on further lines,
+  // shown by the More options button (never a sideways scroll).
+  const [expanded, setExpanded] = createSignal(false);
+  const [wraps, setWraps] = createSignal(false);
+  let bar;
+  const measure = () => {
+    if (!bar) return;
+    const kids = [...bar.children].filter((el) => !el.classList.contains('ptb-more') && el.offsetWidth > 0);
+    const css = getComputedStyle(bar);
+    const gap = parseFloat(css.columnGap) || 0;
+    // The right end's left margin is the free room (auto), not a need.
+    const need = kids.reduce((sum, el) => {
+      const m = getComputedStyle(el);
+      const left = el.classList.contains('ptb-right') ? 0 : (parseFloat(m.marginLeft) || 0);
+      return sum + el.offsetWidth + left + (parseFloat(m.marginRight) || 0);
+    }, 0) + gap * Math.max(0, kids.length - 1);
+    const overflows = need > bar.clientWidth - 2 * (parseFloat(css.paddingLeft) || 0);
+    setWraps(overflows);
+    if (!overflows) setExpanded(false);
+  };
+  if (tabletLayout) {
+    onMount(() => {
+      // Once a frame at most, after the fields of a new selection are in.
+      let frame = 0;
+      const later = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); }); };
+      const resize = new ResizeObserver(later);
+      const change = new MutationObserver(later);
+      if (bar) { resize.observe(bar); change.observe(bar, { childList: true, subtree: true, characterData: true }); }
+      // A touch outside the open lines folds them away; it still reaches
+      // what was touched (the page: the stroke starts).
+      const outside = (e) => {
+        if (!expanded() || bar?.contains(e.target) || e.target.closest?.('.tablet-pop-layer')) return;
+        setExpanded(false);
+      };
+      document.addEventListener('pointerdown', outside, true);
+      onCleanup(() => { cancelAnimationFrame(frame); resize.disconnect(); change.disconnect(); document.removeEventListener('pointerdown', outside, true); });
+    });
+    createEffect(on(() => state.currentTool, () => setExpanded(false), { defer: true }));
+  }
+
   const insertBlankPage = () => import('../../ui/chrome/dialogs.js').then((m) => m.showInsertPageDialog());
   const lineColor = () => {
     const c = annotProps[propOf('lineColor')];
@@ -187,7 +251,8 @@ export default function PropertiesToolbar() {
   );
 
   return (
-    <div class="properties-toolbar" role="toolbar" aria-label={t('title')}>
+    <div class="properties-toolbar" role="toolbar" aria-label={t('title')} ref={bar}
+      classList={{ 'ptb-tablet': tabletLayout, 'ptb-wraps': wraps(), 'ptb-expanded': expanded() }}>
       <Show when={selected()} fallback={
         <Show when={doc()}>
           <div class="properties-toolbar-document">
@@ -211,7 +276,7 @@ export default function PropertiesToolbar() {
           </div>
         </Show>
       }>
-        <button type="button" class="ptb-menu-btn" id="properties-toolbar-type-menu"
+        <button type="button" class="ptb-menu-btn" id="properties-toolbar-type-menu" style={ord('typeMenu')}
           title={`${annotProps.typeDisplay} · ${t('toolbar.typeMenu')}`} aria-label={t('toolbar.typeMenu')} aria-haspopup="menu"
           onClick={openMenuBelow(showMarkupStyleMenu)}>
           <span class="ptb-icon" innerHTML={typeIcon(annotProps.type || selectionTypes()[0])} />
@@ -220,20 +285,21 @@ export default function PropertiesToolbar() {
         </button>
 
         <Show when={has('lineColor')}>
-          <span class="ptb-group" data-field="line">
+          <span class="ptb-group" data-field="line" style={ord('lineColor')}>
             <span class="ptb-label">{propOf('lineColor') === 'strokeColor' ? t('toolbar.line') : t('toolbar.color')}:</span>
-            <ColorSwatch title={t('appearance.strokeColor')} disabled={locked()} color={lineColor()}
+            <ColorSwatch option="lineColor" title={t('appearance.strokeColor')} disabled={locked()} color={lineColor()}
               onChange={(c) => updateAnnotProp(propOf('lineColor'), c)} />
           </span>
         </Show>
         <Show when={has('opacity')}>
-          <span class="ptb-combo ptb-opacity" title={t('appearance.opacity')}>
-            <PrefComboBox value={() => annotProps.opacity} setValue={(v) => updateAnnotProp('opacity', v)}
+          <span class="ptb-combo ptb-opacity" title={t('appearance.opacity')} style={ord('opacity')}>
+            <NumberField option="opacity" title={t('appearance.opacity')} icon={lucide('blend')}
+              value={() => annotProps.opacity} setValue={(v) => updateAnnotProp('opacity', v)}
               options={OPACITY_OPTIONS} min={0} max={100} fallback={100} suffix="%" disabled={locked} />
           </span>
         </Show>
         <Show when={has('lineStyle')}>
-          <PreviewSelect class="ptb-linestyle" title={t('appearance.borderStyle')} value={annotProps.borderStyle}
+          <PreviewSelect class="ptb-linestyle" style={ord('lineStyle')} title={t('appearance.borderStyle')} value={annotProps.borderStyle}
             disabled={locked()} preview={lineStyleSvg(annotProps.borderStyle)}
             onChange={(v) => updateAnnotProp('borderStyle', v)}>
             <Show when={annotProps.borderStyle === 'mixed'}><option value="mixed" disabled hidden>{tCommon('mixed')}</option></Show>
@@ -241,39 +307,43 @@ export default function PropertiesToolbar() {
           </PreviewSelect>
         </Show>
         <Show when={has('lineWidth')}>
-          <span class="ptb-combo ptb-width" title={t('appearance.lineWidth')}>
-            <PrefComboBox value={() => annotProps.lineWidth} setValue={(v) => updateAnnotProp('lineWidth', v)}
+          <span class="ptb-combo ptb-width" title={t('appearance.lineWidth')} style={ord('lineWidth')}>
+            <NumberField option="lineWidth" title={t('appearance.lineWidth')} sample="line"
+              value={() => annotProps.lineWidth} setValue={(v) => updateAnnotProp('lineWidth', v)}
               options={LINE_WIDTH_OPTIONS} min={0} max={20} fallback={1} suffix="pt" disabled={locked} />
           </span>
         </Show>
 
         <Show when={has('startHead')}>
-          <span class="ptb-group" data-field="start">
+          <span class="ptb-group" data-field="start" style={ord('startHead')}>
             <span class="ptb-label">{t('toolbar.start')}:</span>
             <HeadSelect prop="startHead" side="start" title={t('lineEndings.start')} />
           </span>
         </Show>
         <Show when={has('endHead')}>
-          <span class="ptb-group" data-field="end">
+          <span class="ptb-group" data-field="end" style={ord('endHead')}>
             <span class="ptb-label">{t('toolbar.end')}:</span>
             <HeadSelect prop="endHead" side="end" title={t('lineEndings.end')} />
           </span>
         </Show>
 
         <Show when={has('fillColor')}>
-          <span class="ptb-group" data-field="fill">
+          <span class="ptb-group" data-field="fill" style={ord('fillColor')}>
             <span class="ptb-label">{t('toolbar.fill')}:</span>
-            <ColorSwatch title={t('appearance.fillColor')} disabled={locked()} color={annotProps.fillColor}
-              onChange={(c) => updateAnnotProp('fillColor', c)} />
-            <button type="button" class="ptb-icon-btn ptb-nofill" title={t('toolbar.noFill')} aria-label={t('toolbar.noFill')}
-              aria-pressed={!annotProps.fillColor} disabled={locked()}
-              onClick={() => updateAnnotProp('fillColor', null)}>
-              <span class="ptb-icon" innerHTML={lucide('square-x')} />
-            </button>
+            {/* A tablet has No fill in the colour pop-over. */}
+            <ColorSwatch option="fillColor" title={t('appearance.fillColor')} disabled={locked()} color={annotProps.fillColor}
+              onChange={(c) => updateAnnotProp('fillColor', c)} onNone={() => updateAnnotProp('fillColor', null)} />
+            <Show when={!tabletLayout}>
+              <button type="button" class="ptb-icon-btn ptb-nofill" title={t('toolbar.noFill')} aria-label={t('toolbar.noFill')}
+                aria-pressed={!annotProps.fillColor} disabled={locked()}
+                onClick={() => updateAnnotProp('fillColor', null)}>
+                <span class="ptb-icon" innerHTML={lucide('square-x')} />
+              </button>
+            </Show>
           </span>
         </Show>
         <Show when={has('hatch')}>
-          <PreviewSelect class="ptb-hatch" title={t('appearance.hatchPattern')} value={annotProps.hatchPattern || 'none'}
+          <PreviewSelect class="ptb-hatch" style={ord('hatch')} title={t('appearance.hatchPattern')} value={annotProps.hatchPattern || 'none'}
             disabled={locked()} preview={hatchPreview()} onChange={(v) => updateAnnotProp('hatchPattern', v)}>
             <Show when={annotProps.hatchPattern === 'mixed'}><option value="mixed" disabled hidden>{tCommon('mixed')}</option></Show>
             <option value="none">{tCommon('none')}</option>
@@ -288,7 +358,7 @@ export default function PropertiesToolbar() {
         </Show>
 
         <Show when={has('fontFamily')}>
-          <span class="ptb-group" data-field="font">
+          <span class="ptb-group" data-field="font" style={ord('fontFamily')}>
             <span class="ptb-label">{t('toolbar.font')}:</span>
             <select class="ptb-font" aria-label={t('textFormat.font')} title={t('textFormat.font')}
               value={annotProps.fontFamily} disabled={locked()}
@@ -302,23 +372,24 @@ export default function PropertiesToolbar() {
           </span>
         </Show>
         <Show when={has('fontSize')}>
-          <span class="ptb-combo ptb-fontsize" classList={{ 'ptb-group': !has('fontFamily') }} title={t('textFormat.fontSize')}>
+          <span class="ptb-combo ptb-fontsize" classList={{ 'ptb-group': !has('fontFamily') }} title={t('textFormat.fontSize')} style={ord('fontSize')}>
             <Show when={!has('fontFamily')}>
               <span class="ptb-label">{t('textFormat.fontSize')}</span>
             </Show>
-            <PrefComboBox value={() => annotProps[propOf('fontSize')]} setValue={(v) => updateAnnotProp(propOf('fontSize'), v)}
+            <NumberField option="fontSize" title={t('textFormat.fontSize')} icon={has('fontFamily') ? lucide('type') : undefined}
+              value={() => annotProps[propOf('fontSize')]} setValue={(v) => updateAnnotProp(propOf('fontSize'), v)}
               options={measureLabelSize() ? MEASURE_FONT_SIZES : FONT_SIZE_OPTIONS}
               min={measureLabelSize() ? 6 : 1} max={measureLabelSize() ? 72 : 999}
               fallback={measureLabelSize() ? 11 : 12} suffix="" disabled={locked} />
           </span>
         </Show>
         <Show when={has('textColor')}>
-          <ColorSwatch title={t('textFormat.textColor')} disabled={locked()}
+          <ColorSwatch option="textColor" kind="text" style={ord('textColor')} title={t('textFormat.textColor')} disabled={locked()}
             color={annotProps.textColor === 'mixed' ? 'mixed' : (annotProps.textColor || annotProps.color)}
             onChange={(c) => updateAnnotProp('textColor', c)} />
         </Show>
         <Show when={has('fontStyle')}>
-          <span class="ptb-toggles" role="group" aria-label={t('textFormat.style')}>
+          <span class="ptb-toggles" role="group" aria-label={t('textFormat.style')} style={ord('fontStyle')}>
             <For each={FONT_TOGGLES}>{([key, name]) => (
               <button type="button" class="ptb-icon-btn" aria-pressed={annotProps[key] === true}
                 title={t(`toolbar.${name}`)} aria-label={t(`toolbar.${name}`)} disabled={locked()}
@@ -329,7 +400,7 @@ export default function PropertiesToolbar() {
           </span>
         </Show>
         <Show when={has('textAlign')}>
-          <PreviewSelect class="ptb-align" title={t('toolbar.align')} value={annotProps.textAlign} disabled={locked()}
+          <PreviewSelect class="ptb-align" style={ord('textAlign')} title={t('toolbar.align')} value={annotProps.textAlign} disabled={locked()}
             preview={lucide(ALIGN_ICON[annotProps.textAlign] || 'text-align-start')}
             onChange={(v) => updateAnnotProp('textAlign', v)}>
             <Show when={annotProps.textAlign === 'mixed'}><option value="mixed" disabled hidden>{tCommon('mixed')}</option></Show>
@@ -341,7 +412,7 @@ export default function PropertiesToolbar() {
 
         {/* Right end: Layer (an Oculith addition; the file's toolbar has none)
             and the Σ of a multi-selection of measurements. */}
-        <span class="ptb-right">
+        <span class="ptb-right" style={ord('layer')}>
           <Show when={(selectionRev(), panelTargets().length > 0)}>
             <label class="ptb-group properties-toolbar-layer" title={t('toolbar.layer')}>
               <span class="ptb-label">{t('general.layer')}:</span>
@@ -355,6 +426,13 @@ export default function PropertiesToolbar() {
             </span>
           </Show>
         </span>
+        <Show when={tabletLayout && wraps()}>
+          <button type="button" class="ptb-icon-btn ptb-more" id="properties-toolbar-more"
+            aria-label={tCommon('tablet.moreOptions')} aria-expanded={String(expanded())}
+            onClick={() => setExpanded(!expanded())}>
+            <span class="ptb-icon" innerHTML={lucide(expanded() ? 'chevron-up' : 'sliders-horizontal')} />
+          </button>
+        </Show>
       </Show>
     </div>
   );

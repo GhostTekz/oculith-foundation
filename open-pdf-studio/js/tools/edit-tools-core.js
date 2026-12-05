@@ -67,12 +67,12 @@ export function createOffsetCopy(source, distancePt, side, doc = getActiveDocume
   copy.offsetKind = path.kind;
   copy.offsetSourcePoints = path.points.map((point) => ({ x: point.x, y: point.y }));
   if (copy.type === 'measureArea' && copy.points.length >= 3) {
-    const area = calculateArea(copy.points, undefined, copy.page);
+    const area = calculateArea(copy.points, undefined, copy.page, copy.measureScaleChoice);
     copy.measureText = formatMeasurement(area);
     copy.measureValue = area.value;
     copy.measureUnit = area.unit;
   } else if (copy.type === 'measurePerimeter') {
-    const per = calculatePerimeter(copy.points, copy.page);
+    const per = calculatePerimeter(copy.points, copy.page, copy.measureScaleChoice);
     copy.measureText = formatMeasurement(per);
     copy.measureValue = per.value;
     copy.measureUnit = per.unit;

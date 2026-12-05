@@ -88,7 +88,9 @@ test('a broken area hole does not throw away a nearby endpoint snap', () => {
     points: [{ x: 90, y: 90 }, { x: 140, y: 90 }, { x: 140, y: 130 }],
     holes: [[undefined, { x: 100, y: 100 }, { x: 110, y: 110 }]],
   };
-  const r = performSnap(102, 101, [area, line], 1, 1, null, null);
+  // Nearer the end (100, 100) than the crossing of the line with the
+  // area's closing edge (102.5, 100), which is a snap point of its own.
+  const r = performSnap(101, 101, [area, line], 1, 1, null, null);
   assert.equal(r.snapped, true);
   assert.equal(r.x, 100);
   assert.equal(r.y, 100);

@@ -172,5 +172,6 @@
     "openDocuments": "Open documenten in deze helft",
     "moveHint": "Zet neer op de andere helft om het document daarheen te verplaatsen"
   },
-  "areaHoleFailed": "Dit gat kon niet worden afgetrokken. Het vlak is ongewijzigd gebleven."
+  "areaHoleFailed": "Dit gat kon niet worden afgetrokken. Het vlak is ongewijzigd gebleven.",
+  "snapReading": "Tekening lezen om op uit te lijnen…"
 }
