@@ -45,11 +45,13 @@ export function bereikbaar(context, starts) {
  * doc.save(), NA `await doc.flush()`.
  * @param {import('pdf-lib').PDFDocument} doc
  * @param {Array} kandidaten  refs die deze save uit het document haalde
- * @param {{nieuwVanaf?: number}} [opties]  objectnummers boven deze grens zijn
- *   in deze save aangemaakt
+ * @param {{nieuwVanaf?: number, magWeg?: (ref: PDFRef) => boolean}} [opties]
+ *   nieuwVanaf: objectnummers boven deze grens zijn in deze save aangemaakt;
+ *   magWeg: alleen wat dit toestaat wordt verwijderd (een save die niet het
+ *   hele bestand ziet, saver/range-save.js)
  * @returns {number} aantal verwijderde objecten
  */
-export function ruimOnbereikbaarOp(doc, kandidaten = [], { nieuwVanaf } = {}) {
+export function ruimOnbereikbaarOp(doc, kandidaten = [], { nieuwVanaf, magWeg = null } = {}) {
   const context = doc.context;
   const starts = [...kandidaten];
   if (Number.isFinite(nieuwVanaf)) {
@@ -63,6 +65,7 @@ export function ruimOnbereikbaarOp(doc, kandidaten = [], { nieuwVanaf } = {}) {
   let verwijderd = 0;
   for (const [tag, ref] of bereikbaar(context, starts)) {
     if (levend.has(tag)) continue;
+    if (magWeg && !magWeg(ref)) continue;
     if (context.delete(ref)) verwijderd++;
   }
   return verwijderd;

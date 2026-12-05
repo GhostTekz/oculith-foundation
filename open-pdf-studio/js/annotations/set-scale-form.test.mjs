@@ -141,3 +141,22 @@ test('where feet and inches are used, a page without a scale opens on 1/4" = 1\'
   const metric = initialSetScaleForm({ pageNum: 2 }, { pixelsPerUnit: ratioPixelsPerUnit(50, 'mm'), unit: 'mm', method: 'ratio', scaleRatio: 50 }, [], { system: 'imperial' });
   assert.equal(metric.presetId, 'metric:50');
 });
+
+test('only the precision changed: Apply keeps the stored scale bit for bit, with its calibration', () => {
+  // A 1:100 scale read back from a file: /X /C at 10 significant digits.
+  const opened = { pixelsPerUnit: 1 / 35.27777778, unit: 'mm', method: 'reference', precision: 0,
+    equation: { paperValue: 1, paperUnit: 'mm', realValue: 100, realUnit: 'mm' },
+    calibration: { points: [[10, 10], [110, 10]], known: 3527.777778, unit: 'mm' } };
+  const form = initialSetScaleForm({}, opened, [], { system: 'metric' });
+  const r = setScaleCommit({ ...form, precision: 2 }, { ...target, opened: { scale: opened, form } });
+  assert.equal(r.scaleData.pixelsPerUnit, opened.pixelsPerUnit, 'the scale is not re-derived from the fields');
+  assert.equal(r.scaleData.precision, 2);
+  assert.deepEqual(r.scaleData.calibration, opened.calibration);
+  assert.notEqual(r.scaleData.calibration, opened.calibration, 'a copy, not the stored object');
+  // A changed equation, or a new calibration, is a new scale.
+  const edited = setScaleCommit({ ...form, realText: '50' }, { ...target, opened: { scale: opened, form } });
+  near(edited.scaleData.pixelsPerUnit, ratioPixelsPerUnit(50, 'mm'));
+  assert.equal(edited.scaleData.calibration, undefined);
+  const repicked = setScaleCommit({ ...form, fromReference: true }, { ...target, opened: { scale: opened, form } });
+  assert.notEqual(repicked.scaleData.pixelsPerUnit, opened.pixelsPerUnit);
+});

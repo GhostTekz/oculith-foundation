@@ -118,8 +118,13 @@ mod android {
 /// still there, reading and writing it in chunks, and a shipped notice
 /// (DocumentPlugin.kt).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const CHUNK_OPS: [&str; 12] = [
+const CHUNK_OPS: [&str; 17] = [
     "exists", "readBegin", "readChunk", "readEnd", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
+    // A save by range: the staged read copied, the appended update sent with
+    // writeChunk, the result checked and committed (DocumentPlugin.appendCommit).
+    "appendBegin", "appendCommit",
+    // A replace by such a save that was cut off: list, restore, export.
+    "pendingSaves", "restoreSaved", "exportSaved",
     "lastPicked",
     // A license text the APK ships under assets/notices/ (About ▸ Notices).
     "readNotice",
@@ -292,7 +297,8 @@ mod tests {
 /// Whether a document is still there, and its bytes in chunks: `op` is one of
 /// CHUNK_OPS, `args` its arguments (a `uri`, a `token`, an `offset` and
 /// `length`, or base64 `data` of at most one chunk). A large drawing never
-/// crosses the bridge as one string.
+/// crosses the bridge as one string; a save by range sends only the appended
+/// update, and the plugin joins it to the staged copy with bounded buffers.
 #[tauri::command]
 pub async fn mobile_document_op(
     app: tauri::AppHandle,
@@ -332,6 +338,11 @@ mod op_tests {
         assert!(CHUNK_OPS.contains(&"exists"));
         assert!(CHUNK_OPS.contains(&"writeCommit"));
         assert!(CHUNK_OPS.contains(&"takeRendererGone"));
+        assert!(CHUNK_OPS.contains(&"appendBegin"));
+        assert!(CHUNK_OPS.contains(&"appendCommit"));
+        assert!(CHUNK_OPS.contains(&"pendingSaves"));
+        assert!(CHUNK_OPS.contains(&"restoreSaved"));
+        assert!(CHUNK_OPS.contains(&"exportSaved"));
         assert!(!CHUNK_OPS.contains(&"pick"));
         assert!(!CHUNK_OPS.contains(&"write"));
     }
@@ -393,7 +404,18 @@ pub fn serve_staged<R: tauri::Runtime>(
             return;
         };
         let file = match app.path().app_cache_dir() {
-            Ok(dir) => dir.join("read-staging").join(name),
+            // While a save by range replaces the document, its staged reads
+            // are kept in the no-backup files beside the cache
+            // (DocumentPlugin.appendCommit, ReplaceJournal.keep), under the
+            // same name: looked for there when the cache has no such file.
+            Ok(dir) => {
+                let staged = dir.join("read-staging").join(name);
+                let kept = dir.parent().map(|data| data.join("no_backup").join("save-journal").join(name));
+                match kept {
+                    Some(kept) if !staged.is_file() && kept.is_file() => kept,
+                    _ => staged,
+                }
+            }
             Err(e) => {
                 responder.respond(reply(500, e.to_string().into_bytes()));
                 return;

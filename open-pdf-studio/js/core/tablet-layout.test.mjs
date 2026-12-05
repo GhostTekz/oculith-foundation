@@ -2,18 +2,30 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  TOUCH_TARGET_DP, GLOVE_TARGET_DP, STRIP_TOOLS, STRIP_FIXED, DRAWER_PANELS,
-  touchTargetDp, dpToMm, stripSide, fitStrip, swipeClosesDrawer, shouldRefit, orientationOf,
+  TOUCH_TARGET_DP, GLOVE_TARGET_DP, GLOVE_PRIMARY_DP, GLOVE_GAP_DP, STRIP_TOOLS, STRIP_FIXED, DRAWER_PANELS,
+  touchTargetDp, dpToMm, stripSide, fitStrip, stripMetrics, gloveStripLayout, swipeClosesDrawer, shouldRefit, orientationOf,
   applyTabletRoot, isTabletLayout,
 } from './tablet-layout.js';
 
-test('touch targets: 48 dp, and 64 dp (about 10 mm) in glove mode', () => {
+test('touch targets: 48 dp; in glove mode 80 dp, and 96 dp (15 mm) with 20 dp (3 mm) gaps for primary ones', () => {
   assert.equal(TOUCH_TARGET_DP, 48);
   assert.equal(touchTargetDp(false), 48);
   assert.equal(touchTargetDp(true), GLOVE_TARGET_DP);
-  const mm = dpToMm(GLOVE_TARGET_DP);
-  assert.ok(mm >= 9 && mm <= 12, `glove target ${mm.toFixed(1)} mm is in the 9-12 mm hit range`);
+  assert.equal(GLOVE_TARGET_DP, 80);
+  assert.ok(dpToMm(GLOVE_PRIMARY_DP) >= 15, `glove primary ${dpToMm(GLOVE_PRIMARY_DP).toFixed(1)} mm`);
+  assert.ok(dpToMm(GLOVE_GAP_DP) >= 3);
   assert.ok(dpToMm(48) > 7.5 && dpToMm(48) < 7.8);
+});
+
+test('strip buttons: 64 dp when every tool fits, 56 dp otherwise, 96 dp + 20 dp in glove mode', () => {
+  const tools = ['a', 'b', '|', 'c', 'd'];
+  assert.deepEqual(stripMetrics(false, tools, 2000), { target: 64, spacing: 0 });
+  assert.deepEqual(stripMetrics(false, tools, 400), { target: 56, spacing: 0 });
+  assert.deepEqual(stripMetrics(true, tools, 400), { target: 96, spacing: 20 });
+  // Glove mode: what does not fit goes behind More, nothing shrinks.
+  const fit = fitStrip(['a', 'b', 'c', 'd', 'e'], 400, { target: 96, spacing: 20 });
+  assert.deepEqual(fit.visible, ['a', 'b']);
+  assert.deepEqual(fit.overflow, ['c', 'd', 'e']);
 });
 
 test('the strip follows the writing hand; right-handed by default', () => {
@@ -76,7 +88,7 @@ test('applyTabletRoot sets the classes, the strip side and the target size', () 
   applyTabletRoot({ hand: 'left', glove: true }, root);
   assert.ok(classes.has('tablet-ui') && classes.has('tablet-glove'));
   assert.equal(root.dataset.stripSide, 'left');
-  assert.equal(root.style.props['--touch-target'], '64px');
+  assert.equal(root.style.props['--touch-target'], '80px');
   applyTabletRoot({ hand: 'right', glove: false }, root);
   assert.ok(!classes.has('tablet-glove'));
   assert.equal(root.dataset.stripSide, 'right');
@@ -85,4 +97,26 @@ test('applyTabletRoot sets the classes, the strip side and the target size', () 
 
 test('no tablet layout without a window (desktop, node)', () => {
   assert.equal(isTabletLayout(), false);
+});
+
+test('glove strip: one column when Select, Hand, Pen, the current tool and undo/redo fit; else two, most used outside', () => {
+  // Portrait (about 1050 dp of strip): one column with Select, Hand, Pen and more.
+  const tall = gloveStripLayout(STRIP_TOOLS, 1050, { fixedCount: 3 });
+  assert.equal(tall.columns, 1);
+  assert.deepEqual(tall.outer.slice(0, 3), ['edit.select', 'edit.pan', 'tools.markup.pen']);
+  assert.ok(tall.overflow.length > 0, 'the rest behind More');
+  // Landscape (about 640 dp): two columns; the must-haves in the outer one.
+  const low = gloveStripLayout(STRIP_TOOLS, 640, { fixedCount: 3, current: 'tools.measure.area' });
+  assert.equal(low.columns, 2);
+  const shown = [...low.outer, ...low.inner];
+  for (const id of ['edit.select', 'edit.pan', 'tools.markup.pen', 'tools.measure.area']) assert.ok(shown.includes(id), id);
+  assert.equal(low.outer[0], 'edit.select', 'most used at the screen edge');
+  assert.ok(!shown.includes('|'));
+  // Nothing is shown twice or lost.
+  // Portrait with a current tool beyond the first three: still one column (the corner slot gives way).
+  const port = gloveStripLayout(STRIP_TOOLS, 1050, { fixedCount: 3, current: 'tools.measure.area' });
+  assert.equal(port.columns, 1);
+  for (const id of ['edit.select', 'edit.pan', 'tools.markup.pen', 'tools.measure.area']) assert.ok(port.outer.includes(id), id);
+  const all = STRIP_TOOLS.filter((e) => e !== '|');
+  assert.deepEqual([...shown, ...low.overflow].sort(), [...all].sort());
 });

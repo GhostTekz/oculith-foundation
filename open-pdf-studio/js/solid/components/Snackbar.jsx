@@ -5,16 +5,36 @@ import { currentSnackbar, hideSnackbar, runSnackbarAction } from '../../ui/chrom
 
 // The snackbar (ui/chrome/snackbar.js): bottom centre, above the bottom bar,
 // with its actions as 48 px buttons on a touch screen and a close button.
+// In the tablet layout the buttons are the touch target (48 dp, 80 dp in
+// glove mode) whatever the pointer, and the bar stays clear of the tool
+// strip at the side.
 
 const coarse = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(pointer: coarse)').matches;
 
+const tabletLayout = () => typeof document !== 'undefined' && document.documentElement.classList.contains('tablet-ui');
+
+/** The widest the bar may be, centred, without reaching a tool strip of
+ *  `stripWidth` px at either side of a window `width` px wide. */
+export function snackbarMaxWidth(width, stripWidth = 0) {
+  const side = stripWidth > 0 ? stripWidth + 16 : 16;
+  return Math.max(200, Math.min(640, width - 2 * side));
+}
+
 export default function Snackbar() {
   const { t } = useTranslation('common');
-  const touch = coarse();
+  const tablet = tabletLayout();
+  const touch = tablet || coarse();
+  const target = tablet ? 'var(--tt, 48px)' : '48px';
+  // Measured when a snackbar shows: the strip changes side and width.
+  const maxWidth = () => {
+    if (!tablet) return 'min(640px, calc(100vw - 32px))';
+    const strip = document.querySelector('.tablet-strip')?.getBoundingClientRect();
+    return `${snackbarMaxWidth(window.innerWidth, strip && strip.height > strip.width ? strip.width : 0)}px`;
+  };
   const bar = {
     position: 'fixed', left: '0', right: '0', margin: '0 auto', width: 'max-content',
-    bottom: touch ? 'calc(var(--tt, 48px) + 16px)' : '46px', 'max-width': 'min(640px, calc(100vw - 32px))',
+    bottom: touch ? 'calc(var(--tt, 48px) + 16px)' : '46px',
     display: 'flex', 'align-items': 'center', gap: '8px', padding: '4px 4px 4px 16px',
     // Fixed dark surface in both themes: the action colour keeps 4.5:1 on it.
     background: '#1f2329', color: '#ffffff',
@@ -24,12 +44,12 @@ export default function Snackbar() {
   const action = {
     font: 'inherit', 'font-weight': 700, cursor: 'pointer', border: '0', background: 'transparent',
     color: '#ffb366', padding: '0 12px', 'border-radius': 'var(--ox-r-sm, 5px)',
-    'min-height': touch ? '48px' : '28px', 'min-width': touch ? '48px' : '0',
+    'min-height': touch ? target : '28px', 'min-width': touch ? target : '0',
   };
   return (
     <Show when={currentSnackbar()}>
       {(s) => (
-        <div id="snackbar" role="status" aria-live="polite" style={bar}>
+        <div id="snackbar" role="status" aria-live="polite" style={{ ...bar, 'max-width': maxWidth() }}>
           <span id="snackbar-text" style={{ 'padding-right': '8px' }}>{s().text}</span>
           <For each={s().actions}>{(a, i) => (
             <button type="button" class="snackbar-action" data-action={a.id || ''} style={action}

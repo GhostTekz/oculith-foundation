@@ -1,3 +1,4 @@
+import { applyExactValues } from '../exact-values.js';
 import { state, imageCache } from '../../core/state.js';
 import { createAnnotation } from '../../annotations/factory.js';
 import { generateImageId } from '../../utils/helpers.js';
@@ -118,7 +119,9 @@ export async function convertPdfAnnotation(annot, pageNum, viewport, stampImageM
     extraVoorAnnotatie(annotColorMap, annot)?.ext, annot, viewport);
   const decorated = loaded && edition.pdf?.decorateLoadedAnnotation?.(loaded,
     extraVoorAnnotatie(annotColorMap, annot));
-  const result = decorated || loaded;
+  // Exact geometry and colours as saved (exact-values.js): a page-space
+  // round trip may drop the last bits of a coordinate, and /C gives lower case.
+  const result = applyExactValues(decorated || loaded, extraVoorAnnotatie(annotColorMap, annot)?.exactValues);
   // Keep a verified link to the original indirect annotation. The saver uses
   // it to carry add-on dictionary keys that this editor does not understand.
   // A copied model has a different id and therefore cannot claim this source.
@@ -1596,6 +1599,21 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
     }
 
     case 'Stamp': {
+      // A photo callout this app saved (annotations/photo-callout.js); its
+      // photos come back from /OPS_Capture (capture-load.js).
+      if (extraColors.photoCallout) {
+        const pc = extraColors.photoCallout;
+        const [bx1, by1] = convertPoint(pc.box[0], pc.box[3]);
+        const [bx2, by2] = convertPoint(pc.box[2], pc.box[1]);
+        const [ax, ay] = convertPoint(pc.anchor[0], pc.anchor[1]);
+        return createAnnotation({
+          ...baseProps,
+          type: 'photoCallout',
+          x: Math.min(bx1, bx2), y: Math.min(by1, by2), width: Math.abs(bx2 - bx1), height: Math.abs(by2 - by1),
+          arrowX: ax, arrowY: ay,
+          color: pc.color, lineWidth: pc.lineWidth, leader: pc.leader, arrowStyle: pc.arrowStyle, caption: pc.caption,
+        });
+      }
       // Vectorknipsel dat de app zelf opsloeg: weer een verplaatsbaar object,
       // op de plek van de /Rect. De converter rekent die om naar de weergave-
       // ruimte, dus ook op een gedraaid blad klopt de maat.

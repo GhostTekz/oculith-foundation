@@ -11,6 +11,7 @@ import { ensureMarkupColumnsReady } from '../../../pdf/markup-columns.js';
 import { layerOf, layerDisplayName } from '../../../annotations/annotatie-lagen.js';
 import { knopUitInBrowser, meldingTekst } from '../../../core/webfuncties.js';
 import i18next from '../../../i18n/config.js';
+import { measurementScaleNote } from '../../../annotations/measurement.js';
 
 export default function ExportPanel() {
   const { t } = useTranslation('appMenu');
@@ -70,7 +71,8 @@ export default function ExportPanel() {
       const rows = markupSummaryRows(doc.annotations, selection, doc.markupChoiceColumn,
         doc.markupNumberColumn, doc.markupCheckmarkColumn, doc.markupFormulaColumn,
         doc.markupChoiceColumn2, doc.markupNumberColumn2,
-        { layerName: annotation => layerDisplayName(layerOf(doc, annotation), tRibbon('annotationLayers.defaultName')) });
+        { layerName: annotation => layerDisplayName(layerOf(doc, annotation), tRibbon('annotationLayers.defaultName')),
+          scaleNote: annotation => measurementScaleNote(annotation, doc) });
       const suffix = selectionOnly ? '-selected-markups-summary.pdf' : '-markups-summary.pdf';
       const path = await saveFileDialog(`${base}${suffix}`, [{ name: 'PDF', extensions: ['pdf'] }]);
       if (!path) return;

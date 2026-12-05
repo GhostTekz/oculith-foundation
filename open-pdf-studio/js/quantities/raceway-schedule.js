@@ -8,6 +8,7 @@
 // page as a scheduleTable, the same way as the measurement legend.
 
 import { measureKindType } from '../annotations/measure-extras.js';
+import { ambiguousCount, ambiguousTotalNote } from '../annotations/ambiguous-mark.js';
 import { normalizeRaceway, racewayLabel, NEC_MAX_BENDS, RACEWAY_KINDS } from '../annotations/raceway.js';
 import { FITTING_ORDER, fittingKey, fittingRank, fittingTitle } from '../annotations/runs/fittings.js';
 
@@ -87,7 +88,12 @@ export function racewaySchedule(annotations, options = {}) {
       const calib = new Set(measured.map(a => a.measureCalibrated !== false && !UNCALIBRATED.test(a.measureUnit || '')));
       const unit = [...units][0];
       if (units.size !== 1 || !unit || calib.size !== 1 || measured.length !== g.items.length) row.noTotal = 'mixed';
-      else row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0), unit, calibrated: [...calib][0] };
+      else {
+        // Runs whose points lie under two scales with none chosen (their label ends in (?)).
+        const ambiguous = ambiguousCount(measured);
+        row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0), unit, calibrated: [...calib][0],
+          ...(ambiguous ? { unclearScale: ambiguous } : {}) };
+      }
     }
     // Fittings by kind.
     const counts = new Map();
@@ -134,7 +140,11 @@ export function racewaySchedule(annotations, options = {}) {
  * `labels.mixed` / `labels.none` when there is no total.
  */
 export function racewayLengthText(row, format, labels = {}) {
-  if (row.total) return format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated });
+  if (row.total) {
+    const text = format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated });
+    const note = ambiguousTotalNote(row.total.unclearScale);
+    return note ? `${text} (${note})` : text;
+  }
   if (row.noTotal === 'mixed') return labels.mixed ?? 'Mixed or unknown units';
   return labels.none ?? '';
 }

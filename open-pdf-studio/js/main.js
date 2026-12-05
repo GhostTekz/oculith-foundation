@@ -587,6 +587,16 @@ async function restoreAfterStart({ session }) {
 }
 
 async function restoreAfterStartSteps({ session }) {
+  // Android: a save of a large set whose replace was cut off is asked about
+  // before anything opens (core/interrupted-saves.js).
+  if (isMobile()) {
+    try {
+      const { offerInterruptedSaves } = await import('./core/interrupted-saves.js');
+      await offerInterruptedSaves();
+    } catch (e) {
+      console.warn('Interrupted save check failed:', e);
+    }
+  }
   // Android: the page's web process ended while the app was in front (the
   // shell restarts the app; no notice survives that), so the drawings come
   // back as they were (unclean-end.js).

@@ -11,8 +11,17 @@ package com.ghosttekz.ocudraw.community
 // the app cache first (a provider's stream may not seek), then hands it out
 // chunk by chunk; a write collects the chunks in a staged file and replaces
 // the document only once all of it is there.
+//
+// A save by range (appendBegin, appendCommit) appends an incremental update
+// to the staged copy a read made: the copy and the appended bytes go into a
+// new file, which is checked (IncrementCheck, and that it opens with the same
+// page count) before it replaces the document; the document is then read back
+// and compared. Until that holds, the staged original is kept, and a journal
+// in the save staging folder keeps both files across a restart.
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -28,6 +37,7 @@ import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSArray
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
@@ -35,6 +45,7 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.util.UUID
+import java.util.zip.CRC32
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -71,6 +82,34 @@ class DocumentChunkArgs {
 class DocumentAppendArgs {
   lateinit var token: String
   lateinit var data: String
+}
+
+@InvokeArg
+class DocumentAppendBeginArgs {
+  lateinit var uri: String
+  lateinit var token: String
+}
+
+@InvokeArg
+class DocumentAppendCommitArgs {
+  lateinit var token: String
+  var size: Long = -1
+  var base: Long = -1
+  var startxref: Long = -1
+  var pages: Int = -1
+  var objects: Int = -1
+  var freed: Int = -1
+}
+
+@InvokeArg
+class DocumentPendingArgs {
+  var uri: String? = null
+}
+
+@InvokeArg
+class DocumentJournalArgs {
+  lateinit var id: String
+  var title: String? = null
 }
 
 @InvokeArg
@@ -281,6 +320,10 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         res.put("name", copy.name)
         res.put("copied", true)
         invoke.resolve(res)
+      } catch (e: SecurityException) {
+        // The sending app did not share read access (its grant was not
+        // given or not honoured): told as such, not as a failed read.
+        invoke.reject("no-read-access: the app that sent this document did not share read access (${e.message})")
       } catch (e: Exception) {
         invoke.reject(e.message ?: "the document could not be kept")
       }
@@ -290,14 +333,42 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
   // ── Reading in chunks ─────────────────────────────────────────────────────
   private val reads = ConcurrentHashMap<String, File>()
   private val writes = ConcurrentHashMap<String, Pair<String, File>>()
+  // A save by range under way: its write token -> the staged read it appends
+  // to, and the CRC-32 of the new file so far (taken as it is written, so the
+  // check after the replace need not read the new file again).
+  private val appends = ConcurrentHashMap<String, File>()
+  private val appendCrcs = ConcurrentHashMap<String, CRC32>()
 
   private fun stagingDir(name: String) = File(activity.cacheDir, name).apply { mkdirs() }
 
+  // Replaces by a save by range that may not have finished (ReplaceJournal),
+  // with the two versions each names, in the no-backup files: the system does
+  // not clear that folder when storage runs low, as it may the cache.
+  private val journal by lazy { ReplaceJournal(File(activity.noBackupFilesDir, ReplaceJournal.KEEP_FOLDER)) }
+  // Where journals were kept before (the cache): moved over at start.
+  private val cacheJournal by lazy { ReplaceJournal(File(activity.cacheDir, "save-staging")) }
+
   // A staged read now lives as long as its document is open (the page reads
-  // it by range): copies left by an earlier run go at start.
+  // it by range): copies left by an earlier run go at start, except the two
+  // files a save by range that did not finish names in its journal (the
+  // original and the checked new version).
   override fun load(webView: android.webkit.WebView) {
     super.load(webView)
-    io.execute { File(activity.cacheDir, "read-staging").listFiles()?.forEach { it.delete() } }
+    io.execute {
+      try {
+        val moved = journal.adoptFrom(cacheJournal)
+        if (moved > 0) android.util.Log.w("OcuDocument", "moved $moved interrupted-save journal(s) out of the cache")
+        val gone = journal.removeOrphans(System.currentTimeMillis())
+        if (gone.isNotEmpty()) android.util.Log.i("OcuDocument", "removed ${gone.size} kept file(s) no journal names")
+      } catch (e: Exception) {
+        android.util.Log.w("OcuDocument", "the interrupted-save journal could not be tidied: ${e.message}")
+      }
+      val kept = journal.keptPaths()
+      if (kept.isNotEmpty()) android.util.Log.w("OcuDocument", "a save by range did not finish; kept ${kept.size} files for it")
+      // A journal that cannot be read keeps every staged file.
+      if (kept.isEmpty() && journal.anyFiles()) return@execute
+      File(activity.cacheDir, "read-staging").listFiles()?.forEach { if (it.path !in kept) it.delete() }
+    }
   }
 
   @Command
@@ -305,9 +376,15 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     val args = invoke.parseArgs(DocumentUriArgs::class.java)
     io.execute {
       var staged: File? = null
+      val uri = Uri.parse(args.uri)
+      val setBytes = documentSize(uri)
       try {
+        // The set is copied here first: refused before anything is written
+        // when there is no room for it, saying how much is needed.
+        val free = stagingDir("read-staging").usableSpace
+        if (setBytes > 0 && !SpaceCheck.enoughToOpen(free, setBytes)) throw IllegalStateException(SpaceCheck.openRefusal(free, setBytes))
         staged = File.createTempFile("read-", ".pdf", stagingDir("read-staging"))
-        activity.contentResolver.openInputStream(Uri.parse(args.uri))?.use { input ->
+        activity.contentResolver.openInputStream(uri)?.use { input ->
           FileOutputStream(staged).use { out -> input.copyTo(out, 256 * 1024) }
         } ?: throw IllegalStateException("the document could not be opened")
         val token = UUID.randomUUID().toString()
@@ -321,7 +398,10 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(res)
       } catch (e: Exception) {
         staged?.delete()
-        invoke.reject(e.message ?: "the document could not be read")
+        // Ran out of room while copying (a provider without a size): the
+        // same plain refusal, with the room left after the partial copy went.
+        val message = if (SpaceCheck.isNoSpace(e)) SpaceCheck.openRefusal(stagingDir("read-staging").usableSpace, setBytes) else e.message
+        invoke.reject(message ?: "the document could not be read")
       }
     }
   }
@@ -388,6 +468,7 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         val (_, staged) = writes[args.token] ?: throw IllegalStateException("no write under way")
         val bytes = Base64.decode(args.data, Base64.DEFAULT)
         FileOutputStream(staged, true).use { it.write(bytes) }
+        appendCrcs[args.token]?.update(bytes)
         invoke.resolve(JSObject())
       } catch (e: Exception) {
         invoke.reject(e.message ?: "the document could not be written")
@@ -399,6 +480,8 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
   fun writeAbort(invoke: Invoke) {
     val args = invoke.parseArgs(DocumentTokenArgs::class.java)
     io.execute {
+      appends.remove(args.token)
+      appendCrcs.remove(args.token)
       writes.remove(args.token)?.second?.delete()
       invoke.resolve(JSObject())
     }
@@ -412,6 +495,13 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
       val entry = writes.remove(args.token)
       if (entry == null) {
         invoke.reject("no write under way")
+        return@execute
+      }
+      // A save by range ends with its own checks (appendCommit), never here.
+      if (appends.remove(args.token) != null) {
+        appendCrcs.remove(args.token)
+        entry.second.delete()
+        invoke.reject("a save by range is committed with appendCommit")
         return@execute
       }
       val (target, staged) = entry
@@ -431,6 +521,342 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.reject(e.message ?: "the document could not be written")
       }
     }
+  }
+
+  // ── Saving by range ───────────────────────────────────────────────────────
+  // The staged read `token` (readBegin) is copied into a new staged read
+  // file; the page then sends the appended bytes with writeChunk and ends
+  // with appendCommit (or writeAbort).
+  @Command
+  fun appendBegin(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentAppendBeginArgs::class.java)
+    io.execute {
+      var out: File? = null
+      try {
+        val source = reads[args.token] ?: throw IllegalStateException("the document is not staged")
+        // Room for the new copy and the document's new version, checked
+        // before anything is written.
+        val free = stagingDir("read-staging").usableSpace
+        if (!SpaceCheck.enough(free, source.length())) throw IllegalStateException(SpaceCheck.refusal(free, source.length()))
+        out = File.createTempFile("read-", ".pdf", stagingDir("read-staging"))
+        val crc = CRC32()
+        source.inputStream().use { input ->
+          FileOutputStream(out).use { output ->
+            val buf = ByteArray(256 * 1024)
+            while (true) {
+              val n = input.read(buf)
+              if (n < 0) break
+              output.write(buf, 0, n)
+              crc.update(buf, 0, n)
+            }
+          }
+        }
+        if (out.length() != source.length()) throw IllegalStateException("the staged document could not be copied")
+        val token = UUID.randomUUID().toString()
+        writes[token] = Pair(args.uri, out)
+        appends[token] = source
+        appendCrcs[token] = crc
+        val res = JSObject()
+        res.put("token", token)
+        res.put("chunk", CHUNK_BYTES)
+        res.put("base", source.length())
+        invoke.resolve(res)
+      } catch (e: Exception) {
+        out?.delete()
+        invoke.reject(e.message ?: "the document could not be saved")
+      }
+    }
+  }
+
+  // Check the new file, replace the document with it, check what the document
+  // then holds, and hand the new file back as a staged read (its token, name
+  // and size) for the page to read from. A check that fails leaves the
+  // document as it was.
+  @Command
+  fun appendCommit(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentAppendCommitArgs::class.java)
+    io.execute {
+      val entry = writes.remove(args.token)
+      val source = appends.remove(args.token)
+      val crc = appendCrcs.remove(args.token)
+      if (entry == null || source == null || crc == null) {
+        entry?.second?.delete()
+        invoke.reject("no save under way")
+        return@execute
+      }
+      val (target, out) = entry
+      var record: ReplaceJournal.Entry? = null
+      // The versions kept for the journal (ReplaceJournal.keep), and how they
+      // go back to the cache: after a verified replace, or a refusal before it.
+      val kept = mutableListOf<ReplaceJournal.Kept>()
+      val repoint = { from: File, to: File -> for ((k, v) in reads) if (v.path == from.path) reads[k] = to }
+      val putBack = {
+        for (k in kept) {
+          val back = journal.release(k, stagingDir("read-staging"))
+          if (back != null) repoint(k.file, back)
+        }
+        kept.clear()
+      }
+      try {
+        if (args.size < 0 || out.length() != args.size) {
+          throw IllegalStateException("${out.length()} of ${args.size} bytes arrived; the document was left as it was")
+        }
+        if (args.base != source.length()) throw IllegalStateException("the save started from another version; the document was left as it was")
+        FileOutputStream(out, true).use { it.fd.sync() }
+        try {
+          IncrementCheck.check(out, args.base, args.startxref, args.objects, args.freed)
+        } catch (e: IncrementCheck.Failed) {
+          throw IllegalStateException("the saved file did not check out (${e.message}); the document was left as it was")
+        }
+        checkPages(out, source, args.pages)
+        val uri = Uri.parse(target)
+        val now = activity.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+        // A replace of this document that did not finish changed its size
+        // itself: its journal says so, and this save may complete it.
+        val earlier = journal.forUri(target)
+        if (now >= 0 && now != source.length() && earlier.isEmpty()) {
+          throw IllegalStateException("the document was changed by another app since it was opened; it was left as it was")
+        }
+        // Both versions kept where the system does not clear them, and the
+        // journal synced, before the first byte of the replace. Without them
+        // there is no safe way back: the document is left as it was. A moved
+        // file stays a read under its new path (the page finds it by name).
+        try {
+          kept += journal.keep(source).also { if (it.moved) repoint(source, it.file) }
+          kept += journal.keep(out).also { if (it.moved) repoint(out, it.file) }
+        } catch (e: Exception) {
+          putBack()
+          throw IllegalStateException("no safe copy of the save could be kept (${e.message}); the document was left as it was")
+        }
+        val newFile = kept[1].file
+        val written = ReplaceJournal.Entry(UUID.randomUUID().toString(), target, displayName(uri) ?: "document.pdf",
+          kept[0].file.path, newFile.path, out.length().takeIf { it > 0 } ?: newFile.length(), crc.value, System.currentTimeMillis())
+        try {
+          journal.write(written)
+        } catch (e: Exception) {
+          putBack()
+          throw IllegalStateException("the save journal could not be written (${e.message}); the document was left as it was")
+        }
+        record = written
+        replaceDocumentVerified(uri, newFile, Pair(written.size, written.crc))
+        // The document verifies: the journal goes, and both versions go back
+        // to the cache (the new one is the document's read from now on).
+        journal.remove(written.id)
+        val newBack = journal.release(kept[1], stagingDir("read-staging"))
+        val originalBack = journal.release(kept[0], stagingDir("read-staging"))
+        if (originalBack != null) repoint(kept[0].file, originalBack)
+        val current = newBack ?: out
+        // The document holds a checked save now: an earlier unfinished one's
+        // journal and files go (not a file a read still uses).
+        for (e in earlier) settle(e, keep = current.path)
+        val token = UUID.randomUUID().toString()
+        reads[token] = current
+        val res = JSObject()
+        res.put("token", token)
+        res.put("file", current.name)
+        res.put("size", current.length())
+        invoke.resolve(res)
+      } catch (e: SecurityException) {
+        // Refused before anything was written: nothing to keep.
+        record?.let { journal.remove(it.id) }
+        putBack()
+        out.delete()
+        invoke.reject("this document is read-only here (${e.message})")
+      } catch (e: Exception) {
+        Logger.error("save by range failed: ${e.message}")
+        // Before the journal the document is untouched: the new file goes.
+        // After it, both files stay (the journal keeps them at the next start).
+        if (record == null) out.delete()
+        invoke.reject(e.message ?: "the document could not be saved")
+      }
+    }
+  }
+
+  // A journal whose document verified: it goes, and so do its files, except
+  // `keep` and any file a read still uses.
+  private fun settle(e: ReplaceJournal.Entry, keep: String? = null) {
+    journal.remove(e.id)
+    for (path in listOf(e.candidate, e.original)) {
+      if (path.isEmpty() || path == keep || reads.values.any { it.path == path }) continue
+      File(path).delete()
+    }
+  }
+
+  // ── Interrupted saves ─────────────────────────────────────────────────────
+  // The replaces whose journal is still there (all, or those of `uri`), each
+  // as ReplaceJournal.State says: a finished one is settled here and not
+  // listed; the others come back as { id, uri, name, size, state }
+  // (interrupted, inaccessible or unrestorable) for the page to ask about.
+  @Command
+  fun pendingSaves(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentPendingArgs::class.java)
+    io.execute {
+      try {
+        val list = JSArray()
+        for (e in args.uri?.let { journal.forUri(it) } ?: journal.entries()) {
+          val state = stateOf(e)
+          if (state == ReplaceJournal.State.DONE) {
+            settle(e)
+            continue
+          }
+          list.put(JSObject().apply {
+            put("id", e.id)
+            put("uri", e.uri)
+            put("name", e.name)
+            put("size", e.size)
+            put("state", state.name.lowercase())
+            // Whether any version is still kept to export (an unrestorable
+            // save may still have the version before it).
+            put("kept", File(e.candidate).isFile || File(e.original).isFile)
+          })
+        }
+        invoke.resolve(JSObject().apply { put("pending", list) })
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "the interrupted saves could not be checked")
+      }
+    }
+  }
+
+  private fun stateOf(e: ReplaceJournal.Entry): ReplaceJournal.State {
+    val file = File(e.candidate)
+    val candidate = when {
+      !file.isFile -> null
+      file.length() != e.size -> Pair(file.length(), -1L)
+      else -> ReplaceJournal.digest(file.inputStream())
+    }
+    val uri = Uri.parse(e.uri)
+    return ReplaceJournal.state(e, candidate,
+      { activity.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } },
+      { activity.contentResolver.openInputStream(uri)?.let { ReplaceJournal.digest(it) } })
+  }
+
+  // Restore: write the journal's checked new file into the document again,
+  // read it back, and only then let the journal and its files go.
+  @Command
+  fun restoreSaved(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentJournalArgs::class.java)
+    io.execute {
+      try {
+        val e = journal.find(args.id) ?: throw IllegalStateException("this interrupted save is no longer kept")
+        val file = File(e.candidate)
+        if (!file.isFile || ReplaceJournal.digest(file.inputStream()) != Pair(e.size, e.crc)) {
+          throw IllegalStateException("the saved version is no longer intact; nothing was changed")
+        }
+        replaceDocumentVerified(Uri.parse(e.uri), file, Pair(e.size, e.crc))
+        settle(e)
+        invoke.resolve(JSObject().apply { put("restored", true) })
+      } catch (e: SecurityException) {
+        invoke.reject("this document is read-only here (${e.message}); the saved version is kept")
+      } catch (e: Exception) {
+        Logger.error("restore of an interrupted save failed: ${e.message}")
+        invoke.reject(e.message ?: "the saved version could not be restored; it is kept")
+      }
+    }
+  }
+
+  // The journal's new file through the share sheet (Keep as is, or a
+  // document that cannot be opened any more), under the document's name. A
+  // hard link in the share folder gives it that name without a copy; the
+  // file itself is shared where no link can be made (Android lets an app
+  // make none), from the journal's folder, which res/xml/file_paths.xml
+  // names for the FileProvider. The journal stays.
+  @Command
+  fun exportSaved(invoke: Invoke) {
+    val args = invoke.parseArgs(DocumentJournalArgs::class.java)
+    io.execute {
+      try {
+        val e = journal.find(args.id) ?: throw IllegalStateException("this interrupted save is no longer kept")
+        // The new version when it is there and whole, else the version before
+        // the save (an unrestorable save still has that to give).
+        val candidate = File(e.candidate)
+        val file = if (candidate.isFile && candidate.length() == e.size) candidate
+          else File(e.original).takeIf { it.isFile } ?: throw IllegalStateException("no version of this save is kept any more")
+        val name = e.name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120).ifBlank { "document.pdf" }
+        val dir = File(File(activity.cacheDir, "share"), UUID.randomUUID().toString()).apply { mkdirs() }
+        val link = File(dir, name)
+        val shared = try {
+          java.nio.file.Files.createLink(link.toPath(), file.toPath())
+          link
+        } catch (_: Exception) {
+          dir.delete()
+          file
+        }
+        val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", shared)
+        val send = Intent(Intent.ACTION_SEND).apply {
+          type = "application/pdf"
+          putExtra(Intent.EXTRA_STREAM, uri)
+          clipData = ClipData.newUri(activity.contentResolver, name, uri)
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(send, args.title?.take(120)).apply {
+          clipData = send.clipData
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        activity.runOnUiThread {
+          try {
+            activity.startActivity(chooser)
+            invoke.resolve(JSObject().apply { put("shared", true) })
+          } catch (_: ActivityNotFoundException) {
+            invoke.reject("no app on this tablet can receive this file")
+          } catch (ex: Exception) {
+            invoke.reject(ex.message ?: "the share sheet could not be opened")
+          }
+        }
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "the saved version could not be shared")
+      }
+    }
+  }
+
+  // The new file opens with the page count the page saved. A file the
+  // platform renderer does not open at all is only refused when it opened
+  // the original.
+  private fun checkPages(out: File, source: File, pages: Int) {
+    fun count(f: File): Int? {
+      val pfd = try {
+        android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+      } catch (_: Exception) {
+        return null
+      }
+      // The renderer owns the descriptor and closes it with itself.
+      return try {
+        android.graphics.pdf.PdfRenderer(pfd).use { it.pageCount }
+      } catch (_: Exception) {
+        try { pfd.close() } catch (_: Exception) { /* closed */ }
+        null
+      }
+    }
+    val got = count(out)
+    if (got == null) {
+      if (count(source) != null) throw IllegalStateException("the saved file does not open; the document was left as it was")
+      return
+    }
+    if (pages >= 0 && got != pages) throw IllegalStateException("the saved file has $got pages, not $pages; the document was left as it was")
+  }
+
+  // replaceDocument, then the document read back and compared with the file
+  // it was replaced with (length and CRC-32, taken as that file was written).
+  private fun replaceDocumentVerified(uri: Uri, staged: File, expected: Pair<Long, Long>) {
+    replaceDocument(uri, staged)
+    val stream = activity.contentResolver.openInputStream(uri)
+      ?: throw IllegalStateException("the document could not be read back; the saved version is kept at ${staged.path}")
+    val got = crcOf(stream)
+    if (got != expected) {
+      throw IllegalStateException("the document does not hold what was written; the saved version is kept at ${staged.path}")
+    }
+  }
+
+  private fun crcOf(input: java.io.InputStream): Pair<Long, Long> = input.use { s ->
+    val crc = CRC32()
+    val buf = ByteArray(256 * 1024)
+    var total = 0L
+    while (true) {
+      val n = s.read(buf)
+      if (n < 0) break
+      crc.update(buf, 0, n)
+      total += n
+    }
+    Pair(total, crc.value)
   }
 
   // Truncate the document ("wt") and copy the staged file in; the length is
@@ -530,6 +956,15 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     doc.put("name", displayName(uri))
     doc.put("writable", writable(uri))
     return doc
+  }
+
+  /** The document's size from its provider, or 0 when it gives none. */
+  private fun documentSize(uri: Uri): Long = try {
+    activity.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+      if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else 0L
+    } ?: 0L
+  } catch (_: Exception) {
+    0L
   }
 
   private fun displayName(uri: Uri): String? = try {

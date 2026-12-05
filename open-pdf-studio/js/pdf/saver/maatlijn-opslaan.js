@@ -145,7 +145,8 @@ export function maatlijnAnnotatie({ ann, context, convertX, convertY, opacity, b
 
   // Save custom properties for exact round-trip
   if (ann.headSize && ann.headSize !== 12) mdDict.OPS_HeadSize = ann.headSize;
-  if (ann.measurePrecision != null && ann.measurePrecision !== 2) mdDict.OPS_Precision = ann.measurePrecision;
+  // Written for 2 as well: a reopen without it leaves the precision unset.
+  if (Number.isInteger(ann.measurePrecision) && ann.measurePrecision >= 0 && ann.measurePrecision <= 6) mdDict.OPS_Precision = ann.measurePrecision;
   // User-dragged text position: offset from the dimension-line
   // midpoint, stored in the same visual frame as the annotation
   // (loader reads it back verbatim — no coordinate conversion).

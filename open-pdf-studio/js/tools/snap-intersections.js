@@ -1,0 +1,260 @@
+// Crossings as snap points, and the choice between snap points.
+//
+// A column grid is drawn as long lines, often one path per line and often
+// dashed or broken around the grid bubbles, so the point a user aims at on
+// a grid (where two lines cross) is no vertex of the drawing: it has to be
+// computed. This module finds the crossings of the line segments (and the
+// ellipses of circle markups) that pass near the pointer, and picks the
+// snap point among all candidates (vertices, midpoints, centres, crossings).
+//
+// Pure (no DOM, no app state) so the node tests cover the geometry.
+//
+// - Bounded: only segments that come within reach of the pointer take
+//   part, the nearest INTERSECTION_SEGMENT_CAP of them; the pairwise test
+//   is then at most cap*(cap-1)/2 small computations per pointer move.
+// - Parallel and collinear segments have no crossing (no single point).
+// - An apparent crossing: two lines that would cross if one of them went
+//   on a little (a dashed grid line whose gap falls on the crossing, a line
+//   stopped short of another). It counts when the crossing is no further
+//   than `gap` beyond the end of each segment, and it is marked `apparent`.
+// - A broken line: a line drawn as separate pieces in a row (a dashed or
+//   centre line written out dash by dash). The ends where one piece stops
+//   and the next goes on are no corner anybody aims at; for a finger they
+//   count no more than a midpoint, so the crossing in the gap wins.
+
+/** The most segments near the pointer that are tested against each other. */
+export const INTERSECTION_SEGMENT_CAP = 48;
+/** Lines crossing at less than this angle (degrees) have no reliable crossing point. */
+export const MIN_CROSSING_ANGLE_DEG = 0.5;
+const MIN_SIN = Math.sin((MIN_CROSSING_ANGLE_DEG * Math.PI) / 180);
+/** Two snap points closer than this (page points) are the same point. */
+export const COINCIDENT_PT = 1e-3;
+// A crossing this close (page points) past a segment's end is on it:
+// floating-point slack for a line that ends exactly on another.
+const ON_SEGMENT_PT = 1e-6;
+
+/** Distance from (px, py) to the segment (x1, y1)-(x2, y2). */
+export function distanceToSegment(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  let t = lenSq > 0 ? ((px - x1) * dx + (py - y1) * dy) / lenSq : 0;
+  if (t < 0) t = 0; else if (t > 1) t = 1;
+  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+/**
+ * Where two segments cross: { x, y, apparent } or null. `gap` (page
+ * points, default 0) lets the crossing lie that far beyond the end of
+ * either segment; such a crossing is `apparent: true`. Parallel, collinear
+ * and nearly parallel (under MIN_CROSSING_ANGLE_DEG) segments give null.
+ */
+export function segmentCrossing(a, b, gap = 0) {
+  const dx1 = a.x2 - a.x1;
+  const dy1 = a.y2 - a.y1;
+  const dx2 = b.x2 - b.x1;
+  const dy2 = b.y2 - b.y1;
+  const len1 = Math.hypot(dx1, dy1);
+  const len2 = Math.hypot(dx2, dy2);
+  if (!(len1 > 0) || !(len2 > 0)) return null;
+  const denom = dx1 * dy2 - dy1 * dx2;
+  if (!(Math.abs(denom) >= MIN_SIN * len1 * len2)) return null;
+  const ex = b.x1 - a.x1;
+  const ey = b.y1 - a.y1;
+  const t = (ex * dy2 - ey * dx2) / denom;
+  const u = (ex * dy1 - ey * dx1) / denom;
+  // How far past each segment's ends the crossing lies, in page points.
+  const past1 = (t < 0 ? -t : t > 1 ? t - 1 : 0) * len1;
+  const past2 = (u < 0 ? -u : u > 1 ? u - 1 : 0) * len2;
+  const past = Math.max(past1, past2);
+  if (past > Math.max(gap, ON_SEGMENT_PT)) return null;
+  // The crossing from the parameter on the longer segment: the shorter one
+  // amplifies the rounding of t more.
+  const x = len1 >= len2 ? a.x1 + t * dx1 : b.x1 + u * dx2;
+  const y = len1 >= len2 ? a.y1 + t * dy1 : b.y1 + u * dy2;
+  return { x, y, apparent: past > ON_SEGMENT_PT };
+}
+
+/**
+ * Where a segment crosses an axis-aligned ellipse (centre cx, cy, radii rx,
+ * ry): up to two points [{ x, y }], on the segment only.
+ */
+export function segmentEllipseCrossings(s, e) {
+  if (!(e.rx > 0) || !(e.ry > 0)) return [];
+  // Scale the ellipse to the unit circle.
+  const ax = (s.x1 - e.cx) / e.rx;
+  const ay = (s.y1 - e.cy) / e.ry;
+  const bx = (s.x2 - s.x1) / e.rx;
+  const by = (s.y2 - s.y1) / e.ry;
+  const qa = bx * bx + by * by;
+  if (!(qa > 0)) return [];
+  const qb = 2 * (ax * bx + ay * by);
+  const qc = ax * ax + ay * ay - 1;
+  const disc = qb * qb - 4 * qa * qc;
+  if (disc < 0) return [];
+  const root = Math.sqrt(disc);
+  const out = [];
+  for (const t of disc === 0 ? [-qb / (2 * qa)] : [(-qb - root) / (2 * qa), (-qb + root) / (2 * qa)]) {
+    if (t < -1e-12 || t > 1 + 1e-12) continue;
+    out.push({ x: s.x1 + t * (s.x2 - s.x1), y: s.y1 + t * (s.y2 - s.y1) });
+  }
+  return out;
+}
+
+// Two pieces of one broken line: parallel, on the same line, apart by at
+// most `gap`. Returns the two facing ends [{x, y}, {x, y}] or null.
+const SAME_LINE_PT = 0.05;
+export function brokenLineJoin(a, b, gap) {
+  const dx = a.x2 - a.x1;
+  const dy = a.y2 - a.y1;
+  const len = Math.hypot(dx, dy);
+  const len2 = Math.hypot(b.x2 - b.x1, b.y2 - b.y1);
+  if (!(len > 0) || !(len2 > 0) || !(gap > 0)) return null;
+  const ux = dx / len;
+  const uy = dy / len;
+  // Parallel, and b's ends on a's line.
+  if (Math.abs(ux * (b.y2 - b.y1) - uy * (b.x2 - b.x1)) > MIN_SIN * len2) return null;
+  const off = (x, y) => Math.abs((x - a.x1) * uy - (y - a.y1) * ux);
+  if (off(b.x1, b.y1) > SAME_LINE_PT || off(b.x2, b.y2) > SAME_LINE_PT) return null;
+  const along = (x, y) => (x - a.x1) * ux + (y - a.y1) * uy;
+  const tb1 = along(b.x1, b.y1);
+  const tb2 = along(b.x2, b.y2);
+  const bLo = Math.min(tb1, tb2);
+  const bHi = Math.max(tb1, tb2);
+  const bAt = (t) => (t === tb1 ? { x: b.x1, y: b.y1 } : { x: b.x2, y: b.y2 });
+  if (bLo >= len) {
+    const g = bLo - len;
+    return g > 0 && g <= gap ? [{ x: a.x2, y: a.y2 }, bAt(bLo)] : null;
+  }
+  if (bHi <= 0) {
+    const g = -bHi;
+    return g > 0 && g <= gap ? [{ x: a.x1, y: a.y1 }, bAt(bHi)] : null;
+  }
+  return null;
+}
+
+/**
+ * The crossings near the pointer (px, py) as snap candidates
+ * [{ x, y, type: 'intersection', apparent? }], each within `radius` of the
+ * pointer. `items` are segments { x1, y1, x2, y2, group? } and ellipses
+ * { kind: 'ellipse', cx, cy, rx, ry, group? }; two items of the same
+ * (non-null) group (one markup) are not crossed with each other.
+ * Options: `gap` (apparent crossings, page points, default 0), `cap`, and
+ * `breaks`: an array that receives the facing ends of broken lines near the
+ * pointer (for pickSnapCandidate).
+ */
+export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTERSECTION_SEGMENT_CAP, breaks = null } = {}) {
+  if (!Array.isArray(items) || items.length < 2 || !(radius > 0)) return [];
+  const reach = radius + Math.max(0, gap);
+  const near = [];
+  for (const it of items) {
+    if (!it) continue;
+    let d;
+    if (it.kind === 'ellipse') {
+      // Distance to the ellipse outline, closely enough for a filter.
+      const k = Math.hypot((px - it.cx) / it.rx, (py - it.cy) / it.ry);
+      d = Math.abs(k - 1) * Math.min(it.rx, it.ry);
+    } else {
+      d = distanceToSegment(px, py, it.x1, it.y1, it.x2, it.y2);
+    }
+    if (d <= reach) near.push({ it, d });
+  }
+  if (near.length < 2) return [];
+  if (near.length > cap) {
+    near.sort((p, q) => p.d - q.d);
+    near.length = cap;
+  }
+  const out = [];
+  const r2 = radius * radius;
+  const keep = (x, y, apparent) => {
+    const dx = x - px;
+    const dy = y - py;
+    if (dx * dx + dy * dy > r2) return;
+    out.push(apparent ? { x, y, type: 'intersection', apparent: true } : { x, y, type: 'intersection' });
+  };
+  for (let i = 0; i < near.length; i++) {
+    const a = near[i].it;
+    for (let j = i + 1; j < near.length; j++) {
+      const b = near[j].it;
+      if (a.group != null && a.group === b.group) continue;
+      const ae = a.kind === 'ellipse';
+      const be = b.kind === 'ellipse';
+      if (ae && be) continue; // ellipse with ellipse: not worth it here
+      if (ae || be) {
+        for (const p of segmentEllipseCrossings(ae ? b : a, ae ? a : b)) keep(p.x, p.y, false);
+        continue;
+      }
+      const c = segmentCrossing(a, b, gap);
+      if (c) keep(c.x, c.y, c.apparent);
+      else if (breaks && a.group == null && b.group == null) {
+        const join = brokenLineJoin(a, b, gap);
+        if (join) breaks.push(join[0], join[1]);
+      }
+    }
+  }
+  return out;
+}
+
+// ── The choice among snap points ────────────────────────────────────────
+
+/** The kind of a candidate for the choice: an apparent crossing apart. */
+export function snapKind(c) {
+  return c.type === 'intersection' && c.apparent ? 'apparent' : c.type;
+}
+
+// For a finger (a fingertip lands several pixels off what it aims at, and a
+// short segment's midpoint is often nearer than the corner meant): the
+// points a user aims at come first, anywhere inside the snap radius.
+const TOUCH_TIER = Object.freeze({
+  endpoint: 0, corner: 0, intersection: 0,
+  apparent: 1, center: 1, quadrant: 1,
+  midpoint: 2,
+});
+// For a pen or the mouse the nearest point wins; an apparent crossing gives
+// way to a real point at the same distance and a little closer.
+const APPARENT_WEIGHT = 1.25;
+const STORED = new Set(['endpoint', 'corner']);
+
+/**
+ * The snap point for a pointer at (px, py) among `candidates` within
+ * `radius`: { x, y, type, snapped: true, apparent? } or
+ * { x: px, y: py, snapped: false }. `pointer` is 'touch', 'pen' or 'mouse'.
+ * Points that coincide (within COINCIDENT_PT) are one point: a vertex of
+ * the drawing or a markup wins over a crossing computed at the same spot,
+ * so the stored point is the exact vertex. `breaks` (crossingCandidates):
+ * the ends of the pieces of broken lines, which a finger gets only when
+ * nothing better is in reach.
+ */
+export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse', breaks = null) {
+  let best = null;
+  let bestTier = Infinity;
+  let bestScore = Infinity;
+  const touch = pointer === 'touch';
+  const isBreak = (c) => !!breaks && breaks.length > 0 && breaks.some((b) => b.x === c.x && b.y === c.y);
+  for (const c of candidates || []) {
+    if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+    const d = Math.hypot(px - c.x, py - c.y);
+    if (!(d <= radius)) continue;
+    const kind = snapKind(c);
+    let tier = touch ? (TOUCH_TIER[kind] ?? 1) : 0;
+    if (touch && tier === 0 && kind === 'endpoint' && isBreak(c)) tier = TOUCH_TIER.midpoint;
+    const score = !touch && kind === 'apparent' ? d * APPARENT_WEIGHT : d;
+    if (tier < bestTier || (tier === bestTier && score < bestScore)) {
+      best = c; bestTier = tier; bestScore = score;
+    }
+  }
+  if (!best) return { x: px, y: py, snapped: false };
+  if (!STORED.has(best.type)) {
+    let stored = null;
+    let storedD = Infinity;
+    for (const c of candidates) {
+      if (!c || !STORED.has(c.type)) continue;
+      const d = Math.hypot(c.x - best.x, c.y - best.y);
+      if (d <= COINCIDENT_PT && d < storedD) { stored = c; storedD = d; }
+    }
+    if (stored) best = stored;
+  }
+  const out = { x: best.x, y: best.y, type: best.type, snapped: true };
+  if (best.apparent) out.apparent = true;
+  return out;
+}

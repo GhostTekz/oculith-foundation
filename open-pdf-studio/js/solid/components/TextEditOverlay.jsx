@@ -1,9 +1,14 @@
-import { Show, createEffect, createMemo, untrack, onCleanup } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, untrack, onCleanup } from 'solid-js';
 import {
-  active, overlayStyle, text, setText, setLineRuns, initialRuns, onCommit, onCancel,
+  active, overlayStyle, setOverlayStyle, text, setText, setLineRuns, initialRuns, onCommit, onCancel,
   hideTextEditOverlay, heightGrowth, setHeightGrowth, setEditorFormatHandler,
 } from '../stores/textEditOverlayStore.js';
-import { state } from '../../core/state.js';
+import { state, getActiveDocument } from '../../core/state.js';
+import { isTabletLayout } from '../../core/tablet-layout.js';
+import { paginaNaarClient } from '../../pdf/weergave-ruimte.js';
+import { visibleBand, revealDelta, stepTextSize } from '../../ui/text-entry.js';
+import { getCurrentAnnotation, storeShowProperties, updateAnnotProp } from '../stores/propertiesStore.js';
+import TextEntryBar from './tablet/TextEntryBar.jsx';
 import { editorGroei } from '../../annotations/rendering/textbox-layout.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
 import { parseEditorDom } from '../../text/editor-dom-parse.js';
@@ -41,6 +46,12 @@ function buildInitialHtml(lines, plainText, base) {
 
 export default function TextEditOverlay() {
   let editorRef;
+  let wrapRef;
+  let barRef;
+  // The tablet layout: a bar on top of the keyboard, and the text kept in
+  // view above it. The desktop gets neither.
+  const tablet = isTabletLayout();
+  const [look, setLook] = createSignal({ bold: false, italic: false, underline: false, size: 12, color: '#000000' });
 
   const syncFromDom = () => {
     if (!editorRef) return;
@@ -87,6 +98,125 @@ export default function TextEditOverlay() {
     else redrawAnnotations();
   }
 
+  // ── Tablet: the bar's state, and the text kept above the keyboard ────────
+  function readLook() {
+    const ann = state.editingAnnotation;
+    if (!ann) return;
+    let bold = !!ann.fontBold;
+    let italic = !!ann.fontItalic;
+    if (editorRef && document.activeElement === editorRef) {
+      try { bold = document.queryCommandState('bold'); italic = document.queryCommandState('italic'); } catch (_) { /* keep the box's own */ }
+    }
+    setLook({ bold, italic, underline: !!ann.fontUnderline, size: Number(ann.fontSize) || 14,
+      color: ann.textColor || ann.color || '#000000' });
+  }
+
+  // Size and colour are the whole box's (as in the properties panel): one
+  // undo step each, and the open editor shows them at once.
+  function setBoxStyle(key, value) {
+    const ann = state.editingAnnotation;
+    if (!ann || ann.locked) return;
+    const s = overlayStyle();
+    const pxPerPt = (parseFloat(s['font-size']) || 0) / (Number(ann.fontSize) || 14);
+    if (getCurrentAnnotation() !== ann) storeShowProperties(ann);
+    // A text box or callout shows its size as `textFontSize` (the toolbar's
+    // and panel's field): set it through that key, so the shown size is the
+    // stored one (properties-toolbar-fields.js).
+    const prop = key === 'fontSize' && (ann.type === 'textbox' || ann.type === 'callout') ? 'textFontSize' : key;
+    updateAnnotProp(prop, value);
+    const next = { ...overlayStyle() };
+    if (key === 'fontSize' && pxPerPt > 0) next['font-size'] = `${(Number(ann.fontSize) || 14) * pxPerPt}px`;
+    if (key === 'textColor') next.color = ann.textColor || value;
+    setOverlayStyle(next);
+    editorRef?.focus();
+    readLook();
+    requestAnimationFrame(() => { autoGrow(); keepInView(); });
+  }
+
+  const format = {
+    bold: () => look().bold,
+    italic: () => look().italic,
+    underline: () => look().underline,
+    size: () => look().size,
+    color: () => look().color,
+    toggle: (prop) => {
+      const caretOnly = !!window.getSelection()?.isCollapsed;
+      applyFormat(prop);
+      // With no selection the word at the caret is formatted; the caret goes
+      // back to its end, so the next letter typed does not replace the word.
+      if (caretOnly && prop !== 'fontUnderline') { try { window.getSelection()?.collapseToEnd(); } catch (_) { /* no selection */ } }
+      readLook();
+    },
+    stepSize: (dir) => setBoxStyle('fontSize', stepTextSize(look().size, dir)),
+    setColor: (hex) => setBoxStyle('textColor', hex),
+  };
+
+  const sheetScroller = () => document.getElementById('pdf-container');
+
+  // The editor is placed in window coordinates; when the sheet scrolls under
+  // it, it follows its box.
+  function followSheet() {
+    const ann = state.editingAnnotation;
+    if (!active() || !ann) return;
+    const doc = getActiveDocument();
+    const w = ann.width || 150;
+    const h = ann.height || 50;
+    const c = paginaNaarClient(ann.page ?? doc?.currentPage ?? 1, ann.x + w / 2, ann.y + h / 2, doc);
+    if (!c) return;
+    const s = overlayStyle();
+    if (Math.abs(parseFloat(s.left) - c.x) < 0.5 && Math.abs(parseFloat(s.top) - c.y) < 0.5) return;
+    setOverlayStyle({ ...s, left: `${c.x}px`, top: `${c.y}px` });
+  }
+
+  function caretRect() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !editorRef?.contains(sel.anchorNode)) return null;
+    const r = sel.getRangeAt(0).getClientRects()[0];
+    return r && r.height > 0 ? { top: r.top, bottom: r.bottom } : null;
+  }
+
+  // Scroll the sheet so the text being typed is above the keyboard and the
+  // bar, and below the bars at the top.
+  function keepInView() {
+    if (!tablet || !active() || !wrapRef) return;
+    const scroller = sheetScroller();
+    if (!scroller) return;
+    const band = visibleBand(window, { top: scroller.getBoundingClientRect().top, barHeight: barRef?.offsetHeight || 0 });
+    const dy = revealDelta(wrapRef.getBoundingClientRect(), band, caretRect());
+    if (dy) scroller.scrollTop += dy;
+    followSheet();
+  }
+
+  let viewFrame = 0;
+  const keepInViewSoon = () => {
+    cancelAnimationFrame(viewFrame);
+    viewFrame = requestAnimationFrame(keepInView);
+  };
+
+  if (tablet) {
+    createEffect(() => {
+      if (!active()) return;
+      const scroller = sheetScroller();
+      // The properties row shows the box being typed in, not the tool's
+      // defaults: the size and colour it shows are the stored ones.
+      const editing = state.editingAnnotation;
+      if (editing && getCurrentAnnotation() !== editing) storeShowProperties(editing);
+      readLook();
+      keepInViewSoon();
+      window.addEventListener('resize', keepInViewSoon);
+      window.visualViewport?.addEventListener('resize', keepInViewSoon);
+      scroller?.addEventListener('scroll', followSheet, { passive: true });
+      document.addEventListener('selectionchange', readLook);
+      onCleanup(() => {
+        cancelAnimationFrame(viewFrame);
+        window.removeEventListener('resize', keepInViewSoon);
+        window.visualViewport?.removeEventListener('resize', keepInViewSoon);
+        scroller?.removeEventListener('scroll', followSheet);
+        document.removeEventListener('selectionchange', readLook);
+      });
+    });
+  }
+
   createEffect(() => {
     if (!active() || !editorRef) return;
     try { document.execCommand('styleWithCSS', false, false); } catch (_) { /* optioneel */ }
@@ -95,31 +225,55 @@ export default function TextEditOverlay() {
     editorRef.innerHTML = buildInitialHtml(untrack(initialRuns), untrack(text), base);
     syncFromDom();
     editorRef.focus();
-    try { document.execCommand('selectAll', false, null); } catch (_) { /* best effort */ }
+    if (tablet) {
+      // On a tablet the caret goes to the end, as an Android text field puts
+      // it: what is typed adds to the text. A whole-text selection would be
+      // replaced by the first key, with no mouse to place the caret first.
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(editorRef);
+        range.collapse(false);
+        const sel = window.getSelection();
+        sel?.removeAllRanges();
+        sel?.addRange(range);
+      } catch (_) { /* best effort */ }
+    } else {
+      try { document.execCommand('selectAll', false, null); } catch (_) { /* best effort */ }
+    }
     requestAnimationFrame(() => autoGrow());
   });
 
   setEditorFormatHandler(applyFormat);
   onCleanup(() => setEditorFormatHandler(null));
 
-  const handleBlur = () => {
+  const handleBlur = (e) => {
     if (!active()) return;
+    // The bar on top of the keyboard formats the text being typed: a focus
+    // that lands on it goes straight back, and nothing is committed.
+    if (barRef && e?.relatedTarget && barRef.contains(e.relatedTarget)) {
+      editorRef?.focus();
+      return;
+    }
     syncFromDom();
     const commitFn = onCommit();
     if (commitFn) commitFn(text());
     hideTextEditOverlay();
   };
 
+  const cancelEdit = () => {
+    const cancelFn = onCancel();
+    if (cancelFn) cancelFn();
+    hideTextEditOverlay();
+    // Escape verlaat de hele plaats-tekst-flow: terug naar selecteren, zodat
+    // de volgende klik niet weer een tekstvlak neerzet.
+    import('../../tools/manager.js').then(m => m.setTool && m.setTool('select')).catch(() => {});
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      const cancelFn = onCancel();
-      if (cancelFn) cancelFn();
-      hideTextEditOverlay();
-      // Escape verlaat de hele plaats-tekst-flow: terug naar selecteren, zodat
-      // de volgende klik niet weer een tekstvlak neerzet.
-      import('../../tools/manager.js').then(m => m.setTool && m.setTool('select')).catch(() => {});
+      cancelEdit();
       return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
@@ -134,7 +288,7 @@ export default function TextEditOverlay() {
 
   const handleInput = () => {
     syncFromDom();
-    requestAnimationFrame(() => autoGrow());
+    requestAnimationFrame(() => { autoGrow(); if (tablet) keepInViewSoon(); });
   };
 
   // Plakken als platte tekst (geen vreemde opmaak uit het klembord).
@@ -223,7 +377,7 @@ export default function TextEditOverlay() {
 
   return (
     <Show when={active()}>
-      <div style={wrapperStyle()}>
+      <div ref={wrapRef} style={wrapperStyle()}>
         <div
           ref={editorRef}
           class="inline-text-editor"
@@ -237,6 +391,11 @@ export default function TextEditOverlay() {
           onKeyDown={handleKeyDown}
         />
       </div>
+      <Show when={tablet}>
+        <TextEntryBar ref={(el) => { barRef = el; }} format={format}
+          onDone={() => (document.activeElement === editorRef ? editorRef.blur() : handleBlur())}
+          onCancel={cancelEdit} />
+      </Show>
     </Show>
   );
 }

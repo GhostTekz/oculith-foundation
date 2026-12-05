@@ -1400,7 +1400,7 @@ export default function AnnotationsPanel() {
         doc.markupChoiceColumn, doc.markupNumberColumn, doc.markupCheckmarkColumn,
         doc.markupFormulaColumn, doc.markupTextColumn2Name, doc.markupChoiceColumn2,
         doc.markupNumberColumn2, { replyRows: true, layerName: await markupLayerNamer(doc),
-          spaceOf: await markupSpaceNamer(doc) });
+          spaceOf: await markupSpaceNamer(doc), scaleNote: await markupScaleNoter(doc) });
       await sink.write(new TextEncoder().encode(csv));
       setExportMessage(`Exported ${selectionOnly ? 'selected ' : ''}markups CSV.`);
     } catch (error) {
@@ -1408,6 +1408,13 @@ export default function AnnotationsPanel() {
     } finally {
       setExporting(false);
     }
+  };
+
+  // The Measurement scale column: which scales a crossing measurement's
+  // points lie under, or the one chosen (scale-crossing.js).
+  const markupScaleNoter = async (doc) => {
+    const { measurementScaleNote } = await import('../../../../annotations/measurement.js');
+    return (annotation) => measurementScaleNote(annotation, doc);
   };
 
   // The Space column in exports, only when the document has spaces.
@@ -1439,6 +1446,7 @@ export default function AnnotationsPanel() {
       const markups = summarySelectedOnly() ? listed.filter(annotation => selectedSet.has(annotation)) : listed;
       if (!markups.length) { setExportMessage(t('markupsList.summaryEmpty')); return; }
       const options = { replyRows: true, statusHistory: true, latestStatusOnly: latestStatusOnly(),
+        scaleNote: await markupScaleNoter(doc),
         statusSet: doc.markupStatusSet, inListOrder: true,
         layerName: annotation => list.markupLayerName(doc, annotation),
         pageLabel: annotation => list.markupPageLabel(doc, annotation.page),

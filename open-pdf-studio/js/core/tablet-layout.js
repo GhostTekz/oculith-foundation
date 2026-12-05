@@ -1,5 +1,9 @@
 // The tablet layout (Android, iOS; a screen of 600 dp or more on its short
-// side). The editor is the desktop editor, laid out for a hand and a pen:
+// side: the device decision, see platform.js isPhoneScreen). Inside it, what
+// depends on room follows the app window's size class (window-class.js:
+// compact, medium, expanded), so split screen and free-form windows get the
+// layout of the window they have. The editor is the desktop editor, laid
+// out for a hand and a pen:
 //
 // - one top row: the menu button, the workflow tabs and Quick Access; a tab
 //   drops its tools down over the page and they fold away after use;
@@ -7,8 +11,11 @@
 //   right-handed puts it on the right, left-handed on the left);
 // - the panel hosts (left, right, bottom) are drawers: closed at start, over
 //   the page when open, closed by a tap outside them or a swipe to their edge;
-// - every control is at least 48 dp (Android's touch target), 64 dp in
-//   glove mode (about 10 mm at 160 dp per inch);
+// - every control is at least 48 dp (Android's touch target); the tool
+//   strip's buttons, the primary targets, are 56 dp, or 64 dp when every
+//   tool fits; in glove mode primary targets are 96 dp (15 mm) with 20 dp
+//   between them and the rest 80 dp (the gloved guidance asks for 15-20 mm);
+//   what does not fit goes behind More, nothing shrinks;
 // - the page is fitted again after a rotation, and after a layout change
 //   while the user has not zoomed.
 //
@@ -20,8 +27,15 @@ import { isMobile, isPhoneScreen } from './platform.js';
 
 /** Touch target in dp (= CSS px in the WebView): Android's minimum. */
 export const TOUCH_TARGET_DP = 48;
-/** Touch target in glove mode: 64 dp = 64 / 160 in = 10.2 mm. */
-export const GLOVE_TARGET_DP = 64;
+/** Secondary touch targets in glove mode: 80 dp = 12.7 mm. */
+export const GLOVE_TARGET_DP = 80;
+/** Primary targets in glove mode (the tool strip, undo, redo): 96 dp = 15.2 mm. */
+export const GLOVE_PRIMARY_DP = 96;
+/** Space between glove-mode primary targets: 20 dp = 3.2 mm. */
+export const GLOVE_GAP_DP = 20;
+/** The tool strip's buttons: 56 dp, 64 dp when every tool fits. */
+export const STRIP_TARGET_DP = 56;
+export const STRIP_TARGET_ROOMY_DP = 64;
 /** The hands the tool strip follows. */
 export const HANDS = Object.freeze(['right', 'left']);
 /** Root classes and attributes the tablet stylesheet keys on. */
@@ -33,9 +47,21 @@ export function isTabletLayout() {
   try { return isMobile() && !isPhoneScreen(); } catch { return false; }
 }
 
-/** dp per touch target for the glove setting. */
+/** dp per touch target for the glove setting (secondary controls). */
 export function touchTargetDp(glove) {
   return glove ? GLOVE_TARGET_DP : TOUCH_TARGET_DP;
+}
+
+/**
+ * The tool strip's button size and spacing: { target, spacing } in dp.
+ * Glove mode: 96 dp with 20 dp between. Otherwise 64 dp when all
+ * `entries` (and the fixed part, `fixedCount` buttons) fit in `height`, else
+ * 56 dp (pure; tested).
+ */
+export function stripMetrics(glove, entries = [], height = Infinity, { fixedCount = 3, pad = 16, gap = 9 } = {}) {
+  if (glove) return { target: GLOVE_PRIMARY_DP, spacing: GLOVE_GAP_DP };
+  const need = (t) => entries.reduce((n, e) => n + (e === '|' ? gap : t), 0) + (fixedCount + 1) * t + 2 * gap + 2 * pad;
+  return { target: need(STRIP_TARGET_ROOMY_DP) <= height ? STRIP_TARGET_ROOMY_DP : STRIP_TARGET_DP, spacing: 0 };
 }
 
 /** mm on the screen for a size in dp (160 dp per inch). */
@@ -69,12 +95,13 @@ export const DRAWER_PANELS = Object.freeze(['toolChest', 'thumbnails', 'markupsL
 
 /**
  * Which tools of the strip fit in `available` px: { visible, overflow }, in
- * order. Each tool is `target` px, a separator `gap` px; `target` px are kept
+ * order. Each tool is `target` px (+ `spacing`), a separator `gap` px; `target` px are kept
  * for the More button when anything overflows. Separators never start or end
  * either list, and never come twice in a row.
  */
-export function fitStrip(entries, available, { target = TOUCH_TARGET_DP, gap = 9 } = {}) {
-  const size = (e) => (e === '|' ? gap : target);
+export function fitStrip(entries, available, { target = TOUCH_TARGET_DP, gap = 9, spacing = 0 } = {}) {
+  // `spacing`: room after every button (glove mode keeps 20 dp between them).
+  const size = (e) => (e === '|' ? gap : target + spacing);
   const total = entries.reduce((n, e) => n + size(e), 0);
   const tidy = (list) => list.filter((e, i) => !(e === '|' && (i === 0 || i === list.length - 1 || list[i - 1] === '|')));
   if (total <= available) return { visible: tidy([...entries]), overflow: [] };
@@ -87,6 +114,45 @@ export function fitStrip(entries, available, { target = TOUCH_TARGET_DP, gap = 9
     room -= size(entries[i]);
   }
   return { visible: tidy(tidy(visible)), overflow: tidy(tidy(entries.slice(i))) };
+}
+
+/** The tools glove mode keeps out of More: Select, Hand, Pen (and the current tool). */
+export const GLOVE_MUST = Object.freeze(['edit.select', 'edit.pan', 'tools.markup.pen']);
+
+/**
+ * The glove-mode strip (96 dp targets, 20 dp between): one column when it
+ * shows Select, Hand, Pen, the current tool and the fixed part (finger
+ * draw, undo, redo); otherwise two columns. The outer column (at the screen
+ * edge on the writing hand's side) takes the most used tools first and the
+ * fixed part at its foot; the inner column the next ones and More last.
+ * With one column a target stays free at its foot (out of the corner); two
+ * columns use the whole height.
+ * Returns { columns, outer, inner, overflow } (pure; tested).
+ */
+export function gloveStripLayout(entries, height, { current = null, fixedCount = 3, target = GLOVE_PRIMARY_DP, spacing = GLOVE_GAP_DP, pad = 16 } = {}) {
+  const tools = entries.filter((e) => e !== '|');
+  // Two separators round the fixed part, each with the gap on both sides.
+  const seps = 2 * (9 + spacing);
+  const per = Math.max(0, Math.floor((height - 2 * pad - seps + spacing) / (target + spacing)));
+  const must = [...GLOVE_MUST.filter((id) => tools.includes(id))];
+  if (current && tools.includes(current) && !must.includes(current)) must.push(current);
+  // Most used first, with the must-haves guaranteed a place.
+  const ordered = [...must, ...tools.filter((id) => !must.includes(id))];
+  // One column: the fixed part and (when there is room) a free corner slot,
+  // then the tools, with More when some do not fit.
+  for (const corner of [1, 0]) {
+    const room = per - fixedCount - corner;
+    if (ordered.length <= room) return { columns: 1, corner: !!corner, outer: ordered, inner: [], overflow: [] };
+    if (must.length <= room - 1) return { columns: 1, corner: !!corner, outer: ordered.slice(0, room - 1), inner: [], overflow: ordered.slice(room - 1) };
+  }
+  // Two columns (no free corner slot: the room goes to the tools).
+  const outerRoom = Math.max(0, per - fixedCount);
+  const outer = ordered.slice(0, outerRoom);
+  const rest = ordered.slice(outerRoom);
+  const innerRoom = Math.max(0, per);
+  if (rest.length <= innerRoom) return { columns: 2, corner: false, outer, inner: rest, overflow: [] };
+  const inner = rest.slice(0, Math.max(0, innerRoom - 1));
+  return { columns: 2, corner: false, outer, inner, overflow: rest.slice(inner.length) };
 }
 
 /**

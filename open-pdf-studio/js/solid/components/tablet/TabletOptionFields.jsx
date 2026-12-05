@@ -1,0 +1,124 @@
+// The properties row's colour and number fields on a tablet
+// (js/core/tablet-options.js). A field is one button that shows the current
+// value; a tap opens a pop-over under it:
+//
+// - colour: the palette as swatches of one touch target each, with No fill
+//   (where the field has one) and More Colors;
+// - number (line width, opacity, text size): the presets as buttons, and
+//   - / + to walk them. Nothing is typed and nothing is as small as the
+//   desktop's drop-down arrow.
+//
+// One tap opens, one tap sets: a preset or a swatch closes the pop-over,
+// - / + keep it open. The desktop keeps its own fields (PropertiesToolbar).
+
+import { For, Show, createSignal } from 'solid-js';
+import TabletPopover from './TabletPopover.jsx';
+import { PALETTE_COLUMNS } from '../../stores/formatStore.js';
+import { useTranslation } from '../../../i18n/useTranslation.js';
+import { lucide } from '../../data/lucideIcons.js';
+import { stepPreset, canStep, valueLabel } from '../../../core/tablet-options.js';
+
+const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || '');
+
+export function TabletColorField(props) {
+  const { t } = useTranslation('properties');
+  const [anchor, setAnchor] = createSignal(null);
+  let custom;
+  const close = () => setAnchor(null);
+  const current = () => (typeof props.color === 'string' ? props.color.toLowerCase() : props.color);
+  const chip = () => (isHex(props.color) || (props.color && props.color !== 'mixed') ? { 'background-color': props.color } : undefined);
+  return (
+    <>
+      <button type="button" class="tablet-opt-btn tablet-opt-color" style={props.style}
+        classList={{ none: !props.color, mixed: props.color === 'mixed', text: props.kind === 'text' }}
+        data-option={props.option} data-value={props.color || 'none'} aria-haspopup="dialog" aria-expanded={String(!!anchor())}
+        aria-label={props.label} disabled={props.disabled}
+        onClick={(e) => setAnchor(anchor() ? null : e.currentTarget)}>
+        <Show when={props.kind === 'text'}><span class="tablet-opt-letter" aria-hidden="true">A</span></Show>
+        <span class="tablet-opt-chip" style={chip()} />
+      </button>
+      <input ref={custom} type="color" class="tablet-opt-native" tabIndex={-1} aria-hidden="true"
+        onInput={(e) => props.onChange(e.target.value)} />
+      <Show when={anchor()}>
+        <TabletPopover anchor={anchor()} onClose={close} class="tablet-opt-pop" id={`tablet-opt-${props.option}`} label={props.label}>
+          <div class="tablet-opt-title">{props.label}</div>
+          <div class="tablet-palette" role="listbox" aria-label={props.label}
+            style={{ '--tablet-palette-rows': PALETTE_COLUMNS[0].length }}>
+            <For each={PALETTE_COLUMNS}>{(column) => (
+              <For each={column}>{(color) => (
+                <button type="button" class="tablet-swatch" role="option" data-color={color} aria-label={color}
+                  aria-selected={String(current() === color)} classList={{ selected: current() === color }}
+                  onClick={() => { close(); props.onChange(color); }}>
+                  <span class="tablet-swatch-chip" style={{ 'background-color': color }} />
+                </button>
+              )}</For>
+            )}</For>
+          </div>
+          <div class="tablet-opt-actions">
+            <Show when={props.onNone}>
+              <button type="button" class="tablet-opt-action" data-action="none" aria-pressed={String(!props.color)}
+                onClick={() => { close(); props.onNone(); }}>
+                <span class="tablet-opt-icon" innerHTML={lucide('square-x')} />
+                <span>{t('toolbar.noFill')}</span>
+              </button>
+            </Show>
+            <button type="button" class="tablet-opt-action" data-action="custom"
+              onClick={() => { close(); custom.value = isHex(props.color) ? props.color : '#000000'; custom.click(); }}>
+              <span class="tablet-opt-icon" innerHTML={lucide('blend')} />
+              <span>{t('moreColors')}</span>
+            </button>
+          </div>
+        </TabletPopover>
+      </Show>
+    </>
+  );
+}
+
+export function TabletNumberField(props) {
+  const { t } = useTranslation('common');
+  const [anchor, setAnchor] = createSignal(null);
+  const close = () => setAnchor(null);
+  const value = () => props.value();
+  const suffix = () => props.suffix || '';
+  const step = (dir) => props.onChange(stepPreset(value(), dir, props.presets, props.fallback));
+  // A line as thick as the width (line width only), up to what a button shows.
+  const Sample = (p) => (
+    <Show when={props.sample === 'line'}>
+      <span class="tablet-opt-line" style={{ height: `${Math.max(1, Math.min(Number(p.value) || 0, 14))}px`, opacity: Number(p.value) > 0 ? 1 : 0.25 }} />
+    </Show>
+  );
+  return (
+    <>
+      <button type="button" class="tablet-opt-btn tablet-opt-number" style={props.style}
+        data-option={props.option} data-value={String(value())} aria-haspopup="dialog" aria-expanded={String(!!anchor())}
+        aria-label={`${props.label}: ${valueLabel(value(), suffix())}`} disabled={props.disabled}
+        onClick={(e) => setAnchor(anchor() ? null : e.currentTarget)}>
+        <Show when={props.icon}><span class="tablet-opt-icon" innerHTML={props.icon} /></Show>
+        <Sample value={value()} />
+        <span class="tablet-opt-value">{valueLabel(value(), suffix())}</span>
+      </button>
+      <Show when={anchor()}>
+        <TabletPopover anchor={anchor()} onClose={close} class="tablet-opt-pop" id={`tablet-opt-${props.option}`} label={props.label}>
+          <div class="tablet-opt-title">{props.label}</div>
+          <div class="tablet-stepper" role="group" aria-label={props.label}>
+            <button type="button" class="tablet-step" data-step="-1" aria-label={t('tablet.decrease', { name: props.label })}
+              disabled={!canStep(value(), -1, props.presets)} onClick={() => step(-1)} innerHTML={lucide('minus')} />
+            <output class="tablet-step-value" aria-live="polite">{valueLabel(value(), suffix())}</output>
+            <button type="button" class="tablet-step" data-step="1" aria-label={t('tablet.increase', { name: props.label })}
+              disabled={!canStep(value(), +1, props.presets)} onClick={() => step(+1)} innerHTML={lucide('plus')} />
+          </div>
+          <div class="tablet-presets" role="listbox" aria-label={props.label}>
+            <For each={props.presets}>{(preset) => (
+              <button type="button" class="tablet-preset" role="option" data-preset={preset}
+                aria-selected={String(value() === preset)} classList={{ selected: value() === preset }}
+                onClick={() => { close(); props.onChange(preset); }}>
+                <Sample value={preset} />
+                <span>{valueLabel(preset, suffix())}</span>
+              </button>
+            )}</For>
+          </div>
+        </TabletPopover>
+      </Show>
+    </>
+  );
+}

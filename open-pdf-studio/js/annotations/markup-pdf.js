@@ -163,7 +163,8 @@ export async function buildMarkupSummaryPdf({ sourcePath, rows, customTextColumn
     if (row.space) line(`Space: ${row.space}`, { size: 9, indent: 12, gap: 6 });
     if (row.createdAt || row.modifiedAt) line(`Created: ${row.createdAt || 'Unknown'} | Modified: ${row.modifiedAt || 'Unknown'}`, { size: 9, color: muted, indent: 12, gap: 6 });
     if (row.measurementText !== null && row.measurementText !== undefined) {
-      line(`Measurement shown on markup: ${row.measurementText || 'No value recorded'} | UNVERIFIED - scale and units not validated by this report.`, { size: 9, color: accent, indent: 12, gap: 6 });
+      line(`Measurement shown on markup: ${row.measurementText || 'No value recorded'} | UNVERIFIED - scale and units not validated by this report.`
+        + (row.measurementScale ? ` | Scale ${row.measurementScale}.` : ''), { size: 9, color: accent, indent: 12, gap: 6 });
     }
     separator();
   }

@@ -786,3 +786,38 @@
   color: var(--theme-text-secondary);
   padding: 6px 0;
 }
+
+/* A measurement whose points lie under different scales: the warning names
+   them, the buttons pick the one that applies (scale-crossing.js). */
+.property-group.scale-crossing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  padding: 6px 8px;
+  border-left: 3px solid var(--ox-warn);
+  background: var(--ox-warn-soft);
+  border-radius: var(--ox-r-xs, 3px);
+  font-size: 11px;
+  color: var(--theme-text);
+}
+
+.scale-crossing-mark {
+  font-weight: 700;
+  color: var(--ox-warn-ink);
+}
+
+.scale-crossing-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.scale-crossing-choice[aria-pressed='true'] {
+  border-color: var(--ox-warn);
+  font-weight: 600;
+}
+
+html.tablet-ui .scale-crossing-choice {
+  min-height: var(--touch-target, 48px);
+}
