@@ -11,6 +11,7 @@
 const _webFileCache = new Map(); // filename -> Uint8Array
 
 import { isContentUri, documentName, rememberDocumentName, mimeTypeFor } from './document-name.js';
+import { watchNative } from './native-watch.js';
 export { isContentUri, documentName } from './document-name.js';
 
 /**
@@ -140,7 +141,7 @@ export async function mobileDocumentPick() {
     document.addEventListener('visibilitychange', onVisible);
   });
   try {
-    const ref = await Promise.race([getTauriCore().invoke('mobile_document_pick'), kept]);
+    const ref = await Promise.race([watchNative('pick', () => getTauriCore().invoke('mobile_document_pick')), kept]);
     settled = true;
     const picked = rememberPicked(ref?.document !== undefined ? ref.document : ref);
     console.info(`[document] picker: ${picked ? 'a document' : 'nothing picked'}`);
@@ -157,7 +158,7 @@ export async function mobileDocumentPick() {
  */
 export async function mobileDocumentCreate(name) {
   const file = name || 'document.pdf';
-  return rememberPicked(await getTauriCore().invoke('mobile_document_create', { name: file, mime: mimeTypeFor(file) }));
+  return rememberPicked(await watchNative('create', () => getTauriCore().invoke('mobile_document_create', { name: file, mime: mimeTypeFor(file) })));
 }
 
 /**
@@ -165,12 +166,14 @@ export async function mobileDocumentCreate(name) {
  * Also keeps the grant across restarts where the provider allows it.
  */
 export async function mobileDocumentInfo(uri) {
-  const info = await getTauriCore().invoke('mobile_document_info', { uri });
+  const info = await watchNative('info', () => getTauriCore().invoke('mobile_document_info', { uri }));
   if (info?.name) rememberDocumentName(uri, info.name);
   return info;
 }
 
-const documentOp = (op, args) => getTauriCore().invoke('mobile_document_op', { op, args });
+// Every call to the document plugin is watched: an answer that is overdue
+// gets a wake call, and each call is timed (native-watch.js).
+const documentOp = (op, args) => watchNative(op, () => getTauriCore().invoke('mobile_document_op', { op, args }));
 
 /**
  * Documents another app handed over ("Open with", share): a lasting grant
@@ -231,7 +234,12 @@ export async function mobileDocumentStage(uri) {
     await documentOp('readEnd', { token }).catch(() => {});
     return null;
   }
-  return { file, size, token, end: () => documentOp('readEnd', { token }) };
+  return {
+    file, size, token,
+    end: () => documentOp('readEnd', { token }),
+    // The copy made again under the same name when it is gone (staged-range.js).
+    again: () => documentOp('restage', { uri, token }),
+  };
 }
 
 /**
@@ -262,7 +270,14 @@ export async function mobileDocumentAppend(uri, readToken, increment, check) {
   });
   if (!res?.file || !res?.token) throw new Error('the saved document was not handed back');
   const next = res.token;
-  return { file: res.file, size: res.size, token: next, end: () => documentOp('readEnd', { token: next }) };
+  return {
+    file: res.file, size: res.size, token: next,
+    // How the document was replaced: swapped in beside it, or written over;
+    // and whether opening it from a set folder would get it the swap.
+    swapped: res.swapped === true, folderHint: res.folderHint === true,
+    end: () => documentOp('readEnd', { token: next }),
+    again: () => documentOp('restage', { uri, token: next }),
+  };
 }
 
 async function mobileDocumentRead(uri) {
@@ -328,9 +343,24 @@ export async function mobileRestoreSaved(id) {
   return documentOp('restoreSaved', { id });
 }
 
+/** Settles an interrupted save that has nothing to restore from: its journal and kept version go. */
+export async function mobileForgetSaved(id) {
+  return documentOp('forgetSaved', { id });
+}
+
 /** Hands an interrupted save's new file to the share sheet. */
 export async function mobileExportSaved(id, title) {
   return documentOp('exportSaved', { id, title });
+}
+
+/**
+ * Shows the on-screen keyboard for the field that has the focus (Android;
+ * mobile/soft-keyboard.js). False where there is no tablet shell.
+ */
+export async function mobileShowKeyboard() {
+  if (!isMobile() || !getTauriCore()) return false;
+  const res = await documentOp('showKeyboard', {});
+  return !!res?.shown;
 }
 
 // Get Tauri APIs from global object

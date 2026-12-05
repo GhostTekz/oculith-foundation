@@ -184,6 +184,29 @@ export function doorsnede(a, b) {
 /** Private sleutel op een door OcuDraw geschreven paginaschaal-viewport. */
 export const PAGINA_SCHAAL_SLEUTEL = 'OPS_PageScale';
 
+// The form a page scale was set in ("1:48"), beside /Measure's own wording
+// of it in /R ("0.25 in = 1 ft"); written by pagina-schaal-vp.js.
+export const SCHAAL_VORM_SLEUTEL = 'OPS_ScaleRatio';
+
+const INCH_PER = { mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 1, ft: 12 };
+
+/**
+ * The stored form of a scale when it still says that scale: "1:N" with N the
+ * ratio of `schaal` (to the half percent a ratio is rounded to when it is
+ * shown). '' for any other text, or a ratio the scale no longer has.
+ * @param {string} text
+ * @param {{pixelsPerUnit:number, unit:string}} schaal
+ */
+export function schaalVorm(text, schaal) {
+  const m = String(text ?? '').trim().match(/^1:(\d+(?:\.\d+)?)$/u);
+  const inch = INCH_PER[schaal?.unit];
+  if (!m || !inch || !(schaal.pixelsPerUnit > 0)) return '';
+  const said = Number(m[1]);
+  const is = (72 * inch) / schaal.pixelsPerUnit;
+  if (!(said > 0) || Math.abs(said - is) > 0.005 * Math.max(1, is) + 1e-9) return '';
+  return `1:${m[1]}`;
+}
+
 /**
  * Private sleutel op een benoemde viewport die OcuDraw schreef (een
  * scaleRegion-annotatie in de app, zie viewports-vp.js). Die horen bij het
@@ -311,6 +334,10 @@ export function leesViewportsVanPagina(pagina) {
         viewport.eigen = true;
         const methode = tekst(d.lookup(PDFName.of('OPS_Method'))).trim();
         if (methode) viewport.method = methode;
+        // The form the scale was set in, kept only while it still says the
+        // scale /Measure holds (another program may have changed that).
+        const vorm = schaalVorm(tekst(d.lookup(PDFName.of(SCHAAL_VORM_SLEUTEL))), schaal);
+        if (vorm) viewport.scaleRatio = vorm;
         const bron = tekst(d.lookup(PDFName.of('OPS_Source'))).trim();
         if (bron) viewport.source = bron;
         const precisie = precisieVanViewport(d, schaal.unit);

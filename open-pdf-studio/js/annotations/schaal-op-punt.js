@@ -65,7 +65,9 @@ export function paginaSchaal(doc, pageNum) {
   const vp = paginaViewport(doc.pdfViewports?.[pageNum]);
   if (!vp) return null;
   return { pixelsPerUnit: vp.pixelsPerUnit, unit: vp.unit, method: vp.method || 'pdfPage',
-    scaleRatio: vp.ratio || null, ...(vp.precision != null ? { precision: vp.precision } : {}),
+    scaleRatio: vp.scaleRatio || vp.ratio || null, ...(vp.precision != null ? { precision: vp.precision } : {}),
+    // The scale as it was set ("1:48") with /Measure's wording of it beside it.
+    ...(vp.scaleRatio && vp.ratio ? { equationText: vp.ratio } : {}),
     ...(vp.source ? { source: vp.source } : {}),
     ...(vp.calibration ? { calibration: vp.calibration } : {}) };
 }

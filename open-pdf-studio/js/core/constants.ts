@@ -294,6 +294,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // (13 mm) and the tool strip 96 dp (15 mm).
   tabletHand: 'right',
   gloveMode: false,
+  setFolderSaveHintShown: false,
   // Tablet: the interface text size in per cent (100, 115, 130, 150), or 0
   // to follow the system font size (js/ui/text-scale.js). The drawing zooms
   // on its own and is never scaled by it.

@@ -4,6 +4,7 @@
 // so callers need no platform test of their own.
 
 import { hasCapability } from '../core/capabilities.js';
+import { watchNative } from '../core/native-watch.js';
 
 const core = () => (typeof window !== 'undefined' ? window.__TAURI__?.core : null);
 
@@ -16,7 +17,9 @@ export function fieldAvailable() {
 export function fieldOp(op, args = {}) {
   const c = core();
   if (!c?.invoke) return Promise.reject(new Error('this works on a tablet only'));
-  return c.invoke('mobile_field_op', { op, args });
+  // Watched like the document plugin's calls: an overdue answer gets a wake
+  // call, and each call is timed (core/native-watch.js).
+  return watchNative(op, () => c.invoke('mobile_field_op', { op, args }));
 }
 
 /** Encodes bytes as base64 in slices (no giant argument list). */

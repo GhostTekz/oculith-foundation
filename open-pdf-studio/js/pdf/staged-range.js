@@ -18,6 +18,18 @@ export function stagedUrl(file) {
   return `${STAGED_ORIGIN}${encodeURIComponent(file)}`;
 }
 
+/** The mark, in an error's message, of a staged copy that is gone for good. */
+export const STAGED_COPY_GONE = 'staged-copy-gone';
+
+/** Whether an error (or a refusal's text) says the staged copy is gone. */
+export function stagedCopyGone(error) {
+  return String(error?.message ?? error ?? '').includes(STAGED_COPY_GONE);
+}
+
+// After a failed try at staging the document again, the next read waits this
+// long before it tries once more (every page read would start a new copy).
+const RESTAGE_PAUSE_MS = 10000;
+
 export class StagedRangeSource {
   /**
    * @param {object} o
@@ -26,29 +38,100 @@ export class StagedRangeSource {
    * @param {number} o.size   its length
    * @param {() => Promise<void>} o.end  ends the staged read (readEnd: deletes the copy)
    * @param {string} [o.token]  the staged read's token (a save by range appends to it)
+   * @param {() => Promise<{size:number}>} [o.again]  stages the document again under
+   *   the same name when the copy is gone (DocumentPlugin.restage)
+   * @param {(error: Error) => void} [o.onLost]  told once when the copy is gone and
+   *   could not be made again
    * @param {typeof fetch} [o.fetchImpl]
+   * @param {() => number} [o.now]
    */
-  constructor({ path, file, size, end, token = undefined, fetchImpl = (...a) => fetch(...a) }) {
+  constructor({ path, file, size, end, token = undefined, again = null, onLost = null, fetchImpl = (...a) => fetch(...a), now = () => Date.now() }) {
     this.path = path;
     this.token = token;
     this.url = stagedUrl(file);
     this.length = size;
     this.memory = null;
     this.failed = null;
+    /** How often the copy was made again (the acceptance runs read it). */
+    this.restaged = 0;
     this._end = end;
+    this._again = again;
+    this._onLost = onLost;
     this._fetch = fetchImpl;
+    this._now = now;
     this._open = true;
+    this._restaging = null;
+    this._lost = null;
+    this._lostAt = 0;
+    this._told = false;
   }
 
-  /** Bytes [begin, end) as a Uint8Array the caller owns. */
+  /**
+   * Bytes [begin, end) as a Uint8Array the caller owns. When the staged copy
+   * is gone (the system cleared it from under the open document), the
+   * document is staged again and the read tried once more; when that cannot
+   * be done the read fails with STAGED_COPY_GONE in its message.
+   */
   async read(begin, end) {
     if (this.memory) return this.memory.slice(begin, end);
     if (!this._open) throw new Error('The staged document is closed');
+    try {
+      return await this._readOnce(begin, end);
+    } catch (e) {
+      if (!e?.gone || !this._again) throw e;
+      await this.stageAgain();
+      return this._readOnce(begin, end);
+    }
+  }
+
+  /**
+   * Stages the document again under the same name (one copy at a time,
+   * whoever asks). Rejects with STAGED_COPY_GONE when it cannot be done, or
+   * when the document is no longer the version that was opened.
+   */
+  stageAgain() {
+    if (this._restaging) return this._restaging;
+    if (this._lost && this._now() - this._lostAt < RESTAGE_PAUSE_MS) return Promise.reject(this._lost);
+    this._restaging = (async () => {
+      try {
+        if (!this._again) throw new Error('no way to stage it again');
+        const res = await this._again();
+        if (Number(res?.size) !== this.length) {
+          throw new Error(`the document is now ${res?.size} bytes, not the ${this.length} that were opened`);
+        }
+        this._lost = null;
+        if (res?.restaged !== false) {
+          this.restaged += 1;
+          console.warn(`[staged] the staged copy of the open document was gone; staged again (${this.length} bytes)`);
+        }
+      } catch (e) {
+        const lost = new Error(`${STAGED_COPY_GONE}: the working copy of the open document is gone and could not be made again (${e?.message ?? e})`);
+        this._lost = lost;
+        this._lostAt = this._now();
+        if (!this._told) {
+          this._told = true;
+          try { this._onLost?.(lost); } catch { /* the message is best effort */ }
+        }
+        throw lost;
+      } finally {
+        this._restaging = null;
+      }
+    })();
+    return this._restaging;
+  }
+
+  async _readOnce(begin, end) {
     const t0 = performance.now();
     // The range in the query, not a Range header: a header makes the WebView
     // preflight this cross-origin request, and the preflight fails.
     const res = await this._fetch(`${this.url}?range=${begin}-${end - 1}`, { cache: 'no-store' });
-    if (res.status !== 206 && res.status !== 200) throw new Error(`staged read ${begin}-${end}: HTTP ${res.status}`);
+    if (res.status !== 206 && res.status !== 200) {
+      const error = new Error(`staged read ${begin}-${end}: HTTP ${res.status}`);
+      // 404: no such staged file. 416: a range the file does not have (an
+      // older shell answers a missing file that way).
+      error.gone = res.status === 404 || res.status === 416;
+      throw error;
+    }
     let bytes = new Uint8Array(await res.arrayBuffer());
     // A server without ranges sends it all: take the asked part.
     if (res.status === 200 && bytes.length === this.length) bytes = bytes.slice(begin, end);

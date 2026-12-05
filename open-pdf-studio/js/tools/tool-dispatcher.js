@@ -42,6 +42,7 @@ import { isMeasurement, isScaleSource, recordMeasurementRefresh, snapshotMeasure
 import { getMeasureScale } from '../annotations/measurement.js';
 import { parseCoordBuffer } from './coord-invoer.js';
 import { eventWithHeldModifiers, heldModifiers, queuedModifiers } from './measure-axis.js';
+import { liftMove } from './lift-position.js';
 import {
   gripLengteEindpunten,
   pixelsPerEenheidVoor,
@@ -200,6 +201,7 @@ function redraw() {
  */
 export function handlePointerDown(e) {
   flushWachtendeMove();
+  _lastDragMove = null;
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
   // Middelknop: de pan loopt via de centrale middelmuis-pan
@@ -433,6 +435,24 @@ function flushWachtendeMove() {
   _verwerkWachtendeMove();
 }
 
+// The last move a grip drag or body drag handled (null: none since the press).
+let _lastDragMove = null;
+
+// The lift position as a last move, before a grip drag or body drag finishes:
+// the release can lie past the last move that was handled (lift-position.js).
+function applyLiftPosition(e) {
+  const lift = liftMove(_lastDragMove, e);
+  _lastDragMove = null;
+  if (!lift) return;
+  const coords = resolvePointerCoords(lift);
+  const ctx = buildToolContext(lift, coords);
+  if (state.isResizing && state.activeHandle) {
+    _handleResize(ctx, lift, coords);
+  } else if (state.isDragging && (getActiveDocument()?.selectedAnnotations?.length || 0) > 0) {
+    _handleDrag(ctx, lift, coords);
+  }
+}
+
 export function handlePointerMove(e) {
   // Elke beweging, ook hover en een meting die geen isDrawing zet: een muis
   // levert veel meer events dan het scherm frames heeft. Eén afhandeling per
@@ -481,6 +501,7 @@ function _handlePointerMoveNu(e) {
 
   // Handle resizing (shared across hand/select tools)
   if (state.isResizing && state.activeHandle) {
+    _lastDragMove = e;
     _handleResize(ctx, e, coords);
     return;
   }
@@ -488,6 +509,7 @@ function _handlePointerMoveNu(e) {
   // Handle dragging/moving (shared across hand/select tools)
   const _dragDoc = getActiveDocument();
   if (state.isDragging && _dragDoc && _dragDoc.selectedAnnotations.length > 0) {
+    _lastDragMove = e;
     _handleDrag(ctx, e, coords);
     return;
   }
@@ -544,6 +566,7 @@ export function handlePointerUp(e) {
       stopGripLengteInvoer();
       if (hadInvoer && state.isResizing && state.activeHandle) _handleResize(ctx, e, coords);
     }
+    batch(() => applyLiftPosition(e));
     _finishDragResize(ctx, e, coords);
     return;
   }

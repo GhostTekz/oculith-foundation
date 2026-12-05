@@ -7,7 +7,7 @@ import { statusReplyFromPdfAnnotation, applyStatusReplies } from './status-repli
 import { commentReplyFromPdfAnnotation, applyCommentReplies } from './comment-replies.js';
 import { resolveGroupLinks } from './correction-load.js';
 import { voegAnnotatiesToe } from './annotaties-toevoegen.js';
-import { hasDurableMarkupId, uniqueDurableMarkupId } from '../../annotations/durable-markup-id.js';
+import { assignLoadedMarkupIds } from '../../annotations/durable-markup-id.js';
 import { linkMarkupGroups } from '../markup-group-pdf.js';
 import { onthoudExtBron } from '../ext-interop.js';
 import { unwrap } from 'solid-js/store';
@@ -34,7 +34,9 @@ import { markupReadsHeld, markupReadsReleased } from '../markup-read-hold.js';
 // `stillCurrent()` is asked after the conversion and the wait: false (the
 // pages changed, the read was cancelled) pushes nothing and returns null.
 // `beforePush()` runs in the same synchronous step as the push.
-export async function convertAndPushAnnotations(annots, pageNum, viewport, stampImageMap, annotColorMap, doc, { onStep, stillCurrent, beforePush } = {}) {
+// `idPlan` (durable-markup-id.js markupIdPlan): who keeps an id that several
+// pages of the file carry.
+export async function convertAndPushAnnotations(annots, pageNum, viewport, stampImageMap, annotColorMap, doc, { onStep, stillCurrent, beforePush, idPlan = null } = {}) {
   const t0 = performance.now();
   const slice = timeSlicer();
   const textboxByRect = new Map();
@@ -102,12 +104,14 @@ export async function convertAndPushAnnotations(annots, pageNum, viewport, stamp
   // The raw array: through the store every element read made a proxy.
   const usedIds = new Set();
   for (const ann of unwrap(doc.annotations)) usedIds.add(ann.id);
-  // A later annotation in this page must not collide with an earlier shape.
-  for (const ann of nieuw) if (!hasDurableMarkupId(ann.type)) usedIds.add(ann.id);
-  for (const ann of nieuw) {
-    if (hasDurableMarkupId(ann.type)) ann.id = uniqueDurableMarkupId(ann.id, usedIds);
-    if (ann.pdfSource) ann.pdfSource.modelId = ann.id;
-  }
+  // Every markup's id is unique in the document: ids read from the file are
+  // kept, a second markup with the same id gets one derived from it, the
+  // same on every open (durable-markup-id.js). Which of two keeps the id is
+  // the answer of `idPlan` (the claims of the whole file), so it does not
+  // depend on the order the pages are read in. Nothing here marks the
+  // document modified: the ids are written on the next save.
+  assignLoadedMarkupIds(nieuw, usedIds, pageNum, idPlan);
+  for (const ann of nieuw) if (ann.pdfSource) ann.pdfSource.modelId = ann.id;
   for (const pl of pendingLeaders) {
     const parent = textboxByRect.get(pl.irtRectKey);
     if (parent) {
