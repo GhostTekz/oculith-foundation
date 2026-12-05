@@ -33,6 +33,7 @@ import { ratioFromPixelsPerUnit } from '../annotations/scale-entry.js';
 import { parsePrecision } from '../annotations/measure-precision.js';
 import { equationText, equationPixelsPerUnit, validEquation } from '../annotations/scale-presets.js';
 import { pageUserUnit } from './page-user-unit.js';
+import { CALIBRATION_KEY, calibrationToJson } from '../annotations/calibration-record.js';
 
 const INCHES_PER_UNIT = { mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 1, ft: 12 };
 
@@ -157,11 +158,20 @@ export function schrijfPaginaSchalen(pdfDocLib, pageScales, opties = {}) {
         Measure: measureVoorSchaal(context, schaal, pageUserUnit(pagina)),
       });
       vp.set(PDFName.of(PAGINA_SCHAAL_SLEUTEL), PDFBool.True);
+      // The exact scale beside /Measure's 10 significant digits: a reopen
+      // takes it (pdf-viewports.js), so the scale is the one that was set.
+      if (Number.isFinite(schaal.pixelsPerUnit) && schaal.pixelsPerUnit > 0) {
+        vp.set(PDFName.of('OPS_PixelsPerUnit'), PDFString.of(String(schaal.pixelsPerUnit)));
+      }
       if (schaal.method) vp.set(PDFName.of('OPS_Method'), PDFString.of(String(schaal.method)));
       if (schaal.source) vp.set(PDFName.of('OPS_Source'), PDFHexString.fromText(String(schaal.source)));
       if (parsePrecision(schaal.precision, schaal.unit)) {
         vp.set(PDFName.of('OPS_Precision'), PDFString.of(String(schaal.precision)));
       }
+      // A two-point calibration's record (points, known length, who, when,
+      // checks) beside the /Measure dictionary, which stays as it was.
+      const kalibratie = calibrationToJson(schaal.calibration);
+      if (kalibratie) vp.set(PDFName.of(CALIBRATION_KEY), PDFHexString.fromText(kalibratie));
       blijft.push(vp);
       geschreven += 1;
     }

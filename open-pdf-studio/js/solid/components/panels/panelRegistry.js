@@ -23,6 +23,7 @@ import { PANEL_IDS } from '../../stores/workspaceLayout.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { toolIcon } from '../../data/oculithToolIcons.js';
 import { edition } from '../../../editions/active.js';
+import { isTabletLayout } from '../../../core/tablet-layout.js';
 
 const body = (load, name = 'default') => lazy(() => load().then((m) => ({ default: m[name] })));
 
@@ -52,7 +53,9 @@ const ENTRIES = [
   { id: 'measurements', title: 'properties:leftPanel.measurements', icon: toolIcon('dimension'), shortcut: 'Alt+U',
     component: body(() => import('../left-panel/panels/MeasurementsPanel.jsx')) },
   { id: 'properties', title: 'properties:title', icon: lucide('sliders-horizontal'), shortcut: 'Alt+P',
-    component: body(() => import('../properties-panel/PropertiesPanel.jsx')) },
+    // A tablet shows Properties in its own pane (tablet/TabletPropertiesPane.jsx),
+    // which opens when this tab is picked; the panel itself is mounted once, there.
+    component: isTabletLayout() ? () => null : body(() => import('../properties-panel/PropertiesPanel.jsx')) },
   { id: 'formFields', title: 'properties:leftPanel.formFields', icon: lucide('text-cursor-input'), shortcut: 'Alt+Q',
     component: body(() => import('../left-panel/panels/FormFieldsPanel.jsx')) },
   { id: 'signatures', title: 'properties:leftPanel.signatures', icon: lucide('signature'), shortcut: 'Alt+4',

@@ -1,13 +1,25 @@
+import { ambiguousCount, ambiguousTotalNote } from '../annotations/ambiguous-mark.js';
+
 // Measurement panel totals only combine values with the same known unit.
+// `unclearScale`: how many of the added values have points under two scales
+// with none chosen (their label ends in (?)); absent when none.
 export function sumMeasurements(items) {
   const measured = (items || []).filter(m => Number.isFinite(m.measureValue));
   if (!measured.length) return null;
   const units = new Set(measured.map(m => m.measureUnit || ''));
   if (units.size !== 1 || units.has('')) return null;
+  const ambiguous = ambiguousCount(measured);
   return {
     value: measured.reduce((sum, m) => sum + m.measureValue, 0),
     unit: [...units][0],
+    ...(ambiguous ? { unclearScale: ambiguous } : {}),
   };
+}
+
+/** A formatted total with the note that it includes unclear scales, when it does. */
+export function totalWithScaleNote(text, total) {
+  const note = ambiguousTotalNote(total?.unclearScale);
+  return note ? `${text} (${note})` : text;
 }
 
 // Kind of a measurement for selection totals: areas carry a squared unit,
@@ -37,5 +49,6 @@ export function selectionMeasureTotal(selected) {
   if (!total) return null;
   // An uncalibrated measurement is in page points; keep that visible.
   const calibrated = !/^pt²?$/.test(total.unit);
-  return { kind, count: measured.length, value: total.value, unit: total.unit, calibrated };
+  return { kind, count: measured.length, value: total.value, unit: total.unit, calibrated,
+    ...(total.unclearScale ? { unclearScale: total.unclearScale } : {}) };
 }

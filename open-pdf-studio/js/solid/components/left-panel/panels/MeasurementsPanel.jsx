@@ -12,7 +12,8 @@ import { openDialog } from '../../../stores/dialogStore.js';
 import { pixelsPerUnitFor } from '../../../../annotations/scale-region.js';
 import { viewportsOpPagina, alleViewports, hernoemViewport, verwijderViewports, wisViewports } from '../../../../annotations/named-viewports.js';
 import { useTranslation } from '../../../../i18n/useTranslation.js';
-import { sumMeasurements } from '../../../../quantities/measurement-summary.js';
+import { sumMeasurements, totalWithScaleNote } from '../../../../quantities/measurement-summary.js';
+import { ambiguousCount } from '../../../../annotations/ambiguous-mark.js';
 import { measureKindType, summaryValue, MEASURE_KIND_NAMES } from '../../../../annotations/measure-extras.js';
 import { formatMeasurement, showSetScaleDialog } from '../../../../annotations/measurement.js';
 import { measurementLegend, legendTotalText, legendTable } from '../../../../quantities/measurement-legend.js';
@@ -148,8 +149,10 @@ export default function MeasurementsPanel() {
         const total = sumMeasurements(items.map(summaryValue));
         // Same formatting as the labels: feet-inches for imperial lengths,
         // "Scale not set" for page points.
+        // A total that includes values with an unclear scale says so beside it.
         result[type] = total
-          ? formatMeasurement({ value: total.value, unit: total.unit, calibrated: !/^pt[²³]?$/u.test(total.unit) })
+          ? totalWithScaleNote(formatMeasurement({ value: total.value, unit: total.unit, calibrated: !/^pt[²³]?$/u.test(total.unit) }),
+            { unclearScale: ambiguousCount(items) })
           : items.some(m => Number.isFinite(m.measureValue))
             ? t('measurements.mixedUnits', { defaultValue: 'Mixed or unknown units' })
             : t('measurements.noValues', { defaultValue: 'No measured values' });

@@ -100,6 +100,8 @@ export function getScaleFromRegionIn(doc, pageNum, x, y) {
     if (!ppu) continue;
     return { pixelsPerUnit: ppu, unit: r.units,
       source: 'scaleRegion', regionId: r.id, method: 'scaleRegion',
+      // Named in the warning of a measurement that crosses into it (scale-crossing.js).
+      ...(typeof r.label === 'string' && r.label ? { regionLabel: r.label } : {}),
       ...(validPrecision(r.precision, r.units) ? { precision: r.precision } : {}) };
   }
   return null;

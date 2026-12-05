@@ -134,7 +134,7 @@ test('a 3-file set with 40 markups gives one CSV, XLSX and PDF; the corrupt file
   // CSV: header + one line per markup.
   const lines = csvLines(outputs[0].bytes);
   assert.equal(lines.length, total + 1);
-  assert.match(lines[0], /^"File","Page Label","Page","Type","Subject","Status","Author","Date","Comments","Trade","Measurement","Value","Unit"$/u);
+  assert.match(lines[0], /^"File","Page Label","Page","Type","Subject","Status","Author","Date","Comments","Trade","Measurement","Value","Unit","Scale"$/u);
   const a = lines.filter((l) => l.startsWith('"A.pdf"'));
   assert.equal(a.length, 15);
   assert.ok(a.some((l) => l.includes('"A-101"')) && a.some((l) => l.includes('"A-102"')), 'page labels from the PDF');
@@ -142,10 +142,10 @@ test('a 3-file set with 40 markups gives one CSV, XLSX and PDF; the corrupt file
   assert.equal(a.filter((l) => l.includes('"Electrical"')).length, 6, 'custom column values');
   const calibrated = a.filter((l) => l.includes('"measureDistance"'));
   assert.equal(calibrated.length, 3);
-  for (const l of calibrated) assert.match(l, /"\d+(\.\d+)? mm","\d+(\.\d+)?","mm"$/u);
+  for (const l of calibrated) assert.match(l, /"\d+(\.\d+)? mm","\d+(\.\d+)?","mm",""$/u);
   const b = lines.filter((l) => l.startsWith('"B.pdf"') && l.includes('"measureDistance"'));
   assert.equal(b.length, 2);
-  for (const l of b) assert.match(l, /"Scale not set[^"]*pt","",""$/u, 'uncalibrated stays Scale not set, no physical value');
+  for (const l of b) assert.match(l, /"Scale not set[^"]*pt","","",""$/u, 'uncalibrated stays Scale not set, no physical value');
   assert.ok(lines.filter((l) => l.startsWith('"C.pdf"')).every((l) => l.includes(`"'=HYPERLINK(""x"")"`)), 'formula cells are neutralised');
   assert.ok(!lines.some((l) => l.includes('broken.pdf')));
 

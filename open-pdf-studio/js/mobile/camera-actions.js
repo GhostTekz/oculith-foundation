@@ -92,7 +92,7 @@ export async function takePhotoOnto(ann, { announce = false } = {}) {
 /**
  * Take Photo with no markup selected (or a placement picked in its menu):
  * the photo first, then a tap on the sheet places it as a photo pin or a
- * picture (`mode`). Resolves true when the photo waits for its tap.
+ * photo callout (`mode`). Resolves true once it is on the sheet.
  */
 export async function takePhotoToPlace({ mode = 'pin', ontoId = null } = {}) {
   const doc = getActiveDocument();
@@ -160,7 +160,7 @@ export async function recoverCameraPhoto() {
         try {
           const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
           const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc,
-            { mode: target.mode === 'picture' ? 'picture' : 'pin', ontoId: target.ontoId || null });
+            { mode: target.mode === 'callout' || target.mode === 'picture' ? 'callout' : 'pin', ontoId: target.ontoId || null });
           if (ok) status(tr('photoRecoveredPlace'));
           resolve(ok);
         } catch (e) {

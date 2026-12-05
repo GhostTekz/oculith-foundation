@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { footerRoles, orderFooter } from './dialog-footer.js';
+import { footerRoles, orderFooter, primaryLast } from './dialog-footer.js';
 
 function node(tag, { text = '', className = '', action, children = [] } = {}) {
   const n = { tagName: tag, textContent: text, className, dataset: action ? { dialogAction: action } : {}, style: {}, children,
@@ -51,6 +51,40 @@ test('macOS: Cancel sits just before the primary, the primary last, other action
   assert.equal(cancel.style.order, '2');
 });
 
+test('Android and iPadOS put the primary last, as macOS does; Windows and Linux do not', () => {
+  assert.equal(primaryLast({ mac: false, mobile: true }), true);
+  assert.equal(primaryLast({ mac: true, mobile: false }), true);
+  assert.equal(primaryLast({ mac: false, mobile: false }), false);
+  const cancel = btn('Cancel');
+  const apply = btn('Apply', { className: 'pref-btn pref-btn-primary' });
+  const clear = btn('Clear Scale');
+  const footer = node('DIV', { children: [clear, apply, cancel] });
+  orderFooter(footer, LABELS, { mac: primaryLast({ mac: false, mobile: true }) });
+  assert.equal(cancel.style.order, '1');
+  assert.equal(apply.style.order, '2');
+  assert.equal(clear.style.marginInlineEnd, 'auto');
+  // Every dialog asks the same question.
+  const dialog = readFileSync(new URL('./Dialog.jsx', import.meta.url), 'utf8');
+  assert.match(dialog, /orderFooter\(footerRef, dismissLabels\(\), \{ mac: primaryLast\(\{ mobile: isMobile\(\) \}\) \}, \{ pair: isMobile\(\) \}\)/);
+  assert.equal(dialog.match(/orderFooter\(/g).length, 1, 'one call site');
+});
+
+test('on a touch device an unmarked Apply beside Cancel is the primary and goes last', () => {
+  const cancel = btn('Cancel', { className: 'ai-plan-btn' });
+  const apply = btn('Apply', { className: 'ai-plan-btn' });
+  const footer = node('DIV', { children: [node('DIV', { children: [cancel, apply] })] });
+  // The desktop keeps what it had: no primary found, Cancel ordered alone.
+  assert.equal(orderFooter(footer, LABELS, { mac: false }).primary, null);
+  assert.equal(cancel.style.order, '2');
+  const roles = orderFooter(footer, LABELS, { mac: true }, { pair: true });
+  assert.equal(roles.primary, apply);
+  assert.equal(cancel.style.order, '1');
+  assert.equal(apply.style.order, '2');
+  // Three buttons: nothing is guessed.
+  const three = node('DIV', { children: [btn('Clear'), btn('Place'), btn('Cancel')] });
+  assert.equal(footerRoles(three, LABELS, { pair: true }).primary, null);
+});
+
 test('the platform comes from the editor\'s macOS check', () => {
   const src = readFileSync(new URL('./dialog-footer.js', import.meta.url), 'utf8');
   assert.match(src, /import \{ isMacPlatform \} from '\.\.\/commands\/shortcut-display\.js';/);
@@ -81,8 +115,8 @@ test('a primary Close is the safe button; a footer with its own spacer keeps its
 
 test('Dialog.jsx orders its footer, caps the height and right-aligns the buttons', () => {
   const src = readFileSync(new URL('./Dialog.jsx', import.meta.url), 'utf8');
-  assert.match(src, /orderFooter\(footerRef, dismissLabels\(\)\)/);
-  assert.match(src, /new MutationObserver/);
+  assert.match(src, /orderFooter\(footerRef, dismissLabels\(\), \{ mac: primaryLast\(/);
+  assert.match(src, /new MutationObserver\(order\)/);
   assert.match(src, /classList\.add\('modal-capped'\)/);
   const css = readFileSync(new URL('../../../styles/dialogs.css', import.meta.url), 'utf8');
   assert.match(css, /max-height: min\(85vh, calc\(100% - 16px\)\);/);

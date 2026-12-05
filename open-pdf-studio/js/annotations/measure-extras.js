@@ -504,11 +504,26 @@ export function measureExtrasKey(ann) {
 
 const NUM = (v) => (Number.isFinite(Number(v)) ? Number(v) : undefined);
 
+/**
+ * The scale the user picked for a measurement whose points lie under
+ * different scales (scale-crossing.js choiceFor): { source, ppm? }, or null.
+ */
+export function validScaleChoice(choice) {
+  if (!choice || typeof choice !== 'object' || typeof choice.source !== 'string') return null;
+  const source = choice.source.slice(0, 200);
+  if (!/^(region:.+|page|document|viewport|pdfViewport|scaleBar|none)$/su.test(source)) return null;
+  const ppm = Number(choice.ppm);
+  return Number.isFinite(ppm) && ppm > 0 ? { source, ppm } : { source };
+}
+
 /** The JSON stored in /OPS_MeasureExtra, or null when there is nothing to store. */
 export function measureExtrasToJson(ann) {
-  if (!hasMeasureExtras(ann)) return null;
+  const scaleChoice = BASE_MEASURE_TYPES.includes(ann?.type) ? validScaleChoice(ann.measureScaleChoice) : null;
+  if (!hasMeasureExtras(ann) && !scaleChoice) return null;
   const data = {
     v: 1,
+    // The scale chosen for a measurement that crosses scales.
+    scale: scaleChoice || undefined,
     kind: validKind(ann) || undefined,
     depth: positive(ann.measureDepth) ?? undefined,
     depthUnit: DEPTH_UNITS.includes(ann.measureDepthUnit) ? ann.measureDepthUnit : undefined,
@@ -555,6 +570,8 @@ export function measureExtrasFromJson(type, json) {
   try { d = JSON.parse(json); } catch { return null; }
   if (!d || typeof d !== 'object' || d.v !== 1) return null;
   const props = {};
+  const scaleChoice = validScaleChoice(d.scale);
+  if (scaleChoice) props.measureScaleChoice = scaleChoice;
   if (d.kind && KIND_BASE[d.kind] === type) props.measureKind = d.kind;
   if (props.measureKind === 'raceway') props.raceway = normalizeRaceway(d.rw);
   if (props.measureKind === 'raceway' && validRunId(d.rid)) props.id = d.rid;

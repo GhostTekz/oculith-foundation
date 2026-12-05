@@ -6,7 +6,8 @@
 // tests it; MeasurementsPanel shows it and can place it on the page as a
 // scheduleTable.
 
-import { sumMeasurements } from './measurement-summary.js';
+import { sumMeasurements, totalWithScaleNote } from './measurement-summary.js';
+import { ambiguousCount } from '../annotations/ambiguous-mark.js';
 import { measureKindType, summaryValue } from '../annotations/measure-extras.js';
 
 const MEASURE_TYPES = new Set(['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle']);
@@ -67,7 +68,8 @@ export function measurementLegend(annotations, options = {}) {
     const sum = sumMeasurements(values);
     if (sum) {
       const calibrated = !UNCALIBRATED.test(sum.unit) && g.items.every(a => a.measureCalibrated !== false);
-      row.total = { value: sum.value, unit: sum.unit, calibrated };
+      const ambiguous = ambiguousCount(g.items);
+      row.total = { value: sum.value, unit: sum.unit, calibrated, ...(ambiguous ? { unclearScale: ambiguous } : {}) };
     } else {
       row.noTotal = values.some(v => Number.isFinite(v.measureValue)) ? 'mixed' : 'none';
     }
@@ -84,7 +86,7 @@ export function measurementLegend(annotations, options = {}) {
  * types; `labels.mixed` / `labels.none` when there is no total.
  */
 export function legendTotalText(row, format, labels = {}) {
-  if (row.total) return format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated });
+  if (row.total) return totalWithScaleNote(format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated }), row.total);
   if (row.noTotal === 'mixed') return labels.mixed ?? 'Mixed or unknown units';
   if (row.noTotal === 'none') return labels.none ?? '';
   return '';

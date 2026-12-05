@@ -4,10 +4,14 @@
 // user cannot do from the menus; a release build has no debugging port to
 // reach it from.
 import { state } from './state.js';
+import { paginaNaarClient } from '../pdf/weergave-ruimte.js';
 
 function summary() {
   return {
     active: state.activeDocumentIndex,
+    // Pointer state the select tool keeps between down and up (it must be
+    // clear after a tap).
+    pointer: { dragging: !!state.isDragging, resizing: !!state.isResizing, rubberBand: !!state.isRubberBanding },
     documents: state.documents.map((d) => ({
       name: d.fileName || null,
       page: d.currentPage,
@@ -25,6 +29,28 @@ function summary() {
       photosOn: Object.fromEntries((d.annotations || []).filter((a) => Array.isArray(a.capturePhotos) && a.capturePhotos.length)
         .map((a) => [a.id, a.capturePhotos.length])),
       selected: (d.selectedAnnotations || []).map((a) => a.id),
+      // The document's drawing scale as stored (the accuracy steps compare it exactly).
+      measureScale: d.measureScale ? JSON.parse(JSON.stringify(d.measureScale)) : null,
+      pageScales: d.pageScales ? JSON.parse(JSON.stringify(d.pageScales)) : null,
+      // The newest markup's look (the tool option steps).
+      last: (() => { const a = (d.annotations || []).at(-1); return a ? { type: a.type, color: a.color, strokeColor: a.strokeColor,
+        lineWidth: a.lineWidth, fillColor: a.fillColor, opacity: a.opacity, borderStyle: a.borderStyle, fontSize: a.fontSize, fontFamily: a.fontFamily } : null; })(),
+      // Pictures (image markups): the box on the page and on screen.
+      images: (d.annotations || []).filter((a) => a.type === 'image').map((a) => {
+        const on = (x, y) => { try { const p = d === state.documents[state.activeDocumentIndex] ? paginaNaarClient(a.page, x, y, d) : null; return p ? [Math.round(p.x), Math.round(p.y)] : null; } catch { return null; } };
+        return { id: a.id, page: a.page, box: [a.x, a.y, a.width, a.height].map((v) => Math.round(v * 10) / 10),
+          client: { tl: on(a.x, a.y), br: on(a.x + a.width, a.y + a.height) } };
+      }),
+      // Photo callouts: the box and arrow tip on the page, and on screen
+      // (client px) for the active drawing.
+      callouts: (d.annotations || []).filter((a) => a.type === 'photoCallout').map((a) => {
+        const on = (x, y) => { try { const p = d === state.documents[state.activeDocumentIndex] ? paginaNaarClient(a.page, x, y, d) : null; return p ? [Math.round(p.x), Math.round(p.y)] : null; } catch { return null; } };
+        return {
+          id: a.id, page: a.page, box: [a.x, a.y, a.width, a.height].map((v) => Math.round(v * 10) / 10),
+          tip: [a.arrowX, a.arrowY].map((v) => Math.round(v * 10) / 10), photos: a.capturePhotos?.length || 0,
+          client: { tl: on(a.x, a.y), br: on(a.x + a.width, a.y + a.height), tip: on(a.arrowX, a.arrowY) },
+        };
+      }),
     })),
   };
 }
@@ -44,6 +70,35 @@ export function installTestHooks() {
       return folder || null;
     },
     places: () => import('../stores/places.js').then((m) => m.getSavedPlaces()),
+    // A markup's stored values (numbers, strings, flags, point lists and
+    // plain records; no photo or image data), read only: the accuracy steps compare them
+    // exactly before and after an action.
+    markup: (id) => {
+      const doc = state.documents[state.activeDocumentIndex];
+      const a = doc?.annotations?.find((x) => String(x.id) === String(id));
+      if (!a) return null;
+      const skip = new Set(['imageData', 'capturePhotos', 'attachedFile', 'photoPreview', 'pdfSource', 'modifiedAt']);
+      const out = {};
+      for (const [k, v] of Object.entries(a)) {
+        if (skip.has(k) || k.startsWith('_') || typeof v === 'function') continue;
+        if (v === null || ['number', 'string', 'boolean'].includes(typeof v)) out[k] = v;
+        else if (Array.isArray(v) && v.every((p) => p && typeof p === 'object' && !Array.isArray(p))) out[k] = v.map((p) => ({ ...p }));
+        else if (Array.isArray(v) && v.every((p) => typeof p !== 'object')) out[k] = [...v];
+        // A plain record (a scale choice, a calibration): a JSON copy.
+        else if (v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype) {
+          try { out[k] = JSON.parse(JSON.stringify(v)); } catch { /* not JSON */ }
+        }
+      }
+      return out;
+    },
+    // The markups' ids in drawing order, with their types.
+    markups: () => (state.documents[state.activeDocumentIndex]?.annotations || []).map((a) => ({ id: a.id, type: a.type, groupId: a.groupId || null })),
+    // The scale a page measures with (set in this session or read from the
+    // file's page-scale viewport), as a plain record; null without one.
+    pageScale: (page) => import('../annotations/schaal-op-punt.js').then((m) => {
+      const s = m.paginaSchaal(state.documents[state.activeDocumentIndex], Number(page));
+      return s ? JSON.parse(JSON.stringify(s)) : null;
+    }),
     listPlace: (tree) => import('./platform.js').then((m) => m.listPdfFiles(tree)),
   });
 }

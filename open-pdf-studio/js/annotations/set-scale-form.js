@@ -11,6 +11,7 @@ import {
 } from './scale-presets.js';
 import { defaultPrecision, validPrecision } from './measure-precision.js';
 import { parsePageRange } from './page-range.js';
+import { calibrationRecord } from './calibration-record.js';
 
 const PAGE_MODES = new Set(['all', 'current', 'custom']);
 
@@ -25,6 +26,10 @@ const PAGE_MODES = new Set(['all', 'current', 'custom']);
  * @property {string} realUnit
  * @property {number|string} precision
  * @property {boolean} fromReference  the paper length is a picked/line length
+ * @property {{pickedPt:number, points?:Array<{x:number,y:number}>, paperText:string, paperUnit:string}|null} [reference]
+ *   the exact picked distance behind the paper field (Calibrate): the field
+ *   shows it to 4 decimals, the scale is computed from the exact length
+ *   while the field still shows that text
  * @property {'real'|null} focus     the field to focus on open
  */
 
@@ -122,8 +127,27 @@ export function initialSetScaleForm(data = {}, scale = null, userPresets = [], {
     form.presetId = 'custom';
     form.fromReference = true;
     form.focus = 'real';
+    const picked = Array.isArray(data.referencePoints) && data.referencePoints.length === 2
+      && data.referencePoints.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))
+      ? data.referencePoints.map((p) => ({ x: p.x, y: p.y })) : null;
+    form.reference = { pickedPt: points, paperText: form.paperText, paperUnit: form.paperUnit, ...(picked ? { points: picked } : {}) };
   }
   return form;
+}
+
+/**
+ * The paper length of a calibrated form, in its paper unit: the exact picked
+ * distance while the paper field still shows it (the field is rounded to 4
+ * decimals: on a short reference that is more than 0.01 %), else the typed
+ * value. Null when the form is not a calibration.
+ */
+export function referencePaperValue(form) {
+  const ref = form?.fromReference ? form.reference : null;
+  if (!ref || !(ref.pickedPt > 0)) return null;
+  if (form.paperUnit === ref.paperUnit && String(form.paperText).trim() === ref.paperText) {
+    return paperLengthFromPoints(ref.pickedPt, form.paperUnit);
+  }
+  return null;
 }
 
 /**
@@ -191,12 +215,47 @@ export function setScalePages(form, { pageNum, pageCount }) {
 export function setScaleCommit(form, target) {
   const pages = setScalePages(form, target);
   if (pages.error) return pages;
-  const eq = parseScaleEquation(form.paperText, form.paperUnit, form.realText, form.realUnit);
-  if (!eq) return { error: 'invalidEquation' };
+  const typed = parseScaleEquation(form.paperText, form.paperUnit, form.realText, form.realUnit);
+  if (!typed) return { error: 'invalidEquation' };
+  const exactPaper = referencePaperValue(form);
+  const eq = exactPaper ? { ...typed, paperValue: exactPaper } : typed;
   const precision = validPrecision(form.precision, eq.realUnit) ? form.precision : defaultPrecision(eq.realUnit);
   const scaleData = scaleDataFromEquation(eq, { method: form.fromReference ? 'reference' : 'ratio', precision });
   if (!scaleData) return { error: 'invalidEquation' };
+  // The scale itself left as it opened (only the precision or the pages
+  // changed): the page's stored scale stays bit for bit, with how it was
+  // calibrated. Re-deriving it from the shown fields would move every
+  // measurement (a scale read back from a file carries more digits than
+  // the fields show).
+  const kept = unchangedScale(form, target.opened);
+  if (kept && kept.unit === scaleData.unit) {
+    return { scaleData: { ...JSON.parse(JSON.stringify(kept)), precision }, pages: pages.pages };
+  }
+  // A two-point calibration keeps how it was made (calibration-record.js):
+  // the picked points, their distance, the known length, who and when.
+  const ref = form.fromReference ? form.reference : null;
+  if (ref?.points) {
+    const calibration = calibrationRecord({
+      points: ref.points, pickedPt: ref.pickedPt, paperValue: eq.paperValue, paperUnit: eq.paperUnit,
+      known: eq.realValue, unit: eq.realUnit, by: target.operator || '', at: target.at || '',
+    });
+    if (calibration) scaleData.calibration = calibration;
+  }
   return { scaleData, pages: pages.pages };
+}
+
+/**
+ * The scale the dialog opened with, when the form still shows its equation
+ * unchanged and no new calibration was picked; else null.
+ * @param {object} form
+ * @param {{ scale?: object|null, form?: object }} [opened]
+ */
+export function unchangedScale(form, opened) {
+  const scale = opened?.scale;
+  if (!scale || !opened.form || form.fromReference || !(Number(scale.pixelsPerUnit) > 0)) return null;
+  const same = ['paperText', 'paperUnit', 'realText', 'realUnit']
+    .every((k) => String(form[k] ?? '') === String(opened.form[k] ?? ''));
+  return same ? scale : null;
 }
 
 /** "1:48" for the equation in the form, '' while it is incomplete. */

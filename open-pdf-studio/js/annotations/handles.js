@@ -1,3 +1,4 @@
+import { calloutAnchor } from './photo-callout.js';
 import { HANDLE_SIZE, HANDLE_TYPES } from '../core/constants.js';
 import { annotationCtx } from '../ui/dom-elements.js';
 import { arcGripIndices } from './arc-grips.js';
@@ -237,6 +238,21 @@ export function getAnnotationHandles(annotation, scale = 1) {
             });
           }
         }
+      }
+      break;
+    }
+
+    case 'photoCallout': {
+      // Corner grips (the photo's proportions stay) and the arrow tip.
+      const pw = annotation.width || 120;
+      const ph = annotation.height || 90;
+      handles.push({ type: HANDLE_TYPES.TOP_LEFT, x: annotation.x - hs/2, y: annotation.y - hs/2 });
+      handles.push({ type: HANDLE_TYPES.TOP_RIGHT, x: annotation.x + pw - hs/2, y: annotation.y - hs/2 });
+      handles.push({ type: HANDLE_TYPES.BOTTOM_LEFT, x: annotation.x - hs/2, y: annotation.y + ph - hs/2 });
+      handles.push({ type: HANDLE_TYPES.BOTTOM_RIGHT, x: annotation.x + pw - hs/2, y: annotation.y + ph - hs/2 });
+      if (annotation.leader !== false) {
+        const pa = calloutAnchor(annotation);
+        handles.push({ type: HANDLE_TYPES.CALLOUT_ARROW, x: pa.x - hs/2, y: pa.y - hs/2 });
       }
       break;
     }
@@ -740,7 +756,11 @@ export function findHandleAt(x, y, annotation, scale = 1) {
   const handles = getAnnotationHandles(annotation, scale);
   const hs = HANDLE_SIZE / scale;
   // Hit tolerance: expand clickable area by this much on each side of the handle
-  const hitPad = 4 / scale;
+  // A photo callout or a picture on the tablet: 48 px grips for a finger
+  // or a pen (Android's 48 dp touch target).
+  const touchGrips = (annotation.type === 'photoCallout' || annotation.type === 'image')
+    && typeof document !== 'undefined' && document.documentElement?.classList.contains('tablet-ui');
+  const hitPad = (touchGrips ? (48 - HANDLE_SIZE) / 2 : 4) / scale;
 
   // Dichtstbijzijnde greepmidden wint; bij gelijke afstand de verplaatsgreep
   // (verplaatsen vervormt niets). De regel staat in greep-keuze.js en is daar

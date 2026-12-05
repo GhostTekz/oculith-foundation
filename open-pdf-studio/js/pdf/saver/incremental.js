@@ -256,13 +256,19 @@ function runsOf(numbers) {
  * Mirrors the steps of PDFDocument.save() before serializing (default page,
  * form appearances, flush), which the caller runs first via prepareForWrite().
  * @param {import('pdf-lib').PDFDocument} pdfDoc
- * @param {Uint8Array} bytes  the original file
+ * @param {Uint8Array | { length: number, lastByte: number }} bytes  the
+ *   original file, or its length and last byte (a file read by range)
  * @param {ReturnType<typeof inspectSource>} source
  * @param {ReturnType<typeof snapshotObjects>} snap
- * @returns {{ bytes: Uint8Array, objects: number } | { reason: string }}
+ * @param {{ free?: boolean }} [options]  free: objects of the snapshot the
+ *   save deleted get a free entry in the new section (their generation
+ *   raised by one), instead of staying in the file unreferenced
+ * @returns {{ bytes: Uint8Array, objects: number, freed: number[] } | { reason: string }}
  */
-export function buildIncrement(pdfDoc, bytes, source, snap) {
+export function buildIncrement(pdfDoc, bytes, source, snap, { free = false } = {}) {
   const context = pdfDoc.context;
+  const baseLength = bytes.length;
+  const lastByte = bytes instanceof Uint8Array ? bytes[bytes.length - 1] : bytes.lastByte;
   if (context.trailerInfo.Encrypt) return { reason: 'encrypted' };
   const root = context.trailerInfo.Root;
   if (!(root instanceof PDFRef) || root !== source.trailer.get(N('Root'))) return { reason: 'root' };
@@ -283,9 +289,20 @@ export function buildIncrement(pdfDoc, bytes, source, snap) {
     if (obj) objects.push([info, obj]);
   }
   objects.sort((x, y) => x[0].objectNumber - y[0].objectNumber);
+  // Deleted objects (PDF 32000-1, 7.5.4): a free entry, next generation.
+  const freed = [];
+  if (free) {
+    const written = new Set(objects.map(([r]) => r.objectNumber));
+    for (const [n, s] of snap.objects) {
+      if (written.has(n) || s.gen >= 65535) continue;
+      if (context.indirectObjects.has(PDFRef.of(n, s.gen))) continue;
+      freed.push([n, s.gen + 1]);
+    }
+    freed.sort((x, y) => x[0] - y[0]);
+  }
 
   // Objects
-  const lead = bytes[bytes.length - 1] === 0x0a || bytes[bytes.length - 1] === 0x0d ? 0 : 1;
+  const lead = lastByte === 0x0a || lastByte === 0x0d ? 0 : 1;
   const heads = objects.map(([ref]) => latin1(`${ref.objectNumber} ${ref.generationNumber} obj\n`));
   const tailWord = latin1('\nendobj\n');
   let size = lead;
@@ -299,14 +316,14 @@ export function buildIncrement(pdfDoc, bytes, source, snap) {
   if (lead) body[pos++] = 0x0a;
   const offsets = [];
   for (let i = 0; i < objects.length; i++) {
-    offsets.push(bytes.length + pos);
+    offsets.push(baseLength + pos);
     body.set(heads[i], pos); pos += heads[i].length;
     const written = objects[i][1].copyBytesInto(body, pos);
     if (written !== sizes[i]) return { reason: 'serialize' };
     pos += written;
     body.set(tailWord, pos); pos += tailWord.length;
   }
-  const xrefOffset = bytes.length + pos;
+  const xrefOffset = baseLength + pos;
 
   // Trailer entries
   const trailer = new Map();
@@ -319,18 +336,24 @@ export function buildIncrement(pdfDoc, bytes, source, snap) {
   trailer.set('Prev', PDFNumber.of(source.startxref));
   trailer.set('OPS_IncrementalBase', PDFNumber.of(source.base));
   const largest = Math.max(source.size - 1, context.largestObjectNumber,
-    objects.length ? objects[objects.length - 1][0].objectNumber : 0);
+    objects.length ? objects[objects.length - 1][0].objectNumber : 0,
+    freed.length ? freed[freed.length - 1][0] : 0);
+
+  // Every entry of the new section by object number: [n, offset, gen, inUse].
+  const rows = objects.map(([ref], i) => [ref.objectNumber, offsets[i], ref.generationNumber, true]);
+  for (const [n, gen] of freed) rows.push([n, 0, gen, false]);
+  rows.sort((x, y) => x[0] - y[0]);
 
   let section;
   if (source.kind === 'table') {
-    const runs = runsOf(objects.map(([r]) => r.objectNumber));
+    const runs = runsOf(rows.map((r) => r[0]));
     let text = 'xref\n';
     let k = 0;
     for (const [start, count] of runs) {
       text += `${start} ${count}\n`;
       for (let i = 0; i < count; i++, k++) {
-        const gen = objects[k][0].generationNumber;
-        text += `${String(offsets[k]).padStart(10, '0')} ${String(gen).padStart(5, '0')} n\r\n`;
+        const [, off, gen, inUse] = rows[k];
+        text += `${String(off).padStart(10, '0')} ${String(gen).padStart(5, '0')} ${inUse ? 'n' : 'f'}\r\n`;
       }
     }
     const dict = context.obj({});
@@ -340,14 +363,14 @@ export function buildIncrement(pdfDoc, bytes, source, snap) {
   } else {
     // An uncompressed cross-reference stream, itself the last new object.
     const own = largest + 1;
-    const entries = objects.map(([ref], i) => [ref.objectNumber, offsets[i], ref.generationNumber]);
-    entries.push([own, xrefOffset, 0]);
+    const entries = rows.slice();
+    entries.push([own, xrefOffset, 0, true]);
     const ow = xrefOffset > 0xffffffff ? 8 : 4;
     const rowSize = 1 + ow + 2;
     const data = new Uint8Array(entries.length * rowSize);
-    entries.forEach(([, off, gen], i) => {
+    entries.forEach(([, off, gen, inUse], i) => {
       let p = i * rowSize;
-      data[p++] = 1;
+      data[p++] = inUse ? 1 : 0;
       for (let j = 0; j < ow; j++) data[p + j] = Math.floor(off / 2 ** (8 * (ow - 1 - j))) & 0xff;
       p += ow;
       data[p++] = (gen >> 8) & 0xff;
@@ -373,7 +396,7 @@ export function buildIncrement(pdfDoc, bytes, source, snap) {
   const out = new Uint8Array(body.length + section.length);
   out.set(body, 0);
   out.set(section, body.length);
-  return { bytes: out, objects: objects.length };
+  return { bytes: out, objects: objects.length, freed: freed.map(([n]) => n) };
 }
 
 /** The steps PDFDocument.save() takes before it serializes. */

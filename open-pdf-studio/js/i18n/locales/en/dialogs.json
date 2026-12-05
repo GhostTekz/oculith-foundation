@@ -355,7 +355,8 @@
     "measured": "The scale measures",
     "error": "Error",
     "good": "Within 1 %: the scale is good.",
-    "off": "More than 1 % off: calibrate again on a longer dimension, or check the known length."
+    "off": "More than 1 % off: calibrate again on a longer dimension, or check the known length.",
+    "difference": "Difference"
   },
   "scaleReview": {
     "title": "Detected Scales",
@@ -1291,5 +1292,10 @@
     "afterRestart": "The app did not close normally last time. Unsaved markups of {{count}} drawing(s) were kept. Restore them?",
     "restore": "Restore",
     "discard": "Discard"
+  },
+  "calibration": {
+    "summary": "Calibrated on two points: {{known}}.",
+    "summaryBy": "Calibrated on two points: {{known}}, by {{who}}.",
+    "lastCheck": "Last check: {{diff}}."
   }
 }

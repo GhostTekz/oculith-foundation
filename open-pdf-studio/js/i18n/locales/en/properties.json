@@ -435,7 +435,8 @@
     "run_tray": "Cable tray run",
     "run_wireway": "Wireway run",
     "run_pipe": "Pipe run",
-    "run_duct": "Duct run"
+    "run_duct": "Duct run",
+    "photoCallout": "Photo callout"
   },
   "leftPanel": {
     "togglePanel": "Toggle Panel",
@@ -1015,5 +1016,29 @@
     "IfcAudioVisualAppliance": "Voice / sound system",
     "IfcElectricFlowStorageDevice": "Emergency power / battery / UPS",
     "IfcElectricGenerator": "Generator set"
+  },
+  "photoCallout": {
+    "title": "Photo callout",
+    "leader": "Leader",
+    "arrowStyle": "Arrowhead",
+    "caption": "Caption",
+    "arrow": {
+      "arrow": "Filled arrow",
+      "open": "Open arrow",
+      "dot": "Dot",
+      "none": "None"
+    }
+  },
+  "scaleCrossing": {
+    "none": "No scale set",
+    "namedRegion": "{{name}} ({{ratio}})",
+    "region": "Scale region ({{ratio}})",
+    "viewport": "Viewport ({{ratio}})",
+    "page": "Page scale ({{ratio}})",
+    "pair": "{{a}} and {{b}}",
+    "ambiguous": "Its points lie under {{count}} scales: {{list}}. The value uses {{used}} until you pick the scale that applies.",
+    "chosen": "Its points lie under {{count}} scales: {{list}}. The value uses {{used}}, as chosen.",
+    "pick": "Scale that applies",
+    "use": "Use {{name}}"
   }
 }

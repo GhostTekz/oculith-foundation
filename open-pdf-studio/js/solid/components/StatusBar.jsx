@@ -163,7 +163,7 @@ export default function StatusBar() {
 
   return (
     <Show when={isToolbarVisible('status')}>
-      <div class="status-bar">
+      <div class="status-bar" classList={{ 'has-message': !!(state.statusMessageVisible && state.statusMessage) }}>
         <div class="status-bar-left">
           <div class="status-item status-hint" id="status-hint" role="status" aria-live="polite">{hintText()}</div>
           <Show when={readoutText()}>

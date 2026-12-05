@@ -51,7 +51,9 @@ export default function LanguageSelect(props) {
     setOpen(willOpen);
     if (willOpen) {
       requestAnimationFrame(() => {
-        if (searchRef) searchRef.focus();
+        // Not on a tablet: the keyboard would come up over the list it just
+        // opened. A tap in the search field brings it when wanted.
+        if (searchRef && !document.documentElement.classList.contains('tablet-ui')) searchRef.focus();
         if (dropdownRef) {
           const sel = dropdownRef.querySelector('.selected');
           if (sel) sel.scrollIntoView({ block: 'nearest' });

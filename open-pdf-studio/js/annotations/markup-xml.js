@@ -52,7 +52,7 @@ export function markupSummaryXml({ sourcePath = '', rows, customTextColumn = '',
       + `${attr('modified', row.modifiedAt)}>`);
     out.push(`    <Text>${xmlText(row.text)}</Text>`);
     if (row.measurementText !== null && row.measurementText !== undefined) {
-      out.push(`    <Measurement status="UNVERIFIED">${xmlText(row.measurementText)}</Measurement>`);
+      out.push(`    <Measurement status="UNVERIFIED"${attr('scale', row.measurementScale)}>${xmlText(row.measurementText)}</Measurement>`);
     }
     const custom = [
       textName && [textName, 'text', row.customTextValue],

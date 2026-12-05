@@ -11,12 +11,14 @@ import { getAnnotationDisplayName } from '../../../utils/helpers.js';
 import { isMobile } from '../../../core/platform.js';
 import { hasCapability } from '../../../core/capabilities.js';
 import { swipeStep } from '../../../ui/swipe.js';
+import { FITTED, pinchStep, panStep, doubleTap } from '../../../ui/pinch-zoom.js';
 
 /**
  * The photos of a markup or photo pin. On a desktop a movable dialog; on a
  * tablet full screen. Previous and next buttons as well as a swipe, a close
  * button (Back and Esc close too), "3 of 7", the date and the caption (a tap
- * edits it), a double tap zooms, add a photo, and delete: at once, with Undo
+ * edits it), two fingers pinch zoom and one finger pans a zoomed photo
+ * (a double tap zooms in and out), add a photo, and delete: at once, with Undo
  * on a snackbar, no question.
  *
  * props.data: { annotationId, index? }
@@ -32,7 +34,9 @@ export default function CaptureViewerDialog(props) {
   const { t } = useTranslation('common');
   const data = props.data || {};
   const [index, setIndex] = createSignal(Math.max(0, Number(data.index) || 0));
-  const [zoomed, setZoomed] = createSignal(false);
+  const [zoom, setZoom] = createSignal(FITTED);
+  const zoomed = () => zoom().scale > 1;
+  const setZoomed = (on) => { if (!on) setZoom(FITTED); };
   const [editing, setEditing] = createSignal(false);
 
   const ann = createMemo(() => { captureRev(); return findAnnotation(data.annotationId); });
@@ -85,24 +89,57 @@ export default function CaptureViewerDialog(props) {
     return label ? `${t('capture.viewerTitle')}: ${label}` : t('capture.viewerTitle');
   };
 
-  // Swipe and double tap on the photo.
+  // On the photo: a swipe goes to the next one; two fingers pinch zoom;
+  // one finger pans a zoomed photo; a double tap zooms in and out.
+  let imgEl;
+  const pts = new Map(); // pointerId -> { x, y } (client)
+  let gesture = null; // { kind, start, a0, b0, ids, x0, y0 }
   let down = null;
   let lastTap = 0;
-  const onPointerDown = (e) => { down = { x: e.clientX, y: e.clientY, t: Date.now() }; };
+  const box = () => { const r = imgEl?.getBoundingClientRect(); const z = zoom().scale || 1; return r ? { width: r.width / z, height: r.height / z } : null; };
+  const centre = () => { const r = imgEl?.parentElement?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: 0, y: 0 }; };
+  const rel = (p) => { const c = centre(); return { x: p.x - c.x, y: p.y - c.y }; };
+  const onPointerDown = (e) => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch { /* not capturable */ }
+    if (pts.size === 2) {
+      const [ia, ib] = [...pts.keys()];
+      gesture = { kind: 'pinch', start: zoom(), ids: [ia, ib], a0: rel(pts.get(ia)), b0: rel(pts.get(ib)) };
+      down = null;
+    } else if (pts.size === 1) {
+      down = { x: e.clientX, y: e.clientY, t: Date.now() };
+      gesture = zoomed() ? { kind: 'pan', start: zoom(), x0: e.clientX, y0: e.clientY } : null;
+    }
+  };
+  const onPointerMove = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gesture?.kind === 'pinch' && pts.size >= 2) {
+      const [ia, ib] = gesture.ids;
+      if (!pts.has(ia) || !pts.has(ib)) return;
+      setZoom(pinchStep(gesture.start, gesture.a0, gesture.b0, rel(pts.get(ia)), rel(pts.get(ib)), box()));
+    } else if (gesture?.kind === 'pan') {
+      setZoom(panStep(gesture.start, e.clientX - gesture.x0, e.clientY - gesture.y0, box()));
+    }
+  };
   const onPointerUp = (e) => {
+    pts.delete(e.pointerId);
+    if (gesture?.kind === 'pinch') { if (pts.size === 0) gesture = null; return; }
     if (!down) return;
     const dx = e.clientX - down.x;
     const dy = e.clientY - down.y;
     down = null;
+    gesture = null;
     if (!zoomed()) {
       const step = swipeStep(dx, dy);
       if (step) { go(step); return; }
     }
     if (Math.hypot(dx, dy) < 10) {
       const now = Date.now();
-      if (now - lastTap < 350) { setZoomed(!zoomed()); lastTap = 0; } else lastTap = now;
+      if (now - lastTap < 350) { setZoom(doubleTap(zoom(), rel({ x: e.clientX, y: e.clientY }), box())); lastTap = 0; } else lastTap = now;
     }
   };
+  const onPointerCancel = (e) => { pts.delete(e.pointerId); if (!pts.size) { gesture = null; down = null; } };
 
   const Caption = () => (
     <Show when={editing()} fallback={
@@ -122,9 +159,11 @@ export default function CaptureViewerDialog(props) {
 
   const Image = (p) => (
     <Show when={current()} fallback={<span>{t('capture.noPhotos')}</span>}>
-      <img id="capture-viewer-image" src={current().dataUrl} alt={current().caption || current().name} draggable={false}
+      <img id="capture-viewer-image" ref={imgEl} src={current().dataUrl} alt={current().caption || current().name} draggable={false}
+        data-zoom={zoom().scale.toFixed(2)}
         style={{ 'max-width': '100%', 'max-height': '100%', 'object-fit': 'contain', 'touch-action': 'none',
-          transform: zoomed() ? 'scale(2)' : 'none', 'transition': 'transform 150ms', ...(p.style || {}) }} />
+          transform: zoomed() ? `translate(${zoom().x}px, ${zoom().y}px) scale(${zoom().scale})` : 'none',
+          'transition': gesture ? 'none' : 'transform 150ms', ...(p.style || {}) }} />
     </Show>
   );
 
@@ -157,7 +196,7 @@ export default function CaptureViewerDialog(props) {
             <span innerHTML={lucide('x')} style={{ width: '24px', height: '24px' }} /></button>
         </div>
         <div style={{ position: 'relative', flex: '1', 'min-height': '0', display: 'flex', 'align-items': 'center',
-          'justify-content': 'center', overflow: 'hidden' }} onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+          'justify-content': 'center', overflow: 'hidden', 'touch-action': 'none' }} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
           <Image />
           <Show when={photos().length > 1}>
             <button type="button" id="capture-prev" aria-label={t('capture.previous')} onClick={() => go(-1)}
@@ -195,7 +234,7 @@ export default function CaptureViewerDialog(props) {
       }
     >
       <div class="capture-viewer">
-        <div class="capture-viewer-stage" onPointerDown={onPointerDown} onPointerUp={onPointerUp}>
+        <div class="capture-viewer-stage" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}>
           <Image />
         </div>
         <Show when={current()}>

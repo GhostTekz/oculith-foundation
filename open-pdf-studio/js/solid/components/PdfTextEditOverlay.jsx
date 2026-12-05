@@ -6,6 +6,8 @@ import {
 import { normalizeRuns, runsPlainText } from '../../text/text-edit-appearance.js';
 import { parseEditorDom } from '../../text/editor-dom-parse.js';
 import { withoutFlatTransform } from '../../text/page-paint-live.js';
+import { isTabletLayout } from '../../core/tablet-layout.js';
+import TextEntryBar from './tablet/TextEntryBar.jsx';
 
 // Contenteditable overlay voor het bewerken van bestaande PDF-tekst.
 // Contenteditable (i.p.v. textarea) zodat inline opmaak — losse woorden vet of
@@ -85,6 +87,12 @@ function buildInitialHtml(lines, plainText) {
 
 export default function PdfTextEditOverlay() {
   let editorRef;
+  // Tablet: Done and Cancel on top of the keyboard, as the editor's own
+  // keys: Done is Ctrl+Enter (commit), Cancel is Escape.
+  const tablet = isTabletLayout();
+  const key = (init) => editorRef?.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+  const done = () => key({ key: 'Enter', code: 'Enter', ctrlKey: true });
+  const cancel = () => key({ key: 'Escape', code: 'Escape' });
 
   const syncFromDom = () => {
     if (!editorRef) return;
@@ -302,6 +310,9 @@ export default function PdfTextEditOverlay() {
           style={gripStyle()}
           onPointerDown={startGripDrag}
         />
+      </Show>
+      <Show when={tablet}>
+        <TextEntryBar onDone={done} onCancel={cancel} />
       </Show>
     </Show>
   );

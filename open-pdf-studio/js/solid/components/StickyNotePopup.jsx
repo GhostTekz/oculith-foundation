@@ -10,6 +10,14 @@ import { recordModify } from '../../core/undo-manager.js';
 import { paginaNaarClient, clientNaarPagina } from '../../pdf/weergave-ruimte.js';
 import { WEERGAVE_GEDRAAID } from '../../pdf/weergave-draaien.js';
 import { trackPointerDrag } from '../pointer-drag.js';
+import { isTabletLayout } from '../../core/tablet-layout.js';
+import { visibleBand, clampIntoBand } from '../../ui/text-entry.js';
+import { useTranslation } from '../../i18n/useTranslation.js';
+
+// On a tablet the note is a touch surface: 48 dp controls, Cancel and Done
+// in its footer, kept on screen above the keyboard, and closed by a tap
+// outside it (the text is kept). Never smaller than this there:
+const TABLET_MIN = { w: 320, h: 240 };
 
 // Icon name to label mapping
 const ICON_LABELS = {
@@ -55,8 +63,10 @@ function StickyNotePopup(props) {
   const [dragging, setDragging] = createSignal(false);
   const [dragOffset, setDragOffset] = createSignal({ x: 0, y: 0 });
   const [localPos, setLocalPos] = createSignal({ x: 0, y: 0 });
-  const initW = props.entry.annotation?.popupWidth || 230;
-  const initH = props.entry.annotation?.popupHeight || 150;
+  const tablet = isTabletLayout();
+  const { t } = useTranslation('common');
+  const initW = Math.max(props.entry.annotation?.popupWidth || 230, tablet ? TABLET_MIN.w : 0);
+  const initH = Math.max(props.entry.annotation?.popupHeight || 150, tablet ? TABLET_MIN.h : 0);
   const [size, setSize] = createSignal({ w: initW, h: initH });
   const [hovered, setHovered] = createSignal(false);
   const [focused, setFocused] = createSignal(true); // starts focused on mount
@@ -64,6 +74,28 @@ function StickyNotePopup(props) {
 
   const ann = () => props.entry.annotation;
   const isActive = () => hovered() || focused() || dragging();
+
+  // Tablet: where the note is shown. Its own place on the sheet, moved the
+  // least that keeps all of it between the bars at the top and the keyboard
+  // (the window gets shorter when the keyboard comes up). The place stored
+  // with the note does not change.
+  const [windowTick, setWindowTick] = createSignal(0);
+  const shownPos = () => {
+    const p = localPos();
+    if (!tablet || dragging()) return p;
+    windowTick();
+    const top = document.getElementById('pdf-container')?.getBoundingClientRect().top || 0;
+    return clampIntoBand(p, size(), visibleBand(window, { top, margin: 8 }), window.innerWidth);
+  };
+  if (tablet) {
+    const onWindow = () => setWindowTick((n) => n + 1);
+    window.addEventListener('resize', onWindow);
+    window.visualViewport?.addEventListener('resize', onWindow);
+    onCleanup(() => {
+      window.removeEventListener('resize', onWindow);
+      window.visualViewport?.removeEventListener('resize', onWindow);
+    });
+  }
 
   // Weergave draaien (#200): de notitie staat daarna ergens anders op het
   // scherm. De popup gaat mee zodra het beeld in de nieuwe stand staat, en
@@ -161,6 +193,8 @@ function StickyNotePopup(props) {
   const handlePointerDown = (e) => {
     if (e.button !== 0) return;
     const before = cloneAnnotation(ann());
+    // Drag from where the note is shown (a tablet may have moved it on screen).
+    if (tablet) setLocalPos(shownPos());
     setDragging(true);
     const pos = localPos();
     setDragOffset({ x: e.clientX - pos.x, y: e.clientY - pos.y });
@@ -273,6 +307,12 @@ function StickyNotePopup(props) {
     else redrawAnnotations();
   };
 
+  // Cancel: the note gets back the text it had when it was opened.
+  const handleCancel = () => {
+    updatePopupText(ann().id, props.entry.textSnapshot ?? '');
+    handleClose();
+  };
+
   const accentColor = () => ann()?.color || ann()?.fillColor || '#FFFF00';
   const bgColor = () => lighten(accentColor(), 0.85);
   const headerBg = () => accentColor();
@@ -298,12 +338,18 @@ function StickyNotePopup(props) {
   };
 
   return (
+    <>
+    {/* Tablet: a tap outside the note being typed closes it (the text is
+        kept) and does not also land on the sheet. */}
+    <Show when={tablet && focused()}>
+      <div class="sticky-popup-scrim" onPointerDown={(e) => { e.preventDefault(); handleClose(); }} />
+    </Show>
     <div
       ref={popupRef}
       class="sticky-popup"
       style={{
-        left: `${localPos().x}px`,
-        top: `${localPos().y}px`,
+        left: `${shownPos().x}px`,
+        top: `${shownPos().y}px`,
         width: `${size().w}px`,
         height: `${size().h}px`,
         'border-color': borderColor(),
@@ -338,7 +384,7 @@ function StickyNotePopup(props) {
             {formatDate(ann()?.modifiedAt || ann()?.createdAt)}
           </span>
         </div>
-        <button class="sticky-popup-close" onClick={handleClose}>&times;</button>
+        <button class="sticky-popup-close" aria-label={t('close')} onClick={handleClose}>&times;</button>
       </div>
       <textarea
         ref={textareaRef}
@@ -379,7 +425,12 @@ function StickyNotePopup(props) {
             }}
           >{locked() ? '\u{1F512}' : '\u{1F513}'}</button>
         </div>
-        <button class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}>Reply</button>
+        <Show when={tablet} fallback={<button class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}>Reply</button>}>
+          <div class="sticky-popup-actions">
+            <button type="button" class="sticky-popup-cancel" data-note="cancel" onClick={handleCancel}>{t('cancel')}</button>
+            <button type="button" class="sticky-popup-done" data-note="done" onClick={handleClose}>{t('textEntry.done')}</button>
+          </div>
+        </Show>
       </div>
       {/* Edge resize handles */}
       <div class="sticky-popup-edge edge-t" onPointerDown={(e) => handleEdgeResize('t', e)} onMouseDown={keepEdgeMouseDown} />
@@ -391,6 +442,7 @@ function StickyNotePopup(props) {
       <div class="sticky-popup-edge edge-bl" onPointerDown={(e) => handleEdgeResize('bl', e)} onMouseDown={keepEdgeMouseDown} />
       <div class="sticky-popup-edge edge-br" onPointerDown={(e) => handleEdgeResize('br', e)} onMouseDown={keepEdgeMouseDown} />
     </div>
+    </>
   );
 }
 

@@ -1,11 +1,12 @@
-import { Show, For } from 'solid-js';
-import { annotProps, sectionVis, updateAnnotProp, cycleSelectNext } from '../../stores/propertiesStore.js';
+import { Show, For, createMemo } from 'solid-js';
+import { annotProps, sectionVis, updateAnnotProp, cycleSelectNext, selectionRev, getCurrentAnnotation, storeShowProperties } from '../../stores/propertiesStore.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import MeasureExtrasFields from './MeasureExtrasFields.jsx';
 import RacewayFields from './RacewayFields.jsx';
 import PrefComboBox from '../preferences/PrefComboBox.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { getMeasureScale } from '../../../annotations/measurement.js';
+import { getMeasureScale, measurementScaleOf, chooseMeasurementScale } from '../../../annotations/measurement.js';
+import { crossingWarning, scaleOptionLabel } from '../../../annotations/scale-crossing.js';
 
 // Uitloop van de maatlijn en de hulplijnen, in millimeters op papier
 // (maatlijn-geometrie.js). Leeg = automatisch.
@@ -33,6 +34,22 @@ export default function MeasurementSection() {
     const y = (Number(annotProps.startY) + Number(annotProps.endY)) / 2;
     return getMeasureScale(annotProps.page, x, y).calibrated;
   };
+  // A distance, area or perimeter whose points lie under different scales
+  // (scale-crossing.js): the warning names them, and the user picks the one
+  // that applies. A per-markup scale override has no crossing.
+  const crossing = createMemo(() => {
+    selectionRev();
+    void [annotProps.startX, annotProps.endX, annotProps.startY, annotProps.endY, annotProps.page];
+    if (annotProps.extScaleLabel || Number(annotProps.measureScale) > 0) return null;
+    const ann = getCurrentAnnotation();
+    const resolved = ann ? measurementScaleOf(ann) : null;
+    return resolved?.crossing ? resolved : null;
+  });
+  const tr = (key, fallback, vars = {}) => t(key, { defaultValue: fallback, ...vars });
+  const choose = (id) => {
+    const ann = getCurrentAnnotation();
+    if (ann && chooseMeasurementScale(ann, id)) storeShowProperties(ann);
+  };
 
   return (
     <Show when={sectionVis.measurement}>
@@ -42,6 +59,27 @@ export default function MeasurementSection() {
           <div class="property-group" role="status" id="prop-ext-scale">
             {t('measurement.extScale', { defaultValue: 'Scale: {{label}}', label: annotProps.extScaleLabel })}
           </div>
+        </Show>
+        <Show when={crossing()}>
+          {(c) => (
+            <div class="property-group scale-crossing" classList={{ 'scale-crossing-open': c().ambiguous }}
+              role={c().ambiguous ? 'alert' : 'status'} id="prop-scale-crossing">
+              <div class="scale-crossing-text">
+                <Show when={c().ambiguous}><span class="scale-crossing-mark" aria-hidden="true">(?)</span> </Show>
+                {crossingWarning(c(), tr)}
+              </div>
+              <div class="scale-crossing-choices" role="group" aria-label={tr('scaleCrossing.pick', 'Scale that applies')}>
+                <For each={c().options}>{(o) => (
+                  <button type="button" class="pref-btn scale-crossing-choice" disabled={isLocked()}
+                    aria-pressed={c().chosen?.id === o.id ? 'true' : 'false'}
+                    data-scale-option={o.id}
+                    onClick={() => choose(o.id)}>
+                    {tr('scaleCrossing.use', 'Use {{name}}', { name: scaleOptionLabel(o.scale, tr) })}
+                  </button>
+                )}</For>
+              </div>
+            </div>
+          )}
         </Show>
         <Show when={annotProps.type === 'measureDistance' && !hasPhysicalScale()}>
           <div class="property-group" role="status">

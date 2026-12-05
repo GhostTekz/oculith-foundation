@@ -3,6 +3,7 @@ import { SCALE_UNITS } from '../../../annotations/scale-entry.js';
 import { SCALE_PRESET_GROUPS, addUserScalePreset, deleteUserScalePreset, parseScaleEquation } from '../../../annotations/scale-presets.js';
 import { changeRealUnit, choosePreset, presetAfterEdit } from '../../../annotations/set-scale-form.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { lengthInputMode } from '../../../ui/text-entry.js';
 
 // The scale preset dropdown and the equation
 //   [paper length] [paper unit] = [real length] [real unit]
@@ -94,6 +95,7 @@ export default function ScaleEquationEditor(props) {
         <input
           type="text"
           class="set-scale-input"
+          inputmode={lengthInputMode(form().paperUnit)}
           aria-label={t('setScale.paperLength')}
           title={t('setScale.paperLength')}
           value={form().paperText}
@@ -106,6 +108,7 @@ export default function ScaleEquationEditor(props) {
           ref={(el) => props.realInputRef?.(el)}
           type="text"
           class="set-scale-input"
+          inputmode={lengthInputMode(form().realUnit)}
           aria-label={t('setScale.realLength')}
           title={t('setScale.realLength')}
           value={form().realText}

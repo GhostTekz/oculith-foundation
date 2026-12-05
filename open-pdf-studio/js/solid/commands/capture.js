@@ -33,9 +33,9 @@ const placementMenu = () => {
     run: () => choosePlacement(mode),
   });
   return [
-    item('onto', 'onto', 'square-dashed-mouse-pointer', !target),
     item('pin', 'pin', 'message-square'),
-    item('picture', 'picture', 'image'),
+    item('callout', 'callout', 'image'),
+    item('onto', 'onto', 'square-dashed-mouse-pointer', !target),
   ];
 };
 
