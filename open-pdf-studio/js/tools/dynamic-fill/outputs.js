@@ -28,8 +28,8 @@ function onPage(ann, page) {
   if (!ann || ann.page === page) return ann;
   ann.page = page;
   const m = ann.type === 'measureArea'
-    ? calculateArea(ann.points, ann.holes, page)
-    : calculatePerimeter(ann.points, page);
+    ? calculateArea(ann.points, ann.holes, page, ann.measureScaleChoice)
+    : calculatePerimeter(ann.points, page, ann.measureScaleChoice);
   ann.measureText = formatMeasurement(m);
   ann.measureValue = m.value;
   ann.measureUnit = m.unit;

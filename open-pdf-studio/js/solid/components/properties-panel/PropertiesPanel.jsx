@@ -11,6 +11,7 @@ import DimensionTypeSection from './DimensionTypeSection.jsx';
 import GeneralSection from './GeneralSection.jsx';
 import RepliesSection from './RepliesSection.jsx';
 import CaptureSection from './CaptureSection.jsx';
+import PhotoCalloutSection from './PhotoCalloutSection.jsx';
 import AppearanceSection from './AppearanceSection.jsx';
 import HatchPatternSection from './HatchPatternSection.jsx';
 import LineEndingsSection from './LineEndingsSection.jsx';
@@ -72,6 +73,7 @@ export default function PropertiesPanel() {
             <GeneralSection />
             <RepliesSection />
             <CaptureSection />
+            <PhotoCalloutSection />
             <AppearanceSection />
             <HatchPatternSection />
             <LineEndingsSection />

@@ -26,6 +26,8 @@ import { togglePanel } from './panels/panelActions.js';
 import { workspaceLayout } from '../stores/workspaceLayout.js';
 import { tabletLayout } from '../stores/tabletStore.js';
 import { DRAWER_PANELS, TABLET_ICONS } from '../../core/tablet-layout.js';
+// The tablet Markups list is its own pane, docked by window width.
+import { tabletMarkupsOpen, toggleTabletMarkups } from './tablet/TabletMarkupsPane.jsx';
 import { STATUS_TOGGLES, TOGGLE_ICONS } from './StatusBar.jsx';
 import { isSnapToggleOn, toggleSnapPreference } from '../../tools/snap-toggles.js';
 import { pageScaleStatus } from '../../annotations/scale-entry.js';
@@ -160,6 +162,8 @@ export default function NavigationBar() {
     if (target != null) await (await renderer()).goToPage(target);
   };
   let pageInput;
+  // Set on focus: the click of the tap that focused the field selects its text.
+  let selectOnTap = false;
   const resetPageInput = () => { if (pageInput) pageInput.value = pageText(); };
   // Characters that fit the page field (monospaced digits): on mount and
   // whenever the bar's width steps change the field width.
@@ -310,7 +314,8 @@ export default function NavigationBar() {
           <Show when={tabletLayout}>
             <For each={DRAWER_PANELS.filter((id) => getPanelEntry(id))}>{(id) => (
               <Btn id={`nav-drawer-${id}`} icon={getPanelEntry(id).icon} title={panelTitle(id, t)}
-                active={isPanelShown(workspaceLayout(), id)} onClick={() => togglePanel(id)} />
+                active={id === 'markupsList' ? tabletMarkupsOpen() : isPanelShown(workspaceLayout(), id)}
+                onClick={() => (id === 'markupsList' ? toggleTabletMarkups() : togglePanel(id))} />
             )}</For>
             <span class="nav-sep nav-sep-drawers" />
           </Show>
@@ -326,12 +331,16 @@ export default function NavigationBar() {
             }} type="text" class="nav-page-input" id="nav-page-input"
             value={pageText()} title={`${pageFullText()}\n${t('navbar.pageField')}`} aria-label={t('navbar.pageField')}
             spellcheck={false} autocomplete="off"
-            onFocus={(e) => e.currentTarget.select()}
+            onFocus={(e) => { e.currentTarget.select(); selectOnTap = true; }}
+            // A finger tap focuses, then places the caret where it landed,
+            // which undoes the select: the digits typed next would be added
+            // to "1 of 260". Its click selects the whole text again.
+            onClick={(e) => { if (selectOnTap) { selectOnTap = false; e.currentTarget.select(); } }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') { e.preventDefault(); commitPage(); }
               else if (e.key === 'Escape') { e.preventDefault(); resetPageInput(); e.currentTarget.blur(); }
             }}
-            onBlur={resetPageInput} />
+            onBlur={() => { selectOnTap = false; resetPageInput(); }} />
           <Btn id="nav-next" icon={ICON.next} title={`${t('nextPage')} (PageDown)`} disabled={page() >= numPages()} onClick={() => step(1)} />
           <Btn id="nav-last" icon={ICON.last} title={t('lastPage')} disabled={page() >= numPages()} onClick={() => go(numPages())} />
           <span class="nav-sep" />
@@ -344,7 +353,11 @@ export default function NavigationBar() {
             <Btn id="nav-zoom-out" icon={ICON.zoomOut} title={t('zoomOut')} onClick={() => renderer().then((m) => m.zoomOut())} />
             <input type="text" class="nav-zoom-input" id="nav-zoom-input" value={zoomText()}
               title={t('navbar.zoomField')} aria-label={t('navbar.zoomField')} spellcheck={false} autocomplete="off"
-              onFocus={(e) => e.currentTarget.select()}
+              onFocus={(e) => { e.currentTarget.select(); selectOnTap = true; }}
+            // A finger tap focuses, then places the caret where it landed,
+            // which undoes the select: the digits typed next would be added
+            // to "1 of 260". Its click selects the whole text again.
+            onClick={(e) => { if (selectOnTap) { selectOnTap = false; e.currentTarget.select(); } }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commitZoom(e.currentTarget); } }}
               onBlur={(e) => { e.currentTarget.value = zoomText(); }} />
             <Btn id="nav-zoom-in" icon={ICON.zoomIn} title={t('zoomIn')} onClick={() => renderer().then((m) => m.zoomIn())} />

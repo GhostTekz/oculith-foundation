@@ -36,6 +36,7 @@ import { getAnnotationDisplayName } from '../../utils/helpers.js';
 
 import { state, getActiveDocument, clearSelection, isSelected } from '../../core/state.js';
 import { tabletLayout } from '../stores/tabletStore.js';
+import { openTabletProperties } from '../stores/tabletSelection.js';
 import { statusKey, statusOptions, statusSet as validStatusSet, applyStatusChange } from '../../annotations/markup-status.js';
 import { showProperties, hideProperties } from '../../ui/panels/properties-panel.js';
 import { selecteerRuimteVanTag } from '../../plattegrond/ruimte-selectie.js';
@@ -1020,7 +1021,14 @@ function AnnotationMenuContent() {
 
       <Separator />
 
-      <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => showProperties(ann())} />
+      <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => {
+        // The menu's markup becomes the selection; a tablet opens its Properties pane.
+        const _d = getActiveDocument();
+        const _a = ann();
+        if (tabletLayout && _d && _a && !_d.selectedAnnotations?.includes(_a)) _d.selectedAnnotations = [_a];
+        showProperties(_a);
+        if (tabletLayout) openTabletProperties();
+      }} />
     </>
   );
 }
@@ -1146,6 +1154,7 @@ function MultiAnnotationMenuContent() {
       <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => {
         const _d = getActiveDocument();
         if (_d?.selectedAnnotations?.length > 1) storeShowMultiSelection([..._d.selectedAnnotations]);
+        if (tabletLayout) openTabletProperties();
       }} />
     </>
   );

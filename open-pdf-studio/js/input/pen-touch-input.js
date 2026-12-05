@@ -24,13 +24,22 @@ import { showInkPrediction, clearInkPrediction } from './ink-prediction.js';
 import * as nav from './touch-navigation.js';
 import { isTabletLayout } from '../core/tablet-layout.js';
 import { createPenButton } from './pen-button.js';
-import { setSnapPointer } from '../tools/snap-engine.js';
+import { setSnapPointer, snapRadiusPx } from '../tools/snap-engine.js';
+import { hasSnapGeometryAt, ensureSnapGeometryNear } from '../tools/pdf-snap-extractor.js';
+import { statusText } from '../tools/snap-kind-label.js';
 import { showLoupe, hideLoupe } from './touch-loupe.js';
+import { selectMoreMode } from '../solid/stores/tabletSelection.js';
 
-// Tools whose points a finger places with a loupe (touch-loupe.js).
+// Tools whose points a finger or a pen places with a loupe (touch-loupe.js).
 const LOUPE_TOOLS = new Set(['measureDistance', 'measureArea', 'measurePerimeter', 'measurePolylength',
   'measureAngle', 'count', 'calibrationPick', 'polyline', 'cloudPolyline', 'raceway']);
-let loupeFor = null; // the touch pointer id the loupe follows
+// Markups whose grips a finger or a pen drags with a loupe (the measured points).
+const LOUPE_GRIP_TYPES = new Set(['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle',
+  'measureRadius', 'measureArc', 'measureVolume', 'measureRaceway']);
+// The contact the loupe follows: { id, x, y, target, grip } (grip: shown only
+// while that contact drags a measurement's grip).
+let loupe = null;
+let loupeFrame = 0;
 
 const synthetic = new WeakSet();
 const longPressMenus = new WeakSet(); // contextmenu events of a long press
@@ -40,6 +49,10 @@ const longPressMenus = new WeakSet(); // contextmenu events of a long press
 const POINT_TOOLS = new Set(['measureArea', 'measurePerimeter', 'measurePolylength', 'measureAngle',
   'polyline', 'cloudPolyline', 'count', 'calibrationPick', 'spline', 'splineArrow', 'raceway']);
 const deferredPoints = new Map(); // touch pointer id -> the pointerdown it held back
+// Tools whose points snap to the drawing: a point of theirs is not placed
+// before the drawing's snap geometry around it is read (holdForGeometry).
+const SNAP_WAIT_TOOLS = new Set([...LOUPE_TOOLS, ...POINT_TOOLS, 'line', 'arrow']);
+let held = null;                   // { id, down, queue }: a pen or finger waiting for that geometry
 let penPoint = null;               // { id, before }: a pen down that may place a point
 let keys = null;                   // keyboard-handlers.js, once loaded
 import('../tools/keyboard-handlers.js').then((m) => { keys = m; }).catch(() => {});
@@ -183,10 +196,18 @@ function tapAt(x, y, id) {
   if (['select', 'hand'].includes(state.currentTool) && hasDoc()) {
     const doc = getActiveDocument();
     const before = doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotation : null;
+    // "Select more" on a tablet: the tap adds the markup to the selection
+    // (as a Shift+click does) or takes a selected one out.
+    const adding = selectMoreMode();
+    const countBefore = doc?.selectedAnnotations?.length || 0;
     const base = { pointerId: id, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y,
-      screenX: x, screenY: y, pressure: 0.5, button: 0, target };
+      screenX: x, screenY: y, pressure: 0.5, button: 0, target, shiftKey: adding };
     redispatch(base, 'pointerdown', { buttons: 1 });
     redispatch(base, 'pointerup', { buttons: 0, pressure: 0 });
+    if (adding) {
+      if ((doc?.selectedAnnotations?.length || 0) === countBefore) deselectAt(doc, base);
+      return;
+    }
     const after = doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotation : null;
     // A photo pin opens its photos on the tap itself (select-tool.js), so a
     // second tap must not also open its record.
@@ -203,6 +224,32 @@ function tapAt(x, y, id) {
     }
   }
   compatMouse(target, x, y);
+}
+
+// "Select more": a tap on a selected markup takes it out of the selection.
+function deselectAt(doc, e) {
+  let coords;
+  try { coords = resolvePointerCoords(e); } catch { return; }
+  if (!doc || !coords?.canvas) return;
+  const list = doc.selectedAnnotations || [];
+  // A fingertip on the outline counts (half of the handles' reach).
+  const reach = 12 / (doc.scale || 1);
+  const hit = [...list].reverse().find((a) => {
+    if (a.page != null && coords.pageNum != null && a.page !== coords.pageNum) return false;
+    const b = getAnnotationBounds(a);
+    return !!b && coords.x >= b.x - reach && coords.x <= b.x + b.width + reach && coords.y >= b.y - reach && coords.y <= b.y + b.height + reach;
+  });
+  if (!hit) return;
+  const rest = list.filter((a) => a !== hit);
+  doc.selectedAnnotations = rest;
+  doc.selectedAnnotation = rest[0] || null;
+  import('../ui/panels/properties-panel.js').then((m) => {
+    if (rest.length > 1) {
+      m.showMultiSelectionProperties();
+      import('../annotations/rendering.js').then((r) => (doc.viewMode === 'continuous' ? r.redrawContinuous() : r.redrawAnnotations()));
+    } else if (rest.length === 1) m.showProperties(rest[0]);
+    else m.hideProperties();
+  }).catch(() => {});
 }
 
 function editSelectedAt(x, y) {
@@ -272,7 +319,7 @@ const gestures = createTouchGestures({
 // is dropped and both fingers go to the gesture recognizer.
 function fingerStrokeToGesture() {
   deferredPoints.clear();
-  if (loupeFor != null) { loupeFor = null; hideLoupe(); }
+  endLoupe();
   for (const [id, p] of touchDrawing) {
     if (activeStroke === id) { cancelPointerGesture(); activeStroke = null; }
     touchDrawing.delete(id);
@@ -288,6 +335,8 @@ function fingerStrokeToGesture() {
 const HANDLE_REACH_PX = 24;
 function onSelectedMarkup(e) {
   if (state.currentTool !== 'select') return false;
+  // "Select more": a tap on a selected markup takes it out of the selection.
+  if (selectMoreMode()) return false;
   const doc = getActiveDocument();
   const selected = doc?.selectedAnnotations || [];
   if (!selected.length || !onDrawingSurface(e.target)) return false;
@@ -297,10 +346,145 @@ function onSelectedMarkup(e) {
   const reach = HANDLE_REACH_PX / (doc.scale || 1);
   return selected.some((a) => {
     if (a.page != null && coords.pageNum != null && a.page !== coords.pageNum) return false;
+    // A photo callout: its arrow tip too (the tip grip lies outside the box).
+    if (a.type === 'photoCallout' && a.leader !== false && a.arrowX != null
+      && Math.abs(coords.x - a.arrowX) <= reach && Math.abs(coords.y - a.arrowY) <= reach) return true;
     const b = getAnnotationBounds(a);
     return !!b && coords.x >= b.x - reach && coords.x <= b.x + b.width + reach
       && coords.y >= b.y - reach && coords.y <= b.y + b.height + reach;
   });
+}
+
+// ── A point waits for the drawing's snap geometry ──────────────────────────
+// The geometry of a sheet is read when the page is idle or on first use. A
+// pen or finger has no hover before its first tap, so a tap right after a
+// sheet is shown could find none and land unsnapped, silently. Such a
+// point waits instead: the whole sheet's geometry when it comes within
+// SNAP_WAIT_BUDGET_MS, else the geometry around the point
+// (pdf-snap-extractor.js ensureSnapGeometryNear); then the tool gets the
+// pointer's events, in order, and snaps as always. The mouse hovers before
+// it clicks, which reads the geometry; it is left as it was.
+
+/** What a point at this event lacks: { page, x, y, reach } (page space), or null. */
+function missingSnapGeometry(e) {
+  const p = prefs();
+  if (p.enableObjectSnap === false || !p.snapToPdfContent || !SNAP_WAIT_TOOLS.has(state.currentTool) || !hasDoc()) return null;
+  let c;
+  try { c = resolvePointerCoords(e); } catch { return null; }
+  if (!c?.canvas || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return null;
+  const scale = getActiveDocument()?.scale || 1.5; // as the dispatcher snaps
+  const r = snapRadiusPx(p.objectSnapRadius, e.pointerType) / scale;
+  // performSnap reads points within r and edges within 2r (crossings).
+  if (hasSnapGeometryAt(c.pageNum, c.x, c.y, 2 * r)) return null;
+  return { page: c.pageNum, x: c.x, y: c.y, reach: 4 * r };
+}
+
+async function waitForSnapGeometry(need) {
+  // Busy only when it shows: most waits end within a frame or two.
+  const busy = setTimeout(() => {
+    document.documentElement.classList.add('snap-reading');
+    import('../ui/chrome/status-bar.js')
+      .then((m) => m.updateStatusMessage(statusText('snapReading', 'Reading the drawing to snap to…'), 2000))
+      .catch(() => {});
+  }, 120);
+  try {
+    await ensureSnapGeometryNear(need.page, need.x, need.y, need.reach);
+  } catch { /* the point still goes down, as it would have */ } finally {
+    clearTimeout(busy);
+    document.documentElement.classList.remove('snap-reading');
+  }
+}
+
+/** Hold a pointer's down (and what follows) until the geometry is read. */
+function holdForGeometry(e, need) {
+  block(e);
+  const h = { id: e.pointerId, down: e, queue: [] };
+  held = h;
+  void waitForSnapGeometry(need).then(() => {
+    if (held !== h) return; // cancelled meanwhile: no point
+    held = null;
+    if (!hasDoc()) return;
+    redispatch(h.down, 'pointerdown', { button: 0, buttons: 1 });
+    for (const q of h.queue) {
+      redispatch(q.e, q.type, q.type === 'pointermove' ? { button: -1, buttons: 1 } : { button: 0, buttons: 0 });
+    }
+  });
+}
+
+// ── Loupe ───────────────────────────────────────────────────────────────────
+// Painted once per frame, after the tool has handled the move of that frame
+// (so the snap marker is this frame's): the tool dispatcher queues its frame
+// from the canvas listener, and the loupe queues its own after it, from a
+// bubbling listener on window (onLoupeMoveBubble) or right after a move the
+// tool got from here.
+function startLoupe(e, grip = false) {
+  loupe = { id: e.pointerId, x: e.clientX, y: e.clientY, target: e.target, grip };
+  queueLoupe();
+}
+
+function endLoupe() {
+  loupe = null;
+  if (loupeFrame) { cancelAnimationFrame(loupeFrame); loupeFrame = 0; }
+  hideLoupe();
+}
+
+function queueLoupe() {
+  if (!loupeFrame) loupeFrame = requestAnimationFrame(paintLoupe);
+}
+
+/** A grip of a measurement being dragged now. */
+function draggingMeasureGrip() {
+  if (!state.isResizing) return false;
+  const a = getActiveDocument()?.selectedAnnotation;
+  return !!a && LOUPE_GRIP_TYPES.has(a.type);
+}
+
+/**
+ * The client position of a page point near the contact: the page-to-client
+ * mapping around the contact (zoom, view rotation, either view), from the
+ * same conversion the tools use, three points apart.
+ */
+function pageToClientNear(c, px, py) {
+  const at = (x, y) => resolvePointerCoords({ clientX: x, clientY: y, target: c.target });
+  const p0 = at(c.x, c.y);
+  const p1 = at(c.x + 16, c.y);
+  const p2 = at(c.x, c.y + 16);
+  const a = (p1.x - p0.x) / 16, b = (p2.x - p0.x) / 16;
+  const cc = (p1.y - p0.y) / 16, d = (p2.y - p0.y) / 16;
+  const det = a * d - b * cc;
+  if (!(Math.abs(det) > 1e-12)) return null;
+  const dx = px - p0.x, dy = py - p0.y;
+  return { x: c.x + (d * dx - b * dy) / det, y: c.y + (-cc * dx + a * dy) / det };
+}
+
+const loupeTimes = [];
+/** The last paint times of the loupe in ms (newest last, up to 240). */
+export function loupePaintTimes() { return loupeTimes.slice(); }
+
+function paintLoupe() {
+  loupeFrame = 0;
+  const c = loupe;
+  if (!c) return;
+  const t0 = performance.now();
+  if (c.grip && !draggingMeasureGrip()) { hideLoupe(); return; }
+  let snap = null;
+  const r = state.lastSnapResult;
+  if (r?.snapped) {
+    try {
+      const at = pageToClientNear(c, r.x, r.y);
+      if (at) snap = { x: at.x, y: at.y, type: r.type, apparent: !!r.apparent };
+    } catch { /* no page under the contact */ }
+  }
+  showLoupe(c.x, c.y, snap, {
+    hand: prefs().tabletHand === 'left' ? 'left' : 'right',
+    glove: document.documentElement.classList.contains('tablet-glove'),
+  });
+  loupeTimes.push(performance.now() - t0);
+  if (loupeTimes.length > 240) loupeTimes.shift();
+}
+
+function onLoupeMoveBubble(e) {
+  if (loupe && loupe.id === e.pointerId && !synthetic.has(e)) queueLoupe();
 }
 
 // ── Listeners ───────────────────────────────────────────────────────────────
@@ -327,7 +511,15 @@ function onPointerDown(e) {
     swallowed.delete(e.pointerId);
     activeStroke = e.pointerId;
     penPoint = { id: e.pointerId, before: keys ? keys.pointsInProgress() : 0 };
-    if (penEraseMode(e) && hasDoc()) startErase(e);
+    if (penEraseMode(e) && hasDoc()) { startErase(e); return; }
+    // The pen's hand hides the spot too (on a tablet; a pen tablet beside
+    // the screen does not).
+    if (tablet && hasDoc()) {
+      if (LOUPE_TOOLS.has(state.currentTool)) startLoupe(e);
+      else if (state.currentTool === 'select') startLoupe(e, true);
+    }
+    const need = missingSnapGeometry(e);
+    if (need) holdForGeometry(e, need);
     return;
   }
   // Touch.
@@ -338,11 +530,12 @@ function onPointerDown(e) {
   if (role === 'touch-navigate' && gestures.count === 0 && touchDrawing.size === 0 && hasDoc() && onSelectedMarkup(e)) {
     touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY, onSelection: { x: e.clientX, y: e.clientY, t: now() } });
     activeStroke = e.pointerId;
+    startLoupe(e, true); // shows once a measurement's grip is being dragged
     return; // reaches the select tool like a pen
   }
   if (role === 'touch-draw' && gestures.count === 0 && touchDrawing.size === 0 && hasDoc()) {
     touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (LOUPE_TOOLS.has(state.currentTool)) { loupeFor = e.pointerId; showLoupe(e.clientX, e.clientY); }
+    if (LOUPE_TOOLS.has(state.currentTool)) startLoupe(e);
     if (POINT_TOOLS.has(state.currentTool)) {
       // The point comes on the lift (see POINT_TOOLS).
       deferredPoints.set(e.pointerId, e);
@@ -350,6 +543,8 @@ function onPointerDown(e) {
       return;
     }
     activeStroke = e.pointerId;
+    const need = missingSnapGeometry(e);
+    if (need) holdForGeometry(e, need);
     return; // reaches the tools like a pen
   }
   if (touchDrawing.size) fingerStrokeToGesture();
@@ -363,6 +558,14 @@ function onPointerDown(e) {
 function onPointerMove(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
+  if (loupe && loupe.id === id) { loupe.x = e.clientX; loupe.y = e.clientY; }
+  if (held?.id === id) {
+    if (e.pointerType === 'pen') palm.pen('move', now());
+    held.queue.push({ type: 'pointermove', e });
+    block(e);
+    if (loupe?.id === id) queueLoupe();
+    return;
+  }
   // The pen's presence counts even for a stroke that was dropped.
   if (e.pointerType === 'pen') {
     palm.pen(e.buttons ? 'move' : 'hover', now());
@@ -388,14 +591,21 @@ function onPointerMove(e) {
   }
   const d = touchDrawing.get(id);
   if (d) { d.x = e.clientX; d.y = e.clientY; }
-  if (loupeFor === id) showLoupe(e.clientX, e.clientY);
-  if (deferredPoints.has(id)) block(e);
+  if (deferredPoints.has(id)) {
+    // The point comes on the lift; meanwhile the tool sees the finger as a
+    // hovering pen (its snap marker and preview follow it), and so does
+    // the loupe.
+    block(e);
+    redispatch(e, 'pointermove', { button: -1, buttons: 0 });
+    if (loupe?.id === id) queueLoupe();
+  }
 }
 
 function onPointerUp(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
-  if (loupeFor === id) { loupeFor = null; hideLoupe(); }
+  if (loupe?.id === id) endLoupe();
+  if (held?.id === id) { held.queue.push({ type: 'pointerup', e }); block(e); }
   if (e.pointerType === 'pen') { palm.pen('up', now()); clearInkPrediction(); penUpAt = { x: e.clientX, y: e.clientY }; penGoneSoon(); }
   if (swallowed.has(id)) { swallowed.delete(id); block(e); if (activeStroke === id) activeStroke = null; return; }
   if (e.pointerType === 'pen') {
@@ -419,11 +629,17 @@ function onPointerUp(e) {
     }
     touchDrawing.delete(id);
     if (deferredPoints.has(id)) {
-      // The finger lifted alone: now its point, where it lifted.
+      // The finger lifted alone: now its point, where it lifted (once the
+      // drawing's snap geometry there is read).
       deferredPoints.delete(id);
       block(e);
-      redispatch(e, 'pointerdown', { button: 0, buttons: 1 });
-      redispatch(e, 'pointerup', { button: 0, buttons: 0 });
+      const place = () => {
+        redispatch(e, 'pointerdown', { button: 0, buttons: 1 });
+        redispatch(e, 'pointerup', { button: 0, buttons: 0 });
+      };
+      const need = missingSnapGeometry(e);
+      if (need) void waitForSnapGeometry(need).then(() => { if (hasDoc()) place(); });
+      else place();
     }
   }
   if (penPoint?.id === id) penPoint = null;
@@ -433,7 +649,8 @@ function onPointerUp(e) {
 function onPointerCancel(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
-  if (loupeFor === id) { loupeFor = null; hideLoupe(); }
+  if (loupe?.id === id) endLoupe();
+  if (held?.id === id) { held = null; block(e); } // the point never went down
   if (e.pointerType === 'pen') { palm.pen('cancel', now()); clearInkPrediction(); }
   if (swallowed.has(id)) { swallowed.delete(id); return; }
   if (touchOwned.has(id)) {
@@ -500,6 +717,8 @@ export function cancelActiveStroke() {
   activeStroke = null;
   swallowed.add(id);
   touchDrawing.delete(id);
+  if (loupe?.id === id) endLoupe();
+  if (held?.id === id) held = null;
   clearInkPrediction();
   if (eraseOverride?.id === id) endErase();
   else cancelPointerGesture();
@@ -523,5 +742,6 @@ export function installPenTouchInput() {
   window.addEventListener('contextmenu', onContextMenu, capture);
   window.addEventListener('touchstart', onTouchStart, { capture: true, passive: false });
   window.addEventListener('pointermove', onPenMoveBubble);
+  window.addEventListener('pointermove', onLoupeMoveBubble);
   window.addEventListener('ocudraw:pen-button', (e) => penButton.button(!!e.detail?.down));
 }

@@ -34,7 +34,8 @@ Object.assign(pin._forTests.deps, {
   move: async (doc, anns, page, x, y) => { for (const a of anns) pin.movePlaced(a, page, x, y); log.push(['move', page, x, y]); },
   snackbarGone: async () => () => {},
   addPin: async (doc, p) => { const ann = { id: `pin${++seq}`, type: 'comment', page: p.page, x: p.x, y: p.y, issue: p.issue, capturePhotos: p.photos }; doc.annotations.push(ann); log.push(['pin', p.page, p.x, p.y, p.photos.length]); return [ann]; },
-  addPictures: async (doc, p) => { const out = p.photos.map(() => ({ id: `img${++seq}`, type: 'image', page: p.page })); out.forEach((a) => doc.annotations.push(a)); log.push(['picture', p.page, p.x, p.y, p.photos.length]); return out; },
+  addCallout: async (doc, p) => { const ann = { id: `pc${++seq}`, type: 'photoCallout', page: p.page, x: p.x - 50, y: p.y - 40, width: 100, height: 80, arrowX: p.x, arrowY: p.y, capturePhotos: p.photos }; doc.annotations.push(ann); log.push(['callout', p.page, p.x, p.y, p.photos.length, !!p.anchorAt]); return [ann]; },
+  pageSize: async () => ({ width: 1000, height: 800 }),
   addOnto: async (doc, ann, photos) => { log.push(['onto', ann.id, photos.length]); return [ann]; },
   remove: async (doc, anns) => { const ids = new Set(anns.map((a) => a.id)); doc.annotations = doc.annotations.filter((a) => !ids.has(a.id)); log.push(['remove', anns.map((a) => a.type)]); },
   removePhotos: async (doc, ann, ids) => { log.push(['removePhotos', ann.id, ids.length]); },
@@ -62,8 +63,8 @@ test('context decides: one changeable markup gets the photo, otherwise the last 
   const rect = { id: 'r', type: 'rectangle' };
   assert.deepEqual(pin.photoRoute([rect]), { kind: 'onto', target: rect });
   assert.deepEqual(pin.photoRoute([]), { kind: 'pin', target: null });
-  assert.deepEqual(pin.photoRoute([], null, 'picture'), { kind: 'picture', target: null });
-  assert.deepEqual(pin.photoRoute([rect, { id: 's', type: 'circle' }], null, 'picture'), { kind: 'picture', target: null });
+  assert.deepEqual(pin.photoRoute([], null, 'callout'), { kind: 'callout', target: null });
+  assert.deepEqual(pin.photoRoute([rect, { id: 's', type: 'circle' }], null, 'callout'), { kind: 'callout', target: null });
   assert.deepEqual(pin.photoRoute([{ id: 'l', type: 'rectangle', locked: true }]), { kind: 'pin', target: null });
   // The menu picks for the next photo.
   assert.deepEqual(pin.photoRoute([rect], 'pin'), { kind: 'pin', target: rect }, 'a pin, with the markup kept for Change');
@@ -72,27 +73,30 @@ test('context decides: one changeable markup gets the photo, otherwise the last 
   assert.equal(isCaptureEditable(rect), true);
 });
 
-test('the menu choice is used once and the pin/picture choice is remembered', () => {
-  pin.choosePlacement('picture');
-  assert.equal(pin.takeChosenPlacement(), 'picture');
+test('the menu choice is used once and the pin/callout choice is remembered', () => {
+  pin.choosePlacement('callout');
+  assert.equal(pin.takeChosenPlacement(), 'callout');
   assert.equal(pin.takeChosenPlacement(), null, 'once');
-  assert.equal(pin.lastPlacement(), 'picture');
+  assert.equal(pin.lastPlacement(), 'callout');
   pin.choosePlacement('onto');
-  assert.equal(pin.lastPlacement(), 'picture', 'onto is not a default');
+  assert.equal(pin.lastPlacement(), 'callout', 'onto is not a default');
+  localStorage.setItem('ocudraw.photoPlacement', 'picture');
+  assert.equal(pin.lastPlacement(), 'callout', 'the old picture choice is now the callout');
   pin.takeChosenPlacement();
   pin.rememberPlacement('pin');
   assert.equal(pin.lastPlacement(), 'pin');
 });
 
 test('Change offers "on the markup" only when there was one', () => {
-  assert.deepEqual(pin.placementOptions({ ontoId: null }), ['pin', 'picture']);
-  assert.deepEqual(pin.placementOptions({ ontoId: 'r' }), ['onto', 'pin', 'picture']);
+  assert.deepEqual(pin.placementOptions({ ontoId: null }), ['pin', 'callout']);
+  assert.deepEqual(pin.placementOptions({ ontoId: 'r' }), ['onto', 'pin', 'callout']);
 });
 
-test('a picture is a quarter of the view wide, in the photo proportions', () => {
-  assert.deepEqual(pin.pictureSize({ width: 400, height: 300 }, 1200, 1.5), { width: 200, height: 150 });
-  assert.equal(pin.pictureSize({}, 0, 0).width, 200);
-  assert.ok(pin.pictureSize({ width: 4, height: 3 }, 100, 10).width >= 40, 'never tiny');
+test('a callout is a quarter of the view wide, or the remembered share', () => {
+  assert.equal(pin.calloutWidth(1200, 1.5), 200);
+  assert.equal(pin.calloutWidth(0, 0), 200);
+  assert.equal(pin.calloutWidth(1200, 1.5, 0.5), 400);
+  assert.ok(pin.calloutWidth(100, 10) >= 40, 'never tiny');
 });
 
 test('a photo pin record is a numbered observation with the photo look', () => {
@@ -151,30 +155,40 @@ test('Move: the next touch anywhere picks the photo up', async () => {
   assert.equal(state.currentTool, 'select');
 });
 
-test('a picture is placed with its middle on the spot; a pin with its tip', () => {
+test('Move puts a callout tip on the spot, the box keeps its offset inside the sheet; a pin its tip', () => {
+  const c = pin.movePlaced({ type: 'photoCallout', x: 100, y: 100, width: 80, height: 60, arrowX: 60, arrowY: 200 }, 3, 160, 300);
+  assert.deepEqual([c.page, c.arrowX, c.arrowY, c.x, c.y], [3, 160, 300, 200, 200]);
+  const edge = pin.movePlaced({ type: 'photoCallout', x: 100, y: 100, width: 80, height: 60, arrowX: 60, arrowY: 200 }, 1, 980, 20, { width: 1000, height: 800 });
+  assert.deepEqual([edge.arrowX, edge.arrowY, edge.x, edge.y], [980, 20, 920, 0], 'the box stays on the sheet');
   const img = pin.movePlaced({ type: 'image', width: 100, height: 60 }, 3, 200, 150);
   assert.deepEqual([img.page, img.x, img.y], [3, 150, 120]);
   const p = pin.movePlaced({ type: 'comment', width: 30, height: 37.5 }, 1, 50, 80);
   assert.deepEqual([p.x + 15, p.y + 37.5], [50, 80]);
 });
 
-test('Change converts in place: pin to picture to the markup, each one step', async () => {
+test('Change converts in place: pin to callout to the markup, each one step', async () => {
   const doc = openDoc([{ id: 'r', type: 'rectangle', page: 2 }]);
   await pin.startPhotoPlacement([photo()], doc, { mode: 'pin', ontoId: 'r' });
   const placed = pin.lastPhotoPlacement();
   log.length = 0;
-  const asPicture = await pin.changePlacement(placed, 'picture');
-  assert.equal(asPicture.mode, 'picture');
+  const asCallout = await pin.changePlacement(placed, 'callout');
+  assert.equal(asCallout.mode, 'callout');
   const steps = (l) => l.filter((x) => !['snack', 'justPlaced'].includes(x[0]));
-  assert.deepEqual(steps(log), [['begin'], ['remove', ['comment']], ['picture', 2, 300, 200, 1], ['end']]);
-  assert.equal(pin.lastPlacement(), 'picture', 'the change is remembered');
+  assert.deepEqual(steps(log), [['begin'], ['remove', ['comment']], ['callout', 2, 300, 200, 1, true], ['end']],
+    'the arrow tip goes where the pin pointed');
+  assert.equal(pin.lastPlacement(), 'callout', 'the change is remembered');
+  // The tip was dragged: the pin comes back where the tip is now.
+  doc.annotations.find((a) => a.type === 'photoCallout').arrowX = 420;
   log.length = 0;
-  const onto = await pin.changePlacement(asPicture, 'onto');
+  const asPin = await pin.changePlacement(asCallout, 'pin');
+  assert.deepEqual(steps(log), [['begin'], ['remove', ['photoCallout']], ['pin', 2, 420, 200, 1], ['end']]);
+  log.length = 0;
+  const onto = await pin.changePlacement(asPin, 'onto');
   assert.equal(onto.mode, 'onto');
-  assert.deepEqual(steps(log), [['begin'], ['remove', ['image']], ['onto', 'r', 1], ['end']]);
+  assert.deepEqual(steps(log), [['begin'], ['remove', ['comment']], ['onto', 'r', 1], ['end']]);
   log.length = 0;
   const back = await pin.changePlacement(onto, 'pin');
-  assert.deepEqual(steps(log), [['begin'], ['removePhotos', 'r', 1], ['pin', 2, 300, 200, 1], ['end']]);
+  assert.deepEqual(steps(log), [['begin'], ['removePhotos', 'r', 1], ['pin', 2, 420, 200, 1], ['end']]);
   assert.equal(await pin.changePlacement(back, 'pin'), null, 'no change to the same place');
   assert.equal(await pin.changePlacement({ ...back, ontoId: null }, 'onto'), null, 'no markup to put it on');
   pin.rememberPlacement('pin');

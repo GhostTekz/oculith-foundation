@@ -63,7 +63,10 @@ export function isMobile() {
 
 // A phone-sized screen: the shortest side under 600 CSS px (600 dp on
 // Android, the usual tablet threshold). Tablets run the full editor; phones
-// keep the small viewer.
+// keep the small viewer. This is the device decision, made once at start
+// from the screen on purpose: a tablet in a narrow split-screen window keeps
+// its editor and session. How that editor lays itself out (pane docks, the
+// workflow tabs) follows the app window instead: core/window-class.js.
 export function isPhoneScreen() {
   const { width, height } = window.screen || {};
   if (!width || !height) return false;
@@ -189,6 +192,17 @@ export async function adoptOpenedDocuments(uris) {
       }
     } catch (e) {
       console.warn('[document] could not keep', uri, e);
+      // The sending app gave no read access: said plainly, and not opened
+      // (a read would only fail again, with a less clear message).
+      if (/no-read-access/u.test(String(e?.message ?? e))) {
+        try {
+          const [{ default: i18next }, { showMessage }] = await Promise.all([import('../i18n/config.js'), import('../bridge.js')]);
+          showMessage(i18next.t('openNoReadAccess', {
+            defaultValue: 'The app that sent this drawing did not give Oculith Draw permission to read it. Open it from the Files app, or save it to the tablet first and open it from there.',
+          }));
+        } catch (_) { /* no message shown */ }
+        continue;
+      }
     }
     out.push(uri);
   }
@@ -206,8 +220,9 @@ export async function mobileDocumentExists(uri) {
 
 /**
  * Stages a content:// document in the app cache for range reads (StagedRangeSource):
- * { file, size, end } with end() deleting the copy, or null when the
- * plugin gives no staged file.
+ * { file, size, token, end } with end() deleting the copy, or null when the
+ * plugin gives no staged file. `token` names the staged copy to
+ * mobileDocumentAppend.
  */
 export async function mobileDocumentStage(uri) {
   await mobileDocumentInfo(uri).catch((e) => console.warn('[document] no details for', uri, e));
@@ -216,7 +231,38 @@ export async function mobileDocumentStage(uri) {
     await documentOp('readEnd', { token }).catch(() => {});
     return null;
   }
-  return { file, size, end: () => documentOp('readEnd', { token }) };
+  return { file, size, token, end: () => documentOp('readEnd', { token }) };
+}
+
+/**
+ * Saves a document read by range by appending `increment` (an incremental
+ * update, saver/range-save.js) to its staged copy `readToken`: the plugin
+ * copies the staged file and the appended bytes into a new file, checks its
+ * structure and that it opens with the same page count, replaces the
+ * document with it and checks what the document then holds
+ * (DocumentPlugin.appendCommit). The original stays staged until the caller
+ * ends that read. `check`: { base (the source's length), startxref (its
+ * last cross-reference), pages, objects (written), freed }. Resolves to the
+ * new file as a staged read: { file, size, token, end }.
+ */
+export async function mobileDocumentAppend(uri, readToken, increment, check) {
+  const { token, chunk } = await documentOp('appendBegin', { uri, token: readToken });
+  const step = chunk || 0x200000;
+  try {
+    for (let offset = 0; offset < increment.length; offset += step) {
+      await documentOp('writeChunk', { token, data: bytesToBase64(increment.subarray(offset, offset + step)) });
+    }
+  } catch (e) {
+    await documentOp('writeAbort', { token }).catch(() => {});
+    throw e;
+  }
+  const res = await documentOp('appendCommit', {
+    token, size: check.base + increment.length, base: check.base, startxref: check.startxref,
+    pages: check.pages, objects: check.objects, freed: check.freed,
+  });
+  if (!res?.file || !res?.token) throw new Error('the saved document was not handed back');
+  const next = res.token;
+  return { file: res.file, size: res.size, token: next, end: () => documentOp('readEnd', { token: next }) };
 }
 
 async function mobileDocumentRead(uri) {
@@ -265,6 +311,26 @@ async function mobileDocumentWrite(uri, data) {
   // The document is replaced only now, with all of it there.
   await documentOp('writeCommit', { token, size: bytes.length });
   return true;
+}
+
+/**
+ * Replaces by a save by range that did not finish (DocumentPlugin.pendingSaves):
+ * [{ id, uri, name, size, state }] for `uri`, or for every document when null.
+ * A finished one is settled natively and not listed.
+ */
+export async function mobilePendingSaves(uri = null) {
+  const res = await documentOp('pendingSaves', uri ? { uri } : {});
+  return Array.isArray(res?.pending) ? res.pending : [];
+}
+
+/** Writes an interrupted save's checked new file into its document again, verified. */
+export async function mobileRestoreSaved(id) {
+  return documentOp('restoreSaved', { id });
+}
+
+/** Hands an interrupted save's new file to the share sheet. */
+export async function mobileExportSaved(id, title) {
+  return documentOp('exportSaved', { id, title });
 }
 
 // Get Tauri APIs from global object

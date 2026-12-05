@@ -12,23 +12,27 @@ export function parseScaleString(s) {
   return denom;
 }
 
-// Compute pixelsPerUnit for a scale region given its scaleString + units.
-// PDF user units = 1/72 inch. We keep this consistent with the viewport tool:
-//   1 mm at 1:N maps to (72 / 25.4) / N pixels.
-//   1 cm = 10mm; 1 m = 1000mm; 1 in = 25.4mm; 1 ft = 304.8mm.
+// Inches per unit, the one table every scale path reads (scale-entry.js too).
+export const INCHES_PER_UNIT = Object.freeze({ mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 1, ft: 12 });
+
+/**
+ * PDF points per unit at 1:`denominator` (1 pt = 1/72 in). The one formula
+ * for a ratio scale, so the same ratio gives the same number whichever way
+ * it was set (a scale string, the Set Scale ratio, a preset): 1:100 in mm is
+ * 0.028346456692913385 everywhere.
+ */
+export function ratioPointsPerUnit(denominator, unit) {
+  const n = Number(denominator);
+  const inches = INCHES_PER_UNIT[unit];
+  if (!inches || !Number.isFinite(n) || n <= 0) return null;
+  const ppu = (72 * inches) / n;
+  return Number.isFinite(ppu) && ppu > 0 ? ppu : null;
+}
+
+// Compute pixelsPerUnit for a scale region given its scaleString + units
+// (PDF user units = 1/72 inch), by the one ratio formula above.
 export function pixelsPerUnitFor(scaleString, units) {
   const denom = parseScaleString(scaleString);
   if (!denom || !['mm', 'cm', 'm', 'in', 'ft'].includes(units)) return null;
-  const ppmm = (72 / 25.4) / denom;
-  if (!Number.isFinite(ppmm) || ppmm <= 0) return null;
-  let pixelsPerUnit;
-  switch (units) {
-    case 'mm': pixelsPerUnit = ppmm; break;
-    case 'cm': pixelsPerUnit = ppmm * 10; break;
-    case 'm':  pixelsPerUnit = ppmm * 1000; break;
-    case 'in': pixelsPerUnit = ppmm * 25.4; break;
-    case 'ft': pixelsPerUnit = ppmm * 304.8; break;
-    default:   return null;
-  }
-  return Number.isFinite(pixelsPerUnit) && pixelsPerUnit > 0 ? pixelsPerUnit : null;
+  return ratioPointsPerUnit(denom, units);
 }

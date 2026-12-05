@@ -66,7 +66,8 @@ export function paginaSchaal(doc, pageNum) {
   if (!vp) return null;
   return { pixelsPerUnit: vp.pixelsPerUnit, unit: vp.unit, method: vp.method || 'pdfPage',
     scaleRatio: vp.ratio || null, ...(vp.precision != null ? { precision: vp.precision } : {}),
-    ...(vp.source ? { source: vp.source } : {}) };
+    ...(vp.source ? { source: vp.source } : {}),
+    ...(vp.calibration ? { calibration: vp.calibration } : {}) };
 }
 
 /**

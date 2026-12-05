@@ -13,7 +13,7 @@ import { getActiveDocument } from '../core/state.js';
 import { cloneAnnotation } from './factory.js';
 import { createScaleRegion, invalidateScaleRegionCache, pixelsPerUnitFor } from './scale-region.js';
 import { normalizeRatioInput, SCALE_UNITS } from './scale-entry.js';
-import { recalculateAllMeasurements } from './measurement.js';
+import { recalculateAllMeasurements, syncCrossingLabels } from './measurement.js';
 import { validPrecision } from './measure-precision.js';
 import { equationPixelsPerUnit, validEquation } from './scale-presets.js';
 import {
@@ -253,6 +253,11 @@ export function neemEigenViewportsOver(doc, items) {
     n += 1;
   }
   doc._eigenViewportsGelezen = true;
-  if (n) invalidateScaleRegionCache();
+  if (n) {
+    invalidateScaleRegionCache();
+    // The measurements stay as made, but one whose points now lie under two
+    // scales gets the (?) its label from before the marker lacked.
+    syncCrossingLabels(doc);
+  }
   return n;
 }

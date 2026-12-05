@@ -83,7 +83,11 @@ import { drawEditToolOverlay } from '../tools/edit-tool-overlay.js';
 import { drawRegionSelection } from '../tools/region-selection.js';
 import { drawStampDesign } from './stamp-draw.js';
 import { drawIssuePin } from './issue-pin-draw.js';
+import { drawMarkupFlash } from './markup-flash.js';
 import { drawJustPlaced } from './just-placed.js';
+import { drawPhotoCallout, onCalloutImage } from './photo-callout.js';
+// A callout's photo finished decoding: draw again.
+onCalloutImage(() => { if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous(); else redrawAnnotations(); });
 import { pageNeedsHighlightCanvas } from './highlight-canvas-need.js';
 
 // Re-export everything that external code needs
@@ -1478,6 +1482,11 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
           drawTextboxLeader(ctx, annotation, leader, _ldrStroke, _ldrLw);
         }
       }
+      break;
+
+    case 'photoCallout':
+      // A framed photo with a leader to its point (photo-callout.js).
+      drawPhotoCallout(ctx, annotation);
       break;
 
     case 'callout':
@@ -3506,6 +3515,7 @@ function redrawAnnotationsNow(lightweight = false) {
       drawSelectionHandles(annotationCtx, ann);
     }
   }
+  drawMarkupFlash(annotationCtx, curPage);
   drawJustPlaced(annotationCtx, curPage);
 
   // Interactive image-crop overlay (contextual "Afbeelding" tab → Croppen).
@@ -3752,7 +3762,7 @@ function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset
       drawSelectionHandles(ctx, ann);
     }
   }
-  if (lagen.selectie) drawJustPlaced(ctx, pageNum);
+  if (lagen.selectie) { drawMarkupFlash(ctx, pageNum); drawJustPlaced(ctx, pageNum); }
 
   // Rubber-band selection marquee on the page the drag started on (continuous).
   if (lagen.bewerkhulp && state.isRubberBanding && state.rubberBandPage === pageNum) {

@@ -8,4 +8,8 @@
   <cache-path name="camera" path="camera/" />
   <!-- Files handed to the share sheet (FieldPlugin.shareCommit). -->
   <cache-path name="share" path="share/" />
+  <!-- The versions an interrupted save keeps, in the no-backup files beside
+       files/ (ReplaceJournal.KEEP_FOLDER): Export a copy and Export the
+       version kept hand one of them to the share sheet (DocumentPlugin.exportSaved). -->
+  <files-path name="saved" path="../no_backup/save-journal/" />
 </paths>

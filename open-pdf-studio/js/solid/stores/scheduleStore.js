@@ -3,6 +3,7 @@ import { lazyMemo } from './lazy-memo.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { formatMeasurement } from '../../annotations/measurement.js';
 import { savePreferences } from '../../core/preferences.js';
+import { hasAmbiguousMark, stripAmbiguousMark } from '../../annotations/ambiguous-mark.js';
 
 // --- State ---
 const [scheduleVisible, setScheduleVisible] = createSignal(false);
@@ -61,9 +62,10 @@ function getDefaultUnit(a) {
   if (a.measureUnit && a.measureUnit !== 'px') return a.measureUnit;
   if (a.unit) return a.unit;
   if (a.type === 'measureAngle') return '°';
-  // Extract unit from measureText (e.g., "2681 mm" → "mm", "15.60 m²" → "m²")
+  // Extract unit from measureText (e.g., "2681 mm" → "mm", "15.60 m²" → "m²"),
+  // without the (?) of a measurement whose scale is unclear.
   if (a.measureText) {
-    const match = a.measureText.match(/[\d.]+\s*(.+)$/);
+    const match = stripAmbiguousMark(a.measureText).match(/[\d.]+\s*(.+)$/);
     if (match && match[1].trim()) return match[1].trim();
   }
   return 'px';
@@ -139,9 +141,12 @@ function deleteTemplate(name) {
 // --- Export to CSV ---
 function exportCSV() {
   const entries = scheduleEntries();
-  const header = 'Type,Label,Value,Unit,Page\n';
+  // Value stays a number; a measurement whose points lie under two scales
+  // with none chosen says so in the Scale column.
+  const withScale = entries.some(e => hasAmbiguousMark(e.annotation));
+  const header = `Type,Label,Value,Unit,Page${withScale ? ',Scale' : ''}\n`;
   const rows = entries.map(e =>
-    `${e.typeName},"${e.label}",${e.value},${e.unit},${e.page}`
+    `${e.typeName},"${e.label}",${e.value},${e.unit},${e.page}${withScale ? `,${hasAmbiguousMark(e.annotation) ? 'ambiguous' : ''}` : ''}`
   ).join('\n');
   const csv = header + rows;
   const blob = new Blob([csv], { type: 'text/csv' });

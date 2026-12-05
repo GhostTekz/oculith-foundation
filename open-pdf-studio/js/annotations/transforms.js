@@ -1,3 +1,4 @@
+import { calloutBox, calloutAnchor, aspectResize, rememberCalloutShare } from './photo-callout.js';
 import { HANDLE_TYPES } from '../core/constants.js';
 import { state } from '../core/state.js';
 import { snapAngle } from '../utils/helpers.js';
@@ -37,7 +38,7 @@ function computeDimensionText(ann) {
     const v = scaledVal.toFixed(prec);
     return unit === 'mm' ? v : `${v} ${unit}`;
   }
-  return formatDimensionText(calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page));
+  return formatDimensionText(calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice));
 }
 
 // Keep the stored measurement fields of a dimension in sync with its geometry.
@@ -52,10 +53,47 @@ function syncDimensionMeasurement(ann) {
   if (ann.measureScale) {
     ann.measureValue = pixelDist * ann.measureScale;
   } else {
-    ann.measureValue = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page).value;
+    ann.measureValue = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice).value;
   }
   ann.measureText = computeDimensionText(ann);
   refreshMeasureExtras(ann);
+}
+
+/**
+ * After a measured point was placed exactly (measured-points.js): the
+ * length, area or polylength, its label and extras, as a grip drag leaves
+ * them; an outline with arcs gets the box over its arcs.
+ */
+export function refreshMeasuredValue(annotation) {
+  if (annotation.type === 'measureDistance') {
+    syncDimensionMeasurement(annotation);
+    herrekenExtMaat(annotation);
+    return;
+  }
+  if (!Array.isArray(annotation.points)) return;
+  if (annotation.points.some(p => p.arc === true)) {
+    const flat = srFlattenContour(annotation.points);
+    const xs = flat.map(p => p.x);
+    const ys = flat.map(p => p.y);
+    annotation.x = Math.min(...xs);
+    annotation.y = Math.min(...ys);
+    annotation.width = Math.max(...xs) - annotation.x;
+    annotation.height = Math.max(...ys) - annotation.y;
+  }
+  if (annotation.type === 'measureArea') {
+    delete annotation.enginePixels;
+    const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
+    annotation.measureValue = area.value;
+    annotation.measureUnit = area.unit;
+    annotation.measureText = formatMeasurement(area);
+  } else if (annotation.type === 'measurePerimeter') {
+    const perimeter = calculatePerimeter(annotation.points, annotation.page, annotation.measureScaleChoice);
+    annotation.measureValue = perimeter.value;
+    annotation.measureUnit = perimeter.unit;
+    annotation.measureText = formatMeasurement(perimeter);
+  }
+  herrekenExtMaat(annotation);
+  refreshMeasureExtras(annotation);
 }
 
 // Recalculate callout leader line geometry from box position and arrow tip.
@@ -324,6 +362,27 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
         _schaalMetGreep(annotation, handleType, deltaX, deltaY, originalAnn, tbMin || {});
       }
       break;
+
+    case 'photoCallout': {
+      // Corner grips keep the photo's proportions; the arrow grip moves the tip.
+      const corner = { [HANDLE_TYPES.TOP_LEFT]: 'tl', [HANDLE_TYPES.TOP_RIGHT]: 'tr',
+        [HANDLE_TYPES.BOTTOM_LEFT]: 'bl', [HANDLE_TYPES.BOTTOM_RIGHT]: 'br' }[handleType];
+      if (corner) {
+        const nb = aspectResize(calloutBox(originalAnn), corner, deltaX, deltaY);
+        annotation.x = nb.x; annotation.y = nb.y; annotation.width = nb.width; annotation.height = nb.height;
+        // The next callout starts at this size, as a share of the view.
+        try {
+          const vw = document.getElementById('pdf-container')?.clientWidth;
+          const sc = state.documents[state.activeDocumentIndex]?.scale || 1;
+          if (vw) rememberCalloutShare(nb.width * sc / vw);
+        } catch { /* no view */ }
+      } else if (handleType === HANDLE_TYPES.CALLOUT_ARROW) {
+        const oa = calloutAnchor(originalAnn);
+        annotation.arrowX = oa.x + deltaX;
+        annotation.arrowY = oa.y + deltaY;
+      }
+      break;
+    }
 
     case 'callout':
       // Initialize width/height if not set
@@ -785,7 +844,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
             }
             delete annotation.enginePixels;
             // Recalculate measurement text with holes
-            const area = calculateArea(annotation.points, annotation.holes, annotation.page);
+            const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
             annotation.measureText = formatMeasurement(area);
             if (annotation.type === 'measureArea') {
               annotation.measureValue = area.value;
@@ -848,12 +907,12 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
             annotation.height = Math.max(...ys) - annotation.y;
             // Keep quantities and captions together after a vertex edit.
             if (annotation.type === 'measureArea') {
-              const area = calculateArea(annotation.points, annotation.holes, annotation.page);
+              const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
               annotation.measureValue = area.value;
               annotation.measureUnit = area.unit;
               annotation.measureText = formatMeasurement(area);
             } else if (annotation.type === 'measurePerimeter') {
-              const perimeter = calculatePerimeter(annotation.points, annotation.page);
+              const perimeter = calculatePerimeter(annotation.points, annotation.page, annotation.measureScaleChoice);
               annotation.measureValue = perimeter.value;
               annotation.measureUnit = perimeter.unit;
               annotation.measureText = formatMeasurement(perimeter);
@@ -1175,6 +1234,14 @@ export function applyMove(annotation, deltaX, deltaY) {
     annotation.x += deltaX;
     annotation.y += deltaY;
     recalcCalloutLeader(annotation);
+  } else if (annotation.type === 'photoCallout') {
+    // A photo callout too: the box moves, the arrow tip stays on its point
+    // and the leader finds the nearest edge or corner again.
+    const pa = calloutAnchor(annotation);
+    annotation.arrowX = pa.x;
+    annotation.arrowY = pa.y;
+    annotation.x += deltaX;
+    annotation.y += deltaY;
   } else {
     applyMoveGeneric(annotation, deltaX, deltaY);
   }

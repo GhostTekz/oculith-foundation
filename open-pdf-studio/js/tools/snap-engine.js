@@ -3,6 +3,8 @@ import { getPdfSnapPointsNear, getPdfEdgeSegmentsNear } from './pdf-snap-extract
 import { snapPointToGrid } from '../annotations/rendering/ui-state.js';
 import { zetRechtopRond } from '../pdf/weergave-ruimte.js';
 import { markupsNear } from '../annotations/markup-rtree.js';
+import { crossingCandidates, pickSnapCandidate } from './snap-intersections.js';
+import { snapKindLabel } from './snap-kind-label.js';
 
 // ─── Polar tracking ────────────────────────────────────────────────────
 // A "polar anchor" is a point set by a tool when a draw operation has a
@@ -481,8 +483,10 @@ export function drawSnapIndicator(ctx, snapResult, scale) {
 
   const x = snapResult.x;
   const y = snapResult.y;
-  const size = 5 / scale; // constant screen size
-  const lineWidth = 1 / scale;
+  // Constant screen size; larger beside a fingertip, so its shape (the kind
+  // of point) can be read past the finger.
+  const size = snapMarkerPx() / scale;
+  const lineWidth = (snapPointer === 'touch' ? 1.5 : 1) / scale;
 
   ctx.save();
   ctx.strokeStyle = '#FF00FF';
@@ -537,13 +541,15 @@ export function drawSnapIndicator(ctx, snapResult, scale) {
       break;
     }
     case 'intersection': {
-      // X shape (two crossing lines)
+      // X shape (two crossing lines); an apparent crossing (lines that would
+      // cross if one went on) has the X in a box.
       ctx.beginPath();
       ctx.moveTo(x - size / 2, y - size / 2);
       ctx.lineTo(x + size / 2, y + size / 2);
       ctx.moveTo(x + size / 2, y - size / 2);
       ctx.lineTo(x - size / 2, y + size / 2);
       ctx.stroke();
+      if (snapResult.apparent) ctx.strokeRect(x - size * 0.7, y - size * 0.7, size * 1.4, size * 1.4);
       break;
     }
     case 'perpendicular': {
@@ -618,14 +624,7 @@ export function drawSnapIndicator(ctx, snapResult, scale) {
 
   // Draw snap type label
   if (state.preferences.showSnapTypeLabel !== false) {
-    const labels = {
-      endpoint: 'Endpoint', corner: 'Corner', midpoint: 'Midpoint',
-      center: 'Center', edge: 'Edge',
-      intersection: 'Intersection', perpendicular: 'Perpendicular',
-      quadrant: 'Quadrant', tangent: 'Tangent', nearest: 'Nearest',
-      grid: 'Grid', polar: 'Polar'
-    };
-    const label = labels[snapResult.type];
+    const label = snapKindLabel(snapResult.type, !!snapResult.apparent);
     if (label) {
       // Rechtop op het scherm, ook in een gedraaide weergave (#200).
       zetRechtopRond(ctx, x, y);
@@ -813,6 +812,10 @@ function markeringenNabij(annotations, page, x, y, radius) {
 let snapPointer = 'mouse';
 export const FINGER_SNAP_RADIUS_PX = 24;
 export function setSnapPointer(type) { snapPointer = type || 'mouse'; }
+/** The pointer type that drives the snap now ('mouse', 'pen' or 'touch'). */
+export function getSnapPointer() { return snapPointer; }
+/** The snap marker's size in CSS px for the pointer driving the snap. */
+export function snapMarkerPx(pointer = snapPointer) { return pointer === 'touch' ? 10 : 5; }
 
 /** The snap radius in CSS px for a pointer type (the preference for a pen or the mouse). */
 export function snapRadiusPx(prefRadius, pointer = snapPointer) {
@@ -840,14 +843,18 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
   // Snap to Markup off: existing annotations stop being snap targets (points,
   // edges, intersections, perpendicular/tangent/nearest). PDF content, the
   // in-progress vertices and the 2D cursor still snap.
+  // An apparent crossing (a dashed or broken line) may lie up to this far
+  // past the end of a segment (snap-intersections.js).
+  const crossingGap = snapRadius;
   if (prefs.snapToMarkup === false) annotations = [];
   // Every markup snap (end/mid/centre/quadrant/corner points, edges, nearest,
   // perpendicular and tangent feet, intersections) lies on or inside the
   // markup's own geometry, so only markups whose bounds come within the snap
-  // radius of the cursor can produce one. Filtering first keeps the per-move
-  // cost local on sheets with hundreds of markups instead of re-deriving
-  // every markup's points and edges several times per move.
-  else annotations = markeringenNabij(annotations, currentPage, cursorX, cursorY, snapRadius);
+  // radius of the cursor (and the crossing gap) can produce one. Filtering
+  // first keeps the per-move cost local on sheets with hundreds of markups
+  // instead of re-deriving every markup's points and edges several times
+  // per move.
+  else annotations = markeringenNabij(annotations, currentPage, cursorX, cursorY, snapRadius + crossingGap);
 
   // 1. Collect point snap targets from completed annotations
   const snapPoints = collectSnapPoints(annotations, currentPage, excludeId);
@@ -881,8 +888,25 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
     snapPoints.push({ x: _c2d.x, y: _c2d.y, type: 'endpoint', annotation: null });
   }
 
-  // 4. Try point snap first (endpoints, corners, midpoints, centers)
-  const pointResult = findNearestSnap(cursorX, cursorY, snapPoints, snapRadius);
+  // 3c. Crossings: of the drawing's lines with each other (also an apparent
+  // crossing of a broken grid line), of markup edges with the drawing, and
+  // of markups with each other. They compete with the points above: a
+  // finger aimed at a grid crossing lands on the crossing, not on the
+  // midpoint of a line that happens to be nearer.
+  const breaks = [];
+  if (prefs.snapToIntersections !== false) {
+    const items = crossingItems(annotations, currentPage, excludeId);
+    if (prefs.snapToPdfContent) {
+      const pdfEdges = getPdfEdgeSegmentsNear(currentPage, cursorX, cursorY, snapRadius + crossingGap);
+      for (let i = 0; i < pdfEdges.length; i++) items.push(pdfEdges[i]);
+    }
+    const crossings = crossingCandidates(cursorX, cursorY, items, snapRadius, { gap: crossingGap, breaks });
+    for (let i = 0; i < crossings.length; i++) snapPoints.push(crossings[i]);
+  }
+
+  // 4. Point snap first (endpoints, corners, crossings, midpoints, centers),
+  // chosen as the pointer needs it (snap-intersections.js pickSnapCandidate).
+  const pointResult = pickSnapCandidate(cursorX, cursorY, snapPoints, snapRadius, snapPointer, breaks);
   if (pointResult.snapped) return pointResult;
 
   // 5. Fall back to annotation edge snap
@@ -893,20 +917,6 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
   if (prefs.snapToPdfContent) {
     const pdfEdgeResult = nearestPointOnPdfEdge(cursorX, cursorY, currentPage, snapRadius);
     if (pdfEdgeResult) return pdfEdgeResult;
-  }
-
-  // 7. Intersection snap (where edges from different annotations cross)
-  if (prefs.snapToIntersections !== false) {
-    const intersectionResult = findIntersectionSnap(cursorX, cursorY, annotations, currentPage, snapRadius, excludeId);
-    if (intersectionResult) return intersectionResult;
-  }
-
-  // 7b. PDF-content intersection snap (where two vector edges of the underlying
-  // drawing cross). Uses only edges near the cursor (spatial index), so the
-  // pairwise test is over a small local set.
-  if (prefs.snapToIntersections !== false && prefs.snapToPdfContent) {
-    const pdfIntersection = findPdfIntersectionSnap(cursorX, cursorY, currentPage, snapRadius);
-    if (pdfIntersection) return pdfIntersection;
   }
 
   // 8. Perpendicular snap (point on edge perpendicular from last placed point)
@@ -1007,95 +1017,25 @@ function findTangentSnap(cursorX, cursorY, refPt, annotations, currentPage, snap
   return bestPoint;
 }
 
-// Find intersection point of edge segments from different annotations near cursor
-function findIntersectionSnap(cursorX, cursorY, annotations, currentPage, snapRadius, excludeId) {
-  const allSegments = [];
+// The edges of markups as crossing items (snap-intersections.js): segments,
+// and a circle markup as its exact ellipse. Each carries its markup's id, so
+// a markup's own edges are not crossed with each other.
+function crossingItems(annotations, currentPage, excludeId) {
+  const items = [];
   for (const ann of annotations) {
     if (ann.page !== currentPage) continue;
     if (_isExcluded(excludeId, ann)) continue;
     if (ann.type === 'draw') continue;
-    const segs = getEdgeSegments(ann);
-    for (const seg of segs) {
-      allSegments.push({ ...seg, annId: ann.id });
-    }
-  }
-
-  let bestDist = Infinity;
-  let bestPoint = null;
-
-  for (let i = 0; i < allSegments.length; i++) {
-    const a = allSegments[i];
-    // Pre-filter: skip if segment bounding box is far from cursor
-    const aMinX = Math.min(a.x1, a.x2) - snapRadius;
-    const aMaxX = Math.max(a.x1, a.x2) + snapRadius;
-    const aMinY = Math.min(a.y1, a.y2) - snapRadius;
-    const aMaxY = Math.max(a.y1, a.y2) + snapRadius;
-    if (cursorX < aMinX || cursorX > aMaxX || cursorY < aMinY || cursorY > aMaxY) continue;
-
-    for (let j = i + 1; j < allSegments.length; j++) {
-      const b = allSegments[j];
-      if (a.annId === b.annId) continue;
-
-      const inter = segmentIntersection(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
-      if (!inter) continue;
-
-      const dx = cursorX - inter.x;
-      const dy = cursorY - inter.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < bestDist && dist <= snapRadius) {
-        bestDist = dist;
-        bestPoint = { x: inter.x, y: inter.y, type: 'intersection', snapped: true };
+    if (ann.type === 'circle') {
+      if (ann.width > 0 && ann.height > 0) {
+        items.push({ kind: 'ellipse', cx: ann.x + ann.width / 2, cy: ann.y + ann.height / 2,
+          rx: ann.width / 2, ry: ann.height / 2, group: ann.id });
       }
+      continue;
     }
+    for (const seg of getEdgeSegments(ann)) items.push({ x1: seg.x1, y1: seg.y1, x2: seg.x2, y2: seg.y2, group: ann.id });
   }
-
-  return bestPoint;
-}
-
-// Intersection snap for the underlying PDF drawing: find where two vector
-// edges of the PDF content cross, near the cursor. Only edges within the snap
-// radius are considered (spatial index), so the O(k^2) pairwise scan runs over
-// a small local candidate set, not the whole page.
-function findPdfIntersectionSnap(cursorX, cursorY, currentPage, snapRadius) {
-  const edges = getPdfEdgeSegmentsNear(currentPage, cursorX, cursorY, snapRadius);
-  if (!edges || edges.length < 2) return null;
-
-  let bestDist = Infinity;
-  let bestPoint = null;
-
-  for (let i = 0; i < edges.length; i++) {
-    const a = edges[i];
-    for (let j = i + 1; j < edges.length; j++) {
-      const b = edges[j];
-      const inter = segmentIntersection(a.x1, a.y1, a.x2, a.y2, b.x1, b.y1, b.x2, b.y2);
-      if (!inter) continue;
-      const dx = cursorX - inter.x;
-      const dy = cursorY - inter.y;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < bestDist && dist <= snapRadius) {
-        bestDist = dist;
-        bestPoint = { x: inter.x, y: inter.y, type: 'intersection', snapped: true };
-      }
-    }
-  }
-
-  return bestPoint;
-}
-
-// Line segment intersection: returns {x, y} or null
-function segmentIntersection(x1, y1, x2, y2, x3, y3, x4, y4) {
-  const dx1 = x2 - x1, dy1 = y2 - y1;
-  const dx2 = x4 - x3, dy2 = y4 - y3;
-  const denom = dx1 * dy2 - dy1 * dx2;
-  if (Math.abs(denom) < 1e-10) return null;
-
-  const t = ((x3 - x1) * dy2 - (y3 - y1) * dx2) / denom;
-  const u = ((x3 - x1) * dy1 - (y3 - y1) * dx1) / denom;
-
-  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-    return { x: x1 + t * dx1, y: y1 + t * dy1 };
-  }
-  return null;
+  return items;
 }
 
 // Perpendicular snap: find point on an edge where line from lastPoint is perpendicular

@@ -10,6 +10,7 @@
 // MeasurementsPanel shows it.
 
 import { measureKindType } from '../annotations/measure-extras.js';
+import { ambiguousCount, ambiguousTotalNote } from '../annotations/ambiguous-mark.js';
 import {
   normalizeRaceway, racewayLabel, runDiscipline, CONDUIT_TYPES, TRAY_STYLE_LABELS, WIREWAY_TYPE_LABELS, NEC_MAX_BENDS,
 } from '../annotations/raceway.js';
@@ -131,7 +132,12 @@ export function runTakeoff(annotations, options = {}) {
       const calib = new Set(measured.map((a) => a.measureCalibrated !== false && !UNCALIBRATED.test(a.measureUnit || '')));
       const unit = [...units][0];
       if (units.size !== 1 || !unit || calib.size !== 1 || measured.length !== anns.length) row.noTotal = 'mixed';
-      else row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0), unit, calibrated: [...calib][0] };
+      else {
+        // Runs whose points lie under two scales with none chosen (their label ends in (?)).
+        const ambiguous = ambiguousCount(measured);
+        row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0), unit, calibrated: [...calib][0],
+          ...(ambiguous ? { unclearScale: ambiguous } : {}) };
+      }
     }
     const counts = new Map();
     for (const a of anns) {
@@ -195,7 +201,11 @@ export function takeoffFittingKinds(rows) {
  * imperial lengths, "Scale not set · 450 pt" when uncalibrated).
  */
 export function runLengthText(row, format, labels = {}) {
-  if (row.total) return format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated });
+  if (row.total) {
+    const text = format({ value: row.total.value, unit: row.total.unit, calibrated: row.total.calibrated });
+    const note = ambiguousTotalNote(row.total.unclearScale);
+    return note ? `${text} (${note})` : text;
+  }
   if (row.noTotal === 'mixed') return labels.mixed ?? 'Mixed or unknown units';
   return labels.none ?? '';
 }
@@ -271,6 +281,10 @@ export function runTakeoffCsv(rows, labels = {}) {
     { title: L('unit', 'Unit'), cell: (r) => (r.total?.calibrated ? r.total.unit : '') },
     { title: L('pageLength', 'Page length (pt)'), cell: (r) => (r.total && !r.total.calibrated ? num(r.total.value) : '') },
   );
+  // The length stays a number; a total that includes an unclear scale says so in its own column.
+  if (rows.some((r) => r.total?.unclearScale)) {
+    cols.push({ title: L('scale', 'Scale'), cell: (r) => ambiguousTotalNote(r.total?.unclearScale) });
+  }
   for (const k of kinds) cols.push({ title: labels.fitting?.(k) ?? fittingTitle(k), cell: (r) => { const f = r.fittings.find((x) => fittingKey(x.angle) === k); return f ? String(f.count) : ''; } });
   cols.push(
     { title: L('bends', 'Max bends'), cell: (r) => (r.bendMax == null ? '' : String(Math.round(r.bendMax))) },

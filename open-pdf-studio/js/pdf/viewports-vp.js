@@ -183,18 +183,16 @@ export function schrijfEigenViewports(pdfDocLib, regions, opties = {}) {
   return geschreven;
 }
 
-function precisieUit(d, measure, units) {
+function precisieUit(d, units) {
   const eigen = getal(d.lookup(PDFName.of('OPS_Precision')));
   if (Number.isInteger(eigen) && eigen >= 0 && eigen <= 6) return eigen;
   // Breuken en voet-inch (measure-precision.js) als tekst: 'f16', 'fi16'.
   const tekstPrecisie = tekst(d.lookup(PDFName.of('OPS_Precision'))).trim();
   if (tekstPrecisie && validPrecision(tekstPrecisie, units)) return tekstPrecisie;
-  const x = measure instanceof PDFDict ? measure.lookup(PDFName.of('X')) : null;
-  const opmaak = x instanceof PDFArray && x.size() ? x.lookup(0) : null;
-  const den = opmaak instanceof PDFDict ? getal(opmaak.lookup(PDFName.of('D'))) : null;
-  if (!(den >= 1)) return undefined;
-  const p = Math.round(Math.log10(den));
-  return p >= 0 && p <= 6 && 10 ** p === den ? p : undefined;
+  // No /OPS_Precision: none was set. The writer always writes it when one
+  // is; /Measure's /D then holds only the writer's default of 2 decimals,
+  // which read back as a choice would change the labels after a reopen.
+  return undefined;
 }
 
 /**
@@ -254,7 +252,7 @@ export function leesEigenViewports(pdfLibDoc) {
           label: tekst(d.lookup(PDFName.of('Name'))).trim(),
           ...schaalUit(d, measure, userUnit),
         };
-        const precisie = precisieUit(d, measure, item.units);
+        const precisie = precisieUit(d, item.units);
         if (precisie !== undefined) item.precision = precisie;
         const id = tekst(d.lookup(PDFName.of('OPS_Id'))).trim();
         if (id) item.id = id;

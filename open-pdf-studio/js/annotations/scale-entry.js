@@ -7,10 +7,11 @@
 
 import { $RAW } from 'solid-js/store';
 import { geldigeDocumentSchaal, schaalOpPunt, paginaSchaal } from './schaal-op-punt.js';
+import { INCHES_PER_UNIT, ratioPointsPerUnit } from './scale-string.js';
 
 export const SCALE_UNITS = ['mm', 'cm', 'm', 'in', 'ft'];
 
-export const INCHES_PER_UNIT = { mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 1, ft: 12 };
+export { INCHES_PER_UNIT } from './scale-string.js';
 
 /**
  * PDF points per real unit for a 1:N drawing scale.
@@ -20,11 +21,7 @@ export const INCHES_PER_UNIT = { mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 
  * @returns {number|null}
  */
 export function ratioPixelsPerUnit(denominator, unit) {
-  const n = Number(denominator);
-  const inches = INCHES_PER_UNIT[unit];
-  if (!inches || !Number.isFinite(n) || n <= 0) return null;
-  const ppu = (72 * inches) / n;
-  return Number.isFinite(ppu) && ppu > 0 ? ppu : null;
+  return ratioPointsPerUnit(denominator, unit);
 }
 
 /**

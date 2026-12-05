@@ -144,6 +144,8 @@ test('two named viewports at different scales and a page scale survive save and 
   assert.equal(detailA.units, 'ft');
   assert.equal(detailA.precision, 3);
   assert.equal(regions.find(r => r.label === 'Detail B').precision, 1);
+  assert.equal(regions.find(r => r.label === 'Inner').precision, undefined,
+    'a region saved without a precision comes back without one (not the /D default of 2)');
   assert.equal(reopened.pdfViewports[1].length, 1, 'only the page scale is a PDF viewport; ours are the model');
 
   const dA = calculateDistance(200, 250, 236, 250, 1);

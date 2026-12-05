@@ -10,8 +10,8 @@ import { carriedFromText } from '../annotations/carried-from.js';
 import { layoutTextboxForExport, verticaleTekstVerschuiving } from '../annotations/rendering/shapes.js';
 import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
-import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile } from '../core/platform.js';
-import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar } from './loader.js';
+import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile, mobileDocumentAppend } from '../core/platform.js';
+import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration } from './loader.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
 import { kopNaarLE, koppenSleutel } from './lijnkoppen.js';
@@ -19,6 +19,8 @@ import { ruimOnbereikbaarOp } from './saver/vervangen-opruimen.js';
 import { inspectSource, snapshotObjects, reserveObjectNumbers, buildIncrement, prepareForWrite,
   appendBytes, compactionDue, MAX_REVISIONS } from './saver/incremental.js';
 import { extPaginaPlan, extHoudtPlek, extVoorRegistratie } from './saver/ext-behoud.js';
+import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, RANGE_SAVE_REASONS } from './saver/range-save.js';
+import { writeExactValues } from './exact-values.js';
 import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys } from './saver/unmodeled-annotation-keys.js';
 import { writeMarkupGroups } from './markup-group-pdf.js';
 import { extNatief } from './saver/ext-natief.js';
@@ -30,6 +32,7 @@ import { syncHatchPatternsFromPreferences } from '../annotations/custom-style-pr
 import { schrijfWandJoinMeta } from './saver/wand-join-meta.js';
 import { schrijfPlattegrondMeta } from './saver/plattegrond-meta.js';
 import { schrijfMeetExtra } from './saver/meet-extra.js';
+import { calloutBounds, calloutBox, calloutAnchor, calloutCaption, calloutLayout, calloutRecord, photoCalloutAppearance, PHOTO_CALLOUT_KEY } from '../annotations/photo-callout.js';
 import { writeCapturePhotos, buildFileAttachmentDict, isEmbeddedFileAttachment, syncCaptureEmbeddedFiles } from './saver/capture-files.js';
 import { ISSUE_KEY, ISSUE_PIN_SIZE, isIssuePin, issueJson, issueContents, issueStatusColor } from '../annotations/issue-pin.js';
 import { issuePinAppearance } from '../annotations/issue-pin-draw.js';
@@ -225,6 +228,31 @@ async function imageBytesFromDataUrl(dataUrl) {
   return { bytes, isJpeg };
 }
 
+// The photo a callout shows in other readers: drawn upright and no larger
+// than about 200 dpi at the box size (at most 1600 px on the long edge). The
+// full photo stays in the embedded file. Without a canvas (tests), as it is.
+async function calloutImageBytes(dataUrl, area) {
+  const raw = await imageBytesFromDataUrl(dataUrl);
+  try {
+    if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return raw;
+    const bmp = await createImageBitmap(new Blob([raw.bytes]));
+    const want = Math.min(1600, Math.ceil(Math.max(area.width, area.height) * 200 / 72));
+    const k = Math.min(1, want / Math.max(bmp.width, bmp.height));
+    const w = Math.max(1, Math.round(bmp.width * k));
+    const h = Math.max(1, Math.round(bmp.height * k));
+    const canvas = new OffscreenCanvas(w, h);
+    const c2d = canvas.getContext('2d');
+    c2d.fillStyle = '#ffffff';
+    c2d.fillRect(0, 0, w, h);
+    c2d.drawImage(bmp, 0, 0, w, h);
+    bmp.close?.();
+    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    return { bytes: new Uint8Array(await blob.arrayBuffer()), isJpeg: true, width: w, height: h };
+  } catch {
+    return raw;
+  }
+}
+
 // Standard-font metrics for the issue pin's label (no font file needed).
 let _issuePinFont = null;
 function issuePinFont() {
@@ -405,7 +433,12 @@ export async function unlockIfUnused(path, except = null) {
   await unlockFile(path);
 }
 
-/** True for a document on a tablet that is larger than a whole-file save can hold. */
+/**
+ * True for a document on a tablet that is larger than a whole-file save can
+ * hold. The one place this limit is decided: the notice at open and at Save
+ * (large-set-notice.js) follow it, so a save path without the limit lifts
+ * both by changing this function.
+ */
 export async function tooLargeToSaveOnTablet(doc) {
   if (!doc?.filePath || !isMobilePlatform()) return false;
   const { getPdfByteLength, TABLET_WHOLE_PARSE_MAX_BYTES } = await import('./loader.js');
@@ -423,15 +456,39 @@ function refreshVisibleSource(renderer, doc) {
   }
 }
 
-export async function savePDF(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
-  // A set over the tablet's whole-file limit is not saved yet (its save needs
-  // a whole-file parse that the page's process cannot hold): say so, and keep
-  // the markups in the crash-recovery store (written while they are unsaved).
-  if (await tooLargeToSaveOnTablet(activeDoc)) {
-    showMessage(i18next.t('tabletSaveTooLarge', {
+/** Whether the save would write form field values (AnnotationStorage). */
+function hasFormValues(doc) {
+  const storage = getAnnotationStorage(doc);
+  return !!(storage && storage.size > 0 && getAnnotIdToFieldName(doc)?.size > 0);
+}
+
+/** The message for a save by range that `reason` stops (saver/range-save.js). */
+function rangeSaveMessage(reason) {
+  const entry = RANGE_SAVE_REASONS[reason];
+  if (!entry) {
+    return i18next.t('tabletSaveTooLarge', {
       defaultValue: 'This set is too large to save on the tablet yet. Your markups are kept in recovery.',
-    }));
-    return false;
+    });
+  }
+  return i18next.t(entry[0], { defaultValue: entry[1] });
+}
+
+export async function savePDF(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
+  // A set over the tablet's whole-file limit cannot be parsed whole in the
+  // page's process. Its markups save by range (saver/range-save.js); any
+  // other change keeps that limit: say which, and keep the changes in the
+  // crash-recovery store (written while they are unsaved).
+  if (await tooLargeToSaveOnTablet(activeDoc)) {
+    const reason = rangeSaveBlocker(activeDoc, { saveAsPath, formValues: hasFormValues(activeDoc) });
+    if (reason) {
+      // What is refused, in its own words, with the markup export as the
+      // way to keep the work (large-set-notice.js).
+      const message = rangeSaveMessage(reason);
+      import('./large-set-notice.js').then((m) => m.showLargeSetNotice(activeDoc, 'save', { message }))
+        .catch(() => showMessage(message));
+      return false;
+    }
+    opties = { ...opties, rangeSave: true };
   }
   const perfT0 = performance.now();
   try { return await savePDFNow(saveAsPath, opties, activeDoc); } finally { perfRecord('save', performance.now() - perfT0); }
@@ -484,7 +541,7 @@ async function savePDFNow(saveAsPath = null, opties = {}, activeDoc = getActiveD
   if (!state.documents.includes(activeDoc)) return false;
   const doel = saveAsPath || activeDoc?.saveTargetPath || currentPath;
   _saveBezig = _savePDFNu(saveAsPath, activeDoc, null, {
-    nativeOcgDefault: opties.nativeOcgDefault, becomesFile: !!opties.becomesFile,
+    nativeOcgDefault: opties.nativeOcgDefault, becomesFile: !!opties.becomesFile, rangeSave: !!opties.rangeSave,
   })
     .finally(() => { _saveBezig = null; });
   const gelukt = await _saveBezig;
@@ -526,9 +583,12 @@ export async function savedPdfBytes(activeDoc = getActiveDocument(), refs = new 
 
 // `becomesFile`: the caller makes the output the document's file after the
 // save (Save As), so the next save starts from the bytes written here.
-async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false } = {}) {
+// `rangeSave`: a markup save of a set read by range, appended without the
+// whole file in memory (saver/range-save.js).
+async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false } = {}) {
   const currentPath = activeDoc?.filePath;
-  const sourcePdf = activeDoc?.pdfDoc;
+  // A save by range moves the open document to the file it wrote.
+  let sourcePdf = activeDoc?.pdfDoc;
   const stillCurrent = () => state.documents.includes(activeDoc)
     && activeDoc.pdfDoc === sourcePdf && activeDoc.filePath === currentPath;
   const changedDuringSave = () => new Error(i18next.t('documentChangedDuringSave', {
@@ -552,32 +612,63 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       if (!stillCurrent()) throw changedDuringSave();
     }
 
-    // Get original PDF bytes (from cache or disk, with memory key fallback for untitled docs)
-    const _svBytes = performance.now();
-    let existingPdfBytes = getCachedPdfBytes(currentPath) || await getPdfBytes(currentPath);
-    // Only bytes of the file at currentPath can take an appended update.
-    let basisVanPad = !!existingPdfBytes;
-    if (!existingPdfBytes) {
-      if (activeDoc) {
-        existingPdfBytes = getCachedPdfBytes(`__memory__${activeDoc.id}`);
+    let existingPdfBytes = null;
+    let pdfDocLib;
+    // A save by range: the small document of what the saver reads, the
+    // source's cross-reference, and the record of what it left out.
+    let range = null;
+    if (rangeSave) {
+      const reason = rangeSaveBlocker(activeDoc, { saveAsPath, formValues: hasFormValues(activeDoc) });
+      if (reason) throw new Error(rangeSaveMessage(reason));
+      const rangeSource = activeDoc._rangeSource;
+      const _svRange = performance.now();
+      range = await openRangeSave(rangeSource);
+      perfRecord('save.rangeOpen', performance.now() - _svRange);
+      if (range.reason) {
+        console.warn(`[saver] save by range not possible: ${range.reason}`);
+        throw new Error(i18next.t('tabletLargeSaveUnreadable', {
+          defaultValue: 'This set cannot be saved on a tablet ({{reason}}). Save it on a computer. Your markups are kept in recovery.',
+          reason: range.reason,
+        }));
       }
+      if (!stillCurrent() || activeDoc._rangeSource !== rangeSource) throw changedDuringSave();
+      range.rangeSource = rangeSource;
+      pdfDocLib = range.pdfDoc;
+      console.info(`[saver] save by range: ${range.stats.objects} objects (${(range.stats.bytes / 1048576).toFixed(1)} MB) read in ${range.stats.reads} reads of a ${(range.length / 1048576).toFixed(0)} MB file`);
     }
-    if (!existingPdfBytes) {
-      existingPdfBytes = await readBinaryFile(currentPath);
+    let basisVanPad = false;
+    if (!range) {
+      // Get original PDF bytes (from cache or disk, with memory key fallback for untitled docs)
+      const _svBytes = performance.now();
+      existingPdfBytes = getCachedPdfBytes(currentPath) || await getPdfBytes(currentPath);
+      // Only bytes of the file at currentPath can take an appended update.
       basisVanPad = !!existingPdfBytes;
-    }
+      if (!existingPdfBytes) {
+        if (activeDoc) {
+          existingPdfBytes = getCachedPdfBytes(`__memory__${activeDoc.id}`);
+        }
+      }
+      if (!existingPdfBytes) {
+        existingPdfBytes = await readBinaryFile(currentPath);
+        basisVanPad = !!existingPdfBytes;
+      }
 
-    perfRecord('save.bytes', performance.now() - _svBytes);
-    const _svParse = performance.now();
-    const pdfDocLib = await PDFDocument.load(existingPdfBytes);
-    perfRecord('save.parse', performance.now() - _svParse);
+      perfRecord('save.bytes', performance.now() - _svBytes);
+      const _svParse = performance.now();
+      pdfDocLib = await PDFDocument.load(existingPdfBytes);
+      perfRecord('save.parse', performance.now() - _svParse);
+    }
     // Incremental save: check the file's cross-reference chain and remember
     // every object as loaded, before anything changes the document.
     let incr = null;
     // The fingerprints this save leaves for the next one (page -> models).
-    const nieuweBasis = state.preferences?.incrementalSave && !alleenBytes && typeof WeakRef === 'function'
+    const nieuweBasis = !range && state.preferences?.incrementalSave && !alleenBytes && typeof WeakRef === 'function'
       ? { docHash: null, pages: new Map() } : null;
-    {
+    if (range) {
+      // Every object of the small document as loaded; a save by range always
+      // appends (it has no whole file to rewrite).
+      incr = { source: range.source, snap: snapshotObjects(pdfDocLib), basis: null, schoon: 0 };
+    } else {
       const blocker = incrementalBlocker(activeDoc, { saveAsPath, alleenBytes, currentPath, basisVanPad });
       if (!blocker) {
         const _svInc = performance.now();
@@ -2459,6 +2550,60 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             break;
           }
 
+          case 'photoCallout': {
+            // A framed photo with a leader (annotations/photo-callout.js): a
+            // /Stamp whose appearance draws the frame, a downscaled copy of
+            // the first photo, the caption and the leader with its arrowhead,
+            // so other readers show it as it looks here. /OPS_PhotoCalloutV1
+            // keeps the box, anchor and look for the round trip; the full
+            // photos are the embedded files in /OPS_Capture (below).
+            const pb = calloutBounds(ann);
+            const pcBox = calloutBox(ann);
+            const pcAnchor = calloutAnchor(ann);
+            const caption = calloutCaption(ann);
+            annotDict = context.obj({
+              Type: 'Annot',
+              Subtype: 'Stamp',
+              Rect: [convertX(pb.x), convertY(pb.y + pb.height), convertX(pb.x + pb.width), convertY(pb.y)],
+              Name: 'PhotoCallout',
+              Contents: pdfTextString(caption || ann.subject || 'Photo'),
+              C: colorArr,
+              CA: opacity,
+              T: pdfTextString(ann.author || 'User'),
+              M: PDFString.of(new Date().toISOString()),
+              F: computeAnnotFlags(ann),
+              [PHOTO_CALLOUT_KEY]: pdfTextString(calloutRecord(ann,
+                [convertX(pcBox.x), convertY(pcBox.y + pcBox.height), convertX(pcBox.x + pcBox.width), convertY(pcBox.y)],
+                [convertX(pcAnchor.x), convertY(pcAnchor.y)])),
+            });
+            try {
+              const resources = {
+                Font: context.obj({ F1: context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }) }),
+              };
+              let imgSize = null;
+              const first = Array.isArray(ann.capturePhotos) ? ann.capturePhotos[0] : null;
+              if (first?.dataUrl) {
+                const shown = await calloutImageBytes(first.dataUrl, calloutLayout(ann, 0).image);
+                const embedded = shown.isJpeg ? await pdfDocLib.embedJpg(shown.bytes) : await pdfDocLib.embedPng(shown.bytes);
+                resources.XObject = context.obj({ Img: embedded.ref });
+                imgSize = { width: shown.width || embedded.width, height: shown.height || embedded.height };
+              }
+              const font = IssuePinFontMetrics.for(IssuePinFonts.Helvetica);
+              const body = photoCalloutAppearance(ann, pb, imgSize, (t, sz) => font.widthOfTextAtSize(t, sz));
+              const { prefix, visW, visH } = pageCompensationForAp(pb.width, pb.height, pageRot);
+              const fit = (visW !== pb.width || visH !== pb.height)
+                ? `${visW / pb.width} 0 0 ${visH / pb.height} 0 0 cm\n` : '';
+              const ap = context.stream(`q\n${prefix}${fit}${body}\nQ\n`, {
+                Type: 'XObject', Subtype: 'Form', BBox: [0, 0, pb.width, pb.height], Resources: context.obj(resources),
+              });
+              annotDict.set(PDFName.of('AP'), context.obj({ N: context.register(ap) }));
+            } catch (pcErr) {
+              console.warn('Failed to draw the photo callout appearance:', pcErr);
+              updateStatusMessage(i18next.t('saveImageEmbedFailed'));
+            }
+            break;
+          }
+
           case 'hyperlink': {
             // PDF /Link with a /URI action or a /Dest (saver/hyperlink-dict.js).
             const rect = [convertX(ann.x), convertY(ann.y + ann.height), convertX(ann.x + ann.width), convertY(ann.y)];
@@ -2933,6 +3078,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             annotDict = context.obj(maDict);
             if (ann.measureUnit) annotDict.set(PDFName.of('OPS_MeasureUnit'), pdfTextString(ann.measureUnit));
             if (Number.isFinite(ann.measureValue)) annotDict.set(PDFName.of('OPS_MeasureValue'), context.obj(ann.measureValue));
+            // The markup's own display precision, 2 as well: without it a
+            // reopen leaves it unset (loader: opsPrecision).
+            if (Number.isInteger(ann.measurePrecision) && ann.measurePrecision >= 0 && ann.measurePrecision <= 6) {
+              annotDict.set(PDFName.of('OPS_Precision'), context.obj(ann.measurePrecision));
+            }
             annotDict.set(PDFName.of('BS'), buildBorderStyle(context, borderWidth, ann.borderStyle));
             // Arcering: de parameters mee, niet alleen de lijnen in de
             // appearance — anders is de arcering na heropenen weg en schrijft
@@ -3139,6 +3289,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             if (ann.measureShowLabel === false) annotDict.set(PDFName.of('OPS_NoLabel'), context.obj(true));
             if (ann.measureUnit) annotDict.set(PDFName.of('OPS_MeasureUnit'), pdfTextString(ann.measureUnit));
             if (Number.isFinite(ann.measureValue)) annotDict.set(PDFName.of('OPS_MeasureValue'), context.obj(ann.measureValue));
+            // The markup's own display precision, 2 as well: without it a
+            // reopen leaves it unset (loader: opsPrecision).
+            if (Number.isInteger(ann.measurePrecision) && ann.measurePrecision >= 0 && ann.measurePrecision <= 6) {
+              annotDict.set(PDFName.of('OPS_Precision'), context.obj(ann.measurePrecision));
+            }
             annotDict.set(PDFName.of('BS'), buildBorderStyle(context, borderWidth, ann.borderStyle));
             // Eigen lijnstijl: de lijn uit de stijl, de labels zoals altijd.
             if (schrijfLijnstijlAppearance(context, annotDict, ann, ann.points, {
@@ -3442,6 +3597,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           // Annotatielaag (#468): /OC naar de OCG van de laag — ook één plek
           // Depth, slope, polylength/arc/volume values (measure-extras.js).
           schrijfMeetExtra(annotDict, ann);
+          // The exact geometry and colours of the model (exact-values.js), so
+          // a reopen gives the same numbers, not the page-space round trip.
+          writeExactValues(annotDict, annRaw);
           // Capture photos (capture-files.js): embedded files listed in /OPS_Capture.
           writeCapturePhotos(context, annotDict, ann);
           writeCaptionTemplate(annotDict, ann);
@@ -3656,6 +3814,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     const heeftKnipsels = oudeKnipselStempels.length > 0
       || (activeDoc?.annotations || []).some(a => a.type === 'vectorSnippet')
       || !!pdfDocLib.catalog.get(PDFName.of(KNIPSEL_CATALOGUS));
+    // Their cleanup walks page content, which a save by range does not read.
+    if (range && heeftKnipsels) throw new Error(rangeSaveMessage('snippets'));
     if (heeftKnipsels) {
       try {
         await pdfDocLib.flush();
@@ -3679,7 +3839,15 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // dus wat hier blijft staan, staat er na elke save opnieuw in.
     try {
       await pdfDocLib.flush();
-      ruimOnbereikbaarOp(pdfDocLib, vervangenObjecten, { nieuwVanaf: eersteNieuwObject });
+      if (range) {
+        // Reachability from the trailer passes objects the small document
+        // left out: a gap there is expected, and only what a page's content
+        // cannot use goes (saver/range-save.js).
+        const magWeg = rangeCleanupGuard(pdfDocLib.context, vervangenObjecten, eersteNieuwObject);
+        range.tracker.paused(() => ruimOnbereikbaarOp(pdfDocLib, vervangenObjecten, { nieuwVanaf: eersteNieuwObject, magWeg }));
+      } else {
+        ruimOnbereikbaarOp(pdfDocLib, vervangenObjecten, { nieuwVanaf: eersteNieuwObject });
+      }
     } catch (err) {
       console.warn('[saver] vervangen annotaties opruimen overgeslagen:', err?.message || err);
     }
@@ -3690,7 +3858,27 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Incremental save: only the changed objects, appended. Vector snippets
     // burn into and clean up page content: those saves stay full rewrites.
     let increment = null;
-    if (incr && !heeftKnipsels && await prepareForWrite(pdfDocLib)) {
+    let appended = null;
+    if (range) {
+      // The whole-file save would have seen an object this one did not read:
+      // it cannot promise the same result.
+      const gaps = () => {
+        if (!range.tracker.missed.size) return;
+        console.warn(`[saver] save by range read past the small document (objects ${[...range.tracker.missed].slice(0, 12).join(', ')})`);
+        throw new Error(rangeSaveMessage('structure'));
+      };
+      gaps();
+      if (!await prepareForWrite(pdfDocLib)) throw new Error(rangeSaveMessage('structure'));
+      const r = buildIncrement(pdfDocLib, { length: range.length, lastByte: range.lastByte }, incr.source, incr.snap, { free: true });
+      gaps();
+      if (r.reason) {
+        console.warn(`[saver] save by range not possible: ${r.reason}`);
+        throw new Error(rangeSaveMessage(r.reason === 'pages' ? 'structure' : 'source'));
+      }
+      increment = r.bytes;
+      appended = r;
+      console.info(`[saver] save by range: ${r.objects} objects written, ${r.freed.length} freed, ${increment.length} bytes appended`);
+    } else if (incr && !heeftKnipsels && await prepareForWrite(pdfDocLib)) {
       const r = buildIncrement(pdfDocLib, existingPdfBytes, incr.source, incr.snap);
       if (r.reason) {
         console.info(`[saver] incremental save not possible (${r.reason}): full rewrite`);
@@ -3704,7 +3892,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     } else if (incr && heeftKnipsels) {
       console.info('[saver] incremental save not possible (vector snippets): full rewrite');
     }
-    const savedBytes = increment
+    // A save by range has no whole result in memory: the native side joins
+    // the source and the appended bytes.
+    const savedBytes = range ? null : increment
       ? appendBytes(existingPdfBytes, increment)
       : new Uint8Array(await pdfDocLib.save());
     perfRecord(increment ? 'save.serializeIncremental' : 'save.serialize', performance.now() - _svSer);
@@ -3743,7 +3933,26 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       try {
         if (!stillCurrent() || !editsUnchanged()) throw changedDuringSave();
         const _svWrite = performance.now();
-        if (increment) {
+        if (range) {
+          // Staged source + appended bytes into a new file, checked, then the
+          // document replaced with it (DocumentPlugin.appendCommit); the open
+          // document then reads the new file.
+          const generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, {
+            base: range.length, startxref: range.source.startxref, pages: pdfDocLib.getPageCount(),
+            objects: appended.objects, freed: appended.freed.length,
+          });
+          perfRecord('save.write', performance.now() - _svWrite);
+          try {
+            await adoptSavedGeneration(activeDoc, range.rangeSource, generation);
+            sourcePdf = activeDoc.pdfDoc;
+          } catch (error) {
+            // The file is saved, but this document still reads the version
+            // before it: a next save by range would append to that one.
+            activeDoc._rangeSaveStale = true;
+            refreshFailure = error;
+            console.error('[saver] PDF saved, but the document could not move to the saved file:', error);
+          }
+        } else if (increment) {
           try {
             await appendBinaryFileAtomic(outputPath, existingPdfBytes, increment);
           } catch (appendErr) {
@@ -3756,12 +3965,21 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         } else {
           await writeBinaryFileAtomic(outputPath, savedBytes);
         }
-        perfRecord('save.write', performance.now() - _svWrite);
+        if (!range) perfRecord('save.write', performance.now() - _svWrite);
         _svAfter = performance.now();
       } catch (writeErr) {
         // Re-lock before reporting error
         if (houdtSlot()) await lockFile(outputPath);
         const msg = writeErr?.message || String(writeErr);
+        // A save by range refused before it wrote anything: too little room.
+        const short = range ? spaceShortfall(msg) : null;
+        if (short) {
+          const mb = (n) => Math.ceil(n / 1048576);
+          throw new Error(i18next.t('tabletSaveNoSpace', {
+            needed: mb(short.needed), free: mb(short.free),
+            defaultValue: 'There is not enough free space on this tablet to save this set: {{needed}} MB needed, {{free}} MB free. Free up space and save again. Your markups are kept in recovery.',
+          }));
+        }
         if (msg.includes('denied') || msg.includes('locked') || msg.includes('sharing') || msg.includes('used by another')) {
           throw new Error(i18next.t('fileLocked', { defaultValue: 'The file is being used by another application. Please close it and try again.' }));
         }
@@ -3793,13 +4011,18 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       finishSourceWrite?.();
     }
 
-    // Update cache so subsequent saves use the latest PDF as base
-    const cachedBytes = savedBytes.slice();
-    setCachedPdfBytes(outputPath, cachedBytes);
-    if (activeDoc) {
-      activeDoc._saveBaseline = nieuweBasis
-        ? { path: outputPath, bytes: new WeakRef(cachedBytes), docHash: nieuweBasis.docHash, pages: nieuweBasis.pages }
-        : null;
+    // Update cache so subsequent saves use the latest PDF as base (a save by
+    // range: the document's range source is the saved file now).
+    if (savedBytes) {
+      const cachedBytes = savedBytes.slice();
+      setCachedPdfBytes(outputPath, cachedBytes);
+      if (activeDoc) {
+        activeDoc._saveBaseline = nieuweBasis
+          ? { path: outputPath, bytes: new WeakRef(cachedBytes), docHash: nieuweBasis.docHash, pages: nieuweBasis.pages }
+          : null;
+      }
+    } else if (activeDoc) {
+      activeDoc._saveBaseline = null;
     }
     // A close/reload during the atomic write cannot be undone here. Keep the
     // new live document dirty, and never publish the old save as its state.

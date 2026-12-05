@@ -15,6 +15,7 @@
 
 import { PDFName, PDFArray, PDFDict, PDFNumber, PDFString, PDFHexString, PDFBool } from 'pdf-lib';
 import { parsePrecision } from '../annotations/measure-precision.js';
+import { CALIBRATION_KEY, calibrationFromJson } from '../annotations/calibration-record.js';
 import { pageUserUnit } from './page-user-unit.js';
 
 /** Millimeters per eenheid voor de eenheden die in een `/U`-label voorkomen. */
@@ -286,6 +287,11 @@ export function leesViewportsVanPagina(pagina) {
       const schaal = schaalUitMeasure(getal(opmaak.lookup(PDFName.of('C'))), tekst(opmaak.lookup(PDFName.of('U'))));
       if (!schaal) continue;
       schaal.pixelsPerUnit *= userUnit;
+      // The exact scale the app wrote beside /X /C (10 significant digits),
+      // taken where the two agree to that precision; a /Measure changed by
+      // another program keeps its own value.
+      const exact = Number(tekst(d.lookup(PDFName.of('OPS_PixelsPerUnit'))).trim());
+      if (exact > 0 && Number.isFinite(exact) && Math.abs(exact - schaal.pixelsPerUnit) <= 1e-9 * exact) schaal.pixelsPerUnit = exact;
       const rect = naarAppRuimte(bbox, view, rot, userUnit);
       if (!(rect.width > 0 && rect.height > 0)) continue;
       const viewport = {
@@ -309,6 +315,9 @@ export function leesViewportsVanPagina(pagina) {
         if (bron) viewport.source = bron;
         const precisie = precisieVanViewport(d, schaal.unit);
         if (precisie != null) viewport.precision = precisie;
+        // How the scale was calibrated (calibration-record.js); never part of /Measure.
+        const kalibratie = calibrationFromJson(tekst(d.lookup(PDFName.of(CALIBRATION_KEY))));
+        if (kalibratie) viewport.calibration = kalibratie;
       } else if (dektPagina(bbox, view)) {
         viewport.paginaSchaal = true;
       }

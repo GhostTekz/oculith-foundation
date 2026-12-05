@@ -4,6 +4,7 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import { For, Show } from 'solid-js';
 import PrefSelect from './PrefSelect.jsx';
 import { tabletLayout } from '../../stores/tabletStore.js';
+import { TEXT_SCALES, systemFontScale, textScaleFromFontScale } from '../../../ui/text-scale.js';
 
 export default function BehaviorTab(props) {
   const { t } = useTranslation('preferences');
@@ -229,6 +230,14 @@ export default function BehaviorTab(props) {
               <span>{t('behavior.gloveMode')}</span>
             </label>
             <ManagedNote pref="gloveMode" />
+          </div>
+          <div class="pref-row" id="pref-text-size" title={t('behavior.textSizeHint')}>
+            <label>{t('behavior.textSize')}</label>
+            <PrefSelect value={() => String(p.tabletTextScale[0]() || 0)} setValue={(v) => p.tabletTextScale[1](Number(v))} style={{ width: '200px' }}
+              options={[
+                { value: '0', label: t('behavior.textSizeSystem', { percent: textScaleFromFontScale(systemFontScale()) }) },
+                ...TEXT_SCALES.map((s) => ({ value: String(s), label: `${s} %` })),
+              ]} />
           </div>
           <div class="pref-row pref-checkbox-row" title={t('behavior.keepScreenAwakeHint')}>
             <label class="pref-checkbox-label">

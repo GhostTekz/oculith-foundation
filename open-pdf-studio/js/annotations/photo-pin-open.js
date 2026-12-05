@@ -7,7 +7,7 @@ import { photoPinCluster } from './issue-pin-draw.js';
 
 export async function openPhotoPin(ann, e = null) {
   const doc = getActiveDocument();
-  const cluster = photoPinCluster(ann, doc?.annotations);
+  const cluster = ann?.type === 'photoCallout' ? null : photoPinCluster(ann, doc?.annotations);
   if (cluster && cluster.members.length > 1 && e && Number.isFinite(e.clientX)) {
     const { zoomAtPoint } = await import('../pdf/pdf-viewport.js');
     zoomAtPoint(e.clientX, e.clientY, 2);

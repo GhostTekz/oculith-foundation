@@ -180,7 +180,7 @@ export default function DimensionTypeSection() {
     <Show when={types()}>
       <div class="property-group" id="prop-style-type"
         style={{ padding: '10px 12px', 'border-bottom': '1px solid var(--theme-border, #d4d4d4)', display: 'flex', 'align-items': 'center', gap: '8px' }}>
-        <label style={{ margin: 0, 'white-space': 'nowrap', 'font-size': '13px', 'font-weight': 600, color: 'var(--theme-text, #333)' }}>{t('measurement.dimType') || 'Type'}</label>
+        <label style={{ margin: 0, 'white-space': 'nowrap', 'font-size': 'calc(13px * var(--ui-text-scale, 1))', 'font-weight': 600, color: 'var(--theme-text, #333)' }}>{t('measurement.dimType') || 'Type'}</label>
         <div class="style-type-trigger" ref={triggerRef}
           onClick={openPopup}
           style={{
@@ -188,9 +188,9 @@ export default function DimensionTypeSection() {
             border: '1px solid var(--theme-border, #888)', padding: '3px 6px', cursor: isLocked() ? 'default' : 'pointer',
             background: 'var(--theme-surface, #fff)', color: 'var(--theme-text, #000)', 'min-height': '28px',
           }}>
-          <Show when={current()} fallback={<span style={{ flex: 1, 'font-size': '13px', opacity: 0.7 }}>{t('measurement.dimTypeCustom') || 'Aangepast'}</span>}>
+          <Show when={current()} fallback={<span style={{ flex: 1, 'font-size': 'calc(13px * var(--ui-text-scale, 1))', opacity: 0.7 }}>{t('measurement.dimTypeCustom') || 'Aangepast'}</span>}>
             <PreviewSwatch annType={annotProps.type} entry={current()} />
-            <span style={{ flex: 1, 'font-size': '13px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{current().label}</span>
+            <span style={{ flex: 1, 'font-size': 'calc(13px * var(--ui-text-scale, 1))', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{current().label}</span>
           </Show>
           <span style={{ 'font-size': '10px' }}>▼</span>
         </div>
@@ -207,7 +207,7 @@ export default function DimensionTypeSection() {
           }}>
             <input ref={searchRef} type="text" placeholder={t('measurement.searchType') || 'Zoeken…'}
               value={query()} onInput={(ev) => setQuery(ev.target.value)}
-              style={{ margin: '6px', padding: '4px 6px', border: '1px solid var(--theme-border, #888)', 'font-size': '13px', background: 'var(--theme-surface, #fff)', color: 'var(--theme-text, #000)' }} />
+              style={{ margin: '6px', padding: '4px 6px', border: '1px solid var(--theme-border, #888)', 'font-size': 'calc(13px * var(--ui-text-scale, 1))', background: 'var(--theme-surface, #fff)', color: 'var(--theme-text, #000)' }} />
             <div style={{ overflow: 'auto', flex: 1 }}>
               <For each={filtered()}>
                 {(d) => (
@@ -222,7 +222,7 @@ export default function DimensionTypeSection() {
                     onMouseLeave={(ev) => ev.currentTarget.style.background = d.id === currentId() ? 'var(--theme-accent-soft, #cce4f7)' : 'transparent'}
                   >
                     <PreviewSwatch annType={annotProps.type} entry={d} />
-                    <span style={{ 'font-size': '13px', flex: 1, overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{d.label}</span>
+                    <span style={{ 'font-size': 'calc(13px * var(--ui-text-scale, 1))', flex: 1, overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' }}>{d.label}</span>
                   </div>
                 )}
               </For>

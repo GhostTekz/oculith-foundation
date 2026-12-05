@@ -9,12 +9,28 @@ import { markupReplies } from './markup-replies.js';
 import { statusHistory, statusLabel } from './markup-status.js';
 import { attachmentNames } from './capture.js';
 import { normalizeRaceway, racewayLabel, fittingsText } from './raceway.js';
+import { hasAmbiguousMark, stripAmbiguousMark } from './ambiguous-mark.js';
 
 const COLUMNS = ['Page', 'Type', 'Subject', 'Status', 'Author', 'Text', 'Replies', 'Created', 'Modified',
   'Layer', 'Measurement shown', 'Measurement status'];
 const MEASUREMENT_TYPES = new Set(['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle']);
 // Added after all other columns when the export holds a raceway run.
 const RACEWAY_COLUMNS = ['Tag', 'Raceway', 'Fittings', 'Bends'];
+// Added last when a measurement's points lie under different scales
+// (scale-crossing.js): the measurement text itself stays without the (?).
+const SCALE_COLUMN = 'Measurement scale';
+
+/**
+ * The scale note of a row: `options.scaleNote(annotation)` (the app passes
+ * measurement.js measurementScaleNote, which names the scales), else
+ * 'ambiguous' for a label that carries the marker.
+ */
+function scaleNoteOf(annotation, options) {
+  if (!MEASUREMENT_TYPES.has(annotation.type)) return '';
+  const note = typeof options.scaleNote === 'function' ? options.scaleNote(annotation) : null;
+  if (note?.text) return note.text;
+  return hasAmbiguousMark(annotation) ? 'ambiguous' : '';
+}
 
 /** Tag, size label, fittings and bends of a raceway run; null for other markups. */
 function racewayFields(annotation) {
@@ -99,9 +115,11 @@ export function markupSummaryRows(annotations, selected = null, choiceDefinition
     // Capture photos and the File Attachment's file (capture.js).
     attachments: attachmentNames(annotation),
     measurementText: MEASUREMENT_TYPES.has(annotation.type)
-      ? (annotation.measureText || (Number.isFinite(annotation.measureValue)
+      ? (stripAmbiguousMark(annotation.measureText) || (Number.isFinite(annotation.measureValue)
         ? `${annotation.measureValue} ${annotation.measureUnit || ''}`.trim() : ''))
       : null,
+    // Its points under different scales: which ones, or the one chosen ('' otherwise).
+    measurementScale: scaleNoteOf(annotation, options),
   }));
 }
 
@@ -147,6 +165,7 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
   const withAttachments = options.attachments ?? summaryRows.some(row => row.attachments.length);
   // Raceway columns only when a raceway run is exported: other exports keep their columns.
   const withRaceway = summaryRows.some(row => row.raceway);
+  const withScale = summaryRows.some(row => row.measurementScale);
   const racewayCells = (row) => (withRaceway
     ? (row.raceway ? [row.raceway.tag, row.raceway.size, row.raceway.fittings, row.raceway.bends] : ['', '', '', ''])
     : []);
@@ -156,7 +175,8 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     ...(options.statusHistory ? [''] : []), ...(options.pageLabel ? [row.pageLabel] : []),
     ...(withAttachments ? [''] : []),
     ...(options.spaceOf ? [row.space] : []),
-    ...racewayCells({})];
+    ...racewayCells({}),
+    ...(withScale ? [''] : [])];
   const rows = summaryRows.flatMap(row => [[
     row.page, row.type, row.subject, row.status, row.author, row.text,
     row.replies, row.createdAt, row.modifiedAt, row.layer,
@@ -174,6 +194,7 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     ...(withAttachments ? [row.attachments.join('; ')] : []),
     ...(options.spaceOf ? [row.space] : []),
     ...racewayCells(row),
+    ...(withScale ? [row.measurementScale] : []),
   ], ...(options.replyRows ? row.replyRows.map(reply => replyLine(row, reply)) : [])]);
   const header = [...COLUMNS, ...(name ? [name] : []), ...(secondName ? [secondName] : []),
     ...(choice ? [choice.name] : []),
@@ -185,7 +206,8 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     ...(options.pageLabel ? ['Page label'] : []),
     ...(withAttachments ? ['Attachments'] : []),
     ...(options.spaceOf ? ['Space'] : []),
-    ...(withRaceway ? RACEWAY_COLUMNS : [])];
+    ...(withRaceway ? RACEWAY_COLUMNS : []),
+    ...(withScale ? [SCALE_COLUMN] : [])];
   const numberIndex = COLUMNS.length + (name ? 1 : 0) + (secondName ? 1 : 0)
     + (choice ? 1 : 0) + (secondChoice ? 1 : 0);
   const secondNumberIndex = numberIndex + (number ? 1 : 0);

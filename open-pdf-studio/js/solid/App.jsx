@@ -46,7 +46,9 @@ import { For, ErrorBoundary, Show, createEffect, createSignal, lazy, onCleanup, 
 import { compareActive, compareFocused } from '../compare/compare-store.js';
 import { tabletLayout } from './stores/tabletStore.js';
 import TabletToolStrip from './components/tablet/TabletToolStrip.jsx';
+import TabletMarkupsPane from './components/tablet/TabletMarkupsPane.jsx';
 import TabletShell from './components/tablet/TabletShell.jsx';
+import TabletPropertiesPane from './components/tablet/TabletPropertiesPane.jsx';
 
 // Compare mode is rare: its view (and the compare engine it pulls in) loads
 // the first time a comparison starts, then stays mounted.
@@ -125,6 +127,9 @@ function DesktopApp() {
         {/* Tablet: the tool strip (CSS puts it on the writing hand's side). */}
         <Show when={tabletLayout}><TabletToolStrip /></Show>
 
+        {/* Tablet: Properties beside the drawing (840 dp and wider), away from the writing hand. */}
+        <Show when={tabletLayout}><TabletPropertiesPane slot="side" /></Show>
+
         <div class="main-view">
           <DockTargets />
           <For each={extPalettes()}>
@@ -184,8 +189,15 @@ function DesktopApp() {
               <Show when={compareUsed()}><CompareView /></Show>
             </div>
           </div>
+          {/* Tablet: the Markups list docked under the drawing (600-839 dp) or as a sheet. */}
+          <Show when={tabletLayout}><TabletMarkupsPane slot="bottom" /></Show>
+          {/* Tablet: Properties under the drawing (600-839 dp) or as a sheet. */}
+          <Show when={tabletLayout}><TabletPropertiesPane slot="bottom" /></Show>
           <NavigationBar />
         </div>
+
+        {/* Tablet: the Markups list beside the drawing (840 dp and wider). */}
+        <Show when={tabletLayout}><TabletMarkupsPane slot="side" /></Show>
 
         <OrderedDockedPalettes side="right" />
         <VerticalToolbar />
@@ -210,7 +222,8 @@ function DesktopApp() {
       <LoadingOverlay />
       <TypeLengthHUD />
       <KeystrokeOverlay />
-      <BoxSizeOverlay />
+      {/* A tablet has the size in its Properties pane, with - and + buttons. */}
+      <Show when={!tabletLayout}><BoxSizeOverlay /></Show>
       <SketchModeBar />
       <FieldOverlays />
       <TourCoach />

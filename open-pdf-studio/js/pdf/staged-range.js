@@ -25,10 +25,12 @@ export class StagedRangeSource {
    * @param {string} o.file   the staged file's name (readBegin)
    * @param {number} o.size   its length
    * @param {() => Promise<void>} o.end  ends the staged read (readEnd: deletes the copy)
+   * @param {string} [o.token]  the staged read's token (a save by range appends to it)
    * @param {typeof fetch} [o.fetchImpl]
    */
-  constructor({ path, file, size, end, fetchImpl = (...a) => fetch(...a) }) {
+  constructor({ path, file, size, end, token = undefined, fetchImpl = (...a) => fetch(...a) }) {
     this.path = path;
+    this.token = token;
     this.url = stagedUrl(file);
     this.length = size;
     this.memory = null;

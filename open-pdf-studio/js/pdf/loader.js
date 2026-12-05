@@ -1,3 +1,4 @@
+import { openSpaceShortfall, openSpaceMessage } from './saver/range-save.js';
 import { perfRecord } from '../core/perf.js';
 import { state, getNextUntitledName, getActiveDocument } from '../core/state.js';
 import { clearUndoHistory } from '../core/undo-stacks.js';
@@ -103,6 +104,29 @@ export function getCachedPdfBytes(filePath) {
 export function getStagedRangeSource(filePath) {
   const source = rangeSources.get(filePath);
   return source && typeof source.url === 'string' ? source : undefined;
+}
+
+/**
+ * A save by range wrote a new version of `doc`'s file (saver/range-save.js),
+ * handed back as a staged read (platform.js mobileDocumentAppend): the
+ * document reads that version from now on, in PDF.js, the PDFium worker and
+ * the pdf-lib reads (saved-generation.js).
+ */
+export async function adoptSavedGeneration(doc, previous, generation) {
+  const { moveToSavedGeneration } = await import('./saved-generation.js');
+  return moveToSavedGeneration(doc, previous, generation, {
+    openPdfjs: (source) => pdfjsLib.getDocument(pdfjsRangeParams(source)).promise,
+    forgetReads: (d) => forgetPdfLibReads(d),
+    register: (d, source) => {
+      if (rangeSources.get(d.filePath) === previous || !rangeSources.has(d.filePath)) rangeSources.set(d.filePath, source);
+      for (const [path, s] of rangeSources) if (s === previous) rangeSources.set(path, source);
+    },
+    closePdfium: (source) => {
+      import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(source)).catch(() => {});
+    },
+    protect: (d) => _attachPdfDocGetPageRecovery(d, d.filePath),
+    stillOpen: () => state.documents.includes(doc),
+  });
 }
 
 /** The PDF bytes for `filePath` (or a memory key), read on demand: Promise<Uint8Array|undefined>. */
@@ -218,8 +242,11 @@ async function openStagedRangeSource(filePath) {
     if (!staged) return null;
     if (staged.size < STAGED_RANGE_BYTES) { await staged.end().catch(() => {}); return null; }
     const { StagedRangeSource } = await import('./staged-range.js');
-    return new StagedRangeSource({ path: filePath, file: staged.file, size: staged.size, end: staged.end });
+    return new StagedRangeSource({ path: filePath, file: staged.file, size: staged.size, token: staged.token, end: staged.end });
   } catch (e) {
+    // No room to stage it: reading the whole file stages the same copy, so
+    // the refusal goes to the user as it is.
+    if (openSpaceShortfall(e?.message ?? e)) throw e;
     console.warn('[loader] staged range reads unavailable, reading the whole file:', e?.message ?? e);
     return null;
   }
@@ -542,7 +569,18 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       if (desktop) rangeSource = await openLargeRangeSource(filePath);
       // Android: a set past STAGED_RANGE_BYTES is read by range from its
       // staged copy (staged-range.js), not held whole in the page.
-      else if (typeof filePath === 'string' && filePath.startsWith('content://')) rangeSource = await openStagedRangeSource(filePath);
+      else if (typeof filePath === 'string' && filePath.startsWith('content://')) {
+        // A save of this document whose replace was cut off: asked about
+        // (and restored if the user says so) before it is read.
+        try {
+          const { offerInterruptedSaves } = await import('../core/interrupted-saves.js');
+          await offerInterruptedSaves({ uri: filePath });
+        } catch (e) {
+          console.warn('[loader] interrupted save check failed:', e?.message ?? e);
+        }
+        if (isClosed()) return;
+        rangeSource = await openStagedRangeSource(filePath);
+      }
       if (isClosed()) { void rangeSource?.close(); return; }
       if (rangeSource) {
         perfRecord('open.rangeOpen', performance.now() - _rd0);
@@ -738,11 +776,12 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       if (isClosed()) return;
       console.log(`[PERF] setViewMode DONE: ${(performance.now() - _t0).toFixed(0)}ms`);
       hideLoading();
-      // A set a tablet cannot save yet: a note before the user marks it up.
-      if (isMobile() && fileBytes > TABLET_WHOLE_PARSE_MAX_BYTES) {
-        import('../ui/chrome/status-bar.js').then((m) => m.updateStatusMessage(i18next.t('tabletSetTooLargeToSave', {
-          defaultValue: 'Large set: it cannot be saved on the tablet yet; markups are kept in recovery.',
-        }), 12000)).catch(() => {});
+      // A large set: said when it opens what a tablet saves of it (markups,
+      // by range) and what needs a computer (large-set-notice.js; the size
+      // rule itself is saver.js tooLargeToSaveOnTablet).
+      if (isMobile()) {
+        import('./large-set-notice.js').then((m) => m.noticeIfTooLargeToSave(doc))
+          .catch((error) => console.warn('[open] large-set notice failed:', error));
       }
       if (tabletFit && !fitPreset) {
         try { await fitPage(); } catch (e) { console.warn('[open] fit page failed:', e); }
@@ -919,9 +958,12 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
         rondViewportLezingAf(doc, kenmerk, null); // viewports zijn optioneel
       }
       if (isClosed()) return;
-      const { migrateDocumentScale } = await import('../annotations/measurement.js');
+      const { migrateDocumentScale, syncCrossingLabels } = await import('../annotations/measurement.js');
       if (isClosed()) return;
       migrateDocumentScale(doc, paginaAantal);
+      // The file's scales are known now: a measurement already read whose
+      // points lie under two of them gets the marker its label lacks.
+      syncCrossingLabels(doc);
       if (isActive()) updateAllStatus();
     }).catch(() => { /* viewports zijn optioneel — negeer leesfouten */ }));
     // A save waits for these reads (pdf/saver.js): one started before they
@@ -1123,7 +1165,21 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     if (isClosed()) return;
     console.error('Error loading PDF:', error);
     if (isActive()) {
-      showMessage(i18next.t('failedToLoadPdf', { error: error.message }));
+      // Too little room on the tablet to open it: how much is needed, in words.
+      // (A native refusal may arrive as a plain string, not an Error.)
+      const reason = String(error?.message ?? error ?? '');
+      const short = openSpaceShortfall(reason);
+      showMessage(short ? openSpaceMessage(short, (k, o) => i18next.t(k, o))
+        : i18next.t('failedToLoadPdf', { error: reason }));
+    }
+    // A tab whose file never opened is closed: the message says why, and the
+    // next open of the same file gets a fresh tab rather than this empty one.
+    if (!doc.pdfDoc && !doc.modified && !(doc.annotations?.length)) {
+      (async () => {
+        const { closeTab } = await import('../ui/chrome/tabs.js');
+        const index = state.documents.indexOf(doc);
+        if (index >= 0 && !doc.pdfDoc) await closeTab(index, true);
+      })().catch((e) => console.warn('[loader] closing the tab of a failed open failed:', e?.message ?? e));
     }
   } finally {
     doc._isLoading = false;
@@ -1995,6 +2051,7 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
   const pushed = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
     { onStep: perfRecord, stillCurrent: () => state.documents.includes(doc) && epoch === (doc._annotationPagesEpoch || 0) });
   refineLoadedAreas(pushed);
+  syncLoadedCrossings(doc, pushed);
   console.log(`[PERF] page ${pageNum}: convertAnnotations (${annotations.length}): ${(performance.now() - _cv0).toFixed(0)}ms`);
   console.log(`[PERF] page ${pageNum}: TOTAL: ${(performance.now() - _sp0).toFixed(0)}ms`);
   perfRecord('load.convert', performance.now() - _cv0);
@@ -2009,6 +2066,16 @@ function refineLoadedAreas(models) {
   ));
   if (!loaded.length) return;
   void import('../annotations/geos-area.js').then((mod) => mod.scheduleAreaRefine(loaded));
+}
+
+// The measurements a page load just pushed whose label disagrees with the
+// scales under their points (a file saved before crossings were marked):
+// relabelled (measurement.js syncCrossingLabels). Only those models: per
+// sheet a walk over all markups made a whole-set load quadratic.
+function syncLoadedCrossings(doc, models) {
+  if (!Array.isArray(models) || !models.some((a) => a?.type === 'measureDistance' || a?.type === 'measureArea' || a?.type === 'measurePerimeter')) return;
+  void import('../annotations/measurement.js').then((m) => m.syncCrossingLabels(doc, models))
+    .catch((error) => console.warn('[open] crossing labels:', error));
 }
 
 // Ensure annotations are loaded for a given page (on-demand, called from renderer)
@@ -2380,8 +2447,10 @@ export async function loadExistingAnnotations(doc) {
       if (loadId !== doc._annotationLoadId || !state.documents.includes(doc)) return;
 
       const current = () => loadId === doc._annotationLoadId && state.documents.includes(doc);
-      refineLoadedAreas(await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
-        { stillCurrent: current }));
+      const pushedNow = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
+        { stillCurrent: current });
+      refineLoadedAreas(pushedNow);
+      syncLoadedCrossings(doc, pushedNow);
       // Cancelled meanwhile (a page change): this page's markups were not added.
       if (!current()) return;
       if (doc._annotationPagesReady) doc._annotationPagesReady.add(pageNum);
@@ -2428,6 +2497,7 @@ export async function loadExistingAnnotations(doc) {
         if (!pushed) break;
         refineLoadedAreas(pushed);
         invalidateScaleRegionCache();
+        syncLoadedCrossings(doc, pushed);
       }
       doc._pagesNeedingColorUpdate.clear();
     }

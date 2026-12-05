@@ -47,19 +47,21 @@ export const calibrationPickTool = {
       if (pixelDist < 3 / scale) return; // Too close, ignore
 
       const pageNum = p1.pageNum;
+      // The picked ends, in page space: kept with the calibration or its check.
+      const picked = [{ x: p1.x, y: p1.y }, { x: ptX, y: ptY }];
       state.calibrationPoints = [];
       // Checking a scale just calibrated (ScaleCheckDialog): the picked
       // distance goes there, not to Set Scale.
       if (state._scaleCheck) {
         state._scaleCheck = null;
-        import('../../solid/stores/dialogStore.js').then((m) => m.openDialog('scaleCheck', { step: 'result', pickedPoints: pixelDist, pageNum }));
+        import('../../solid/stores/dialogStore.js').then((m) => m.openDialog('scaleCheck', { step: 'result', pickedPoints: pixelDist, checkPoints: picked, pageNum }));
         setTool('select');
         ctx.redraw();
         return;
       }
       // Open first: switching tools runs onDeactivate, which drops the
       // Set Scale draft that this dialog takes back.
-      showCalibrationDialog(pixelDist, { pageNum });
+      showCalibrationDialog(pixelDist, { pageNum, referencePoints: picked });
       setTool('select');
       ctx.redraw();
     }
