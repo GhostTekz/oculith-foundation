@@ -100,5 +100,25 @@ export function installTestHooks() {
       return s ? JSON.parse(JSON.stringify(s)) : null;
     }),
     listPlace: (tree) => import('./platform.js').then((m) => m.listPdfFiles(tree)),
+    // Open ▸ Places ▸ a drawing of a folder, as the Open panel does.
+    openFromPlace: async (path) => {
+      const [{ createTab }, { loadPDFIfNeeded }] = await Promise.all([import('../ui/chrome/tabs.js'), import('../pdf/loader.js')]);
+      const { index } = createTab(path);
+      return loadPDFIfNeeded(path, index);
+    },
+    // The pages whose markups have been read so far, in the order they were
+    // read (a large set reads a page's markups when the page is shown).
+    markupPagesRead: () => {
+      const doc = state.documents[state.activeDocumentIndex];
+      return doc?._annotationPagesReady ? [...doc._annotationPagesReady] : [];
+    },
+    // The staged copy the active drawing is read from (a large set on a
+    // tablet): its file name and size, and how often it was made again after
+    // it was gone; null for a drawing read whole.
+    stagedCopy: () => {
+      const s = state.documents[state.activeDocumentIndex]?._rangeSource;
+      if (!s || typeof s.url !== 'string') return null;
+      return { file: decodeURIComponent(s.url.split('/').pop() || ''), size: s.length, restaged: s.restaged || 0, inMemory: !!s.memory };
+    },
   });
 }

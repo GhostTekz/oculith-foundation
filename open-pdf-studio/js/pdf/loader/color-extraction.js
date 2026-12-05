@@ -252,7 +252,10 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       'OPS_MarkupChoiceValue', 'OPS_MarkupChoiceValue2V1', 'OPS_MarkupNumberValue',
       'OPS_MarkupNumberValue2V1', 'OPS_MarkupCheckmarkValue', 'OPS_MarkupIdV1',
       'OPS_Capture', 'OPS_CarriedFromV1', 'OPS_AssemblyIdV1', ISSUE_KEY, PHOTO_CALLOUT_KEY,
-      'OPS_GroupPathV1', 'OPS_Subtype', ...annotationKeys].map((name) => PDFName.of(name));
+      'OPS_GroupPathV1', 'OPS_Subtype', ...annotationKeys,
+      // /NM can name a markup's id (durable-markup-id.js): never take a
+      // neighbour's by a shared /Rect.
+      'NM'].map((name) => PDFName.of(name));
     const hasRefMetadata = annots.asArray().some(ref => {
       const dict = context.lookup(ref);
       return !!(dict && refMetadataKeys.some((key) => dict.get?.(key)));
@@ -286,9 +289,10 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       // Plek in de /Annots-rij: PDFium vindt een markering zonder unieke /NM
       // daaraan terug (ap-render-state.js).
       if (ext) ext.annotsIndex = i;
-      // The private ID belongs to this PDF object, never to its /Rect: distinct
-      // shapes may overlap exactly. Bound bytes before decoding.
-      if (subtypeName === '/Square' || subtypeName === '/Circle' || subtypeName === '/Line') {
+      // The markup's id (durable-markup-id.js), on every subtype. It belongs
+      // to this PDF object, never to its /Rect: distinct markups may overlap
+      // exactly. Bound bytes before decoding.
+      {
         const idKey = annotDict.get(PDFName.of('OPS_MarkupIdV1'));
         const idRaw = idKey ? context.lookup(idKey) : null;
         let id;

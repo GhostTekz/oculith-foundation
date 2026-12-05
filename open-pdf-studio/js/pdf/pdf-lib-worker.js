@@ -33,6 +33,7 @@ import { ownCatalogBytes } from './own-catalog.js';
 import { toCloneable } from './pdf-lib-clone.js';
 import { ownMarkupList } from './loader/own-markup-list.js';
 import { buildStampSheet } from './loader/stamp-sheet.js';
+import { markupIdClaims } from './loader/markup-id-claims.js';
 
 let parsed = null; // Promise<PDFDocument>
 let incoming = null; // Uint8Array a chunked file is assembled in
@@ -53,7 +54,12 @@ async function open(bytes) {
   const catalogMs = performance.now() - t1;
   let ownCatalog = null;
   try { ownCatalog = await ownCatalogBytes(pdf); } catch { ownCatalog = null; }
-  return { catalog, parseMs, catalogMs, ownCatalog };
+  // The ids every page's markups lay claim to (loader/markup-id-claims.js):
+  // the page reads settle duplicates by them, whatever page is read first.
+  const t2 = performance.now();
+  let markupIds = null;
+  try { markupIds = markupIdClaims(pdf); } catch { markupIds = null; }
+  return { catalog, parseMs, catalogMs, ownCatalog, markupIds, markupIdsMs: performance.now() - t2 };
 }
 
 async function colors(page, withList, annotationKeys) {

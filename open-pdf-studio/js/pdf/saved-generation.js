@@ -33,7 +33,8 @@ export const RETIRE_MS = 10_000;
 export async function moveToSavedGeneration(doc, previous, generation, io) {
   const next = new StagedRangeSource({
     path: doc.filePath, file: generation.file, size: generation.size, token: generation.token,
-    end: generation.end, ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}),
+    end: generation.end, again: generation.again || null, onLost: previous?._onLost || null,
+    ...(io.fetchImpl ? { fetchImpl: io.fetchImpl } : {}),
   });
   let fresh;
   try {

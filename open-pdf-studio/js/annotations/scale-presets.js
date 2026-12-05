@@ -176,8 +176,9 @@ export function scaleDataFromEquation(eq, extra = {}) {
 export function equationFromScale(scale) {
   if (!scale || !(scale.pixelsPerUnit > 0) || !SCALE_UNITS.includes(scale.unit)) return null;
   // In memory the equation is on the scale; from a saved PDF it is the /R
-  // text ("0.25 in = 1 ft"), which the page scale carries as scaleRatio.
-  for (const own of [validEquation(scale.equation), equationFromText(scale.scaleRatio)]) {
+  // text ("0.25 in = 1 ft"), which the page scale carries as scaleRatio, or
+  // as equationText beside the form the scale was set in ("1:48").
+  for (const own of [validEquation(scale.equation), equationFromText(scale.equationText), equationFromText(scale.scaleRatio)]) {
     if (own && own.realUnit === scale.unit && near(equationPixelsPerUnit(own), scale.pixelsPerUnit)) return own;
   }
   const paperUnit = isImperialUnit(scale.unit) ? 'in' : 'mm';

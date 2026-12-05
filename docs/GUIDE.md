@@ -905,7 +905,7 @@ Unsaved changes are not included; save first.
 
 - **Export as Images**: PNG or JPEG at 72, 150, 300 or 600 dpi, with or without annotations.
 - **Raster PDF**: pages and annotations flattened into images in a new PDF.
-- **Annotations (XFDF)**: all annotations as XFDF. **File ▸ Import** reads XFDF back.
+- **Annotations (XFDF)**: all annotations as XFDF. **File ▸ Import** reads XFDF back. Each markup keeps its id, so importing the same XFDF again adds nothing twice.
 - **Issues (BCF)**: annotations as BCF 2.1 topics for BIM tools. **Import Issues (BCF)** reads BCF topics as annotations.
 - **PDF/X**: a print-ready file with an sRGB output intent, TrimBox and PDF/X metadata.
 - **OpenDocument (ODT)** and **Excel (XLSX)**: page text and tables as editable documents, using OCR text where needed.

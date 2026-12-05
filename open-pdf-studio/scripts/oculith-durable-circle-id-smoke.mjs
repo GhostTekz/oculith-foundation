@@ -149,8 +149,9 @@ try {
     specialtyPdf.context.lookup(specialtyPdf.getPage(1).node.Annots().get(2))
       .set(PDFName.of('OPS_Subtype'), rawSubtype);
     await load(new Uint8Array(await specialtyPdf.save()), `circle-specialty-${label}.pdf`);
-    assert.notEqual((await model())['Circle C'].id, 'circle-c',
-      `${label} specialty /Circle must not adopt the plain-shape ID`);
+    // Every markup keeps its id, a /Circle with OPS_Subtype as well.
+    assert.equal((await model())['Circle C'].id, 'circle-c',
+      `${label} specialty /Circle keeps its ID`);
     for (let saveIndex = 1; saveIndex <= 2; saveIndex++) {
       const saved = await save();
       const parsed = await PDFDocument.load(saved.slice());
@@ -158,12 +159,12 @@ try {
       const circle = Array.from({ length: refs.size() }, (_, i) => parsed.context.lookup(refs.get(i)))
         .find(dict => dict.get(PDFName.of('Contents'))?.decodeText() === 'Circle C');
       assert.ok(circle, `${label} circle remains in saved PDF`);
-      assert.equal(circle.get(PDFName.of('OPS_MarkupIdV1')), undefined,
-        `${label} specialty must not gain a durable ID on save ${saveIndex}`);
+      assert.equal(circle.get(PDFName.of('OPS_MarkupIdV1'))?.decodeText(), 'circle-c',
+        `${label} specialty keeps its ID on save ${saveIndex}`);
       assert.equal(circle.get(PDFName.of('OPS_Subtype'))?.decodeText(), savedSubtype,
         `${label} subtype presence survives save ${saveIndex}`);
       await load(saved, `circle-specialty-${label}-saved-${saveIndex}.pdf`);
-      assert.notEqual((await model())['Circle C'].id, 'circle-c');
+      assert.equal((await model())['Circle C'].id, 'circle-c');
     }
   }
 

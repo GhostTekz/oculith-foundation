@@ -118,18 +118,25 @@ mod android {
 /// still there, reading and writing it in chunks, and a shipped notice
 /// (DocumentPlugin.kt).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const CHUNK_OPS: [&str; 17] = [
-    "exists", "readBegin", "readChunk", "readEnd", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
+const CHUNK_OPS: [&str; 21] = [
+    "exists", "readBegin", "readChunk", "readEnd", "restage", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
     // A save by range: the staged read copied, the appended update sent with
     // writeChunk, the result checked and committed (DocumentPlugin.appendCommit).
     "appendBegin", "appendCommit",
     // A replace by such a save that was cut off: list, restore, export.
     "pendingSaves", "restoreSaved", "exportSaved",
+    // One with nothing to restore from, settled by the user.
+    "forgetSaved",
     "lastPicked",
     // A license text the APK ships under assets/notices/ (About ▸ Notices).
     "readNotice",
     // Whether the app was restarted because its page's process died (once).
     "takeRendererGone",
+    // The on-screen keyboard for the field the page put the focus in.
+    "showKeyboard",
+    // A call that costs nothing: the page makes it when an answer is overdue
+    // (an answer can wait on its way back until the next call).
+    "ping",
 ];
 
 #[cfg(target_os = "android")]
@@ -343,6 +350,10 @@ mod op_tests {
         assert!(CHUNK_OPS.contains(&"pendingSaves"));
         assert!(CHUNK_OPS.contains(&"restoreSaved"));
         assert!(CHUNK_OPS.contains(&"exportSaved"));
+        assert!(CHUNK_OPS.contains(&"forgetSaved"));
+        assert!(CHUNK_OPS.contains(&"restage"));
+        assert!(CHUNK_OPS.contains(&"showKeyboard"));
+        assert!(CHUNK_OPS.contains(&"ping"));
         assert!(!CHUNK_OPS.contains(&"pick"));
         assert!(!CHUNK_OPS.contains(&"write"));
     }
@@ -365,6 +376,22 @@ fn staged_name(path: &str) -> Option<&str> {
         && name.len() <= 64
         && name[5..name.len() - 4].chars().all(|c| c.is_ascii_digit() || c == '-');
     ok.then_some(name)
+}
+
+/// Where a staged read named `name` may be, in the order looked: the staged
+/// copies of open documents (the no-backup files beside the cache,
+/// DocumentPlugin.readStaging); the journal's folder, where a save by range
+/// keeps its staged reads under the same name while it replaces the document
+/// (ReplaceJournal.keep); and the cache, where staged reads lived before.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn staged_places(cache_dir: &std::path::Path, name: &str) -> Vec<std::path::PathBuf> {
+    let mut places = Vec::new();
+    if let Some(data) = cache_dir.parent() {
+        places.push(data.join("no_backup").join("read-staging").join(name));
+        places.push(data.join("no_backup").join("save-journal").join(name));
+    }
+    places.push(cache_dir.join("read-staging").join(name));
+    places
 }
 
 #[cfg(target_os = "android")]
@@ -404,22 +431,17 @@ pub fn serve_staged<R: tauri::Runtime>(
             return;
         };
         let file = match app.path().app_cache_dir() {
-            // While a save by range replaces the document, its staged reads
-            // are kept in the no-backup files beside the cache
-            // (DocumentPlugin.appendCommit, ReplaceJournal.keep), under the
-            // same name: looked for there when the cache has no such file.
-            Ok(dir) => {
-                let staged = dir.join("read-staging").join(name);
-                let kept = dir.parent().map(|data| data.join("no_backup").join("save-journal").join(name));
-                match kept {
-                    Some(kept) if !staged.is_file() && kept.is_file() => kept,
-                    _ => staged,
-                }
-            }
+            Ok(dir) => staged_places(&dir, name).into_iter().find(|p| p.is_file()),
             Err(e) => {
                 responder.respond(reply(500, e.to_string().into_bytes()));
                 return;
             }
+        };
+        // Gone (the page stages the document again, staged-range.js): said as
+        // such, not as a range that cannot be given.
+        let Some(file) = file else {
+            responder.respond(reply(404, b"the staged document is gone".to_vec()));
+            return;
         };
         // A range (`Range: bytes=a-b`): only those bytes, 206. PDF.js and the
         // PDFium worker read a large set this way instead of holding it whole.
@@ -505,7 +527,7 @@ fn read_range(file: &std::path::Path, header: &str) -> Result<(u64, u64, u64, Ve
 
 #[cfg(test)]
 mod staged_tests {
-    use super::staged_name;
+    use super::{staged_name, staged_places};
 
     #[test]
     fn ranges_are_parsed_and_clamped() {
@@ -538,6 +560,17 @@ mod staged_tests {
         assert_eq!((b, e, total), (10, 19, 256));
         assert_eq!(bytes, (10u8..20).collect::<Vec<_>>());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_staged_read_is_looked_for_where_it_may_be() {
+        let cache = std::path::Path::new("/data/user/0/app/cache");
+        let places = staged_places(cache, "read-7.pdf");
+        assert_eq!(places.len(), 3);
+        // An open document's copy first, then a save's kept copy, then the cache of before.
+        assert_eq!(places[0], std::path::Path::new("/data/user/0/app/no_backup/read-staging/read-7.pdf"));
+        assert_eq!(places[1], std::path::Path::new("/data/user/0/app/no_backup/save-journal/read-7.pdf"));
+        assert_eq!(places[2], std::path::Path::new("/data/user/0/app/cache/read-staging/read-7.pdf"));
     }
 
     #[test]

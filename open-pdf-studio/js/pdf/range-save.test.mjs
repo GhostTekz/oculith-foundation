@@ -242,11 +242,8 @@ for (const [name, make] of VARIANTS) {
     // Save 2 after reopening each file: the markups read back from it.
     const reopenedWhole = await reopen(whole.bytes);
     const reopenedRange = await reopen(range.bytes);
-    // A reopen names a markup that stores no id anew: the same names both ways.
-    reopenedRange.forEach((m, i) => {
-      m.id = reopenedWhole[i].id;
-      if (m.pdfSource) m.pdfSource.modelId = m.id;
-    });
+    // Every markup stores its id: both files reopen with the same ids.
+    assert.deepEqual(reopenedRange.map((m) => m.id), reopenedWhole.map((m) => m.id), 'the same markup ids both ways');
     const whole3 = await saveWhole(whole.bytes, more(reopenedWhole), { pageScales: SCALES_2 });
     const range3 = await saveByRange(range.bytes, more(reopenedRange), { pageScales: SCALES_2 });
     assert.equal(range3.ok, true, 'the save by range after reopening wrote');
@@ -408,8 +405,8 @@ test('every markup reopens with exactly the values it was saved with, by range a
       color: '#2563EB', strokeColor: '#2563EB' });
     return [run, area, dist, box];
   };
-  // Ids are kept only for boxes, circles and lines (durable-markup-id.js).
-  const SKIP = new Set(['id', 'modifiedAt', 'modified', 'modifiedDate', 'pdfSource']);
+  // Every markup keeps its id too (durable-markup-id.js).
+  const SKIP = new Set(['modifiedAt', 'modified', 'modifiedDate', 'pdfSource']);
   const differences = (before, after) => before.flatMap((m) => {
     const back = after.find((x) => x.subject === m.subject);
     if (!back) return [`${m.subject}: missing`];

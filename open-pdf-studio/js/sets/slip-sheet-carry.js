@@ -7,7 +7,7 @@
 // its Markups List thread. The old revision PDF is never written; it stays
 // in the sheet's revision history with its original markups. No app imports.
 
-import { hasDurableMarkupId, uniqueDurableMarkupId } from '../annotations/durable-markup-id.js';
+import { uniqueDurableMarkupId, validDurableMarkupId } from '../annotations/durable-markup-id.js';
 import { replyId } from '../annotations/markup-replies.js';
 import { normalizeCarriedFrom } from '../annotations/carried-from.js';
 import { relinkPastedCorrections } from '../annotations/corrections/model.js';
@@ -74,14 +74,9 @@ export function carryMarkups(sources, { matrix, targetPage, source, usedIds = ne
   const carried = sources.map(original => {
     const annotation = plainClone(original);
     transformMarkupGeometry(annotation, matrix);
-    const durable = hasDurableMarkupId(annotation.type);
-    let id;
-    if (durable) id = uniqueDurableMarkupId(null, usedIds);
-    else {
-      do { id = freshId(); } while (usedIds.has(id));
-      usedIds.add(id);
-    }
-    annotation.id = id;
+    // A new id for the carried copy; the source markup's id stays in
+    // carriedFrom (every markup keeps its id in the PDF, durable-markup-id.js).
+    annotation.id = uniqueDurableMarkupId(null, usedIds, freshId);
     annotation.page = targetPage;
     annotation.modifiedAt = createdAt;
     delete annotation.gebakkenIn;
@@ -89,7 +84,7 @@ export function carryMarkups(sources, { matrix, targetPage, source, usedIds = ne
     annotation.carriedFrom = normalizeCarriedFrom({
       sheetId: source.sheetId, sheet: source.label, revision: source.revision,
       file: source.filePath, page: source.page,
-      ...(durable && typeof original.id === 'string' ? { markupId: original.id } : {}),
+      ...(validDurableMarkupId(original.id) ? { markupId: original.id } : {}),
     });
     const replies = Array.isArray(annotation.replies) ? annotation.replies : [];
     annotation.replies = [...replies, { id: replyId(), author, text, createdAt }];
