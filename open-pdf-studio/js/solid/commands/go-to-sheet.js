@@ -8,6 +8,7 @@
 // "E-2" all find E-201; titles use the command palette's word scoring.
 
 import { matchEntry, normalize } from './palette.js';
+import { sheetFromFileName } from '../../sets/sheet-names.js';
 
 /** Event that opens the Go to Sheet box. */
 export const OPEN_GO_TO_SHEET = 'ocudraw:open-go-to-sheet';
@@ -23,7 +24,8 @@ const sameFile = (a, b) => !!a && !!b && a.replaceAll('\\', '/').toLowerCase() =
 
 /**
  * One row per page of each open document. docs: [{ index, name, filePath,
- * numPages, labels? }] (labels = the PDF page labels); register = the
+ * numPages, labels?, titles? }] (labels = the PDF page labels, titles = the
+ * sheet titles the drawing itself has); register = the
  * drawing set's sheets ([{ label, title, filePath, page }]), which name and
  * title the pages they hold. The active document comes first.
  */
@@ -37,7 +39,8 @@ export function sheetCandidates(docs, { register = [], activeIndex = -1 } = {}) 
       const number = clean(sheet?.label) || (label && label !== String(page) ? label : '');
       out.push({
         key: `${doc.index}:${page}`, docIndex: doc.index, page, number,
-        title: clean(sheet?.title), docName: doc.name || '', active: doc.index === activeIndex,
+        // The set's title, else the drawing's own (doc.titles, sets/sheet-names-app.js).
+        title: clean(sheet?.title) || clean(doc.titles?.[page - 1]), docName: doc.name || '', active: doc.index === activeIndex,
       });
     }
   }
@@ -82,11 +85,6 @@ export function rankSheets(sheets, query, limit = SHEET_LIMIT) {
     .map((s) => s.sheet);
 }
 
-// A sheet number at the start of a file name: a 1-2 letter discipline
-// designator, an optional hyphen or dot, digits ("E-101", "EP201",
-// "A1.01", "M-001A"), then the title ("E-101 Lighting Plan.pdf").
-const SHEET_FILE = /^([A-Z]{1,2}[-.]?\d{1,4}(?:\.\d{1,3})?[A-Z]?)(?:[\s_\-–]+(.*?))?\.pdf$/iu;
-
 /**
  * Rows for drawings in the set folders that are not open (tablet): their
  * sheet number and title from the file name. files: [{ uri, name, folder }];
@@ -97,10 +95,10 @@ export function folderSheetCandidates(files, openPaths = []) {
   const out = [];
   for (const f of files || []) {
     if (!f?.uri || open.has(String(f.uri).toLowerCase())) continue;
-    const m = SHEET_FILE.exec(f.name || '');
+    const m = sheetFromFileName(f.name);
     out.push({
       key: `file:${f.uri}`, file: f.uri, docIndex: -1, page: 1,
-      number: m ? m[1].toUpperCase() : '', title: m ? clean(m[2] || '').replace(/[_]+/gu, ' ') : clean(String(f.name || '').replace(/\.pdf$/iu, '')),
+      number: m ? m.number : '', title: m ? m.title : clean(String(f.name || '').replace(/\.pdf$/iu, '')),
       docName: f.folder || '', active: false,
     });
   }

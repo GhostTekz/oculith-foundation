@@ -9,6 +9,7 @@
 // concept de bestandslocatie klaar, zodat de gebruiker het bestand er zo in
 // sleept. De app verstuurt zelf nooit mail; er opent alleen een concept.
 import { getActiveDocument } from '../core/state.js';
+import { documentName } from '../core/document-name.js';
 import { openExternal } from '../core/platform.js';
 import { hasCapability } from '../core/capabilities.js';
 import { showMessage } from '../bridge.js';
@@ -18,8 +19,7 @@ import i18next from 'i18next';
 
 function basename(p) {
   if (!p) return 'document.pdf';
-  const parts = String(p).split(/[\\/]/);
-  return parts[parts.length - 1] || 'document.pdf';
+  return documentName(String(p)) || 'document.pdf';
 }
 
 // Apart en puur gehouden zodat dit in Node te testen is.

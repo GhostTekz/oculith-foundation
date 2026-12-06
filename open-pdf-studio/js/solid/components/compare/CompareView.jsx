@@ -1422,7 +1422,7 @@ export default function CompareView() {
           </Show>
 
         </div>
-        <div class="compare-page-pairs" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:12px;">
+        <div class="compare-page-pairs" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));">
           <strong>Page pairs</strong>
           <label for="compare-old-page">Old</label>
           <input id="compare-old-page" type="number" min="1" max={compareOldPageCount()} value={draftOldPage()} onInput={e => setDraftOldPage(e.currentTarget.value)} style="width:48px;" />
@@ -1447,7 +1447,7 @@ export default function CompareView() {
           </select>
           <button class="pref-btn pref-btn-secondary" disabled={!compareCurrentConfirmedPair() || compareConfirmedPairs().at(-1) === compareCurrentConfirmedPair()} onClick={() => goToAdjacentConfirmedPair(1)} title="Next confirmed pair">›</button>
         </div>
-        <div class="compare-label-review" style="padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:12px;">
+        <div class="compare-label-review" style="padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));">
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:7px;">
             <strong>Page-label matching</strong>
             <button class="pref-btn pref-btn-secondary" disabled={labelsLoading()} onClick={suggestLabels}>Suggest matches</button>
@@ -1490,7 +1490,7 @@ export default function CompareView() {
             </details>
           )}</Show>
         </div>
-        <div class="compare-plan" style="padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:12px;">
+        <div class="compare-plan" style="padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));">
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:7px;">
             <strong>Compare plan</strong>
             <button class="pref-btn pref-btn-secondary" disabled={batchRunning() || planBusy()} onClick={saveComparePlan}>Save plan JSON</button>
@@ -1533,7 +1533,7 @@ export default function CompareView() {
             </div>
           </Show>
         </div>
-        <div class="compare-batch" style="display:flex; align-items:center; flex-wrap:wrap; gap:7px; padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:12px;" aria-live="polite">
+        <div class="compare-batch" style="display:flex; align-items:center; flex-wrap:wrap; gap:7px; padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));" aria-live="polite">
           <strong>Batch review</strong>
           <button class="pref-btn pref-btn-primary" disabled={batchRunning() || !compareConfirmedPairs().length || compareConfirmedPairs().length > MAX_BATCH_PAIRS} onClick={runBatch}>Compare confirmed pairs</button>
           <Show when={batchRunning()}>
@@ -1552,7 +1552,7 @@ export default function CompareView() {
           <Show when={batchError()}><span role="alert" style="color:var(--theme-danger, #b91c1c);">{batchError()}</span></Show>
         </div>
         <Show when={batchSummary()}>
-          <div class="compare-batch-results" style="background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:12px;">
+          <div class="compare-batch-results" style="background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));">
             <details open>
               <summary style="padding:5px 10px; cursor:default; font-weight:600;">Batch results · {batchRows().filter(row => row.status === 'completed').length} complete · {batchRows().filter(row => row.status === 'failed').length} failed · {batchRows().filter(row => row.status === 'unprocessed').length} not processed</summary>
               <div style="max-height:180px; overflow:auto;">
@@ -1618,7 +1618,7 @@ export default function CompareView() {
               }
             >
               <div style="flex:1 1 50%; min-width:0; position:relative; display:flex; border-right:1px solid #555;">
-                <div style="position:absolute; top:6px; left:8px; z-index:2; padding:2px 8px; background:rgba(40,40,40,0.85); color:#ddd; font-size:11px; pointer-events:none;">
+                <div style="position:absolute; top:6px; left:8px; z-index:2; padding:2px 8px; background:rgba(40,40,40,0.85); color:#ddd; font-size:calc(11px * var(--ui-text-scale, 1)); pointer-events:none;">
                   {t('compare.oldDoc') || 'Old'}
                 </div>
                 <div
@@ -1649,7 +1649,7 @@ export default function CompareView() {
                 </div>
               </div>
               <div style="flex:1 1 50%; min-width:0; position:relative; display:flex;">
-                <div style="position:absolute; top:6px; left:8px; z-index:2; padding:2px 8px; background:rgba(40,40,40,0.85); color:#ddd; font-size:11px; pointer-events:none;">
+                <div style="position:absolute; top:6px; left:8px; z-index:2; padding:2px 8px; background:rgba(40,40,40,0.85); color:#ddd; font-size:calc(11px * var(--ui-text-scale, 1)); pointer-events:none;">
                   {t('compare.newDoc') || 'New'}
                 </div>
                 <div
@@ -1825,7 +1825,7 @@ function ChangeListPanel(props) {
           Export all detected regions on this pair
         </button>
         <Show when={props.markupNotice}>
-          <div role="status" style="color:var(--theme-accent-fg); font-size:11px; margin-top:4px;">{props.markupNotice}</div>
+          <div role="status" style="color:var(--theme-accent-fg); font-size:calc(11px * var(--ui-text-scale, 1)); margin-top:4px;">{props.markupNotice}</div>
         </Show>
         <Show when={props.reportError}>
           <div role="alert" class="compare-report-error">{props.reportError}</div>
@@ -1938,7 +1938,7 @@ function TextDiffList(props) {
       )}
     </For>
   );
-  const textStyle = 'font-size:11px; white-space:pre-wrap; word-break:break-word; max-height:88px; overflow:hidden;';
+  const textStyle = 'font-size:calc(11px * var(--ui-text-scale, 1)); white-space:pre-wrap; word-break:break-word; max-height:88px; overflow:hidden;';
   return (
     <div class="compare-results-scroll" onKeyDown={navigateChangeList}>
       <Show

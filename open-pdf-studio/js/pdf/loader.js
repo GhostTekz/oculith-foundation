@@ -28,6 +28,7 @@ import { renderStampSheet } from './loader/stamp-sheet-render.js';
 import { convertAndPushAnnotations as _convertAndPushAnnotations } from './loader/convert-page.js';
 import { markupIdPlan } from '../annotations/durable-markup-id.js';
 import { markupIdClaims } from './loader/markup-id-claims.js';
+import { markupIdPageOrder, setMarkupIdPageOrder } from './markup-id-page-order.js';
 import { loadIfNeeded } from './queued-load.js';
 import { pasGelezenLagenToe } from './saver/annotatie-lagen.js';
 import { readCatalogFields } from './pdf-lib-catalog.js';
@@ -778,6 +779,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     annotationReads.delete(doc);
     doc._pagesNeedingColorUpdate.clear();
     forgetPdfLibReads(doc);
+    // Another file in this tab: its pages count with their own numbers.
+    setMarkupIdPageOrder(doc, null);
     clearUndoHistory(doc);
     doc.selectedAnnotation = null;
     doc.selectedAnnotations = [];
@@ -899,6 +902,12 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // As read: while unchanged, the saver keeps the file's outline.
       const { bladwijzerHandtekening } = await import('./saver/bookmarks.js');
       doc._bookmarksBron = bladwijzerHandtekening(doc.bookmarks);
+    }
+    // A tablet: a set that opens without sheet names is offered naming, once
+    // (sets/sheet-naming-flow.js). After the bookmarks: they can hold names.
+    if (isMobile()) {
+      import('../sets/sheet-naming-flow.js').then((m) => m.offerNamingOnOpen(doc))
+        .catch((error) => console.warn('[open] sheet names offer failed:', error));
     }
     console.log(`[PERF] bookmarks DONE: ${(performance.now() - _t0).toFixed(0)}ms`);
 
@@ -1089,7 +1098,10 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // Page 1 annotations are already loaded by ensureAnnotationsForPage() during
     // the first render. The rest load lazily page-by-page as the user navigates,
     // plus this background task pre-loads remaining pages without blocking the UI.
-    loadExistingAnnotations(doc).then(async () => {
+    const backgroundRead = loadExistingAnnotations(doc);
+    // What needs every page's markups waits for this read (readAllMarkups).
+    noteBackgroundMarkupRead(doc, backgroundRead);
+    backgroundRead.then(async () => {
       console.log(`[PERF-BG] loadExistingAnnotations .then() callback START`);
       if (isClosed()) return;
       if (doc._loadTimes && doc._loadTimes.allPages == null) doc._loadTimes.allPages = performance.now();
@@ -1787,13 +1799,20 @@ function keepMarkupIdClaims(source, opened) {
 // markupIdPlan), from the claims of the whole file as its pdf-lib read lists
 // them. Every page's uniqueness pass asks it, so which of two markups keeps
 // a shared id never depends on the page read first. Null (the first one read
-// keeps it, as before) when the claims could not be listed, and once the
-// open document's pages were inserted, removed or moved: the file's page
-// numbers are then no longer the document's.
+// keeps it, as before) when the claims could not be listed.
+// After pages of the open document were inserted, removed or moved, the
+// reads are those of the changed file (a page change drops the old ones),
+// so the claims are listed by the document's page numbers again; the rule's
+// "lowest page" then counts each page with the place it was opened with
+// (markup-id-page-order.js), and gives the pages not read yet the answer it
+// would have given them before the change.
 function markupIdPlanOf(doc, source) {
-  if (!source || (doc?._annotationPagesEpoch || 0) !== 0) return null;
-  if (!source.markupIdPlan && source.markupIdClaims) source.markupIdPlan = markupIdPlan(source.markupIdClaims);
-  return source.markupIdPlan || null;
+  if (!source?.markupIdClaims) return null;
+  const order = markupIdPageOrder(doc);
+  if (!source.markupIdPlan || source.markupIdPlan.order !== order) {
+    source.markupIdPlan = markupIdPlan(source.markupIdClaims, order);
+  }
+  return source.markupIdPlan;
 }
 
 async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
@@ -2322,8 +2341,10 @@ export function annotationSheetsLoaded(doc = getActiveDocument()) {
  * Read every sheet's markups that has not been read yet (for what needs the
  * whole document: the Markups List's every-sheet view, totals, an edition's
  * whole-drawing work). `onProgress({ loaded, total })` after each sheet.
+ * `signal` (an AbortSignal): the read stops before its next sheet once it is
+ * aborted; the sheets read so far stay read.
  */
-export async function ensureAllAnnotations(doc = getActiveDocument(), { onProgress } = {}) {
+export async function ensureAllAnnotations(doc = getActiveDocument(), { onProgress, signal = null } = {}) {
   // Every sheet needs the pdf-lib read of a large set now.
   releaseSharedPdfLib(doc);
   // A sheet of the editor's own markups and hyperlinks is listed from that
@@ -2333,7 +2354,7 @@ export async function ensureAllAnnotations(doc = getActiveDocument(), { onProgre
   const side = acquireSideReader(doc);
   try {
     for (let p = 1; ; p++) {
-      if (!state.documents.includes(doc) || !doc.pdfDoc) return;
+      if (!state.documents.includes(doc) || !doc.pdfDoc || signal?.aborted) return;
       if (p > doc.pdfDoc.numPages) break;
       if (doc._annotationPagesReady?.has(p)) continue;
       const epoch = doc._annotationPagesEpoch || 0;
@@ -2348,6 +2369,70 @@ export async function ensureAllAnnotations(doc = getActiveDocument(), { onProgre
   }
   const { updateAnnotationsList } = await import('../ui/panels/annotations-list.js');
   if (getActiveDocument() === doc) updateAnnotationsList();
+}
+
+// The open-time read of every page of a file that is not a large set
+// (loadExistingAnnotations, started by loadPDF), per raw document.
+const backgroundReads = new WeakMap();
+
+/** loadPDF: `read` is the open-time read of every page of `doc`. */
+export function noteBackgroundMarkupRead(doc, read) {
+  if (doc) backgroundReads.set(rawDoc(doc), Promise.resolve(read).catch(() => {}));
+}
+
+/** How many pages' markups are in the model: { loaded, total }. */
+export function markupPagesState(doc = getActiveDocument()) {
+  const total = doc?.pdfDoc?.numPages || 0;
+  const ready = doc?._annotationPagesReady;
+  if (!ready) return { loaded: total, total };
+  let loaded = 0;
+  for (let p = 1; p <= total; p++) if (ready.has(p)) loaded++;
+  return { loaded, total };
+}
+
+/**
+ * Every page's markups in the model, for what must cover the whole document
+ * whatever pages were shown so far (an XFDF export or import). Reads the
+ * pages left with the same reads a page gets when it is shown: its
+ * annotation dictionaries (from the pdf-lib read, for a set opened by range
+ * the small document; else PDF.js's annotation list, on a large set from the
+ * side reader) and never a page's content or a render of it.
+ *
+ * `onProgress({ loaded, total })` as pages become ready; `signal` (an
+ * AbortSignal) stops the read before its next page. Resolves to
+ * { complete, cancelled, loaded, total }: `complete` only when every page of
+ * the document, still open, is read.
+ */
+export async function readAllMarkups(doc = getActiveDocument(), { onProgress, signal = null } = {}) {
+  const report = () => onProgress?.(markupPagesState(doc));
+  const open = () => !!doc?.pdfDoc && state.documents.includes(doc);
+  const all = () => { const s = markupPagesState(doc); return s.total > 0 && s.loaded >= s.total; };
+  if (open() && !all()) {
+    // A smaller file reads all its pages itself after it opens; a page that
+    // read has taken is not read a second time, so wait for it to finish.
+    const background = backgroundReads.get(rawDoc(doc));
+    if (background) {
+      const timer = onProgress ? setInterval(report, 200) : null;
+      try { await untilAborted(background, signal); } finally { if (timer) clearInterval(timer); }
+    }
+    if (open() && !signal?.aborted && !all()) {
+      await ensureAllAnnotations(doc, { onProgress: report, signal });
+    }
+  }
+  const { loaded, total } = markupPagesState(doc);
+  const cancelled = !!signal?.aborted;
+  return { complete: open() && !cancelled && total > 0 && loaded >= total, cancelled, loaded, total };
+}
+
+// `promise` settled, or `signal` aborted, whichever is first.
+function untilAborted(promise, signal) {
+  if (!signal) return Promise.resolve(promise).catch(() => {});
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => { signal.removeEventListener('abort', done); resolve(); };
+    signal.addEventListener('abort', done, { once: true });
+    Promise.resolve(promise).then(done, done);
+  });
 }
 
 // ─── The side reader of a whole-document read ───────────────────────────

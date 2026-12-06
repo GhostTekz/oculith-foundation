@@ -1,4 +1,5 @@
 import { createSignal, Show } from 'solid-js';
+import { documentName } from '../../../core/document-name.js';
 import { closeAppMenu } from '../../stores/appMenuStore.js';
 import { state, getActiveDocument } from '../../../core/state.js';
 import { exportAsImages, exportAsRasterPdf, parsePageRange } from '../../../pdf/exporter.js';
@@ -62,7 +63,8 @@ export default function ExportPanel() {
     const sourcePath = doc.filePath || doc.currentPdfPath || 'drawing.pdf';
     const selection = selectionOnly ? selectedMarkups() : null;
     if (selectionOnly && !selection.length) return;
-    const base = String(sourcePath).split(/[\\/]/u).pop().replace(/\.pdf$/iu, '')
+    // Named after the drawing (a picked drawing's path ends in an opaque id).
+    const base = String(doc.fileName || documentName(sourcePath)).replace(/\.pdf$/iu, '')
       .replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 60) || 'drawing';
     setMarkupPdfBusy(true);
     try {

@@ -200,7 +200,7 @@ export default function HatchPatternSection() {
                         'border-bottom': '1px solid var(--theme-border, #d4d4d4)',
                         'border-top': '1px solid var(--theme-border, #d4d4d4)',
                         'font-weight': 'bold',
-                        'font-size': '11px',
+                        'font-size': 'calc(11px * var(--ui-text-scale, 1))',
                       }}>
                         {(() => {
                           if (cat === 'imported') return tCommon('lineStyles.importedCategory');
@@ -282,7 +282,7 @@ function PatternRow(props) {
           <img src={props.swatch} alt="" style={{ width: '16px', height: '16px', 'image-rendering': 'pixelated' }} />
         </Show>
       </div>
-      <span style={{ 'font-size': '12px' }}>{props.label}</span>
+      <span style={{ 'font-size': 'calc(12px * var(--ui-text-scale, 1))' }}>{props.label}</span>
     </div>
   );
 }

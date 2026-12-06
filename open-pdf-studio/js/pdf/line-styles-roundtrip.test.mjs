@@ -169,10 +169,11 @@ test('a user style travels inside the PDF and reopens without the preference', a
   assert.equal(l.lineStyleId, 'user-fibre');
   assert.equal(l.lineStyleDef.name, 'Fibre duct');
   assert.equal(resolveLineStyle(l, []).lines.length, 2, 'drawn from the embedded copy');
-  // An arc reopens as its sampled polyline (existing loader behaviour); the
-  // style comes back with it.
-  const a = models.find(m => m.type === 'polyline');
-  assert.equal(a.points.length, 37);
+  // An arc reopens as the arc it was (loader/arc-load.js; it used to come
+  // back as the 37-point polyline along it); the style comes back with it.
+  const a = models.find(m => m.type === 'arc');
+  assert.deepEqual([a.centerX, a.centerY, a.radius, a.startAngle, a.endAngle], [300, 300, 120, 0, Math.PI]);
+  assert.equal(models.some(m => m.type === 'polyline'), false);
   assert.equal(a.lineStyleId, 'water');
   assert.match(raws.find(r => r.subtype === '/PolyLine').content, /\(W\) Tj/u);
 });

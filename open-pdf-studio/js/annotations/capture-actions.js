@@ -4,6 +4,7 @@
 // capture-files.js and loader/capture-load.js. See docs/reference/editor/markup-tools.md.
 
 import { createSignal } from 'solid-js';
+import { documentName } from '../core/document-name.js';
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { isTauri, isMobile, readBinaryFile, saveFileDialog, writeBinaryFile } from '../core/platform.js';
@@ -66,7 +67,7 @@ export async function pickFiles({ extensions = null, multiple = false } = {}) {
     for (const path of paths) {
       let size = 0;
       try { size = (await window.__TAURI__.fs?.stat?.(path))?.size || 0; } catch { size = 0; }
-      out.push({ name: String(path).split(/[\\/]/u).pop(), size, read: async () => new Uint8Array(await readBinaryFile(path)) });
+      out.push({ name: documentName(String(path)), size, read: async () => new Uint8Array(await readBinaryFile(path)) });
     }
     return out;
   }

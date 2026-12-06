@@ -71,7 +71,7 @@ export default function FileAssocTab() {
       <legend>{t('fileAssoc.defaultPdfApplication')}</legend>
       <div class="pref-row">
         <label>{t('fileAssoc.currentDefault')}</label>
-        <span style="font-size:11px;color:var(--theme-text-secondary, #666);">{currentApp()}</span>
+        <span style="font-size:calc(11px * var(--ui-text-scale, 1));color:var(--theme-text-secondary, #666);">{currentApp()}</span>
       </div>
       <div class="pref-row" style="margin-top:12px;">
         <button type="button" class="pref-btn pref-btn-secondary" style="width:100%;" onClick={handleSetDefault}>

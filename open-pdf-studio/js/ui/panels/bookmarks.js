@@ -1,4 +1,5 @@
 import i18next from '../../i18n/config.js';
+import { askLabels } from '../chrome/confirm-labels.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { goToPage } from '../../pdf/renderer.js';
 import { markDocumentModified } from '../../ui/chrome/tabs.js';
@@ -283,7 +284,7 @@ export async function deleteBookmark() {
     if (window.__TAURI__?.dialog?.ask) {
       confirmed = await window.__TAURI__.dialog.ask(
         `Delete "${bm.title}" and its ${children.length} child bookmark${children.length !== 1 ? 's' : ''}?`,
-        { title: 'Delete Bookmark', kind: 'warning' }
+        { title: 'Delete Bookmark', kind: 'warning', ...askLabels(i18next.t('common:delete'), i18next.t('common:cancel')) }
       );
     } else {
       confirmed = confirm(`Delete "${bm.title}" and its ${children.length} child bookmark(s)?`);

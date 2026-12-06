@@ -2,6 +2,7 @@
 // floating tile receives only visible cached images and page captions, and
 // sends page navigation back here; it never opens a second copy of the drawing.
 import { putBackInApp, takeOffApp } from './panel-popout.js';
+import { documentName as nameOfPath } from '../../core/document-name.js';
 import { getActiveDocument } from '../../core/state.js';
 import { cachedThumbnailForDocument, onDetachedThumbnailChange, setDetachedThumbnailPages } from './left-panel.js';
 import { TILE_DEFAULTS, TILE_MEMORY_KEY, tilePlacement } from './thumbnail-tile-placement.js';
@@ -33,8 +34,7 @@ let checks = 0;
 let opening = null;
 
 const tauri = () => window.__TAURI__;
-const documentName = (doc) => String(doc?.filePath || doc?.name || 'Drawing')
-  .split(/[\\/]/).pop() || 'Drawing';
+const documentName = (doc) => doc?.fileName || nameOfPath(doc?.filePath || doc?.name || 'Drawing') || 'Drawing';
 
 function snapshot() {
   const doc = getActiveDocument();

@@ -160,7 +160,7 @@ export default function StavenreeksInlineEditor() {
             type="number"
             min="6"
             max="72"
-            step="1"
+            step="any"
             value={fontSizeValue()}
             onInput={(e) => setFontSizeValue(e.target.value)}
           />

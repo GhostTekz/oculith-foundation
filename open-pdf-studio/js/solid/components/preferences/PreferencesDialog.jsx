@@ -6,6 +6,9 @@ import { state, getActiveDocument } from '../../../core/state.js';
 import { savePreferences, applyTheme } from '../../../core/preferences.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { isMobile, isTauri, getUsername } from '../../../core/platform.js';
+import { isTabletLayout } from '../../../core/tablet-layout.js';
+import { defaultTextboxFontSize } from '../../../core/tablet-text-default.js';
+import { askLabels } from '../../../ui/chrome/confirm-labels.js';
 
 import GeneralTab from './GeneralTab.jsx';
 import AnnotationsTab from './AnnotationsTab.jsx';
@@ -132,7 +135,8 @@ export default function PreferencesDialog(props) {
   async function handleReset() {
     let confirmed = false;
     if (isTauri() && window.__TAURI__?.dialog) {
-      confirmed = await window.__TAURI__.dialog.ask(t('resetConfirm'), { title: t('resetToDefaults'), kind: 'warning' });
+      confirmed = await window.__TAURI__.dialog.ask(t('resetConfirm'), { title: t('resetToDefaults'), kind: 'warning',
+        ...askLabels(tCommon('reset'), tCommon('cancel')) });
     } else {
       confirmed = confirm(t('resetConfirm'));
     }
@@ -140,6 +144,8 @@ export default function PreferencesDialog(props) {
       for (const key of Object.keys(DEFAULT_PREFERENCES)) {
         prefs[key][1](DEFAULT_PREFERENCES[key]);
       }
+      // A tablet's default size for new text (tablet-text-default.js).
+      prefs.textboxFontSize[1](defaultTextboxFontSize(isTabletLayout()));
       // Resolve OS username for authorName since default is empty
       try {
         const username = isTauri() ? await getUsername() : 'User';

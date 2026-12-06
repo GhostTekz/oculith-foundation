@@ -1,4 +1,5 @@
 import { state, getActiveDocument, getPageRotation } from '../core/state.js';
+import { typedNumber } from '../core/typed-number.js';
 import { execute } from '../core/undo-manager.js';
 import { redrawAnnotations, redrawContinuous } from '../annotations/rendering.js';
 import { showTextEditProperties, hideProperties } from '../ui/panels/properties-panel.js';
@@ -277,6 +278,7 @@ function applyStyleStateToRecord(rec, st) {
   if (!rec || !st) return false;
   let changed = false;
   if (st.size != null && rec.fontSize !== st.size) { rec.fontSize = st.size; rec.lineSpacing = st.size * 1.2; changed = true; }
+  if (st.sizeTyped && rec.fontSizeTyped !== true) rec.fontSizeTyped = true;
   if (st.color != null && rec.color !== st.color) { rec.color = st.color; changed = true; }
   if (st.underline != null && rec.fontUnderline !== st.underline) { rec.fontUnderline = st.underline; changed = true; }
   if (st.strikethrough != null && rec.fontStrikethrough !== st.strikethrough) { rec.fontStrikethrough = st.strikethrough; changed = true; }
@@ -1431,6 +1433,7 @@ function finishPdfTextEditing() {
       pdfY,
       pdfWidth,
       fontSize: finalSize,
+      ...(st.sizeTyped ? { fontSizeTyped: true } : {}),
       lineSpacing: finalLineSpacing,
       numOriginalLines,
       fontFamily,
@@ -1593,7 +1596,8 @@ export function createReplaceTextEdit(pageNum, originalText, newText, matchSpan)
     pdfX,
     pdfY,
     pdfWidth,
-    fontSize: Math.round(fontSize),
+    // The size the text has, as it is: 10.5 pt text is replaced at 10.5 pt.
+    fontSize,
     lineSpacing: fontSize * 1.2,
     numOriginalLines: 1,
     fontFamily,
@@ -1950,6 +1954,7 @@ export function startTextEditEditing(textEdit, pageNum, canvasEl) {
       cssFamily: editorFontFamily,
       fontFaceChanged: false,
       size: textEdit.fontSize,
+      sizeTyped: textEdit.fontSizeTyped === true,
       color: textEdit.color || '#000000',
       bold: ff.includes('bold'),
       italic: ff.includes('italic') || ff.includes('oblique'),
@@ -1966,6 +1971,7 @@ export function startTextEditEditing(textEdit, pageNum, canvasEl) {
   showTextEditProperties({
     text: textEdit.newText,
     fontSize: textEdit.fontSize,
+    fontSizeTyped: textEdit.fontSizeTyped === true,
     fontFamily: textEdit.fontFamily || 'Helvetica',
     color: textEdit.color || '#000000',
     isBold: ffLower.includes('bold'),
@@ -2141,9 +2147,12 @@ export function applyActiveTextEditStyle(key, value) {
       break;
     case 'textFontSize':
     case 'fontSize': {
-      const n = parseInt(value);
+      // As typed: 10.5 stays 10.5. `sizeTyped` lets the panel show it so,
+      // where a size found in the page's text is shown in whole points.
+      const n = typedNumber(value);
       if (!isNaN(n) && n > 0) {
         st.size = n;
+        st.sizeTyped = true;
         activeEditor.lineSpacing = n * 1.2;
       }
       break;

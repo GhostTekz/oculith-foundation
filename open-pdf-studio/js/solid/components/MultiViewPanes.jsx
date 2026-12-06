@@ -4,6 +4,7 @@
 // the active split (styles/multiview.css). Unsplit renders nothing here.
 
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
+import { documentLocation } from '../../core/document-name.js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { lucide } from '../data/lucideIcons.js';
@@ -96,7 +97,7 @@ export function MultiViewTabs(props) {
                   aria-selected={selected() ? 'true' : 'false'}
                   onClick={() => activatePane(props.pane, doc.id)}>
                   <span class="document-tab-modified" aria-hidden="true">{doc.modified ? '*' : ''}</span>
-                  <span class="document-tab-title" title={doc.filePath || doc.fileName}>{doc.fileName}</span>
+                  <span class="document-tab-title" title={documentLocation(doc.filePath) || doc.fileName}>{doc.fileName}</span>
                 </button>
                 <button type="button" class="document-tab-close mv-tab-close" title={t('closeTab')}
                   aria-label={`${t('closeTab')}: ${doc.fileName}`}

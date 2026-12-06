@@ -9,10 +9,11 @@
 // that one's properties. The body is the same Properties panel as on the
 // desktop (one markup or several), laid out for a finger: every field one
 // touch target, - and + beside every number, colour swatches 48 dp, labels
-// above their fields so nothing scrolls sideways. A Length, Polylength or
-// Area also lists its measured points as coordinates to enter exactly.
+// above their fields so nothing scrolls sideways. A Length, Polylength,
+// Area or run also lists its measured points as coordinates to enter exactly
+// (properties-panel/MeasuredPointsSection.jsx, shared with the desktop).
 
-import { For, Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { Show, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { getActiveDocument } from '../../../core/state.js';
@@ -22,17 +23,11 @@ import { annotProps, panelMode, selectionRev, updateAnnotProp } from '../../stor
 import { panelShown } from '../../stores/leftPanelStore.js';
 import { tabletMarkupsOpen, toggleTabletMarkups } from './TabletMarkupsPane.jsx';
 import { getTypeDisplayName } from '../../../utils/helpers.js';
-import { getMeasureScale, measurementScaleOf } from '../../../annotations/measurement.js';
-import {
-  hasMeasuredPoints, measuredPoints, placeMeasuredPoint, coordPrecision, coordStep, formatCoord, parseCoord,
-  toCoord, fromCoord,
-} from '../../../annotations/measured-points.js';
-import { refreshMeasuredValue } from '../../../annotations/transforms.js';
-import { cloneAnnotation } from '../../../annotations/factory.js';
-import { recordModify } from '../../../core/undo-manager.js';
+import { getMeasureScale } from '../../../annotations/measurement.js';
 import { klemMaat } from '../../../annotations/minimummaat.js';
 import { propertiesDock, propertiesPaneSize, stepValue } from '../../../core/selection-bar.js';
 import PropertiesPanel from '../properties-panel/PropertiesPanel.jsx';
+import { MeasuredPointsTablet } from '../properties-panel/MeasuredPointsSection.jsx';
 import { windowWidth, windowHeight } from '../../stores/windowClassStore.js';
 
 // The app window (not the screen), from the one listener of windowClassStore.
@@ -172,142 +167,6 @@ function BoxSize() {
   );
 }
 
-// Where the coordinates of measured points count from: the page's top left
-// (as the status bar), the measurement's first point, or the 2D cursor.
-const [coordOrigin, setCoordOrigin] = createSignal('page');
-
-/** The scale a measurement's coordinates are in: { k (points per unit), unit, precision }. */
-function coordScale(a) {
-  if (a.type === 'measureDistance' && Number(a.measureScale) > 0) {
-    // A dimension with a scale of its own (value = points x measureScale).
-    return { k: 1 / Number(a.measureScale), unit: a.measureUnit || 'mm', precision: coordPrecision(a.measureUnit || 'mm', undefined, a.measurePrecision) };
-  }
-  const sc = measurementScaleOf(a)?.scale || getMeasureScale(a.page);
-  const calibrated = sc && sc.calibrated !== false && sc.pixelsPerUnit > 0;
-  const unit = calibrated ? sc.unit : 'pt';
-  const k = calibrated ? sc.pixelsPerUnit : 1;
-  return { k, unit, precision: coordPrecision(unit, calibrated ? sc.precision : undefined, a.measurePrecision) };
-}
-
-/**
- * The measured points of a selected Length, Polylength or Area, each as X
- * and Y in the drawing's units, with - and + (one shown step) and typed
- * entry. A typed value moves the stored point exactly there; what is shown
- * is rounded, what is stored never is.
- */
-function MeasuredPoints() {
-  const { t } = useTranslation('common');
-  const [rev, setRev] = createSignal(0);
-  const ann = () => {
-    rev(); selectionRev(); void annotProps.id; void annotProps.measureText;
-    if (panelMode() !== 'annotation') return null;
-    const sel = getActiveDocument()?.selectedAnnotations || [];
-    return sel.length === 1 && hasMeasuredPoints(sel[0]) ? sel[0] : null;
-  };
-  const cursor2D = (a) => {
-    const c = getActiveDocument()?.cursor2D;
-    return c && c.page === a.page && Number.isFinite(c.x) && Number.isFinite(c.y) ? c : null;
-  };
-  const origin = (a) => {
-    if (coordOrigin() === 'first') return measuredPoints(a)[0];
-    if (coordOrigin() === 'cursor' && cursor2D(a)) return cursor2D(a);
-    return { x: 0, y: 0 };
-  };
-  const points = () => { const a = ann(); return a ? measuredPoints(a) : []; };
-  const scale = () => { const a = ann(); return a ? coordScale(a) : null; };
-  const shown = (i, axis) => {
-    const a = ann(); const sc = scale(); const p = points()[i];
-    if (!a || !sc || !p) return '';
-    return formatCoord(toCoord(p, origin(a), sc.k)[axis], sc.unit, sc.precision);
-  };
-  // The origin's own point (Point 1 as the origin) is 0, 0 and not entered.
-  const fixed = (i) => coordOrigin() === 'first' && i === 0;
-  const locked = () => !!ann()?.locked;
-
-  const place = (i, axis, value) => {
-    const a = ann();
-    if (!a || a.locked || !Number.isFinite(value)) return;
-    const p = points()[i];
-    if (!p) return;
-    const next = { ...p, [axis]: value };
-    if (next.x === p.x && next.y === p.y) return;
-    const before = cloneAnnotation(a);
-    if (!placeMeasuredPoint(a, i, next.x, next.y)) return;
-    refreshMeasuredValue(a);
-    recordModify(a.id, before, a);
-    import('../../../ui/panels/properties-panel.js').then((m) => m.showProperties(a)).catch(() => {});
-    setRev(rev() + 1);
-  };
-  // Steps count from the STORED value where the stepping began: - after +
-  // gives that value back exactly (as the box size does).
-  let run = null; // { id, i, axis, base, n, last }
-  const step = (i, axis, dir) => {
-    const a = ann(); const sc = scale(); const p = points()[i];
-    if (!a || !sc || !p || a.locked) return;
-    const cur = p[axis];
-    if (!run || run.id !== a.id || run.i !== i || run.axis !== axis || run.last !== cur) run = { id: a.id, i, axis, base: cur, n: 0, last: cur };
-    run.n += dir;
-    const value = run.n === 0 ? run.base : run.base + run.n * coordStep(sc.unit, sc.precision) * sc.k;
-    place(i, axis, value);
-    run.last = points()[i]?.[axis];
-  };
-  const commit = (i, axis, raw, input) => {
-    const a = ann(); const sc = scale();
-    const v = sc ? parseCoord(raw, sc.unit) : null;
-    if (!a || v == null) { if (input) input.value = shown(i, axis); return; }
-    place(i, axis, fromCoord(v, origin(a)[axis], sc.k));
-    if (input) input.value = shown(i, axis);
-  };
-
-  const Field = (p) => {
-    const name = () => t('tabletSelection.pointAxis', { n: p.i + 1, axis: p.axis.toUpperCase() });
-    const off = () => locked() || fixed(p.i);
-    return (
-      <div class="property-group tpp-size tpp-coord">
-        <label for={`tpp-pt-${p.i}-${p.axis}`}>{name()}</label>
-        <button type="button" class="tpp-step tpp-step-down" id={`tpp-pt-${p.i}-${p.axis}-down`} disabled={off()}
-          aria-label={t('tabletSelection.decrease', { name: name() })} innerHTML={lucide('minus')}
-          onClick={() => step(p.i, p.axis, -1)} />
-        <input type="text" inputmode="decimal" id={`tpp-pt-${p.i}-${p.axis}`} value={shown(p.i, p.axis)} disabled={off()}
-          onChange={(e) => commit(p.i, p.axis, e.currentTarget.value, e.currentTarget)}
-          onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); e.stopPropagation(); }} />
-        <button type="button" class="tpp-step tpp-step-up" id={`tpp-pt-${p.i}-${p.axis}-up`} disabled={off()}
-          aria-label={t('tabletSelection.increase', { name: name() })} innerHTML={lucide('plus')}
-          onClick={() => step(p.i, p.axis, 1)} />
-      </div>
-    );
-  };
-
-  return (
-    <Show when={ann()}>
-      <div class="tpp-size-block tpp-points" id="tpp-points">
-        <div class="tpp-points-head">
-          <span class="tpp-points-title">{t('tabletSelection.measuredPoints')}</span>
-          <label class="tpp-points-origin">
-            <span>{t('tabletSelection.coordOrigin')}</span>
-            <select id="tpp-points-origin" value={coordOrigin()} onChange={(e) => setCoordOrigin(e.currentTarget.value)}>
-              <option value="page">{t('tabletSelection.originPage')}</option>
-              <option value="first">{t('tabletSelection.originFirst')}</option>
-              <Show when={ann() && cursor2D(ann())}>
-                <option value="cursor">{t('tabletSelection.originCursor')}</option>
-              </Show>
-            </select>
-          </label>
-          <p class="tpp-points-hint" id="tpp-points-hint">{t('tabletSelection.coordHint', { unit: scale()?.unit || '' })}</p>
-        </div>
-        <For each={points()}>
-          {(_, i) => (
-            <div class="tpp-point" data-point={i()}>
-              <Field i={i()} axis="x" />
-              <Field i={i()} axis="y" />
-            </div>
-          )}
-        </For>
-      </div>
-    </Show>
-  );
-}
-
 /**
  * Mounted once (TabletShell): what opens and closes the pane besides its own
  * buttons. The Properties tab of the side drawer and the Properties command
@@ -372,7 +231,7 @@ export default function TabletPropertiesPane(props) {
             <p class="tpp-empty" id="tpp-empty">{t('tabletSelection.nothingSelected')}</p>
           </Show>
           <BoxSize />
-          <MeasuredPoints />
+          <MeasuredPointsTablet />
           <PropertiesPanel />
         </div>
       </section>

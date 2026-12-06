@@ -1,6 +1,8 @@
 // Export the current comparison as a reviewable, local CSV record. Visual
 // bounds are detection-raster pixels; annotation bounds are page-view units.
 
+import { documentName } from '../core/document-name.js';
+
 const HEADERS = [
   'Generated at (UTC)', 'Old document', 'Old page', 'New document', 'New page',
   'Page pairing status', 'Pair confirmed at (UTC)',
@@ -45,8 +47,7 @@ function encodeRows(rows) {
 }
 
 export function suggestedCompareReportName(oldPath, newPath, oldPage, newPage) {
-  const base = (path) => String(path || 'document')
-    .split(/[\\/]/u).pop().replace(/\.pdf$/iu, '')
+  const base = (path) => documentName(String(path || 'document')).replace(/\.pdf$/iu, '')
     .replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 48) || 'document';
   return `${base(oldPath)}-p${oldPage}_vs_${base(newPath)}-p${newPage}-changes.csv`;
 }

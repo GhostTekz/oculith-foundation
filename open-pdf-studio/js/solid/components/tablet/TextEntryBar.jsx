@@ -1,6 +1,7 @@
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { keyboardInset, TEXT_COLORS } from '../../../ui/text-entry.js';
+import { Swatch, sameColor } from './TabletSwatch.jsx';
 
 // The bar on top of the on-screen keyboard while text is typed on the sheet
 // (tablet layout only): Cancel at the start, Done at the end, and between
@@ -71,12 +72,9 @@ export default function TextEntryBar(props) {
         {/* As many colours as fit on one row; the rest wrap out of sight. */}
         <div class="text-entry-colors" role="group" aria-label={tp('textFormat.textColor')}>
           <For each={TEXT_COLORS}>{(hex) => (
-            <button type="button" class="text-entry-btn text-entry-color" tabIndex={-1} data-entry="color" data-color={hex}
-              classList={{ active: String(f().color() || '').toLowerCase() === hex }}
-              aria-label={`${tp('textFormat.textColor')} ${hex}`} aria-pressed={String(f().color() || '').toLowerCase() === hex ? 'true' : 'false'}
-              onClick={() => f().setColor(hex)}>
-              <span class="text-entry-swatch" style={{ background: hex }} />
-            </button>
+            <Swatch class="text-entry-color" tabIndex={-1} data-entry="color" color={hex}
+              selected={sameColor(f().color(), hex)} label={`${tp('textFormat.textColor')} ${hex}`}
+              onPick={(c) => f().setColor(c)} />
           )}</For>
         </div>
       </Show>

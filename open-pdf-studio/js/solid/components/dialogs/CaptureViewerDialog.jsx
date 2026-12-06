@@ -3,7 +3,7 @@ import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
-import { capturePhotos, photoDateText, formatBytes } from '../../../annotations/capture.js';
+import { capturePhotos, photoDateText, formatBytes, photoSources } from '../../../annotations/capture.js';
 import {
   captureRev, findAnnotation, canEditCapture, removePhoto, savePhotoAs, setPhotoCaption, attachPhotosTo,
 } from '../../../annotations/capture-actions.js';
@@ -20,6 +20,11 @@ import { FITTED, pinchStep, panStep, doubleTap } from '../../../ui/pinch-zoom.js
  * edits it), two fingers pinch zoom and one finger pans a zoomed photo
  * (a double tap zooms in and out), add a photo, and delete: at once, with Undo
  * on a snackbar, no question.
+ *
+ * Adding a photo on a device with a camera: two buttons side by side, Take
+ * photo (the camera, first: the photo in the field is of what is in front of
+ * the user now) and From files (a picture that exists already). Each is one
+ * tap; no menu or question stands before the camera (capture.js photoSources).
  *
  * props.data: { annotationId, index? }
  */
@@ -71,12 +76,13 @@ export default function CaptureViewerDialog(props) {
     })).catch(() => {});
     if (!capturePhotos(a).length) close();
   };
-  const addPhoto = () => {
-    const a = ann();
-    if (!a) return;
-    if (hasCapability('camera')) import('../../../mobile/camera-actions.js').then((m) => m.takePhotoOnto(a));
-    else attachPhotosTo(a);
+  const sources = photoSources(hasCapability('camera'));
+  const addFrom = {
+    camera: () => { const a = ann(); if (a) import('../../../mobile/camera-actions.js').then((m) => m.takePhotoOnto(a)); },
+    files: () => { const a = ann(); if (a) attachPhotosTo(a); },
   };
+  // The one Add photo button of the desktop dialog: the first way there is.
+  const addPhoto = () => addFrom[sources[0]]();
   const saveCaption = (value) => {
     setEditing(false);
     const photo = current();
@@ -144,7 +150,7 @@ export default function CaptureViewerDialog(props) {
   const Caption = () => (
     <Show when={editing()} fallback={
       <button type="button" id="capture-caption" class="capture-caption" disabled={!editable()} onClick={() => setEditing(true)}
-        style={{ font: 'inherit', 'font-size': '16px', 'text-align': 'left', background: 'transparent', border: '0',
+        style={{ font: 'inherit', 'font-size': 'calc(16px * var(--ui-text-scale, 1))', 'text-align': 'left', background: 'transparent', border: '0',
           color: 'inherit', padding: '8px 0', 'min-height': '48px', cursor: editable() ? 'text' : 'default', width: '100%' }}>
         {current()?.caption || (editable() ? t('capture.addCaption') : '')}
       </button>
@@ -153,7 +159,7 @@ export default function CaptureViewerDialog(props) {
         ref={(el) => setTimeout(() => el?.focus(), 0)}
         onKeyDown={(e) => { if (e.key === 'Enter') saveCaption(e.currentTarget.value); if (e.key === 'Escape') { e.stopPropagation(); setEditing(false); } }}
         onBlur={(e) => saveCaption(e.currentTarget.value)}
-        style={{ font: 'inherit', 'font-size': '16px', width: '100%', 'min-height': '48px', padding: '0 8px' }} />
+        style={{ font: 'inherit', 'font-size': 'calc(16px * var(--ui-text-scale, 1))', width: '100%', 'min-height': '48px', padding: '0 8px' }} />
     </Show>
   );
 
@@ -168,13 +174,14 @@ export default function CaptureViewerDialog(props) {
   );
 
   if (fullScreen()) {
+    // 48 dp targets, the glove size (--tt) where the tablet sets one.
     const round = {
-      width: '48px', height: '48px', 'border-radius': '24px', border: '0', cursor: 'pointer',
+      width: 'var(--tt, 48px)', height: 'var(--tt, 48px)', 'border-radius': '50%', border: '0', cursor: 'pointer', flex: 'none',
       background: 'rgba(0,0,0,.55)', color: '#fff', display: 'flex', 'align-items': 'center', 'justify-content': 'center',
     };
     const tool = {
-      'min-height': '48px', 'min-width': '48px', padding: '0 14px', display: 'inline-flex', 'align-items': 'center', gap: '8px',
-      font: 'inherit', 'font-size': '16px', border: '0', background: 'transparent', color: '#fff', cursor: 'pointer',
+      'min-height': 'var(--tt, 48px)', 'min-width': 'var(--tt, 48px)', padding: '0 14px', display: 'inline-flex', 'align-items': 'center', gap: '8px',
+      font: 'inherit', 'font-size': 'calc(16px * var(--ui-text-scale, 1))', border: '0', background: 'transparent', color: '#fff', cursor: 'pointer',
       'border-radius': 'var(--ox-r-sm, 5px)',
     };
     return (
@@ -182,17 +189,32 @@ export default function CaptureViewerDialog(props) {
         style={{ position: 'fixed', inset: '0', top: '0', left: '0', width: '100vw', height: '100vh', 'max-width': 'none', 'max-height': 'none',
           margin: '0', border: '0', 'border-radius': '0', transform: 'none', 'z-index': 1650, background: '#0b0d10', color: '#fff', display: 'flex',
           'flex-direction': 'column', 'font-family': 'var(--ox-font, inherit)' }}>
-        <div style={{ display: 'flex', 'align-items': 'center', gap: '8px', padding: '8px 12px' }}>
-          <span id="capture-viewer-counter" style={{ 'font-size': '16px', 'font-weight': 600 }}>
+        {/* The close button keeps the top corner; the row beside it wraps
+            in a narrow window instead of running off it. */}
+        <div style={{ position: 'relative', display: 'flex', 'align-items': 'center', 'flex-wrap': 'wrap', gap: '8px',
+          'min-height': 'var(--tt, 48px)', padding: '8px calc(var(--tt, 48px) + 20px) 8px 12px' }}>
+          <span id="capture-viewer-counter" style={{ 'font-size': 'calc(16px * var(--ui-text-scale, 1))', 'font-weight': 600 }}>
             {photos().length ? t('capture.counter', { index: at() + 1, count: photos().length }) : ''}</span>
-          <span id="capture-viewer-date" style={{ 'font-size': '14px', opacity: 0.8 }}>
+          <span id="capture-viewer-date" style={{ 'font-size': 'calc(14px * var(--ui-text-scale, 1))', opacity: 0.8 }}>
             {current() ? (photoDateText(current().date) || t('capture.noDate')) : ''}</span>
           <span style={{ flex: '1' }} />
-          <button type="button" id="capture-add" style={tool} disabled={!editable()} onClick={addPhoto}>
-            <span innerHTML={lucide('camera')} style={{ width: '22px', height: '22px' }} />{t('capture.addPhoto')}</button>
-          <button type="button" id="capture-remove" style={tool} disabled={!current() || !editable()} onClick={remove}>
-            <span innerHTML={lucide('trash-2')} style={{ width: '22px', height: '22px' }} />{t('capture.removePhoto')}</button>
-          <button type="button" class="modal-close-btn" id="capture-close" aria-label={t('close')} style={round} onClick={close}>
+          <div id="capture-actions" role="toolbar" aria-label={t('capture.addPhoto')}
+            style={{ display: 'flex', 'align-items': 'center', 'flex-wrap': 'wrap', 'justify-content': 'flex-end', gap: '8px', 'margin-left': 'auto' }}>
+            <Show when={sources.length > 1} fallback={
+              <button type="button" id="capture-add" data-photo-source={sources[0]} style={tool} disabled={!editable()} onClick={addPhoto}>
+                <span innerHTML={lucide('camera')} style={{ width: '22px', height: '22px' }} />{t('capture.addPhoto')}</button>
+            }>
+              <button type="button" id="capture-add" data-photo-source="camera" style={tool} disabled={!editable()} onClick={addFrom.camera}>
+                <span innerHTML={lucide('camera')} style={{ width: '22px', height: '22px' }} />{t('capture.takePhotoNow')}</button>
+              <button type="button" id="capture-add-files" data-photo-source="files" style={tool} disabled={!editable()} onClick={addFrom.files}>
+                <span innerHTML={lucide('folder-open')} style={{ width: '22px', height: '22px' }} />{t('capture.fromFiles')}</button>
+            </Show>
+            {/* Delete stands 24 dp from the buttons that add. */}
+            <button type="button" id="capture-remove" style={{ ...tool, 'margin-left': '16px' }} disabled={!current() || !editable()} onClick={remove}>
+              <span innerHTML={lucide('trash-2')} style={{ width: '22px', height: '22px' }} />{t('capture.removePhoto')}</button>
+          </div>
+          <button type="button" class="modal-close-btn" id="capture-close" aria-label={t('close')}
+            style={{ ...round, position: 'absolute', top: '8px', right: '12px' }} onClick={close}>
             <span innerHTML={lucide('x')} style={{ width: '24px', height: '24px' }} /></button>
         </div>
         <div style={{ position: 'relative', flex: '1', 'min-height': '0', display: 'flex', 'align-items': 'center',
@@ -200,10 +222,10 @@ export default function CaptureViewerDialog(props) {
           <Image />
           <Show when={photos().length > 1}>
             <button type="button" id="capture-prev" aria-label={t('capture.previous')} onClick={() => go(-1)}
-              style={{ ...round, position: 'absolute', left: '12px', top: 'calc(50% - 24px)' }}>
+              style={{ ...round, position: 'absolute', left: '12px', top: 'calc(50% - var(--tt, 48px) / 2)' }}>
               <span innerHTML={lucide('chevron-left')} style={{ width: '28px', height: '28px' }} /></button>
             <button type="button" id="capture-next" aria-label={t('capture.next')} onClick={() => go(1)}
-              style={{ ...round, position: 'absolute', right: '12px', top: 'calc(50% - 24px)' }}>
+              style={{ ...round, position: 'absolute', right: '12px', top: 'calc(50% - var(--tt, 48px) / 2)' }}>
               <span innerHTML={lucide('chevron-right')} style={{ width: '28px', height: '28px' }} /></button>
           </Show>
         </div>

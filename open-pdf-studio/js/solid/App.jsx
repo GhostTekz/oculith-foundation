@@ -49,6 +49,7 @@ import TabletToolStrip from './components/tablet/TabletToolStrip.jsx';
 import TabletMarkupsPane from './components/tablet/TabletMarkupsPane.jsx';
 import TabletShell from './components/tablet/TabletShell.jsx';
 import TabletPropertiesPane from './components/tablet/TabletPropertiesPane.jsx';
+import TabletSheetIndex from './components/tablet/TabletSheetIndex.jsx';
 
 // Compare mode is rare: its view (and the compare engine it pulls in) loads
 // the first time a comparison starts, then stays mounted.
@@ -129,6 +130,8 @@ function DesktopApp() {
 
         {/* Tablet: Properties beside the drawing (840 dp and wider), away from the writing hand. */}
         <Show when={tabletLayout}><TabletPropertiesPane slot="side" /></Show>
+        {/* Tablet: the sheet index pinned beside the drawing (840 dp and wider), away from the tool strip. */}
+        <Show when={tabletLayout}><TabletSheetIndex slot="side" /></Show>
 
         <div class="main-view">
           <DockTargets />

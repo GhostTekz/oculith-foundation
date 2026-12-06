@@ -42,7 +42,7 @@ export default function PhotoPlaceBar() {
     padding: '0 0 0 16px', background: 'var(--ox-surface-2, #f5f5f5)', color: 'var(--ox-text, #222)',
     border: '1px solid var(--ox-line-2, #888)', 'border-radius': 'var(--ox-r-md, 7px)',
     'box-shadow': 'var(--ox-shadow-2, 0 2px 6px rgba(0,0,0,.3))', 'z-index': 1500,
-    'font-family': 'var(--ox-font, inherit)', 'font-size': '16px', 'user-select': 'none',
+    'font-family': 'var(--ox-font, inherit)', 'font-size': 'calc(16px * var(--ui-text-scale, 1))', 'user-select': 'none',
   };
   const button = {
     padding: '0 16px', font: 'inherit', 'font-weight': 600, cursor: 'pointer', color: 'var(--ox-text, #222)',
@@ -52,7 +52,7 @@ export default function PhotoPlaceBar() {
   const callout = (c) => ({
     position: 'fixed', left: `${Math.max(16, Math.min(c.x - 140, window.innerWidth - 296))}px`, top: `${Math.max(64, c.y - 112)}px`,
     width: '280px', padding: '10px 14px', background: '#1f2329', color: '#fff', 'border-radius': 'var(--ox-r-md, 7px)',
-    'box-shadow': '0 4px 14px rgba(0,0,0,.4)', 'z-index': 1550, 'font-family': 'var(--ox-font, inherit)', 'font-size': '15px',
+    'box-shadow': '0 4px 14px rgba(0,0,0,.4)', 'z-index': 1550, 'font-family': 'var(--ox-font, inherit)', 'font-size': 'calc(15px * var(--ui-text-scale, 1))',
     'line-height': '1.35', 'pointer-events': 'none',
   });
   return (

@@ -14,6 +14,7 @@ import {
 } from '../data/ribbonIcons.js';
 import { hasPdf, editable, activeDoc, selection, hasSelection, isTool, useTool, redrawView, ask } from './util.js';
 import { lastCaptureAvailable } from '../stores/screenshotStore.js';
+import { askLabels } from '../../ui/chrome/confirm-labels.js';
 
 const C = 'edit';
 const t = (key) => import('../../i18n/config.js').then((m) => m.default.t(key));
@@ -208,7 +209,8 @@ registerCommand({
   run: async () => {
     const doc = activeDoc();
     if (!doc) return;
-    if (!(await ask(await t('ribbon:comment.clearPageConfirm'), await t('ribbon:comment.clearPage')))) return;
+    if (!(await ask(await t('ribbon:comment.clearPageConfirm'), await t('ribbon:comment.clearPage'),
+      askLabels(await t('ribbon:comment.clearPage'), await t('common:cancel'))))) return;
     const page = doc.currentPage || 1;
     const [{ recordClearPage }, { clearSelection }, { hideProperties }] = await Promise.all([
       import('../../core/undo-manager.js'), import('../../core/stores/selection-helpers.js'),
@@ -227,7 +229,8 @@ registerCommand({
   run: async () => {
     const doc = activeDoc();
     if (!doc || doc.annotations.length === 0) return;
-    if (!(await ask(await t('ribbon:comment.clearAllConfirm'), await t('ribbon:comment.clearAll')))) return;
+    if (!(await ask(await t('ribbon:comment.clearAllConfirm'), await t('ribbon:comment.clearAll'),
+      askLabels(await t('ribbon:comment.clearAll'), await t('common:cancel'))))) return;
     const [{ recordClearAll }, { clearSelection }, { hideProperties }] = await Promise.all([
       import('../../core/undo-manager.js'), import('../../core/stores/selection-helpers.js'),
       import('../../ui/panels/properties-panel.js'),

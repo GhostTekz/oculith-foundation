@@ -366,6 +366,7 @@ The Properties panel (Alt+P) shows more detail.
 
 - With no selection: the file properties, attachments and tags.
 - With a markup: General (author, subject, label, comment, lock, layer, group), Appearance, and sections for the type, such as Measurement, Run or Capture.
+- With a Length, Polylength, Area or run (conduit, tray, wireway, pipe, duct): **Measured points** lists each point as X and Y in the drawing's units, counted from the top left of the page, from Point 1 or from the 2D cursor. Type a value (decimals, or feet and inches) and press Enter to put the point exactly there; the arrow keys step one shown unit, and on a tablet every field has − and +. What is shown is rounded to the page's precision; what is stored is the exact value. The length, the label and a run's fittings and totals follow, as after dragging a grip, and a run's marks stay on their points.
 - **Set as Default** at the bottom makes the selected markup's appearance the default for new markups of its type.
 
 ## Tool Chest
@@ -905,7 +906,7 @@ Unsaved changes are not included; save first.
 
 - **Export as Images**: PNG or JPEG at 72, 150, 300 or 600 dpi, with or without annotations.
 - **Raster PDF**: pages and annotations flattened into images in a new PDF.
-- **Annotations (XFDF)**: all annotations as XFDF. **File ▸ Import** reads XFDF back. Each markup keeps its id, so importing the same XFDF again adds nothing twice.
+- **Annotations (XFDF)**: all annotations of every page as XFDF. **File ▸ Import** reads XFDF back, onto any page. Each markup keeps its id, so importing the same XFDF again adds nothing twice. On a large set, whose pages are read as you turn to them, both first read the markups of the pages you have not shown yet: a note shows the page count with **Cancel**, the pages themselves are not drawn, and a cancelled export or import writes or adds nothing. A markup in the XFDF for a page the drawing does not have is skipped and counted in the status line.
 - **Issues (BCF)**: annotations as BCF 2.1 topics for BIM tools. **Import Issues (BCF)** reads BCF topics as annotations.
 - **PDF/X**: a print-ready file with an sRGB output intent, TrimBox and PDF/X metadata.
 - **OpenDocument (ODT)** and **Excel (XLSX)**: page text and tables as editable documents, using OCR text where needed.

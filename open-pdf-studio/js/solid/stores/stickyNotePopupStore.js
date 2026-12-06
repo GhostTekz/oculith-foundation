@@ -68,3 +68,32 @@ export function closeAllPopups() {
 export function getOpenPopups() {
   return popups;
 }
+
+// The note being typed on a tablet (its popup has the focus). The drawing
+// stays live under it: js/input/pen-touch-input.js lets a finger pan and
+// zoom, and ends the note on a tap or a pen or mouse press on the drawing.
+let typing = null; // { id, close }
+
+/** The popup of note `id` took the focus; `close` ends it, keeping its text. */
+export function setTypingNote(id, close) {
+  typing = { id, close };
+}
+
+/** The popup of note `id` lost the focus or is gone. */
+export function clearTypingNote(id) {
+  if (typing && typing.id === id) typing = null;
+}
+
+/** The id of the note being typed, or null. */
+export function typingNote() {
+  return typing ? typing.id : null;
+}
+
+/** End the note being typed (its text is kept). False when none is. */
+export function closeTypingNote() {
+  const t = typing;
+  if (!t) return false;
+  typing = null;
+  t.close();
+  return true;
+}

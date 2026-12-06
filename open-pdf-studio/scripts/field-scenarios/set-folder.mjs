@@ -46,8 +46,8 @@ export default async function ({ openSheet, app, run, shot, sleep, page, fieldCa
     switchToTab(state.documents.indexOf(b));
   });
   await sleep(900);
-  await shot('link-back-bar');
-  await page.click('#link-back');
+  await shot('back-on-the-bar');
+  await page.click('#nav-back');
   await sleep(900);
   const active = await app(async () => { const { state } = await import('/js/core/state.ts'); return state.documents[state.activeDocumentIndex].filePath; });
   console.log('after Back:', active);

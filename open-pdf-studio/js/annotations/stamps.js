@@ -15,6 +15,7 @@ import { activeToolPreset, applyActiveToolPreset, finishToolPresetPlacement, sav
 import { instantiateStampTemplate, stampDesignText } from './stamp-templates.js';
 import { stampDesignSize, dynamicStampScale } from './stamp-layout.js';
 import { findStampTemplate } from './user-stamps.js';
+import { filePageLabels } from '../pdf/file-page-labels.js';
 
 // Built-in stamp definitions
 // (in stamp-defaults.js, zodat ook de loader ze kan lezen)
@@ -50,11 +51,16 @@ function activeTemplatePreset(preset) {
 // Placement scale of a dynamic stamp (stamp-layout.js, shared with Batch ▸ Apply Stamp).
 export { dynamicStampScale };
 
-/** The values of the dynamic fields for a placement on a page. */
+/**
+ * The values of the dynamic fields for a placement on a page. The page
+ * label is the PDF's own (or one applied into the PDF and waiting for the
+ * save): a stamp is written into the document, so it never carries a sheet
+ * name that is only shown on a tablet (pdf/file-page-labels.js).
+ */
 export async function stampFieldContext(doc, page) {
   let pageLabel = '';
   try {
-    const labels = await doc?.pdfDoc?.getPageLabels?.();
+    const labels = await filePageLabels(doc);
     const label = Array.isArray(labels) ? labels[page - 1] : null;
     if (typeof label === 'string') pageLabel = label;
   } catch { /* no labels: the page number */ }

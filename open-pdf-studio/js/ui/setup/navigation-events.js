@@ -272,7 +272,7 @@ export function setupWheelZoom() {
         // running fitToViewport(), so the user's zoom level survives the
         // page change with no flash to fit-zoom in between.
         suppressNextFit();
-        await goToPage(activeDoc.currentPage + turn);
+        await goToPage(activeDoc.currentPage + turn, { step: true });
         if (turn > 0) alignPageToTop(); else alignPageToBottom();
         _pageTurn.turnDone(performance.now());
         return;
@@ -310,7 +310,7 @@ export function setupWheelZoom() {
       if (turn) {
         e.preventDefault();
         _containerWiel.stop();
-        await goToPage(activeDoc.currentPage + turn);
+        await goToPage(activeDoc.currentPage + turn, { step: true });
         _pageTurn.turnDone(performance.now());
         return;
       }

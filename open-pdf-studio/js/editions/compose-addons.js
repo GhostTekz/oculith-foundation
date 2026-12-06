@@ -66,7 +66,8 @@ const CORE_COMMAND_IDS = new Set(`format.applyStyle format.applyStylePreset form
   edit.convertToPolyline edit.convertToPolygon tools.measure.calibrateFromLine edit.exportMarkupImage
   document.addBookmark document.replacePages document.insertFromFile tools.markup.highlightText
   tools.markup.strikeoutText tools.markup.underlineText
-  file.share tools.markup.takePhoto tools.markup.issuePin tools.markup.issues tools.markup.editIssue tools.symbols.library tools.symbols.import tools.measure.tally file.printSystem file.exportXfdf file.importXfdf`
+  file.share tools.markup.takePhoto tools.markup.issuePin tools.markup.issues tools.markup.editIssue tools.symbols.library tools.symbols.import tools.measure.tally file.printSystem file.exportXfdf file.importXfdf
+  document.nameSheets view.showLinks`
   .split(/\s+/).filter(Boolean));
 const CORE_DIALOG_IDS = new Set(`doc-properties preferences new-doc insert-page
   style-type-editor tekeninstellingen systeemtypen systeem-paneel-component
@@ -76,7 +77,7 @@ const CORE_DIALOG_IDS = new Set(`doc-properties preferences new-doc insert-page
   setScale scaleCheck scaleReview crop-margins straighten-page shift-page ocr-language resize-pages
   compress slipSheet message about notices shortcuts extensions confirm layer-selection handtekening-detail
   title-block-edit viewport-scale scale-region measured-length hyperlink
-  capture-viewer page-labels title-block-template batch-link multiply offset undoHistory compare
+  capture-viewer page-labels sheet-names title-block-template batch-link multiply offset undoHistory compare
   cad-export cad-import annotation-layer-delete batch-summary batch-ops
   set-batch-link manage-tool-sets add-to-tool-chest assemblies copy-to-pages
   markup-name addon-tool-log ai-connections choice issue-form issues symbol-library photo-placement`.split(/\s+/).filter(Boolean));

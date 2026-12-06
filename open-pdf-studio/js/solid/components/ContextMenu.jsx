@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onMount, onCleanup, Show, Switch, Match, For } from 'solid-js';
+import { documentLocation } from '../../core/document-name.js';
 import { showConfirm } from '../../ui/chrome/confirm-dialog.js';
 import {
   visible, menuType, position, targetAnnotation, multiSelectCount, targetPage, hideMenu, vertexContext,
@@ -726,6 +727,8 @@ function AnnotationMenuContent() {
         const confirmed = await showConfirm({
           title: t('deleteAnnotation.title'),
           message: t('deleteAnnotation.confirmSingle'),
+          confirm: 'delete',
+          destructive: true,
           preferenceKey: 'confirmBeforeDelete'
         });
         if (confirmed) {
@@ -1090,6 +1093,8 @@ function MultiAnnotationMenuContent() {
         const confirmed = await showConfirm({
           title: t('multiSelect.deleteTitle'),
           message: t('multiSelect.deleteConfirm', { count: count() }),
+          confirm: 'delete',
+          destructive: true,
           preferenceKey: 'confirmBeforeDelete'
         });
         if (confirmed) {
@@ -1608,7 +1613,7 @@ function DocListMenuContent() {
       <For each={state.documents}>
         {(doc, i) => (
           <MenuItem checkbox={true} checked={i() === state.activeDocumentIndex && !compareFocused()}
-            icon={lucide('file-text')} label={tabLabel(doc)} title={doc.filePath || doc.fileName}
+            icon={lucide('file-text')} label={tabLabel(doc)} title={documentLocation(doc.filePath) || doc.fileName}
             onClick={() => switchToDocument(i())} />
         )}
       </For>

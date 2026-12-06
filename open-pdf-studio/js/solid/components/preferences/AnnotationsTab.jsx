@@ -1,4 +1,5 @@
 import ManagedNote from './ManagedNote.jsx';
+import { typedNumber } from '../../../core/typed-number.js';
 import { isManaged } from '../../../core/managed-config.js';
 import { createSignal, Switch, Match, For } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
@@ -337,7 +338,7 @@ export default function AnnotationsTab(props) {
               </div>
               <div class="pref-row">
                 <label>{t('drawing.headSize')}</label>
-                <input type="number" min="4" max="40" value={p.arrowHeadSize[0]()} onInput={e => p.arrowHeadSize[1](parseInt(e.target.value) || 12)} />
+                <input type="number" min="4" max="40" step="any" value={p.arrowHeadSize[0]()} onInput={e => p.arrowHeadSize[1](typedNumber(e.target.value) || 12)} />
               </div>
               <div class="pref-row">
                 <label>{t('drawing.opacity')}</label>
@@ -505,7 +506,7 @@ export default function AnnotationsTab(props) {
                 </div>
                 <div class="pref-row">
                   <label>{t('measurement.headSize')}</label>
-                  <input type="number" min="4" max="40" value={p.measureDistHeadSize[0]()} onInput={e => p.measureDistHeadSize[1](parseInt(e.target.value) || 12)} />
+                  <input type="number" min="4" max="40" step="any" value={p.measureDistHeadSize[0]()} onInput={e => p.measureDistHeadSize[1](typedNumber(e.target.value) || 12)} />
                 </div>
               </fieldset>
 
@@ -589,7 +590,7 @@ export default function AnnotationsTab(props) {
                 </div>
                 <div class="pref-row">
                   <label>{t('measurement.headSize')}</label>
-                  <input type="number" min="4" max="40" value={p.measurePerimHeadSize[0]()} onInput={e => p.measurePerimHeadSize[1](parseInt(e.target.value) || 12)} />
+                  <input type="number" min="4" max="40" step="any" value={p.measurePerimHeadSize[0]()} onInput={e => p.measurePerimHeadSize[1](typedNumber(e.target.value) || 12)} />
                 </div>
               </fieldset>
 

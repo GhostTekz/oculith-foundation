@@ -39,7 +39,7 @@ export default function Snackbar() {
     // Fixed dark surface in both themes: the action colour keeps 4.5:1 on it.
     background: '#1f2329', color: '#ffffff',
     'border-radius': 'var(--ox-r-md, 7px)', 'box-shadow': 'var(--ox-shadow-2, 0 2px 8px rgba(0,0,0,.35))',
-    'z-index': 1600, 'font-family': 'var(--ox-font, inherit)', 'font-size': touch ? '16px' : 'var(--ox-fs-sm, 12px)',
+    'z-index': 1600, 'font-family': 'var(--ox-font, inherit)', 'font-size': touch ? 'calc(16px * var(--ui-text-scale, 1))' : 'var(--ox-fs-sm, 12px)',
   };
   const action = {
     font: 'inherit', 'font-weight': 700, cursor: 'pointer', border: '0', background: 'transparent',

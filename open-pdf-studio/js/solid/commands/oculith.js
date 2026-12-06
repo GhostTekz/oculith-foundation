@@ -4,6 +4,7 @@ import { registerCommand } from './registry.js';
 import { lucide } from '../data/lucideIcons.js';
 import { aboutIcon, shortcutsIcon, updatesIcon, fileAssocIcon, preferencesIcon, extensionsIcon } from '../data/ribbonIcons.js';
 import { isTauri } from '../../core/platform.js';
+import { askLabels } from '../../ui/chrome/confirm-labels.js';
 import { PROFILE_IDS, BUILTIN_PROFILE_IDS, activeProfile, profileLabelKey } from '../stores/workspaceLayout.js';
 import { applyWorkspaceProfile } from '../stores/workspaceProfiles.js';
 
@@ -53,7 +54,8 @@ registerCommand({
       const message = i18next.t('dialogs:unsavedChanges.message', { names: getUnsavedDocumentNames().join(', ') });
       const title = i18next.t('dialogs:unsavedChanges.title');
       const ok = window.__TAURI__?.dialog?.ask
-        ? await window.__TAURI__.dialog.ask(message, { title, kind: 'warning' })
+        ? await window.__TAURI__.dialog.ask(message, { title, kind: 'warning',
+          ...askLabels(i18next.t('common:commands.exit'), i18next.t('common:cancel')) })
         : confirm(message);
       if (!ok) return;
     }

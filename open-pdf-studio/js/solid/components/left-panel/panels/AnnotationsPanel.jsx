@@ -36,6 +36,7 @@ import { toolIcon } from '../../../data/oculithToolIcons.js';
 import { addSavedFilter, readSavedFilters, writeSavedFilters } from '../../../../ui/panels/markup-saved-filters.js';
 import { isTauri, saveFileDialog, writeBinaryFile } from '../../../../core/platform.js';
 import { exportSink } from '../../../../mobile/share-actions.js';
+import { filePageLabeler } from '../../../../pdf/file-page-labels.js';
 import { exportBaseName, isContentUri } from '../../../../core/document-name.js';
 import { directoryOf } from '../../../../pdf/remote-link.js';
 import { joinOutputPath } from '../../../../batch/runner.js';
@@ -1445,11 +1446,14 @@ export default function AnnotationsPanel() {
       const selectedSet = new Set(doc.selectedAnnotations?.length ? doc.selectedAnnotations : [doc.selectedAnnotation].filter(Boolean));
       const markups = summarySelectedOnly() ? listed.filter(annotation => selectedSet.has(annotation)) : listed;
       if (!markups.length) { setExportMessage(t('markupsList.summaryEmpty')); return; }
+      // An export carries the PDF's page labels, not sheet names that are
+      // only shown on a tablet (pdf/file-page-labels.js).
+      const fileLabel = await filePageLabeler(doc);
       const options = { replyRows: true, statusHistory: true, latestStatusOnly: latestStatusOnly(),
         scaleNote: await markupScaleNoter(doc),
         statusSet: doc.markupStatusSet, inListOrder: true,
         layerName: annotation => list.markupLayerName(doc, annotation),
-        pageLabel: annotation => list.markupPageLabel(doc, annotation.page),
+        pageLabel: annotation => fileLabel(annotation.page),
         spaceOf: await markupSpaceNamer(doc) };
       const base = exportBaseName(doc);
       const sink = await exportSink(markupExportPath(doc, `${base}-markups-summary.${format}`),
@@ -1543,6 +1547,8 @@ export default function AnnotationsPanel() {
     const confirmed = await showConfirm({
       title: t('deleteAnnotation.title'),
       message: t('deleteAnnotation.confirmSingle'),
+      confirm: 'delete',
+      destructive: true,
       preferenceKey: 'confirmBeforeDelete'
     });
     if (confirmed) {

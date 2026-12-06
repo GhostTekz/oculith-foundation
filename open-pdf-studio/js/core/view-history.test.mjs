@@ -98,6 +98,25 @@ test('the stack keeps at most `limit` views', () => {
   assert.equal(h.index, 2);
 });
 
+test('views that name a drawing differ by it; the stack can be saved and put back', () => {
+  assert.equal(sameView({ ...v(1), doc: 'a' }, { ...v(1), doc: 'a' }), true);
+  assert.equal(sameView({ ...v(1), doc: 'a' }, { ...v(1), doc: 'b' }), false, 'the same page of another drawing');
+  assert.equal(sameView(v(1), v(1)), true, 'a view without a drawing compares as before');
+  const h = createViewHistory();
+  [1, 2, 3].forEach((p) => h.visit(v(p)));
+  h.back();
+  const saved = h.snapshot();
+  h.visit(v(9));
+  assert.deepEqual(h.entries.map((e) => e.page), [1, 2, 9]);
+  h.restore(saved);
+  assert.deepEqual(h.entries.map((e) => e.page), [1, 2, 3]);
+  assert.equal(h.index, 1);
+  assert.equal(h.canForward(), true);
+  h.restore({ entries: [], index: 4 });
+  assert.equal(h.index, -1);
+  assert.equal(h.canBack(), false);
+});
+
 test('renderer hooks record page changes from the live viewport', () => {
   window.__pdfViewport = { active: true, zoom: 1.5, offsetX: 0, offsetY: 0 };
   const doc = { pdfDoc: { numPages: 3 }, filePath: '/tmp/a.pdf', currentPage: 1, viewMode: 'single', scale: 1.5 };

@@ -1,4 +1,5 @@
 import { pdfjsRecord } from '../../pdf/pdfjs-record.js';
+import { documentName } from '../../core/document-name.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
 import { isTauri, writeBinaryFile, readBinaryFile } from '../../core/platform.js';
@@ -165,7 +166,7 @@ export async function addAttachment() {
       const paths = Array.isArray(filePath) ? filePath : [filePath];
       for (const fp of paths) {
         const fileBytes = await readBinaryFile(fp);
-        const name = fp.split(/[\\/]/).pop();
+        const name = documentName(fp);
         await embedAttachment(activeDoc, name, new Uint8Array(fileBytes));
       }
       updateAttachmentsList();

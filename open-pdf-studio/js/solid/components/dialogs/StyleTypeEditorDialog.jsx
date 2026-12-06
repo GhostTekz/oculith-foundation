@@ -1,4 +1,5 @@
 import { For, Show, createSignal, createMemo } from 'solid-js';
+import { typedNumber } from '../../../core/typed-number.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { state } from '../../../core/state.js';
@@ -164,7 +165,7 @@ export default function StyleTypeEditorDialog(props) {
 
               <Show when={annType === 'measureDistance'}>
                 <input type="number" class="ste-field" step="0.1" min="1" value={ptToMm(d.props?.fontSize)}
-                  onChange={(e) => writeEntry(d.id, { props: { fontSize: Math.round(mmToPt(e.target.value)) } })} />
+                  onChange={(e) => writeEntry(d.id, { props: { fontSize: mmToPt(e.target.value) } })} />
                 <select class="ste-field" value={d.props?.measureUnit || 'mm'}
                   onChange={(e) => writeEntry(d.id, { props: { measureUnit: e.target.value } })}>
                   <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option>
@@ -179,7 +180,7 @@ export default function StyleTypeEditorDialog(props) {
                     onChange={(e) => writeEntry(d.id, { props: { fillColor: e.target.checked ? null : '#ffffff' } })} />
                 </div>
                 <input type="number" class="ste-field" step="5" min="10" max="600" value={d.props?.hatchScale ?? 100}
-                  onChange={(e) => writeEntry(d.id, { props: { hatchScale: parseInt(e.target.value) || 100 } })} />
+                  onChange={(e) => writeEntry(d.id, { props: { hatchScale: typedNumber(e.target.value) || 100 } })} />
               </Show>
 
               <Show when={builtinIds.has(d.id)} fallback={

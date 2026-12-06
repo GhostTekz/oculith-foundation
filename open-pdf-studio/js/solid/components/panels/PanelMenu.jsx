@@ -24,6 +24,9 @@ function MenuList(props) {
   const [openSub, setOpenSub] = createSignal(-1);
   return (
     <div class="ws-menu" role="menu" style={props.style}
+      // A menu without submenus may scroll when it is taller than the window
+      // (touch-sized rows on a tablet); one with submenus cannot, they would be cut.
+      classList={{ 'ws-menu-flat': !!props.root && !props.items.some((item) => item.items) }}
       onContextMenu={(e) => e.preventDefault()}>
       <For each={props.items}>{(item, i) => (
         <Show when={!item.separator} fallback={<div class="ws-menu-sep" role="separator" />}>
@@ -92,7 +95,7 @@ export function PanelMenuLayer() {
   return (
     <Show when={menu()}>
       <div class="ws-menu-layer" ref={root} style={pos()}>
-        <MenuList items={menu().items} />
+        <MenuList items={menu().items} root />
       </div>
     </Show>
   );

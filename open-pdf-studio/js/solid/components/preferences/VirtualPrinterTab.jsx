@@ -112,12 +112,12 @@ export default function VirtualPrinterTab() {
   return (
     <fieldset class="pref-fieldset">
       <legend>{t('virtualPrinter.title')}</legend>
-      <p style="font-size:11px;color:var(--theme-text-secondary, #555);margin-bottom:12px;line-height:1.4;">
+      <p style="font-size:calc(11px * var(--ui-text-scale, 1));color:var(--theme-text-secondary, #555);margin-bottom:12px;line-height:1.4;">
         {t('virtualPrinter.description')}
       </p>
       <div class="pref-row">
         <label>{t('virtualPrinter.status')}</label>
-        <span style={{ 'font-size': '11px', color: statusColor() }}>{status()}</span>
+        <span style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', color: statusColor() }}>{status()}</span>
       </div>
       <div class="pref-row" style="margin-top:12px;">
         {showInstall() && (
