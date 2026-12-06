@@ -147,15 +147,24 @@ const FIELD_LABEL = {
   date: /^(?:(?:issue|plot|revision)\s+)?date\b\s*[:#.-]?\s*/iu,
 };
 
+/**
+ * `text` of a field's box without the field's own caption caught in the box
+ * with it ("SHEET NO. E-201" → "E-201"). A text that is only the caption
+ * stays as it is.
+ */
+export function stripFieldCaption(field, text) {
+  const value = String(text ?? '');
+  const stripped = FIELD_LABEL[field] ? value.replace(FIELD_LABEL[field], '') : value;
+  return stripped || value;
+}
+
 /** The fields' text on `page` ({ width, height, runs }): `{ label, title, revision, date }` ('' when empty). */
 export function readTitleBlockFields(template, page) {
   const out = {};
   for (const field of TEMPLATE_FIELDS) {
     const fractions = template.fields[field];
     if (!fractions) continue;
-    let text = textOfRuns(page.runs, regionOnPage(fractions, page.width, page.height));
-    const stripped = text.replace(FIELD_LABEL[field], '');
-    if (stripped) text = stripped;
+    let text = stripFieldCaption(field, textOfRuns(page.runs, regionOnPage(fractions, page.width, page.height)));
     if (field === 'label') text = text.replace(/\s*([-.])\s*/gu, '$1');
     out[field] = clean(text);
   }

@@ -1,4 +1,5 @@
 import { createSignal, For, Index, Show } from 'solid-js';
+import { exportBaseName } from '../../../core/document-name.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
@@ -91,7 +92,7 @@ export default function AssembliesDialog() {
     if (!doc || !persist()) return;
     try {
       const bytes = new TextEncoder().encode(`\uFEFF${assembliesCsv(doc)}`);
-      const base = String(doc.filePath || doc.fileName || 'drawing').split(/[/\\]/u).pop().replace(/\.pdf$/iu, '') || 'drawing';
+      const base = exportBaseName(doc);
       const platform = await import('../../../core/platform.js');
       const path = await platform.saveFileDialog(`${base}-assemblies.csv`, [{ name: 'CSV', extensions: ['csv'] }]);
       if (!path) return;

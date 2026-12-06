@@ -63,8 +63,13 @@ export async function modifySelection(fn) {
   recordBulkModify(anns, originals);
 }
 
-/** Yes/no question: the Tauri dialog when present, else window.confirm. */
-export async function ask(message, title) {
-  if (window.__TAURI__?.dialog?.ask) return window.__TAURI__.dialog.ask(message, { title, kind: 'warning' });
+/**
+ * A question with two answers: the Tauri dialog when present, else
+ * window.confirm. `labels` ({ okLabel, cancelLabel }, ui/chrome/confirm-labels.js
+ * askLabels) names the action on the confirming button; without it the
+ * system's box says Yes and No.
+ */
+export async function ask(message, title, labels = {}) {
+  if (window.__TAURI__?.dialog?.ask) return window.__TAURI__.dialog.ask(message, { title, kind: 'warning', ...labels });
   return confirm(message);
 }

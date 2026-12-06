@@ -48,7 +48,10 @@ test('importeren zonder attribuut: de standaardlaag', () => {
 basisTest('xfdf.js schrijft het attribuut bij elke annotatie en leest het bij het importeren', () => {
   const xfdf = readFileSync(new URL('./xfdf.js', import.meta.url), 'utf8');
   const common = xfdf.slice(xfdf.indexOf('function commonAttrs('));
-  assert.match(common.slice(0, 1200), /laagAttribuut\(getActiveDocument\(\), ann\)/);
+  // The layer names of the document being exported: an export that first
+  // reads every page may finish after another drawing came to the front.
+  assert.match(common.slice(0, 1200), /laagAttribuut\(doc, ann\)/);
+  assert.match(xfdf, /xml \+= annotationToXFDF\(ann, doc\);/);
   const importeer = xfdf.slice(xfdf.indexOf('export function importFromXFDF('), xfdf.indexOf('// Convert a single annotation to XFDF'));
   assert.match(importeer, /laagUitAttribuut\(activeDoc, el\.getAttribute\('opslayer'\)\)/);
   assert.match(importeer, /assignLayer\(\[ann\], laag\.id\)/);

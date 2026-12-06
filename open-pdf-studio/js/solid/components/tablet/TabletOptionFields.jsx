@@ -13,6 +13,7 @@
 
 import { For, Show, createSignal } from 'solid-js';
 import TabletPopover from './TabletPopover.jsx';
+import { Swatch, SwatchChip } from './TabletSwatch.jsx';
 import { PALETTE_COLUMNS } from '../../stores/formatStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
@@ -26,7 +27,7 @@ export function TabletColorField(props) {
   let custom;
   const close = () => setAnchor(null);
   const current = () => (typeof props.color === 'string' ? props.color.toLowerCase() : props.color);
-  const chip = () => (isHex(props.color) || (props.color && props.color !== 'mixed') ? { 'background-color': props.color } : undefined);
+  const chipKind = () => (!props.color ? 'none' : props.color === 'mixed' ? 'mixed' : undefined);
   return (
     <>
       <button type="button" class="tablet-opt-btn tablet-opt-color" style={props.style}
@@ -35,7 +36,7 @@ export function TabletColorField(props) {
         aria-label={props.label} disabled={props.disabled}
         onClick={(e) => setAnchor(anchor() ? null : e.currentTarget)}>
         <Show when={props.kind === 'text'}><span class="tablet-opt-letter" aria-hidden="true">A</span></Show>
-        <span class="tablet-opt-chip" style={chip()} />
+        <SwatchChip color={props.color} kind={chipKind()} />
       </button>
       <input ref={custom} type="color" class="tablet-opt-native" tabIndex={-1} aria-hidden="true"
         onInput={(e) => props.onChange(e.target.value)} />
@@ -46,11 +47,8 @@ export function TabletColorField(props) {
             style={{ '--tablet-palette-rows': PALETTE_COLUMNS[0].length }}>
             <For each={PALETTE_COLUMNS}>{(column) => (
               <For each={column}>{(color) => (
-                <button type="button" class="tablet-swatch" role="option" data-color={color} aria-label={color}
-                  aria-selected={String(current() === color)} classList={{ selected: current() === color }}
-                  onClick={() => { close(); props.onChange(color); }}>
-                  <span class="tablet-swatch-chip" style={{ 'background-color': color }} />
-                </button>
+                <Swatch role="option" color={color} selected={current() === color}
+                  onPick={(c) => { close(); props.onChange(c); }} />
               )}</For>
             )}</For>
           </div>

@@ -1,4 +1,5 @@
 import { For, Show, createSignal, onCleanup } from 'solid-js';
+import { documentName, documentLocation } from '../../core/document-name.js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import i18next from '../../i18n/config.js';
@@ -599,7 +600,7 @@ export default function DocumentTabs() {
   const { t } = useTranslation('statusbar');
   const { t: tCtx } = useTranslation('context');
 
-  const baseName = (p) => ((p || '').split(/[\\/]/).pop() || '').replace(/\.pdf$/i, '');
+  const baseName = (p) => documentName(p || '').replace(/\.pdf$/i, '');
   const compareTabTip = () => {
     const a = baseName(compareOldPath());
     const b = baseName(compareNewPath());
@@ -646,7 +647,7 @@ export default function DocumentTabs() {
                   onDblClick={(e) => handleDoubleClick(e, i())}
                   onKeyDown={handleTabKeyDown}>
                   <span class="document-tab-modified" aria-hidden="true">{doc.modified ? '*' : ''}</span>
-                  <span class="document-tab-title" title={doc.filePath || doc.fileName}>{doc.fileName}</span>
+                  <span class="document-tab-title" title={documentLocation(doc.filePath) || doc.fileName}>{doc.fileName}</span>
                 </button>
               }>
                 <input

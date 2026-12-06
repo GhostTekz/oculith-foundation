@@ -41,7 +41,7 @@ export default function SysteemPaneelComponentDialog() {
         </div>
       }
     >
-      <div style="width:420px;font-size:12px">
+      <div style="width:420px;font-size:calc(12px * var(--ui-text-scale, 1))">
         <div class="ai-form-field">
           <input type="text" class="ribbon-input" id="spc-zoek"
             placeholder="Zoeken (naam, id of categorie)…"

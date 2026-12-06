@@ -16,6 +16,7 @@ import { getCommand, registerCommand } from '../../solid/commands/registry.js';
 import { isToolbarVisible, setToolbarVisible } from '../../solid/stores/workspaceLayout.js';
 import { goBackView, goForwardView, canGoBackView, canGoForwardView } from '../../core/view-history.js';
 import { canTrailBack, canTrailForward, trailBack, trailForward } from '../../pdf/link-trail.js';
+import { jumpOnlyHistory, canJumpBack, canJumpForward, jumpBack, jumpForward } from '../../core/jump-history.js';
 import { isDimmerOn, toggleDimmer, isDarkContentOn, toggleDarkContent } from '../../solid/stores/contentDisplay.js';
 import { state } from '../../core/state.js';
 import { lucide } from '../../solid/data/lucideIcons.js';
@@ -30,17 +31,24 @@ const activeFile = () => state.documents?.[state.activeDocumentIndex]?.filePath 
 // drawing, unless the user moved on within this one since.
 const activePage = () => state.documents?.[state.activeDocumentIndex]?.currentPage;
 const trailBackFirst = () => canTrailBack(activeFile(), activePage());
+// A tablet: Back and Forward follow jumps only, in one history over all
+// drawings (core/jump-history.js); the bottom bar's buttons and the Android
+// Back gesture run these same two commands.
+const desktopBack = () => (trailBackFirst() || !canGoBackView() ? trailBack() : goBackView());
+const desktopForward = () => (canGoForwardView() ? goForwardView() : trailForward());
 
 export const NAVIGATION_COMMANDS = [
   {
     id: 'view.previousView', label: 'statusbar:navbar.previousView', icon: lucide('circle-arrow-left'),
-    shortcut: 'Alt+Left', category: 'view', enabled: () => canGoBackView() || canTrailBack(activeFile()), keywords: ['back', 'history', 'link'],
-    run: () => (trailBackFirst() || !canGoBackView() ? trailBack() : goBackView()),
+    shortcut: 'Alt+Left', category: 'view', keywords: ['back', 'history', 'link'],
+    enabled: () => (jumpOnlyHistory() ? canJumpBack() : canGoBackView() || canTrailBack(activeFile())),
+    run: () => (jumpOnlyHistory() ? jumpBack() : desktopBack()),
   },
   {
     id: 'view.nextView', label: 'statusbar:navbar.nextView', icon: lucide('circle-arrow-right'),
-    shortcut: 'Alt+Right', category: 'view', enabled: () => canGoForwardView() || canTrailForward(activeFile()), keywords: ['forward', 'history', 'link'],
-    run: () => (canGoForwardView() ? goForwardView() : trailForward()),
+    shortcut: 'Alt+Right', category: 'view', keywords: ['forward', 'history', 'link'],
+    enabled: () => (jumpOnlyHistory() ? canJumpForward() : canGoForwardView() || canTrailForward(activeFile())),
+    run: () => (jumpOnlyHistory() ? jumpForward() : desktopForward()),
   },
   {
     id: 'view.dimmer', label: 'statusbar:navbar.dimmer', icon: lucide('sun'),

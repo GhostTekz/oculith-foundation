@@ -1575,13 +1575,18 @@
   border-bottom-color: var(--theme-accent-fg);
 }
 
-#sig-canvas {
-  border: 1px solid var(--theme-border, #ccc);
-  cursor: crosshair;
-  background: var(--theme-surface, #fff);
+/* The pad to sign on: paper white in every theme, so the ink shows while it
+   is drawn as it will on the sheet (black ink on the dark theme's surface
+   could not be seen). Only what lies behind the canvas: the canvas itself
+   stays transparent, and so does the signature that is stored and placed.
+   An outline, not a border: the canvas keeps its size and the pointer's
+   position on it. */
+.sig-draw-panel canvas {
   display: block;
-  width: 430px;
-  height: 150px;
+  background: #ffffff;
+  outline: 1px solid var(--ox-line-2, var(--theme-border, #ccc));
+  border-radius: var(--ox-r-xs, 3px);
+  cursor: crosshair;
 }
 
 .sig-saved-panel {
@@ -1618,6 +1623,9 @@
   height: 50px;
   object-fit: contain;
   display: block;
+  /* The same paper behind a saved signature (its picture is transparent). */
+  background: #ffffff;
+  border-radius: var(--ox-r-xs, 3px);
 }
 
 .sig-saved-del {

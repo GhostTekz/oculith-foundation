@@ -11,6 +11,10 @@
 // the width by priority, so nothing scrolls sideways. A tap on a row shows
 // its markup and pulses it once; the selected row stays highlighted, and a
 // markup selected on the drawing highlights and shows its row.
+// A sheet heading carries the sheet's name as the sheet index shows it (its
+// number and title, else "Page N"); a tap on the name goes to that sheet, a
+// tap on the arrow folds the group. Going to a sheet from here (a row or a
+// heading) is a jump: Back returns (core/jump-history.js).
 
 import { For, Show, createMemo, createSignal, createEffect, on, onCleanup } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
@@ -23,6 +27,7 @@ import { windowWidth, windowHeight } from '../../stores/windowClassStore.js';
 import { metSchaalBronnen } from '../../../annotations/schaal-bronnen.js';
 import { gloveMode, toolStripSide, uiTextScale } from '../../stores/tabletStore.js';
 import { TABLET_ICONS } from '../../../core/tablet-layout.js';
+import { sheetNamerOf } from '../../stores/sheetIndexStore.js';
 import { getTypeDisplayName } from '../../../utils/helpers.js';
 import {
   dockMode, snapSize, bottomSizeWithRows, nextSnap, snapForSize, SNAPS, DENSITIES, DEFAULT_DENSITY, stepDensity, densityOf,
@@ -312,6 +317,17 @@ export default function TabletMarkupsPane(props) {
     if (collapsed().has(row.page)) toggleGroup(row.page);
     pick(row);
   };
+  // A sheet heading: the sheet's name from the lookup the sheet index uses.
+  const sheetName = (page) => {
+    const parts = sheetNamerOf(doc())?.parts(page);
+    return [parts?.number, parts?.title].filter(Boolean).join(' ') || t('sheetIndex.pageN', { page });
+  };
+  const goToSheet = async (page) => {
+    const d = getActiveDocument();
+    if (!d?.pdfDoc || page === d.currentPage) return;
+    const { goToPage } = await import('../../../pdf/renderer.js');
+    await goToPage(page);
+  };
   const toggleGroup = (page) => setCollapsed((prev) => { const n = new Set(prev); if (n.has(page)) n.delete(page); else n.add(page); return n; });
   const allCollapsed = () => groups().length > 0 && groups().every((g) => collapsed().has(g.page));
   const toggleAll = () => setCollapsed(allCollapsed() ? new Set() : new Set(groups().map((g) => g.page)));
@@ -429,12 +445,16 @@ export default function TabletMarkupsPane(props) {
             <Show when={groups().length} fallback={<div class="tml-empty">{t(rows().length ? 'tabletMarkups.noMatch' : 'tabletMarkups.empty')}</div>}>
               <For each={groups()}>{(g) => (
                 <div class="tml-group" role="rowgroup">
-                  <button type="button" class="tml-group-header" data-page={g.page} aria-expanded={String(!collapsed().has(g.page))}
-                    onClick={() => toggleGroup(g.page)}>
-                    <span innerHTML={lucide(collapsed().has(g.page) ? 'chevron-right' : 'chevron-down')} aria-hidden="true" />
-                    <span class="tml-group-sheet">{t('tabletMarkups.sheetHeader', { sheet: g.sheet })}</span>
-                    <span class="tml-group-count">{g.count}</span>
-                  </button>
+                  <div class="tml-group-header" data-page={g.page}>
+                    <button type="button" class="tml-group-fold" aria-expanded={String(!collapsed().has(g.page))}
+                      aria-label={t(collapsed().has(g.page) ? 'tabletMarkups.expandSheet' : 'tabletMarkups.collapseSheet', { sheet: sheetName(g.page) })}
+                      onClick={() => toggleGroup(g.page)} innerHTML={lucide(collapsed().has(g.page) ? 'chevron-right' : 'chevron-down')} />
+                    <button type="button" class="tml-group-go"
+                      aria-label={t('tabletMarkups.goToSheet', { sheet: sheetName(g.page) })} onClick={() => goToSheet(g.page)}>
+                      <span class="tml-group-sheet">{sheetName(g.page)}</span>
+                      <span class="tml-group-count">{g.count}</span>
+                    </button>
+                  </div>
                   <Show when={!collapsed().has(g.page)}>
                     <For each={g.rows}>{(r) => (
                       <Row row={r} density={density()} columns={columns()} selected={selectedIds().has(String(r.id))}

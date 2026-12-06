@@ -4,6 +4,9 @@
 // like a browser. Within one drawing the per-document view history
 // (core/view-history.js) keeps working as before; the trail is used when
 // that history has nothing further back or forward.
+//
+// A tablet keeps one history of jumps over all drawings instead
+// (core/jump-history.js); a jump between drawings reaches it from here.
 
 import { createSignal } from 'solid-js';
 
@@ -56,6 +59,7 @@ export function noteLinkJump(from, to) {
   trail.jump(from, to);
   setLastJumpAt(Date.now());
   setRev((v) => v + 1);
+  import('../core/jump-history.js').then((m) => m.noteCrossJump(from, to)).catch(() => {});
 }
 
 /** A link inside a drawing was followed (its view history records the jump). */

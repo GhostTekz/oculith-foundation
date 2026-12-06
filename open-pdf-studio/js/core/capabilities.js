@@ -31,6 +31,8 @@ const ONLY_ON_MOBILE = {
   setFolder: 'a folder chosen once through the system folder picker (tree URI)',
   systemPrint: "Android's print framework (the desktop has its own print dialog)",
   managedConfig: 'company presets from Android managed configurations',
+  sheetNaming: 'naming the sheets by finger from the title block (the desktop has Document > Page Labels)',
+  showLinks: 'outlining the links a finger can follow (the desktop shows them on hover)',
 };
 
 // Commands that belong to a feature (exact ids, or a prefix ending in '.').
@@ -47,6 +49,8 @@ const FEATURE_COMMANDS = {
   share: ['file.share'],
   camera: ['tools.markup.takePhoto'],
   systemPrint: ['file.printSystem'],
+  sheetNaming: ['document.nameSheets'],
+  showLinks: ['view.showLinks'],
 };
 
 // Menu-bar menus that belong to a feature.

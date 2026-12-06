@@ -78,14 +78,14 @@ export function sanitizeDiameterInput(value, fallback = STAVENREEKS_DEFAULTS.dia
  *
  * Puur en zonder DOM (los testbaar). Lege/onzinnige invoer valt terug op
  * `fallback` (de huidige waarde); een getal buiten STAVENREEKS_FONT_SIZE_RANGE
- * wordt geklemd op 6..72. Komma als decimaalteken toegestaan, afronding op
- * hele punten.
+ * wordt geklemd op 6..72. Komma als decimaalteken toegestaan; de waarde
+ * blijft zoals getypt (10.5 blijft 10.5).
  *
  * @returns {number} Altijd een geldige tekstgrootte.
  */
 export function sanitizeFontSizeInput(value, fallback = STAVENREEKS_DEFAULTS.fontSize) {
   const R = STAVENREEKS_FONT_SIZE_RANGE;
-  const back = Math.round(Number(fallback));
+  const back = Number(fallback);
   const safeBack = Number.isFinite(back)
     ? clamp(back, R.min, R.max) : STAVENREEKS_DEFAULTS.fontSize;
   if (value === null || value === undefined) return safeBack;
@@ -93,7 +93,7 @@ export function sanitizeFontSizeInput(value, fallback = STAVENREEKS_DEFAULTS.fon
   if (raw === '') return safeBack;
   const n = Number(raw);
   if (!Number.isFinite(n) || !(n > 0)) return safeBack;
-  return clamp(Math.round(n), R.min, R.max);
+  return clamp(n, R.min, R.max);
 }
 
 /** Toegestane pootrichtingen: {boven|onder} × {links|rechts hellend}. */

@@ -93,6 +93,35 @@ export function pointerRole(e, prefs = {}, { tool = null, tablet = false } = {})
 }
 
 /**
+ * A note is being typed on a tablet (its popup has the focus): what a
+ * pointer that lands on the drawing does.
+ * - A finger navigates, whatever the tool: a drag pans and two fingers zoom
+ *   the drawing under the note, which stays open (noteTypingGesture).
+ * - A pen or a mouse does not pan: its press ends the note and is used up.
+ * Nothing draws on the sheet and nothing is selected while the note is typed.
+ * @param {{pointerType?: string}} e
+ * @returns {'navigate'|'close'}
+ */
+export function noteTypingRole(e) {
+  return e.pointerType === 'touch' ? 'navigate' : 'close';
+}
+
+/**
+ * What a finger gesture does while a note is typed: pan and pinch move the
+ * drawing ('do'); a tap ends the note, keeping its text, and does nothing
+ * else ('close'), as a tap away ends a text box; a long press and the two-
+ * and three-finger taps do nothing ('ignore'): no menu opens over the note
+ * and no gesture undoes the note that is being typed.
+ * @param {string} type a gesture action of createTouchGestures
+ * @returns {'do'|'close'|'ignore'}
+ */
+export function noteTypingGesture(type) {
+  if (type === 'tap') return 'close';
+  if (type === 'long-press' || type === 'undo' || type === 'redo') return 'ignore';
+  return 'do';
+}
+
+/**
  * The erasing mode a pen event asks for: the eraser end ('eraser'), the
  * barrel button held ('barrel'), or none. Pointer Events: the eraser is
  * button 5 / buttons bit 32, the barrel button is button 2 / buttons bit 2.

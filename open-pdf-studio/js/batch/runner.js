@@ -8,6 +8,8 @@
 // No UI and no platform imports: the dialog passes readFile/write functions,
 // so node tests run the same code on real PDF bytes.
 
+import { documentName } from '../core/document-name.js';
+
 /** A thrown abort, recognisable after any await. */
 export class BatchCancelledError extends Error {
   constructor() {
@@ -24,8 +26,7 @@ const pathKey = (path) => String(path ?? '').replace(/\\/g, '/').toLocaleLowerCa
 
 /** The display name of a path or browser file name. */
 export function batchFileName(path) {
-  const parts = String(path ?? '').split(/[\\/]/u);
-  return parts[parts.length - 1] || String(path ?? '');
+  return documentName(String(path ?? '')) || String(path ?? '');
 }
 
 /**

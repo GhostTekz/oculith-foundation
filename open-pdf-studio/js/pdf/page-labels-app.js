@@ -11,13 +11,18 @@ import { getCacheKey, reloadFromBytes, pageDataOf, pageDataChange } from './page
 import { withHistoryLock } from '../core/history-lock.js';
 import { recordPageStructure } from '../core/undo-manager.js';
 import { writePageLabels, cleanPageLabel } from './page-labels.js';
+import { filePageLabels } from './file-page-labels.js';
 import { extractRegionTexts, regionFractions } from './region-text.js';
 
-/** The labels of the active document, one string per page ('' = none). */
+/**
+ * The labels of the active document, one string per page ('' = none): the
+ * PDF's own, or those applied into it and waiting for the save
+ * (file-page-labels.js). Never a name that is only shown.
+ */
 export async function readDocumentLabels(doc = getActiveDocument()) {
   const count = doc?.pdfDoc?.numPages || 0;
   let labels = null;
-  try { labels = await doc.pdfDoc.getPageLabels(); } catch { labels = null; }
+  try { labels = await filePageLabels(doc); } catch { labels = null; }
   return Array.from({ length: count }, (_, i) => cleanPageLabel(labels?.[i]));
 }
 
@@ -53,6 +58,10 @@ async function applyDocumentLabelsNu(labels) {
   const identity = {};
   for (let p = 1; p <= pdf.getPageCount(); p++) identity[p] = p;
   await reloadFromBytes(newBytes, doc.annotations, doc.pageRotations, page, { pageMapping: identity }, doc);
+  // The file now has these labels: none wait for the next save any more
+  // (sheet numbers applied on a tablet, sets/sheet-names-app.js). Undo puts
+  // the waiting ones back with the page data.
+  if (doc.pageLabelEdit) doc.pageLabelEdit = null;
   recordPageStructure(currentBytes, annotations, rotations, page, newBytes, doc.annotations, doc.pageRotations, page,
     { doc, ...pageDataChange(dataBefore, doc) });
   return true;

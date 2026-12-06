@@ -20,10 +20,14 @@ export const VIEW_HISTORY_LIMIT = 100;
 // Repeated zoom steps (Ctrl+= pressed five times) collapse into one entry.
 export const ZOOM_COALESCE_MS = 700;
 
-/** Two views are the same when page, zoom and scroll position agree. */
+/**
+ * Two views are the same when page, zoom and scroll position agree (and the
+ * drawing, for a view that names one: core/jump-history.js).
+ */
 export function sameView(a, b) {
   if (!a || !b) return false;
   return a.page === b.page
+    && (a.doc ?? null) === (b.doc ?? null)
     && Math.abs((a.zoom || 0) - (b.zoom || 0)) < 1e-3
     && Math.abs((a.x || 0) - (b.x || 0)) < 2
     && Math.abs((a.y || 0) - (b.y || 0)) < 2;
@@ -94,6 +98,13 @@ export function createViewHistory({ limit = VIEW_HISTORY_LIMIT } = {}) {
       return entries[index];
     },
     clear() { entries = []; index = -1; lastKind = null; },
+    /** The stack as it stands, to put back with restore() (core/jump-history.js). */
+    snapshot: () => ({ entries: entries.slice(), index }),
+    restore(saved) {
+      entries = Array.isArray(saved?.entries) ? saved.entries.slice() : [];
+      index = entries.length ? Math.min(Math.max(0, Number(saved?.index) || 0), entries.length - 1) : -1;
+      lastKind = null;
+    },
   };
   return api;
 }
@@ -139,8 +150,15 @@ export function captureView(doc = activeDoc()) {
 
 export const isRestoringView = () => restoring > 0;
 
+// A tablet keeps one history of jumps over all drawings instead
+// (core/jump-history.js) and switches this per-drawing recording of every
+// page and zoom change off.
+let recording = true;
+export function setViewRecording(on) { recording = !!on; }
+
 /** Call before a page or zoom change: refresh the current entry. */
 export function noteViewBefore(doc = activeDoc()) {
+  if (!recording) return;
   if (restoring || !doc?.pdfDoc) return;
   const view = captureView(doc);
   if (view) historyFor(doc).replace(view);
@@ -148,6 +166,7 @@ export function noteViewBefore(doc = activeDoc()) {
 
 /** Call after a page or zoom change: record the new view. */
 export function noteViewAfter(doc = activeDoc(), kind = 'page') {
+  if (!recording) return;
   if (restoring || !doc?.pdfDoc) return;
   // Only the active document's view is live; a background tab keeps its stack.
   if (doc !== activeDoc()) return;
@@ -166,12 +185,16 @@ export function canGoForwardView(doc = activeDoc()) {
   return !!doc && !!histories.get(doc)?.canForward();
 }
 
-async function restoreView(doc, view) {
+/**
+ * Show `view` in `doc` (the active document) without recording it. A view
+ * that only names a page (no zoom) turns to the page and leaves the rest.
+ */
+export async function restoreView(doc, view) {
   restoring++;
   try {
     const r = await import('../pdf/renderer.js');
     if (view.page !== doc.currentPage) await r.goToPage(view.page, { skipScroll: true });
-    if (doc !== activeDoc()) return;
+    if (doc !== activeDoc() || !(view.zoom > 0)) return;
     const vp = window.__pdfViewport;
     if (view.mode === 'viewport' && vp && vp.active && doc.filePath && doc.viewMode !== 'continuous') {
       const m = await import('../pdf/pdf-viewport.js');

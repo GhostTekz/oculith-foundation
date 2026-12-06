@@ -13,6 +13,7 @@ import { readPluginPdfAnnotation } from '../../plugins/plugin-pdf.js';
 import { laagVanOc } from '../saver/annotatie-lagen.js';
 import { leesPlattegrondMeta } from './plattegrond-meta.js';
 import { leesMeetExtra } from './meet-extra.js';
+import { arcKeys } from './arc-load.js';
 import { leesCapture } from './capture-load.js';
 import { readCaptionTemplate } from '../formula-captions-pdf.js';
 import { leesLijnSleutels } from './maatlijn-uit-bestand.js';
@@ -981,6 +982,17 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         if (bbHart && bbHart.length >= 4) colors.bbHartlijn = bbHart;
         const bbRect = srArr('OPS_BbRect');
         if (bbRect && bbRect.length === 4) colors.bbRect = bbRect;
+      }
+
+      // An arc's own values (loader/arc-load.js), all five or none.
+      if (colors.opsSubtype === 'arc' && subtypeName === '/PolyLine') {
+        const arcNum = (name) => {
+          const raw = annotDict.get(PDFName.of(name));
+          return raw ? pdfNum(context.lookup(raw) || raw) : null;
+        };
+        const arc = arcKeys({ centerX: arcNum('OPS_CenterX'), centerY: arcNum('OPS_CenterY'), radius: arcNum('OPS_Radius'),
+          startAngle: arcNum('OPS_StartAngle'), endAngle: arcNum('OPS_EndAngle') });
+        if (arc) colors.opsArc = arc;
       }
 
       const opsArRaw = annotDict.get(PDFName.of('OPS_ArcRadius'));

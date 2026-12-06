@@ -1,4 +1,5 @@
 import { createSignal, Show } from 'solid-js';
+import { typedNumber } from '../../../core/typed-number.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog, showMessage } from '../../stores/dialogStore.js';
 import { state, getActiveDocument } from '../../../core/state.js';
@@ -108,10 +109,10 @@ export default function WatermarkDialog(props) {
       type: 'textWatermark',
       text: text() || t('watermark.defaultText'),
       fontFamily: font(),
-      fontSize: parseInt(fontSize()) || 72,
+      fontSize: typedNumber(fontSize()) || 72,
       color: color(),
       opacity: parseInt(opacity()) / 100,
-      rotation: parseInt(rotation()) || 0,
+      rotation: typedNumber(rotation()) || 0,
       position: position(),
       customX: parseInt(customX()) || 0,
       customY: parseInt(customY()) || 0,
@@ -130,7 +131,7 @@ export default function WatermarkDialog(props) {
       width: 200,
       height: 200,
       opacity: parseInt(imgOpacity()) / 100,
-      rotation: parseInt(imgRotation()) || 0,
+      rotation: typedNumber(imgRotation()) || 0,
       position: imgPosition(),
       customX: parseInt(imgCustomX()) || 0,
       customY: parseInt(imgCustomY()) || 0,
@@ -244,6 +245,7 @@ export default function WatermarkDialog(props) {
               value={fontSize()}
               min="8"
               max="200"
+              step="any"
               onInput={(e) => setFontSize(e.target.value)}
             />
           </div>
@@ -276,6 +278,7 @@ export default function WatermarkDialog(props) {
               value={rotation()}
               min="-180"
               max="180"
+              step="any"
               onInput={(e) => setRotation(e.target.value)}
             />&deg;
           </div>
@@ -406,6 +409,7 @@ export default function WatermarkDialog(props) {
               value={imgRotation()}
               min="-180"
               max="180"
+              step="any"
               onInput={(e) => setImgRotation(e.target.value)}
             />&deg;
           </div>

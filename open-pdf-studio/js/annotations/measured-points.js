@@ -1,10 +1,17 @@
-// The measured points of a Length, Polylength or Area as coordinates, for
-// exact entry in the Properties pane (TabletPropertiesPane.jsx).
+// The measured points of a Length, Polylength, Area or run (conduit, tray,
+// wireway, pipe, duct) as coordinates, for exact entry in the Properties
+// panel: its measured-points section on the desktop and the block at the top
+// of the tablet's pane (solid/components/properties-panel/
+// MeasuredPointsSection.jsx).
 //
 // - The points are those that are measured: a Length's are leaderStart and
 //   leaderEnd (its startX/Y and endX/Y are the dimension line, offset from
 //   them); without leaders (a dimension read from a file without them) the
 //   dimension line's ends are the measured points.
+// - A run's points are the corners that were clicked, as stored: its centre
+//   line with elbows, its fittings and its totals are derived from them and
+//   follow an entered point as they follow a dragged one. Its marks (pull
+//   box, up, down) are kept by point number and stay on their points.
 // - A coordinate is in the measurement's calibrated unit, from an origin in
 //   page space (PDF points from the top left of the page, y down: the space
 //   markups are stored in and the status bar shows).
@@ -25,8 +32,6 @@ const ok = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
 /** Whether the markup's measured points can be entered (one per vertex). */
 export function hasMeasuredPoints(ann) {
   if (!ann || !MEASURED_POINT_TYPES.includes(ann.type)) return false;
-  // A run's points carry its fittings: its own editor places them.
-  if (ann.measureKind === 'raceway' || ann.raceway) return false;
   return measuredPoints(ann).length >= 2;
 }
 

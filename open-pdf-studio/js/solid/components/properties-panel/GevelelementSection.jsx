@@ -29,7 +29,7 @@ const RIJ = {
   display: 'grid', 'grid-template-columns': '28px 1fr 1fr 22px', gap: '2px',
   'align-items': 'center', padding: '1px 2px', 'border-bottom': '1px solid var(--theme-border, #d4d4d4)',
 };
-const KOP = { ...RIJ, 'font-weight': 'bold', 'font-size': '11px', background: 'var(--theme-surface, #f5f5f5)' };
+const KOP = { ...RIJ, 'font-weight': 'bold', 'font-size': 'calc(11px * var(--ui-text-scale, 1))', background: 'var(--theme-surface, #f5f5f5)' };
 const GESELECTEERD = { background: 'rgba(0, 102, 204, 0.18)' };
 const KNOP = { flex: 'none', padding: '0 4px', 'min-width': '20px' };
 
@@ -108,7 +108,7 @@ export default function GevelelementSection() {
         </div>
         <div class="property-group">
           <label>{t('gevelelement.hostWall')}</label>
-          <div style={{ 'font-size': '11px' }}>
+          <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>
             {annotProps.params?.host
               ? t('gevelelement.hostedAt', {
                 from: Math.round(annotProps.params.host.vanMm),
@@ -130,7 +130,7 @@ export default function GevelelementSection() {
               {t('gevelelement.selectWhole')}
             </button>
           </Show>
-          <div style={{ 'font-size': '11px', opacity: '0.75' }}>{t('gevelelement.tabHint')}</div>
+          <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', opacity: '0.75' }}>{t('gevelelement.tabHint')}</div>
         </div>
 
         <Show when={geselStijl()}>
@@ -209,7 +209,7 @@ export default function GevelelementSection() {
                       const n = getal(e);
                       if (n !== null) doe((p, id) => zetVeldbreedte(p, id, v().index, n), undefined, { el: e.target, oud: rond(v().breedteMm) });
                     }} />
-                  <div style={{ 'font-size': '11px', opacity: '0.75' }}>
+                  <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', opacity: '0.75' }}>
                     {t('gevelelement.clearWidth')}: {Math.round(v().dagMm)} mm
                   </div>
                 </div>

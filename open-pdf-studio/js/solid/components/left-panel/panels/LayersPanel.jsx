@@ -78,6 +78,7 @@ export default function LayersPanel() {
     const confirmed = await showConfirm({
       title: tCommon('leftPanel.pdfLayerSaveDefault'),
       message: tCommon('leftPanel.pdfLayerSaveDefaultConfirm'),
+      confirm: 'save',
     });
     if (confirmed) await m.saveNativeOcgSelectionAsDefault(d);
   });

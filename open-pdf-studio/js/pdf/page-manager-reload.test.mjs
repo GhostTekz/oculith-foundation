@@ -167,3 +167,39 @@ test("every page read: after delete and move the saver still finds each markup's
   assert.equal(o.doc.annotations.length, 10);
   await sourcesHold(o.bytes(), o.doc.annotations);
 });
+
+// ── The place each page counts with for a shared markup id ──────────────────
+// (markup-id-page-order.js) follows the page through every change, in the
+// same step as the new bytes; undo and redo put back the places of their
+// moment.
+const { markupIdPageOrder } = await import("./markup-id-page-order.js");
+const places = (doc) => { const order = markupIdPageOrder(doc); return order ? [...order] : null; };
+
+test("the places for a shared id follow a delete, a move and an insert; undo and redo restore their moment", async () => {
+  const o = await lazyDoc(5, [2]);
+  assert.equal(places(o.doc), null, "a file as opened: every page counts with its own number");
+  await pm.deletePages([1]); // old 2..5 are pages 1..4
+  assert.deepEqual(places(o.doc), [2, 3, 4, 5]);
+  await pm.reorderPages(moveToSecond(4, 3)); // [1, 3, 2, 4] of those
+  assert.deepEqual(places(o.doc), [2, 4, 3, 5]);
+  await pm.insertBlankPages("after", 1, 1, 200, 200); // a new page 2: after every page there was
+  assert.deepEqual(places(o.doc), [2, 6, 4, 3, 5]);
+
+  // Undo the insert, then the move, then the delete; redo the delete.
+  const steps = o.recorded.map(([oldBytes, oldAnnotations, oldRotations, oldPage, newBytes, newAnnotations, newRotations, newPage, extra]) => ({
+    undo: () => pm.restorePageState(oldBytes, oldAnnotations, oldRotations, oldPage, extra.readBefore, { doc: o.doc, pageData: extra.oldPageData }),
+    redo: () => pm.restorePageState(newBytes, newAnnotations, newRotations, newPage, extra.readAfter, { doc: o.doc, pageData: extra.newPageData }),
+  }));
+  assert.equal(steps.length, 3);
+  await steps[2].undo();
+  assert.deepEqual(places(o.doc), [2, 4, 3, 5]);
+  await steps[1].undo();
+  assert.deepEqual(places(o.doc), [2, 3, 4, 5]);
+  await steps[0].undo();
+  assert.equal(places(o.doc), null, "back at the file as opened");
+  await steps[0].redo();
+  assert.deepEqual(places(o.doc), [2, 3, 4, 5]);
+  await steps[1].redo();
+  await steps[2].redo();
+  assert.deepEqual(places(o.doc), [2, 6, 4, 3, 5]);
+});

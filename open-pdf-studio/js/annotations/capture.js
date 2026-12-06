@@ -401,6 +401,25 @@ export function photoCaption(photo) {
   return text.length > CAPTURE_CAPTION_MAX ? text.slice(0, CAPTURE_CAPTION_MAX) : text;
 }
 
+/**
+ * The ways to add a photo to a markup, most used first: 'camera' (take one
+ * now) and 'files' (choose pictures that exist already). Without a camera
+ * there is only 'files'.
+ *
+ * Both are offered side by side where photos are added on a tablet, each one
+ * tap away: the photo in the field is of what is in front of the user now,
+ * so the camera comes first and nothing (no menu, no question) stands before
+ * it; a picture that someone sent, or a detail from a catalogue, is the
+ * occasional case and is as near. The order is fixed, not the last one used:
+ * a default that moves suits one user's batch and trips the next person who
+ * picks the tablet up.
+ * @param {boolean} camera whether the device offers its camera to the editor
+ * @returns {Array<'camera'|'files'>}
+ */
+export function photoSources(camera) {
+  return camera ? ['camera', 'files'] : ['files'];
+}
+
 export function capturePhotos(ann) {
   const list = Array.isArray(ann?.capturePhotos) ? ann.capturePhotos : [];
   return list.filter(p => p && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:'));

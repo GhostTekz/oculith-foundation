@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
+import { documentName, documentLocation } from '../../../core/document-name.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog, showMessage } from '../../stores/dialogStore.js';
 import { mergeFiles } from '../../../pdf/page-manager.js';
@@ -30,7 +31,7 @@ export default function MergePdfsDialog() {
       const newFiles = [...fileList()];
       for (const filePath of paths) {
         if (newFiles.some(f => f.path === filePath)) continue;
-        const fileName = filePath.split(/[\\/]/).pop();
+        const fileName = documentName(filePath);
 
         let pageCount = null;
         try {
@@ -163,7 +164,7 @@ export default function MergePdfsDialog() {
                     onClick={() => setSelectedIndex(idx())}
                   >
                     <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
-                    <span class="merge-pdfs-file-name" title={file.path}>{file.name}</span>
+                    <span class="merge-pdfs-file-name" title={documentLocation(file.path)}>{file.name}</span>
                     <span class="merge-pdfs-file-pages">{file.pages != null ? `${file.pages} ${t('mergePdfs.pg')}` : ''}</span>
                   </div>
                 )}

@@ -6,7 +6,9 @@
 // the page names exactly one sheet ID. A label, name or sheet that would
 // match twice is left for the reviewer instead of guessed. Unmatched pages
 // are appended to the set. Page index is never used as a fallback. No app
-// imports.
+// imports but the pure name helper (core/document-name.js).
+
+import { documentName } from '../core/document-name.js';
 
 export const MATCH_REASONS = ['label', 'fileName', 'titleBlock'];
 
@@ -21,7 +23,7 @@ function usableLabel(value) {
 }
 
 export function baseName(path) {
-  return String(path ?? '').replaceAll('\\', '/').split('/').pop().replace(/\.pdf$/iu, '');
+  return documentName(String(path ?? '')).replace(/\.pdf$/iu, '');
 }
 
 function escapeRegExp(value) {

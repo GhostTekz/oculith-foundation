@@ -144,11 +144,11 @@ export default function ViewportScaleDialog(props) {
         <div class="ai-form-field">
           <label>Scale method</label>
           <div style="display:flex;gap:12px;margin-top:4px">
-            <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:default">
+            <label style="display:flex;align-items:center;gap:4px;font-size:calc(12px * var(--ui-text-scale, 1));cursor:default">
               <input type="radio" name="vp-mode" checked={mode() === 'preset'} onChange={() => setMode('preset')} />
               Preset scale
             </label>
-            <label style="display:flex;align-items:center;gap:4px;font-size:12px;cursor:default">
+            <label style="display:flex;align-items:center;gap:4px;font-size:calc(12px * var(--ui-text-scale, 1));cursor:default">
               <input type="radio" name="vp-mode" checked={mode() === 'custom'} onChange={() => setMode('custom')} />
               Custom
             </label>

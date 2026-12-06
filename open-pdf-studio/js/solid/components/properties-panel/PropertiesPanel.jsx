@@ -17,6 +17,8 @@ import HatchPatternSection from './HatchPatternSection.jsx';
 import LineEndingsSection from './LineEndingsSection.jsx';
 import DimensionsSection from './DimensionsSection.jsx';
 import MeasurementSection from './MeasurementSection.jsx';
+import MeasuredPointsSection from './MeasuredPointsSection.jsx';
+import { isTabletLayout } from '../../../core/tablet-layout.js';
 import TextFormatSection from './TextFormatSection.jsx';
 import ParagraphSection from './ParagraphSection.jsx';
 import ContentSection from './ContentSection.jsx';
@@ -70,6 +72,9 @@ export default function PropertiesPanel() {
             <DimensionTypeSection />
             {/* Label size stays with the selection, above General and Appearance. */}
             <MeasurementSection />
+            {/* The measured points as coordinates to enter exactly. A tablet
+                shows them at the top of its own pane (TabletPropertiesPane). */}
+            <Show when={!isTabletLayout()}><MeasuredPointsSection /></Show>
             <GeneralSection />
             <RepliesSection />
             <CaptureSection />
@@ -230,7 +235,7 @@ export default function PropertiesPanel() {
                 </div>
                 <div class="property-group">
                   <label>{t('scaleBar.barHeight')}</label>
-                  <input type="number" step="1" min="4" max="100"
+                  <input type="number" step="any" min="4" max="100"
                     value={annotProps.scaleBarHeight}
                     disabled={annotProps.locked === true || annotProps.locked === 'mixed'}
                     onChange={(e) => updateAnnotProp('scaleBarHeight', e.target.value)}

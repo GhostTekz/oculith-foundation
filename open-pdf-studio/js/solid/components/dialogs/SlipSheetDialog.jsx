@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { documentLocation } from '../../../core/document-name.js';
 import { createStore } from 'solid-js/store';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
@@ -122,7 +123,7 @@ export default function SlipSheetDialog(props) {
         <For each={rows}>{(row, index) => <div class={`slip-sheet-row${errors().has(row.key) ? ' invalid' : ''}`} role="row">
           <span role="cell"><input type="checkbox" checked={row.include} aria-label={t('slipSheet.column.include')}
             onChange={event => setRows(index(), 'include', event.currentTarget.checked)} /></span>
-          <span role="cell" class="slip-sheet-new" title={row.filePath}>
+          <span role="cell" class="slip-sheet-new" title={documentLocation(row.filePath)}>
             <strong>{row.pageLabel || t('slipSheet.page', { page: row.page })}</strong>
             <small>{extractFileName(row.filePath)} · {t('slipSheet.page', { page: row.page })}{ownRevision(row) ? ` · ${t('slipSheet.rev', { rev: ownRevision(row) })}` : ''}</small>
           </span>

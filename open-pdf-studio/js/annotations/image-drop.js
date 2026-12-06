@@ -1,4 +1,5 @@
 import { state, getActiveDocument, imageCache } from '../core/state.js';
+import { documentName } from '../core/document-name.js';
 import { generateImageId } from '../utils/helpers.js';
 import { recordAdd } from '../core/undo-manager.js';
 import { showProperties } from '../ui/panels/properties-panel.js';
@@ -63,7 +64,7 @@ export async function refreshLinkedImage(annotation, { silent = false } = {}) {
     annotation.originalHeight = img.naturalHeight;
     if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
     else redrawAnnotations();
-    if (!silent) updateStatusMessage(i18next.t('linkedImage.refreshed', { filename: annotation.linkedPath.split(/[\\/]/).pop() }));
+    if (!silent) updateStatusMessage(i18next.t('linkedImage.refreshed', { filename: documentName(annotation.linkedPath) }));
     return true;
   } catch (e) {
     if (!silent) updateStatusMessage(i18next.t('linkedImage.unreadable'));
@@ -187,7 +188,7 @@ export async function addImageFromFile(filePath, opts = {}) {
       linkedPath: opts.linked ? filePath : undefined,
     });
 
-    const fileName = filePath.split(/[\\/]/).pop();
+    const fileName = documentName(filePath);
     updateStatusMessage(`Image added: ${fileName}`);
   } catch (e) {
     console.error('Failed to add image from file:', e);

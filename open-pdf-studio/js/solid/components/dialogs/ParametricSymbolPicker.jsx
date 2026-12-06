@@ -26,7 +26,7 @@ export default function ParametricSymbolPicker() {
         <div class="ops-modal"
           style="background:#fff;border:1px solid #d4d4d4;width:420px;max-height:70vh;display:flex;flex-direction:column;box-shadow:0 4px 14px rgba(0,0,0,0.2);font-family:Segoe UI, sans-serif">
           <div class="ops-modal-header"
-            style="background:linear-gradient(180deg,#ffffff,#f5f5f5);border-bottom:1px solid #d4d4d4;padding:6px 10px;display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:600">
+            style="background:linear-gradient(180deg,#ffffff,#f5f5f5);border-bottom:1px solid #d4d4d4;padding:6px 10px;display:flex;align-items:center;justify-content:space-between;font-size:calc(13px * var(--ui-text-scale, 1));font-weight:600">
             <span>{t('parametricSymbolPicker.title')}</span>
             <button type="button" aria-label="Close"
               style="background:transparent;border:none;width:22px;height:20px;font-size:14px;cursor:pointer"
@@ -37,7 +37,7 @@ export default function ParametricSymbolPicker() {
           <div style="overflow:auto;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:8px">
             <For each={getAvailableTemplates()}>{(t) => (
               <button type="button"
-                style="border:1px solid #d4d4d4;background:#fafafa;padding:10px;text-align:left;cursor:pointer;font-size:12px;display:flex;flex-direction:column;gap:4px"
+                style="border:1px solid #d4d4d4;background:#fafafa;padding:10px;text-align:left;cursor:pointer;font-size:calc(12px * var(--ui-text-scale, 1));display:flex;flex-direction:column;gap:4px"
                 onMouseEnter={(e) => e.currentTarget.style.background = '#eef5ff'}
                 onMouseLeave={(e) => e.currentTarget.style.background = '#fafafa'}
                 onClick={() => pick(t.id)}>
@@ -49,7 +49,7 @@ export default function ParametricSymbolPicker() {
           </div>
           <div style="border-top:1px solid #d4d4d4;background:#f5f5f5;padding:6px;display:flex;justify-content:flex-end;gap:6px">
             <button type="button"
-              style="padding:4px 12px;border:1px solid #d4d4d4;background:#fff;cursor:pointer;font-size:12px"
+              style="padding:4px 12px;border:1px solid #d4d4d4;background:#fff;cursor:pointer;font-size:calc(12px * var(--ui-text-scale, 1))"
               onClick={() => setPickerOpen(false)}>{t('parametricSymbolPicker.cancel')}</button>
           </div>
         </div>

@@ -295,6 +295,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   tabletHand: 'right',
   gloveMode: false,
   setFolderSaveHintShown: false,
+  showLinks: false,
   // Tablet: the interface text size in per cent (100, 115, 130, 150), or 0
   // to follow the system font size (js/ui/text-scale.js). The drawing zooms
   // on its own and is never scaled by it.

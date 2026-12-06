@@ -8,7 +8,9 @@
 //   live, to go through the markups; Esc or a swipe down closes it. Picking a tool in a side drawer (the Tool Chest) closes
 //   it, so the pen can draw straight away;
 // - the page is fitted again after a rotation, and after the page area
-//   changed size while the page was still at its fitted zoom.
+//   changed size while the page was still at its fitted zoom;
+// - the sheet index (TabletSheetIndex.jsx) lies over the drawing here; pinned
+//   beside the drawing it is mounted by App.jsx.
 
 import { Show, createEffect, createSignal, on, onCleanup, onMount, untrack } from 'solid-js';
 import { HOSTS, workspaceLayout, setHostCollapsed } from '../../stores/workspaceLayout.js';
@@ -20,7 +22,9 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { pinchActief } from '../../../pdf/zoom-rek.js';
 import SelectionBar from './SelectionBar.jsx';
+import SheetNamingBar from './SheetNamingBar.jsx';
 import { TabletPropertiesControl } from './TabletPropertiesPane.jsx';
+import TabletSheetIndex from './TabletSheetIndex.jsx';
 
 const openHosts = () => HOSTS.filter((h) => isHostOpen(workspaceLayout(), h));
 
@@ -147,6 +151,8 @@ export default function TabletShell() {
 
   onMount(() => {
     applyTabletPreferences();
+    // View > Show Links, as it was left (pdf/link-tap.js).
+    import('../../../pdf/link-tap.js').then((m) => m.applyShowLinks(!!state.preferences?.showLinks)).catch(() => {});
     closeDrawers();
     // Start-up can still open a host (a restored panel): closed once ready.
     const ready = () => closeDrawers();
@@ -265,8 +271,11 @@ export default function TabletShell() {
       <PenNotice />
       <GestureUndoNotice />
       <DrawingDoneBar />
+      <SheetNamingBar />
       <SelectionBar />
       <TabletPropertiesControl />
+      {/* The sheet index over the drawing (the bottom bar's sheet chip opens it). */}
+      <TabletSheetIndex slot="over" />
     </>
   );
 }

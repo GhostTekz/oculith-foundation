@@ -1,4 +1,5 @@
 import * as pdfjsLib from 'pdfjs-dist';
+import { documentName } from '../core/document-name.js';
 import { addSheet, relinkSheet } from './sheet-register.js';
 import { fingerprintPdfBytes } from './pdf-fingerprint.js';
 
@@ -9,7 +10,7 @@ function clean(value) {
 }
 
 function basename(path) {
-  return clean(path).replaceAll('\\', '/').split('/').pop().replace(/\.pdf$/i, '') || 'Sheet';
+  return documentName(clean(path)).replace(/\.pdf$/i, '') || 'Sheet';
 }
 
 function labelForPage(path, page, count, pageLabel) {

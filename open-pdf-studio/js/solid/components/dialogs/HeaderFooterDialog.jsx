@@ -1,4 +1,5 @@
 import { createSignal, Show } from 'solid-js';
+import { typedNumber } from '../../../core/typed-number.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { state, getActiveDocument } from '../../../core/state.js';
@@ -109,7 +110,7 @@ export default function HeaderFooterDialog(props) {
       footerCenter: footerCenter(),
       footerRight: footerRight(),
       fontFamily: font(),
-      fontSize: parseInt(fontSize()) || 10,
+      fontSize: typedNumber(fontSize()) || 10,
       color: color(),
       marginTop: parseInt(marginTop()) || 30,
       marginBottom: parseInt(marginBottom()) || 30,
@@ -271,6 +272,7 @@ export default function HeaderFooterDialog(props) {
             value={fontSize()}
             min="6"
             max="36"
+            step="any"
             onInput={(e) => setFontSize(e.target.value)}
           />
         </div>

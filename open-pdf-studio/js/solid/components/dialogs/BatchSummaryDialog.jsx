@@ -1,4 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
+import { documentLocation } from '../../../core/document-name.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { sheetRegister } from '../../stores/sheetRegisterStore.js';
@@ -181,7 +182,7 @@ export default function BatchSummaryDialog() {
           <For each={files()}>
             {(file, index) => (
               <div class={`batch-summary-file ${selected() === index() ? 'selected' : ''}`} role="option"
-                aria-selected={selected() === index()} title={file.path} onClick={() => setSelected(index())}>
+                aria-selected={selected() === index()} title={documentLocation(file.path)} onClick={() => setSelected(index())}>
                 <span class="batch-summary-file-name">{file.name}</span>
                 <span class={`batch-summary-file-status ${statusOf(file).cls}`}>{statusOf(file).text}</span>
               </div>
