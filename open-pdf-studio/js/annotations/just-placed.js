@@ -3,13 +3,15 @@
 // action or until its snackbar goes. Until it has been moved once (by a tap,
 // a drag or Move), a tap elsewhere on the sheet moves it there
 // (select-tool.js); after that a tap on the sheet only clears the selection,
-// so the photo stays where it was put. Move on the snackbar lets the next
+// so the photo stays where it was put. A callout put about a selected markup
+// already points where it belongs: a tap elsewhere never moves it (a drag
+// and Move still do). Move on the snackbar lets the next
 // touch anywhere pick it up (photo-move-tool.js) while the snackbar shows.
 
 import { createSignal } from 'solid-js';
 import { getActiveDocument, getAnnotationBounds } from '../core/state.js';
 
-const [placed, setPlaced] = createSignal(null); // { doc, ids, label, spots }
+const [placed, setPlaced] = createSignal(null); // { doc, ids, label, spots, tapMoves }
 const spotOf = (a) => [a.page, a.x, a.y, a.arrowX, a.arrowY].join();
 export const justPlaced = placed;
 
@@ -34,11 +36,15 @@ function animate() {
   raf = requestAnimationFrame(tick);
 }
 
-/** Marks the markups `ids` of `doc` as just placed; `label` is the "Drag to move" text. */
-export function startJustPlaced(doc, ids, label) {
+/**
+ * Marks the markups `ids` of `doc` as just placed; `label` is the "Drag to
+ * move" text. `tapMoves: false`: a tap elsewhere on the sheet does not move
+ * them (they were put about a markup).
+ */
+export function startJustPlaced(doc, ids, label, { tapMoves = true } = {}) {
   const list = (ids || []).map(String);
   const spots = new Map((doc?.annotations || []).filter((a) => list.includes(String(a.id))).map((a) => [String(a.id), spotOf(a)]));
-  setPlaced(doc && list.length ? { doc, ids: list, label: String(label || ''), spots } : null);
+  setPlaced(doc && list.length ? { doc, ids: list, label: String(label || ''), spots, tapMoves: tapMoves !== false } : null);
   if (typeof requestAnimationFrame === 'function') animate();
 }
 
@@ -65,10 +71,10 @@ export function justPlacedMoved(p = placed()) {
   return p.doc.annotations.some((a) => p.spots.has(String(a.id)) && p.spots.get(String(a.id)) !== spotOf(a));
 }
 
-/** The just-placed state when a tap elsewhere still moves the photo: not moved yet. */
+/** The just-placed state when a tap elsewhere still moves the photo: not moved yet, and not put about a markup. */
 export function tapMovesJustPlaced(doc = getActiveDocument()) {
   const p = activeJustPlaced(doc);
-  return p && !justPlacedMoved(p) ? p : null;
+  return p && p.tapMoves && !justPlacedMoved(p) ? p : null;
 }
 
 /** The ring's look at time `t` ms: { grow, alpha } (pure; tested). */
