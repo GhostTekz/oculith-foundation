@@ -10,8 +10,9 @@ const [active, setActive] = createSignal(false);
 const [label, setLabel] = createSignal('');
 const [value, setValue] = createSignal(0);     // 0..1
 const [isError, setIsError] = createSignal(false);
-// Optional button on the finished toast: { label, uitvoeren } ("Open" after
-// "Save as PDF"); null = none.
+// Optional button on the toast: { label, uitvoeren } ("Open" on the finished
+// toast after "Save as PDF", "Cancel" while a read of every page runs);
+// null = none.
 const [actie, setActie] = createSignal(null);
 // Only the last finish/fail may hide the toast: a new job that starts while
 // the previous toast is still fading must not be closed by that old timer.
@@ -25,10 +26,16 @@ export {
   actie as printProgressActie,
 };
 
-export function startPrintProgress(l) {
+/**
+ * @param {string} l
+ * @param {{ actie?: {label:string, uitvoeren:() => void}|null }} [opties]
+ *   actie: a button on the toast while the work runs (Cancel). Pressing it
+ *   closes the toast and runs it.
+ */
+export function startPrintProgress(l, { actie: knop = null } = {}) {
   sluitBeurt += 1;
   setIsError(false);
-  setActie(null);
+  setActie(knop);
   setLabel(l || '');
   setValue(0);
   setActive(true);

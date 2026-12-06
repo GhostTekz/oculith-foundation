@@ -737,7 +737,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 .draw-empty-state .draw-empty-mark { width: 42px; height: 42px; margin: 0 0 14px; }
 .draw-empty-state .draw-empty-eyebrow { color: var(--theme-ribbon-btn-active-text); margin-bottom: 10px; }
-#placeholder.draw-empty-state h2 { font-size: clamp(23px, 2.4vw, 30px); margin-bottom: 8px; }
+#placeholder.draw-empty-state h2 { font-size: calc(clamp(23px, 2.4vw, 30px) * var(--ui-text-scale, 1)); margin-bottom: 8px; }
 #placeholder.draw-empty-state p { max-width: 540px; color: var(--theme-text-secondary); margin-bottom: 20px; }
 .draw-empty-state .draw-empty-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .draw-open-button { background: var(--theme-accent); border-color: var(--theme-accent); min-width: 160px; }

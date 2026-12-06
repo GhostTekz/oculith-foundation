@@ -9,10 +9,16 @@
 //   first). With nothing unsaved the banner offers Install now.
 // - A build without an update channel (no key, a Play build) answers
 //   configured: false and nothing else happens.
+// - A step that fails says so in plain words with what to do next
+//   (self-update-failures.js): the check and the download on Help ▸ Check
+//   for Updates (ui/chrome/updater.js), the install on the banner, which
+//   then offers Try again. The check at start stays silent when it fails:
+//   being offline at start is no news, and the next start checks again.
 import { invoke } from '../core/platform.js';
 import { state } from '../core/state.js';
 import i18next from '../i18n/config.js';
 import { startupCheckAllowed, hasUnsavedWork, readyBanner } from './self-update-policy.js';
+import { updateFailureText, stageError } from './self-update-failures.js';
 
 const t = (key, opts) => i18next.t(`common:${key}`, opts);
 let ready = null; // { version } once the APK is downloaded and checked
@@ -28,7 +34,12 @@ function closeBanner() {
   banner = null;
 }
 
-function showBanner() {
+/**
+ * The banner of a downloaded update. `note` replaces its usual text:
+ * { failure: { stage, reason } } after a step failed (the button then reads
+ * Try again), { hint: key } for something the user has to do first.
+ */
+function showBanner(note = null) {
   if (!ready) return;
   const { key } = readyBanner(ready.version, unsaved());
   if (!banner) {
@@ -42,8 +53,13 @@ function showBanner() {
     banner.querySelector('.update-banner-close').addEventListener('click', closeBanner);
     document.body.appendChild(banner);
   }
-  banner.querySelector('.update-banner-text').textContent = t(key, { version: ready.version });
-  banner.querySelector('.update-banner-install').textContent = t('selfUpdate.installNow');
+  const text = note?.failure ? updateFailureText({ ...note.failure, version: ready.version }, t)
+    : note?.hint ? t(note.hint, { version: ready.version })
+      : t(key, { version: ready.version });
+  banner.dataset.state = note?.failure ? 'failed' : note?.hint ? 'hint' : 'ready';
+  banner.setAttribute('role', note?.failure ? 'alert' : 'status');
+  banner.querySelector('.update-banner-text').textContent = text;
+  banner.querySelector('.update-banner-install').textContent = t(note?.failure ? 'selfUpdate.tryAgain' : 'selfUpdate.installNow');
   const close = banner.querySelector('.update-banner-close');
   close.textContent = '×';
   close.setAttribute('aria-label', t('selfUpdate.later'));
@@ -70,6 +86,8 @@ async function install() {
         void install();
       };
       document.addEventListener('visibilitychange', again);
+      // Android's setting is on top now: say what it is for.
+      showBanner({ hint: 'selfUpdate.allowInstall' });
       return false;
     }
     closeBanner();
@@ -77,7 +95,7 @@ async function install() {
   } catch (e) {
     console.warn('[update] install failed:', e);
     installing = false;
-    showBanner();
+    showBanner({ failure: { stage: 'install', reason: e?.message ?? e } });
     return false;
   } finally {
     if (installing) setTimeout(() => { installing = false; }, 30000);
@@ -105,7 +123,8 @@ export async function checkForAndroidUpdate({ manual = false } = {}) {
   const r = await invoke('mobile_update_check');
   console.log(`[update] check: ${r?.state} ${r?.version || ''} (installed ${r?.current || '?'})`);
   if (!r?.configured || r.state !== 'available') return r;
-  const d = await invoke('mobile_update_download');
+  // A failure here is the download's, not the check's (the message says which).
+  const d = await invoke('mobile_update_download').catch((e) => { throw stageError('download', e); });
   ready = { version: d.version };
   console.log(`[update] downloaded ${d.version} (${d.bytes} bytes), checked`);
   showBanner();

@@ -191,7 +191,7 @@ export default function SysteemtypenDialog() {
         </div>
       }
     >
-      <div style="display:flex;gap:12px;font-size:12px;max-height:70vh">
+      <div style="display:flex;gap:12px;font-size:calc(12px * var(--ui-text-scale, 1));max-height:70vh">
         {/* LINKS: live preview via de echte teken-pipeline */}
         <div style="display:flex;flex-direction:column;gap:4px">
           <label style="font-weight:bold">{tr('preview')}</label>

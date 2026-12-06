@@ -193,7 +193,7 @@ export default function SysteemrasterSection() {
                       ? 'Onderdeel: sparing'
                       : `Onderdeel: rasterlijn ${annotProps.sgSelectedSub.as === 'v' ? 'verticaal' : 'horizontaal'} #${annotProps.sgSelectedSub.index}`}
             </label>
-            <div style={{ 'font-size': '11px', opacity: '0.75' }}>
+            <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', opacity: '0.75' }}>
               {annotProps.sgIfcPad} → {annotProps.sgSelectedSub.kind}
             </div>
           </div>
@@ -225,7 +225,7 @@ export default function SysteemrasterSection() {
             </div>
             <div class="property-group">
               <label>Afmeting</label>
-              <div style={{ 'font-size': '11px' }}>
+              <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>
                 {Math.round(breedte())} × {Math.round(hoogte())} mm
                 (Delete = terug naar tegel)
               </div>
@@ -248,7 +248,7 @@ export default function SysteemrasterSection() {
             </div>
             <div class="property-group">
               <label>Lengte</label>
-              <div style={{ 'font-size': '11px' }}>
+              <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>
                 {Math.round(annotProps.sgSelectedSub.lengthMm || 0)} mm
               </div>
             </div>
@@ -257,7 +257,7 @@ export default function SysteemrasterSection() {
           <Show when={annotProps.sgSelectedSub.kind === 'strook'}>
             <div class="property-group">
               <label>Strook</label>
-              <div style={{ 'font-size': '11px', 'line-height': '1.5' }}>
+              <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', 'line-height': '1.5' }}>
                 <div>Breedte: {Math.round(annotProps.sgSelectedSub.breedteMm || 0)} mm
                   {annotProps.sgSelectedSub.pas ? ' (passtrook)' : ''}</div>
                 <div>Lengte: {Math.round(annotProps.sgSelectedSub.lengteMm || 0)} mm</div>
@@ -299,7 +299,7 @@ export default function SysteemrasterSection() {
             </div>
             <div class="property-group">
               <label>Regime</label>
-              <div style={{ 'font-size': '11px' }}>
+              <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>
                 {annotProps.sgSelectedSub.regime === 'klein' ? 'Klein (gewoon gat)'
                   : annotProps.sgSelectedSub.regime === 'raveel' ? 'Raveelijzer'
                     : 'Verzwaarde randlijn'} — Delete verwijdert de sparing
@@ -310,7 +310,7 @@ export default function SysteemrasterSection() {
           <Show when={annotProps.sgSelectedSub.kind === 'lijn'}>
             <div class="property-group">
               <label>Rasterlijn</label>
-              <div style={{ 'font-size': '11px', 'line-height': '1.5' }}>
+              <div style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', 'line-height': '1.5' }}>
                 <div>Richting: {annotProps.sgSelectedSub.as === 'v' ? 'verticaal' : 'horizontaal'}</div>
                 <div>Index: {annotProps.sgSelectedSub.index}</div>
                 <div>Positie: {Math.round(annotProps.sgSelectedSub.posMm || 0)} mm vanaf de oorsprong</div>
@@ -322,7 +322,7 @@ export default function SysteemrasterSection() {
         <Show when={randMm()}>
           <div class="property-group">
             <label>Randstukken</label>
-            <div id="prop-sg-randmaten" style={{ 'font-size': '11px', 'line-height': '1.5' }}>
+            <div id="prop-sg-randmaten" style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', 'line-height': '1.5' }}>
               <div>Links: {fmt(randMm().links)}</div>
               <div>Rechts: {fmt(randMm().rechts)}</div>
               <div>Boven: {fmt(randMm().boven)}</div>

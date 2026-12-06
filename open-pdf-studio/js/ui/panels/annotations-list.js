@@ -5,6 +5,7 @@ import { $PROXY } from 'solid-js';
 import { $RAW } from 'solid-js/store';
 import i18next from '../../i18n/config.js';
 import { state, getActiveDocument, isSelected, getAnnotationBounds, addToSelection, removeFromSelection } from '../../core/state.js';
+import { shownPageLabels } from '../../sets/sheet-names-app.js';
 import { getTypeDisplayName, getAnnotationDisplayName, createDateFormatter } from '../../utils/helpers.js';
 import {
   withoutFoldedChildren, listPreview, expandCorrectionGroups, replaceParentOf,
@@ -139,9 +140,12 @@ export function markupLayerName(doc, ann) {
 // Layer names of the list build in progress (see updateAnnotationsList).
 let layerNameMemo = null;
 
-// PDF page labels (/PageLabels, e.g. "A-101" or "iv") per document, read once
-// from PDF.js; until they are read, and for a PDF without labels, a page's
-// label is its number.
+// The page labels the list shows on screen, per document, read once: the
+// PDF's own (/PageLabels, e.g. "A-101" or "iv"), and on a tablet the sheet
+// numbers found for pages it does not label (sets/sheet-names-app.js
+// shownPageLabels). Until they are read, and for a page without one, a
+// page's label is its number. What the list exports comes from the PDF alone
+// (filePageLabeler, AnnotationsPanel.jsx).
 const pageLabelCache = new WeakMap();
 function pageLabelsOf(doc) {
   if (!doc?.pdfDoc || typeof doc.pdfDoc.getPageLabels !== 'function') return null;
@@ -149,14 +153,23 @@ function pageLabelsOf(doc) {
   if (cached) return cached.labels;
   const entry = { labels: null };
   pageLabelCache.set(doc.pdfDoc, entry);
-  Promise.resolve().then(() => doc.pdfDoc.getPageLabels()).then(labels => {
+  Promise.resolve().then(() => shownPageLabels(doc)).then(labels => {
     if (!Array.isArray(labels) || !labels.some(label => label)) return;
     entry.labels = labels;
     if (state.documents[state.activeDocumentIndex] === doc) updateAnnotationsList();
   }).catch(() => { /* A broken label tree leaves page numbers. */ });
   return null;
 }
-/** A page's label as the PDF names it, else its number. */
+/**
+ * The page labels of `doc` changed without a new PDF.js document (sheet
+ * names applied or taken back, sets/sheet-names-app.js): read them again.
+ */
+export function forgetPageLabels(doc) {
+  if (!doc?.pdfDoc || !pageLabelCache.has(doc.pdfDoc)) return;
+  pageLabelCache.delete(doc.pdfDoc);
+  if (state.documents[state.activeDocumentIndex] === doc) updateAnnotationsList();
+}
+/** A page's label as the list shows it on screen, else its number. Not for exports. */
 export function markupPageLabel(doc, page) {
   const label = pageLabelsOf(doc)?.[Number(page) - 1];
   return typeof label === 'string' && label.trim() ? label : String(page ?? '');

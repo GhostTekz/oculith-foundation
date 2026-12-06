@@ -71,30 +71,17 @@ html.tablet-ui .text-entry-size {
   font-variant-numeric: tabular-nums;
 }
 
-/* One row of colours: those that do not fit wrap below and are clipped. */
+/* One row of colours (the shared swatches, .tablet-swatch: targets side by
+   side, chips 8 dp apart): those that do not fit wrap below and are clipped. */
 html.tablet-ui .text-entry-colors {
   display: flex;
   flex-wrap: wrap;
   align-content: flex-start;
-  gap: 8px;
+  gap: 0;
   height: var(--tt);
   overflow: hidden;
   flex: 0 1 auto;
   min-width: 0;
-}
-
-html.tablet-ui .text-entry-swatch {
-  display: block;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 2px solid var(--theme-text);
-  box-sizing: border-box;
-}
-
-html.tablet-ui.tablet-glove .text-entry-swatch {
-  width: 40px;
-  height: 40px;
 }
 
 html.tablet-ui .text-entry-spacer {
@@ -117,15 +104,9 @@ html.tablet-ui .text-entry-done {
   color: var(--ox-on-accent, #111);
 }
 
-/* ── The note popup ──────────────────────────────────────────────────────── */
-html.tablet-ui .sticky-popup-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 1499; /* just under the note */
-  background: transparent;
-  touch-action: none;
-}
-
+/* ── The note popup ──────────────────────────────────────────────────────
+   No layer lies over the drawing while a note is open: the drawing pans and
+   zooms under it (StickyNotePopup.jsx, js/input/pen-touch-input.js). */
 html.tablet-ui .sticky-popup-header {
   height: var(--tt);
   padding: 0 0 0 12px;
@@ -240,8 +221,29 @@ html.tablet-ui .confirm-dialog-buttons {
   padding-top: 12px;
 }
 html.tablet-ui .confirm-dialog-btn {
-  min-width: 88px;
+  padding: 0 16px;
   font-size: 15px;
+}
+/* 88 dp wide at least. The selector is as specific as the general 48 dp
+   minimum of a dialog's controls (tablet.css), which it follows. */
+html.tablet-ui .modal-dialog .confirm-dialog-buttons > button.confirm-dialog-btn[class] {
+  min-width: 88px !important;
+}
+/* A destructive action (Delete): named in the danger colour and drawn as
+   an outline, not as the filled default, so nothing invites a tap on it;
+   24 dp from Cancel, as Delete stands apart on the selection bar. */
+html.tablet-ui .confirm-dialog-btn-yes.destructive,
+html.tablet-ui .confirm-dialog-btn-yes.destructive:hover {
+  background: transparent;
+  border-color: var(--ox-danger, #f87171);
+  color: var(--ox-danger, #f87171);
+  font-weight: 600;
+}
+html.tablet-ui .confirm-dialog-btn-yes.destructive:active {
+  background: var(--ox-danger-soft, rgb(248 113 113 / 0.18));
+}
+html.tablet-ui .confirm-dialog-buttons.confirm-dialog-destructive {
+  gap: 24px;
 }
 
 /* Footers that lay their two buttons out in a row of their own. */
@@ -269,4 +271,120 @@ html.tablet-ui :is(.stamp-picker-grid, .stamp-pick-actions, .stamp-editor-row, .
 }
 html.tablet-ui .stamp-editor-grid {
   gap: 8px 10px;
+}
+html.tablet-ui .stamp-editor-group {
+  gap: 8px;
+  padding: 8px;
+}
+/* The first row of the stamp editor clears the dialog's close button. */
+html.tablet-ui .stamp-editor {
+  padding-top: 4px;
+}
+/* A stamp of the user's own: 8 dp between the stamp and its actions. */
+html.tablet-ui .stamp-pick-user {
+  gap: 8px;
+}
+
+/* The hyperlink dialog: each choice with its field under it, 8 dp apart. */
+html.tablet-ui .hyperlink-dialog .ai-form-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+html.tablet-ui .hyperlink-dialog .ai-form-field + .ai-form-field {
+  margin-top: 8px;
+}
+html.tablet-ui .hyperlink-dialog .ai-form-field > label {
+  gap: 10px;
+}
+
+/* The signature dialog: 8 dp between its tabs and between its buttons; the
+   ink colour and the buttons share one row and wrap when it is too narrow. */
+html.tablet-ui .sig-tabs {
+  gap: 8px;
+}
+html.tablet-ui .sig-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+html.tablet-ui :is(.sig-footer-left, .sig-footer-right) {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+html.tablet-ui .sig-color-label {
+  font-size: 15px;
+}
+/* A saved signature: its delete button beside it, not on top of it, so a
+   tap on the signature places it and never deletes it. */
+html.tablet-ui .sig-saved-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border-radius: var(--ox-r-sm, 5px);
+}
+html.tablet-ui .sig-saved-del {
+  position: static;
+  flex: none;
+  width: var(--tt);
+  height: var(--tt);
+  border: 1px solid var(--ox-line-2, var(--theme-border));
+  border-radius: var(--ox-r-sm, 5px);
+  background: transparent;
+  color: var(--ox-danger, #f87171);
+  font-size: 22px;
+  line-height: 1;
+}
+
+/* ── The note's resize edges ─────────────────────────────────────────────
+   For a finger: a band half a touch target wide (24 dp, 40 dp in glove
+   mode) around the note, outside it, with the 4 dp inside the border the
+   desktop has. A corner reaches the same distance along both of its edges.
+   The note's own buttons lie over the inner 4 dp, so each stays a whole
+   touch target. */
+html.tablet-ui .sticky-popup {
+  --note-edge: calc(var(--tt) / 2);
+  --note-edge-cut: calc(var(--note-edge) - 4px);
+  overflow: visible;
+}
+html.tablet-ui .sticky-popup-header {
+  border-radius: var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0;
+}
+html.tablet-ui .sticky-popup-footer {
+  border-radius: 0 0 var(--ox-r-md, 7px) var(--ox-r-md, 7px);
+}
+html.tablet-ui .sticky-popup :is(.sticky-popup-close, .sticky-popup-footer button) {
+  position: relative;
+  z-index: 1;
+}
+html.tablet-ui .sticky-popup .edge-t { top: calc(-1 * var(--note-edge)); left: var(--note-edge); right: var(--note-edge); height: calc(var(--note-edge) + 4px); }
+html.tablet-ui .sticky-popup .edge-b { bottom: calc(-1 * var(--note-edge)); left: var(--note-edge); right: var(--note-edge); height: calc(var(--note-edge) + 4px); }
+html.tablet-ui .sticky-popup .edge-l { left: calc(-1 * var(--note-edge)); top: var(--note-edge); bottom: var(--note-edge); width: calc(var(--note-edge) + 4px); }
+html.tablet-ui .sticky-popup .edge-r { right: calc(-1 * var(--note-edge)); top: var(--note-edge); bottom: var(--note-edge); width: calc(var(--note-edge) + 4px); }
+html.tablet-ui .sticky-popup :is(.edge-tl, .edge-tr, .edge-bl, .edge-br) {
+  width: calc(2 * var(--note-edge));
+  height: calc(2 * var(--note-edge));
+}
+/* Each corner is the L outside the note's corner: the quarter inside the
+   note is cut away, but for the inner 4 dp. */
+html.tablet-ui .sticky-popup .edge-tl {
+  top: calc(-1 * var(--note-edge)); left: calc(-1 * var(--note-edge));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--note-edge-cut)), calc(100% - var(--note-edge-cut)) calc(100% - var(--note-edge-cut)), calc(100% - var(--note-edge-cut)) 100%, 0 100%);
+}
+html.tablet-ui .sticky-popup .edge-tr {
+  top: calc(-1 * var(--note-edge)); right: calc(-1 * var(--note-edge));
+  clip-path: polygon(0 0, 100% 0, 100% 100%, var(--note-edge-cut) 100%, var(--note-edge-cut) calc(100% - var(--note-edge-cut)), 0 calc(100% - var(--note-edge-cut)));
+}
+html.tablet-ui .sticky-popup .edge-bl {
+  bottom: calc(-1 * var(--note-edge)); left: calc(-1 * var(--note-edge));
+  clip-path: polygon(0 0, calc(100% - var(--note-edge-cut)) 0, calc(100% - var(--note-edge-cut)) var(--note-edge-cut), 100% var(--note-edge-cut), 100% 100%, 0 100%);
+}
+html.tablet-ui .sticky-popup .edge-br {
+  bottom: calc(-1 * var(--note-edge)); right: calc(-1 * var(--note-edge));
+  clip-path: polygon(var(--note-edge-cut) 0, 100% 0, 100% 100%, 0 100%, 0 var(--note-edge-cut), var(--note-edge-cut) var(--note-edge-cut));
 }

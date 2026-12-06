@@ -1,4 +1,5 @@
 import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
+import { documentName } from '../core/document-name.js';
 import { pdfTextString } from '../pdf/saver/pdf-text.js';
 import { comparePdfContentIdentity } from './compare-snapshots.js';
 import { cleanRevisionRing, pageViewOutlineToPdfRing, visualChangeToPdfReviewRegion } from './revision-geometry.js';
@@ -34,7 +35,7 @@ export async function verifyComparisonSourceBytes({ oldPath, newPath, oldDoc, ne
 }
 
 export function suggestedRevisionMarkupName(newPath, newPage, changeNumber) {
-  const base = String(newPath || 'revised').split(/[\\/]/u).pop()
+  const base = documentName(String(newPath || 'revised'))
     .replace(/\.pdf$/iu, '').replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 48) || 'revised';
   return `${base}-p${newPage}-change-${changeNumber}-review.pdf`;
 }

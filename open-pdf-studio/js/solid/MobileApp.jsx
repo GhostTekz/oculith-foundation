@@ -1,4 +1,6 @@
 import { createSignal, onMount, onCleanup, Show, For } from 'solid-js';
+import { documentName } from '../core/document-name.js';
+import { typedNumber } from '../core/typed-number.js';
 import { useTranslation } from '../i18n/useTranslation.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { isTauri, extractFileName } from '../core/platform.js';
@@ -40,8 +42,8 @@ export default function MobileApp() {
   const fileName = () => {
     const doc = currentDoc();
     if (!doc || !doc.filePath) return edition.productName;
-    const parts = doc.filePath.replace(/\\/g, '/').split('/');
-    return parts[parts.length - 1];
+    // The name on the tab: a picked document's URI ends in an opaque id.
+    return doc.fileName || documentName(doc.filePath);
   };
 
   onMount(() => {
@@ -679,7 +681,7 @@ function MobilePreferences(props) {
           </div>
           <div class="mobile-prefs-row">
             <label>{t('annotations.defaultLineWidth')}</label>
-            <input type="number" min="1" max="20" value={state.preferences.defaultLineWidth || 3} onInput={e => update('defaultLineWidth', parseInt(e.target.value) || 3)} />
+            <input type="number" min="1" max="20" step="any" value={state.preferences.defaultLineWidth || 3} onInput={e => update('defaultLineWidth', typedNumber(e.target.value) || 3)} />
           </div>
           <div class="mobile-prefs-row">
             <label>{t('annotations.highlightOpacity')}</label>

@@ -196,8 +196,196 @@ test('an entered coordinate is stored exactly, and a save and reopen keeps it', 
   console.log(`[measured points] save and reopen: worst point displacement ${worst.toExponential(2)} pt`);
 });
 
-test('runs are not entered here; a markup without two points has none', () => {
-  assert.equal(hasMeasuredPoints(createAnnotation({ type: 'measurePerimeter', page: 1, measureKind: 'raceway', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }] })), false);
+test('a markup without two points has none; a box has none', () => {
   assert.equal(hasMeasuredPoints({ type: 'box', x: 0, y: 0, width: 5, height: 5 }), false);
   assert.equal(hasMeasuredPoints({ type: 'measureArea', points: [{ x: 1, y: 1 }] }), false);
+  assert.equal(hasMeasuredPoints({ type: 'measurePerimeter', measureKind: 'raceway', points: [{ x: 1, y: 1 }] }), false);
+});
+
+// ── Runs (conduit, tray, pipe): their points listed and entered ──
+
+const { createRacewayAnnotation } = await import('../tools/raceway/raceway-creator.js');
+const { racewayGeometry } = await import('./raceway.js');
+const { coordScale, enterMeasuredPoint, moveMeasuredPoint, steppedCoord } = await import('./measured-points-entry.js');
+const undo = await import('../core/undo-manager.js');
+
+// 1/4" = 1'-0": 18 points to the foot.
+const QUARTER_INCH = { pixelsPerUnit: 18, unit: 'ft', method: 'ratio', scaleRatio: '1:48' };
+
+function openRuns(annotations) {
+  const doc = openDocument(annotations, { 1: { ...QUARTER_INCH } });
+  Object.assign(doc, { undoStack: [], redoStack: [], savedUndoStackLength: 0, selectedAnnotations: [], selectedAnnotation: null,
+    viewMode: 'single', scale: 1, modified: false });
+  recalculateAllMeasurements();
+  return doc;
+}
+
+// A 3/4" EMT run of four points with values no rounding would keep: east,
+// a pull box on its second point, south, an elbow, east again. And a
+// straight basket tray of 15 ft.
+const conduitRun = () => createRacewayAnnotation([{ x: 60.123456789, y: 60.5 }, { x: 420.3333333333333, y: 60.5 },
+  { x: 420.3333333333333, y: 240.1 + 0.2 }, { x: 600.5, y: 240.1 + 0.2 }],
+  { kind: 'conduit', conduitType: 'EMT', tradeSize: '3/4', marks: { 1: 'pull' } }, 1);
+const trayRun = () => createRacewayAnnotation([{ x: 60, y: 540 }, { x: 330, y: 540 }], { kind: 'tray', trayStyle: 'basket', widthIn: 12, railIn: 2 }, 1);
+
+test('a run lists its points exactly as stored, and listing them changes nothing', () => {
+  const run = conduitRun();
+  const tray = trayRun();
+  const doc = openRuns([run, tray]);
+  assert.equal(hasMeasuredPoints(run), true);
+  assert.equal(hasMeasuredPoints(tray), true);
+  const stored = JSON.stringify(doc.annotations);
+  const listed = measuredPoints(run);
+  assert.equal(listed.length, 4);
+  listed.forEach((p, i) => {
+    assert.ok(Object.is(p.x, run.points[i].x) && Object.is(p.y, run.points[i].y), `point ${i + 1} is the stored corner`);
+  });
+  assert.equal(listed[0].x, 60.123456789);
+  assert.equal(listed[1].x, 420.3333333333333);
+  assert.equal(listed[2].y, 240.1 + 0.2);
+  assert.equal(listed[3].x, 600.5);
+  // What the section shows: feet and inches from the page's top left, at the scale under the run.
+  const sc = coordScale(run);
+  assert.deepEqual([sc.k, sc.unit], [18, 'ft']);
+  const shown = listed.map((p) => { const c = toCoord(p, { x: 0, y: 0 }, sc.k); return [formatCoord(c.x, sc.unit, sc.precision), formatCoord(c.y, sc.unit, sc.precision)]; });
+  assert.equal(shown.length, 4);
+  assert.ok(shown.flat().every((text) => typeof text === 'string' && text.length > 0));
+  // The tray: 60 pt and 330 pt from the left are 3'-4" and 18'-4"; 540 pt down is 30'-0".
+  const trayShown = measuredPoints(tray).map((p) => { const c = toCoord(p, { x: 0, y: 0 }, 18); return [formatCoord(c.x, 'ft', sc.precision), formatCoord(c.y, 'ft', sc.precision)]; });
+  assert.deepEqual(trayShown.map(([x]) => parseCoord(x, 'ft')), [60 / 18, 330 / 18].map((v) => parseCoord(formatCoord(v, 'ft', sc.precision), 'ft')));
+  assert.ok(Math.abs(parseCoord(trayShown[0][0], 'ft') - 10 / 3) < 1 / 96, `3'-4" (${trayShown[0][0]})`);
+  assert.equal(parseCoord(trayShown[0][1], 'ft'), 30);
+  // Nothing was written: not a point, not a value, not an undo step.
+  assert.equal(JSON.stringify(doc.annotations), stored);
+  assert.equal(doc.undoStack.length, 0);
+  assert.equal(doc.modified, false);
+});
+
+test('a run point entered: stored exactly there, the other points and the marks stay, length and fittings follow, one undo step', async () => {
+  const run = conduitRun();
+  const tray = trayRun();
+  const doc = openRuns([run, tray]);
+  const before = JSON.parse(JSON.stringify(run));
+  // An elbow at the third point, a pull box (no bend) at the second.
+  const fittingsOf = (r) => Object.fromEntries(r.measureFittings.map((f) => [f.angle, f.count]));
+  assert.deepEqual(fittingsOf(run), { 90: 1, pull: 1 });
+
+  // The tray's second point 20 ft from its first: 360 pt further, a 20 ft tray.
+  assert.equal(tray.measureValue, 15);
+  assert.equal(enterMeasuredPoint(tray, 1, 'x', "20'", measuredPoints(tray)[0]), true);
+  assert.equal(tray.points[1].x, 60 + 20 * 18);
+  assert.equal(tray.points[1].x, 420);
+  assert.equal(tray.points[1].y, 540, 'the other coordinate is untouched');
+  assert.deepEqual(tray.points[0], { x: 60, y: 540 });
+  assert.equal(tray.measureValue, 20);
+  assert.match(tray.measureText, /^20'-0"/);
+  assert.equal(doc.undoStack.length, 1, 'one undo step');
+
+  // The conduit's last point: 40'-6" from the left of the page (729 pt), typed in feet and inches.
+  assert.equal(enterMeasuredPoint(run, 3, 'x', `40'-6"`), true);
+  assert.equal(run.points[3].x, 40.5 * 18);
+  assert.equal(run.points[3].x, 729);
+  assert.ok(Object.is(run.points[3].y, before.points[3].y), 'y of the entered point as stored');
+  assert.deepEqual(run.points.slice(0, 3), before.points.slice(0, 3), 'the other points as stored');
+  assert.deepEqual(run.raceway.marks, { 1: 'pull' }, 'the pull box stays on point 2');
+  assert.deepEqual(run.raceway, before.raceway);
+  assert.equal(run.id, before.id);
+  // The developed length is that of the new corners (the elbow at point 3 included), in feet.
+  const geometry = racewayGeometry(run.points, run.raceway, run.measurePxPerIn);
+  assert.ok(Math.abs(run.measureValue - geometry.developedPx / 18) < 1e-9);
+  const legs = ((420.3333333333333 - 60.123456789) + (240.1 + 0.2 - 60.5) + (729 - 420.3333333333333)) / 18;
+  assert.ok(run.measureValue < legs && run.measureValue > legs - 0.5, `${run.measureValue} ft: the three legs (${legs}) less the elbow's corner`);
+  assert.ok(Math.abs(run.measureValue - before.measureValue - (729 - 600.5) / 18) < 1e-9, 'longer by what the point moved: 128.5 pt, 7.1389 ft');
+  assert.deepEqual(fittingsOf(run), { 90: 1, pull: 1 });
+  // Its box follows its points.
+  assert.equal(run.x + run.width, 729);
+
+  // The last point moved off the square (as far down as across): the elbow at point 3 becomes a 45.
+  const across = 729 - 420.3333333333333;
+  assert.equal(moveMeasuredPoint(run, 3, 'y', run.points[2].y + across), true);
+  assert.deepEqual(fittingsOf(run), { 45: 1, pull: 1 });
+  assert.equal(doc.undoStack.length, 3);
+
+  // Undo, step by step, gives every stored value back exactly.
+  await undo.undo();
+  await undo.undo();
+  const back = doc.annotations.find((a) => a.id === before.id);
+  const plain = (v) => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(back.points), before.points);
+  assert.equal(back.measureValue, before.measureValue);
+  assert.equal(back.measureText, before.measureText);
+  assert.deepEqual(plain(back.measureFittings), before.measureFittings);
+  assert.equal(doc.undoStack.length, 1, 'the tray\'s step is left');
+});
+
+test('a run point: text that is no coordinate, a locked run and a point that is already there move nothing', () => {
+  const run = conduitRun();
+  const doc = openRuns([run]);
+  const stored = JSON.stringify(run);
+  assert.equal(enterMeasuredPoint(run, 1, 'x', 'abc'), false);
+  assert.equal(enterMeasuredPoint(run, 7, 'x', '10'), false, 'no such point');
+  assert.equal(moveMeasuredPoint(run, 1, 'x', run.points[1].x), false, 'already there');
+  assert.equal(moveMeasuredPoint(run, 1, 'z', 5), false);
+  const wasLocked = run.locked;
+  run.locked = true;
+  assert.equal(enterMeasuredPoint(run, 1, 'x', '10'), false);
+  run.locked = wasLocked;
+  assert.equal(JSON.stringify(run), stored);
+  assert.equal(doc.undoStack.length, 0);
+});
+
+test('steps count from the stored value: plus then minus gives it back exactly', () => {
+  const run = conduitRun();
+  openRuns([run]);
+  const base = run.points[0].x; // 60.123456789
+  const up = steppedCoord(run, base, 1);
+  assert.ok(up > base);
+  assert.equal(moveMeasuredPoint(run, 0, 'x', up), true);
+  assert.equal(run.points[0].x, up);
+  assert.equal(steppedCoord(run, base, 0), base);
+  assert.equal(moveMeasuredPoint(run, 0, 'x', steppedCoord(run, base, 0)), true);
+  assert.ok(Object.is(run.points[0].x, 60.123456789));
+});
+
+test('a run saved and reopened lists the same points, and an entered point survives the save', async () => {
+  const run = conduitRun();
+  const doc = openRuns([run]);
+  enterMeasuredPoint(run, 3, 'x', `40'-6"`);
+  const listed = measuredPoints(run);
+  const source = await PDFDocument.create();
+  source.addPage([842, 1191]);
+  const bytes = await save(await source.save(), doc);
+  const back = (await reopen(bytes)).find((m) => m.measureKind === 'raceway');
+  assert.ok(back, 'the run reopens as a run');
+  assert.equal(hasMeasuredPoints(back), true);
+  const reopened = openRuns([back]);
+  const stored = JSON.stringify(back);
+  const again = measuredPoints(back);
+  assert.equal(again.length, 4);
+  again.forEach((p, i) => {
+    assert.ok(Math.abs(p.x - listed[i].x) <= 1e-6 && Math.abs(p.y - listed[i].y) <= 1e-6, `point ${i + 1} within 1e-6 pt`);
+    assert.ok(Object.is(p.x, back.points[i].x) && Object.is(p.y, back.points[i].y), 'listed as the file gave it');
+  });
+  assert.ok(Math.abs(again[3].x - 729) <= 1e-6);
+  assert.deepEqual(back.raceway.marks, { 1: 'pull' });
+  // Listing after the open wrote nothing.
+  assert.equal(JSON.stringify(back), stored);
+  assert.equal(reopened.undoStack.length, 0);
+});
+
+// ── One section for the desktop panel and the tablet pane ──
+
+test('the desktop Properties panel and the tablet pane mount the same measured-points entry', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const section = read('solid/components/properties-panel/MeasuredPointsSection.jsx');
+  assert.match(section, /export default function MeasuredPointsSection\(\)/);
+  assert.match(section, /export function MeasuredPointsTablet\(\)/);
+  assert.equal(section.match(/const m = useMeasuredPoints\(\);/g).length, 2, 'both layouts use the one state and behaviour');
+  assert.match(section, /from '..\/..\/..\/annotations\/measured-points-entry.js'/);
+  // Desktop: in the Properties panel, not on a tablet (which has it in its own pane).
+  assert.match(read('solid/components/properties-panel/PropertiesPanel.jsx'), /<Show when=\{!isTabletLayout\(\)\}><MeasuredPointsSection \/><\/Show>/);
+  const pane = read('solid/components/tablet/TabletPropertiesPane.jsx');
+  assert.match(pane, /<MeasuredPointsTablet \/>/);
+  assert.equal(/placeMeasuredPoint|recordModify/.test(pane), false, 'the pane has no entry code of its own');
 });

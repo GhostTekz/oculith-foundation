@@ -4,6 +4,7 @@ import { openPDFFile, loadPDFIfNeeded } from '../../../pdf/loader.js';
 import { getRecentFiles, removeRecentFile, pinRecentFile, unpinRecentFile } from '../../../mobile/recent-files.js';
 import { createTab } from '../../../ui/chrome/tabs.js';
 import { isTauri, fileExists, openFolderDialog, isContentUri, documentName, downloadPdfFromUrl, listPdfFiles, authorizePath, authorizePathState } from '../../../core/platform.js';
+import { documentLocation } from '../../../core/document-name.js';
 import { useTranslation, localizeNumber } from '../../../i18n/useTranslation.js';
 import { hasCapability } from '../../../core/capabilities.js';
 import { getSavedSessions, saveCurrentSession, deleteSession, restoreSession } from '../../../stores/sessions.js';
@@ -237,7 +238,10 @@ export default function OpenPanel() {
         </div>
         <div class="recent-file-info">
           <div class="recent-file-name">{props.file.name}</div>
-          <div class="recent-file-path" title={props.file.path}>{props.file.path}</div>
+          {/* A picked document has no path, only an id: its name above says it all. */}
+          <Show when={!isContentUri(props.file.path)}>
+            <div class="recent-file-path" title={props.file.path}>{props.file.path}</div>
+          </Show>
         </div>
         <div class="recent-file-actions">
           <button
@@ -451,7 +455,7 @@ export default function OpenPanel() {
                     </div>
                     <div class="place-info">
                       <div class="place-name">{place.name}</div>
-                      <div class="place-path" title={place.path}>{place.path}</div>
+                      <div class="place-path" title={documentLocation(place.path)}>{documentLocation(place.path)}</div>
                     </div>
                     <div class="recent-file-actions">
                       <button

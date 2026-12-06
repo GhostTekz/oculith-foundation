@@ -231,6 +231,26 @@ export function writePageLabels(pdfDoc, labels) {
 }
 
 /**
+ * Write `labels` (one per page) only when they differ from the labels the
+ * document has: the save of sheet names that were applied and perhaps taken
+ * back again. A label that is just the page's number counts as none, so a
+ * document's plain numbering is left as it is. Returns whether it wrote.
+ */
+export function writePageLabelsIfChanged(pdfDoc, labels) {
+  const pageCount = pdfDoc.getPageCount();
+  if (!Array.isArray(labels) || labels.length !== pageCount) return false;
+  const named = (list) => Array.from({ length: pageCount }, (_, i) => {
+    const label = cleanPageLabel(list[i]);
+    return label === String(i + 1) ? '' : label;
+  });
+  const now = named(labelsFromRanges(readPageLabelRanges(pdfDoc), pageCount));
+  const wanted = named(labels);
+  if (now.every((label, i) => label === wanted[i])) return false;
+  writePageLabels(pdfDoc, wanted);
+  return true;
+}
+
+/**
  * Proposed labels from the text found in a page region (one string per
  * page), for the preview before Apply:
  *   { page, current, found, label, note }

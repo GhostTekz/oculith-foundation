@@ -1,5 +1,6 @@
 import { Portal } from 'solid-js/web';
 import useDropdown from './useDropdown.js';
+import { shownAfterCommit } from './combo-shown.js';
 
 export default function PrefComboBox(props) {
   const options = props.options || [100, 80, 60, 40, 20];
@@ -14,7 +15,8 @@ export default function PrefComboBox(props) {
 
   function handleInput(e) {
     if (isDisabled()) return;
-    const cleaned = e.target.value.replace(/[^0-9.\-]/g, '');
+    // A comma is the decimal point of many tablet number pads: 10,5 is 10.5.
+    const cleaned = e.target.value.replace(',', '.').replace(/[^0-9.\-]/g, '');
     if (cleaned !== e.target.value) {
       e.target.value = cleaned;
     }
@@ -28,23 +30,27 @@ export default function PrefComboBox(props) {
     }
   }
 
+  // With `showStored` the field shows the value as stored after Enter or
+  // leaving it (combo-shown.js).
+  const shownAfter = (val) => shownAfterCommit(val, props.value?.(), props.showStored);
+
   function handleBlur(e) {
     if (isDisabled()) return;
-    let val = parseFloat(e.target.value);
+    let val = parseFloat(e.target.value.replace(',', '.'));
     if (isNaN(val)) val = props.fallback ?? 100;
     val = Math.max(min, Math.min(max, val));
     props.setValue(val);
-    e.target.value = val;
+    e.target.value = shownAfter(val);
   }
 
   function handleKeyDown(e) {
     if (e.key === 'Enter') {
       e.preventDefault();
-      let val = parseFloat(e.target.value);
+      let val = parseFloat(e.target.value.replace(',', '.'));
       if (!isNaN(val)) {
         val = Math.max(min, Math.min(max, val));
         props.setValue(val);
-        e.target.value = val;
+        e.target.value = shownAfter(val);
       }
       setOpen(false);
       e.target.blur();

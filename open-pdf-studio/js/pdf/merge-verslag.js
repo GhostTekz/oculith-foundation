@@ -6,7 +6,10 @@
 // onleesbaar bestand doet niet mee. Wie alleen "het liep zonder fout" meldt,
 // zegt dan `ok` terwijl er niets is ingevoegd.
 //
-// Geen imports uit de app: de unit-tests draaien hier onder node op.
+// Geen imports uit de app (alleen de pure naamhulp, core/document-name.js):
+// de unit-tests draaien hier onder node op.
+
+import { documentName } from '../core/document-name.js';
 
 /** Geweigerd: een voorbeeld-PDF van het importvenster kan inhoud missen. */
 export const REDEN_VOORBEELD = 'preview-pdf';
@@ -29,7 +32,7 @@ export function nieuwMergeVerslag(error = null) {
   return verslag;
 }
 
-const naam = (pad) => String(pad || '').split(/[\\/]/).pop();
+const naam = (pad) => documentName(String(pad || ''));
 
 /**
  * Het antwoord van `app_merge_pdf`: alleen `ok` als elk gevraagd bestand er

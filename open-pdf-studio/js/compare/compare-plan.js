@@ -1,3 +1,5 @@
+import { documentName } from '../core/document-name.js';
+
 export const COMPARE_PLAN_FORMAT = 'ocudraw.compare-plan';
 export const COMPARE_PLAN_VERSION = 2;
 export const MAX_COMPARE_PLAN_BYTES = 512 * 1024;
@@ -126,7 +128,7 @@ export function serializeComparePlan(plan) {
 }
 
 export function suggestedComparePlanName(oldPath, newPath) {
-  const name = path => String(path || 'drawing').split(/[\\/]/u).pop().replace(/\.pdf$/iu, '')
+  const name = path => documentName(String(path || 'drawing')).replace(/\.pdf$/iu, '')
     .replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 40) || 'drawing';
   return `${name(oldPath)}_vs_${name(newPath)}.ocudraw-compare.json`;
 }

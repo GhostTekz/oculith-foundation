@@ -1,4 +1,5 @@
 import { Show } from 'solid-js';
+import { documentName, documentLocation } from '../../../core/document-name.js';
 import { annotProps, sectionVis, updateAnnotProp, resetImageSize, cycleSelectNext } from '../../stores/propertiesStore.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import PrefComboBox from '../preferences/PrefComboBox.jsx';
@@ -161,9 +162,9 @@ export default function ImageSection() {
 
         <div class="property-group">
           <label>{t('image.linkedFile')}</label>
-          <span title={annotProps.linkedPath || ''}
-            style={{ 'font-size': '11px', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', direction: 'rtl', 'text-align': 'left', color: annotProps.linkedPath ? 'inherit' : '#888' }}>
-            {annotProps.linkedPath ? annotProps.linkedPath.split(/[\\/]/).pop() : t('image.notLinked')}
+          <span title={documentLocation(annotProps.linkedPath)}
+            style={{ 'font-size': 'calc(11px * var(--ui-text-scale, 1))', overflow: 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap', direction: 'rtl', 'text-align': 'left', color: annotProps.linkedPath ? 'inherit' : '#888' }}>
+            {annotProps.linkedPath ? documentName(annotProps.linkedPath) : t('image.notLinked')}
           </span>
         </div>
 

@@ -11,6 +11,7 @@ import { PdfJsDetailLayer, PDFJS_DETAIL_BASE_MAX_AXIS_PX, zichtbaarDeel } from '
 import { OPS as PDFJS_OPS } from 'pdfjs-dist';
 import { hideLoading } from '../ui/chrome/dialogs.js';
 import { noteViewBefore, noteViewAfter } from '../core/view-history.js';
+import { countsAsJump, beginJump, endJump } from '../core/jump-history.js';
 // Always-fresh DOM refs (never stale regardless of init timing or bundler behavior)
 function getPdfCanvas() { return document.getElementById('pdf-canvas'); }
 function getAnnotationCanvas() { return document.getElementById('annotation-canvas'); }
@@ -2582,16 +2583,23 @@ async function _prefetchOnePage(doc, pageNum, centerPage) {
 //
 // Every page change is a view for Previous/Next View (core/view-history.js);
 // `options.skipHistory` leaves it out of the history.
+// On a tablet Back and Forward follow jumps instead (core/jump-history.js,
+// which switches the recording above off there): every page change counts
+// as one, except a single Previous / Next turn, which its caller marks with
+// `options.step`.
 export async function goToPage(pageNum, options = {}) {
   const doc = getActiveDocument();
   if (!doc?.pdfDoc) return;
   const target = Math.min(Math.max(pageNum, 1), doc.pdfDoc.numPages);
   const track = !options.skipHistory && target !== doc.currentPage;
+  const jump = countsAsJump({ from: doc.currentPage, to: target, step: !!options.step, skipHistory: !!options.skipHistory })
+    ? beginJump(doc) : null;
   if (track) noteViewBefore(doc);
   try {
     await _goToPageImpl(pageNum, options);
   } finally {
     if (track) noteViewAfter(doc, 'page');
+    endJump(jump);
     // The session keeps each drawing's page (a restart puts the user back).
     try { window.__OPDS_SESSION_SAVE__?.(); } catch { /* no session */ }
   }

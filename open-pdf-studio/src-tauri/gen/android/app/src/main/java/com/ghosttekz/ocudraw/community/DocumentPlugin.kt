@@ -190,6 +190,30 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // The on-screen keyboard down when nothing the page has the focus in takes
+  // typing (a note closed, a dialog opened over a field). A keyboard the
+  // system raised for a field that is gone stays up otherwise, and the next
+  // Back only lowers it (js/mobile/soft-keyboard.js).
+  @Command
+  fun hideKeyboard(invoke: Invoke) {
+    activity.runOnUiThread {
+      val res = JSObject()
+      try {
+        val view = pageView ?: activity.currentFocus ?: activity.window?.decorView
+        val token = view?.windowToken
+        if (token == null) {
+          res.put("hidden", false)
+        } else {
+          val imm = activity.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+          res.put("hidden", imm.hideSoftInputFromWindow(token, 0))
+        }
+        invoke.resolve(res)
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "the keyboard could not be lowered")
+      }
+    }
+  }
+
   @Command
   fun readNotice(invoke: Invoke) {
     val args = invoke.parseArgs(NoticeArgs::class.java)

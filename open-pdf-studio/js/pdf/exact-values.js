@@ -16,8 +16,9 @@ import { PDFName, PDFString, PDFHexString } from 'pdf-lib';
 export const EXACT_VALUES_KEY = 'OPS_ExactV1';
 
 // Single numbers of a markup's geometry: x, y, width, height, a centre and
-// radii, and every coordinate named ...X / ...Y (startX, leaderEndY, labelX).
-const NUMBER_KEY = /^(x|y|width|height|cx|cy|rx|ry|radius)$|.X$|.Y$/u;
+// radii, an arc's two angles, and every coordinate named ...X / ...Y
+// (startX, leaderEndY, labelX).
+const NUMBER_KEY = /^(x|y|width|height|cx|cy|rx|ry|radius|startAngle|endAngle)$|.X$|.Y$/u;
 const POINT_LISTS = ['points', 'path'];
 const COLOR_KEYS = ['color', 'strokeColor', 'fillColor', 'textColor', 'labelColor'];
 // Values the PDF form does not carry at all, put back only where the loader

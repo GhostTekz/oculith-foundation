@@ -154,7 +154,7 @@ export default function TekeninstellingenDialog() {
         </div>
       }
     >
-      <div style="min-width:420px;max-height:70vh;overflow-y:auto;font-size:12px">
+      <div style="min-width:420px;max-height:70vh;overflow-y:auto;font-size:calc(12px * var(--ui-text-scale, 1))">
         {/* Regelset-keuze + beheer */}
         <div class="ai-form-field">
           <label>{tt('regelset', 'Tekeningtype (regelset)')}</label>

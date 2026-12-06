@@ -10,6 +10,8 @@ import { randkleurVoorVoorkeur, randkleurenUitVoorkeur } from '../annotations/fi
 import { zetRanddikte } from '../annotations/rendering/textbox-layout.js';
 import { refreshDefaultAuthor } from './default-author.js';
 import { enforceManaged } from './managed-config.js';
+import { applyTabletTextDefault, migrateOldTextboxSize } from './tablet-text-default.js';
+import { isTabletLayout } from './tablet-layout.js';
 
 // Load preferences from Rust file storage, with localStorage migration fallback
 export async function loadPreferences() {
@@ -51,8 +53,10 @@ export async function loadPreferences() {
         loaded.textboxFillColor = '#FFFFFF';
       }
       // Tekstvak: oude standaard-tekstgrootte 14 → 8 (alleen de onaangeroerde
-      // oude default; een zelfgekozen grootte blijft staan).
-      if (loaded.textboxFontSize === 14) loaded.textboxFontSize = 8;
+      // oude default; een zelfgekozen grootte blijft staan). Not on a tablet
+      // that has had its own start size: there 14 is the default or the
+      // user's choice (tablet-text-default.js).
+      migrateOldTextboxSize(loaded, isTabletLayout());
       // Enkelpagina is de standaard-weergavemodus. 'continuous' was korte
       // tijd de default voor nieuwe installaties; omdat deze voorkeur nergens
       // in de UI instelbaar is, is een opgeslagen 'continuous' altijd die
@@ -71,6 +75,11 @@ export async function loadPreferences() {
       // Merge with defaults to ensure all keys exist
       state.preferences = voegSamenMetStandaarden(DEFAULT_PREFERENCES, loaded);
     }
+
+    // A tablet starts new text at a size that reads beside the drawing's own
+    // notes, once per install and only while the size is still the desktop
+    // default (tablet-text-default.js). Never on the desktop.
+    applyTabletTextDefault(state.preferences, isTabletLayout());
 
     // Persist to both storages so they stay in sync — bestand eerst,
     // spiegel apart en (in Tauri) alleen het thema (#353, zie savePreferences).
@@ -368,6 +377,7 @@ export function applyDefaultStyle(annotation) {
 // Reset preferences to defaults
 export async function resetPreferencesToDefaults() {
   state.preferences = { ...DEFAULT_PREFERENCES };
+  applyTabletTextDefault(state.preferences, isTabletLayout());
   // Restore OS username as default author
   try {
     const username = isTauri() ? await getUsername() : 'User';

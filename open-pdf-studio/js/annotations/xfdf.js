@@ -1,4 +1,5 @@
 import { state, getActiveDocument } from '../core/state.js';
+import { typedNumber } from '../core/typed-number.js';
 import { createAnnotation, cloneAnnotation } from './factory.js';
 import { recordBulkAdd } from '../core/undo-manager.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
@@ -17,9 +18,12 @@ import { assignLayer } from './annotatie-lagen.js';
 import { validDurableMarkupId, uniqueDurableMarkupId } from './durable-markup-id.js';
 import { addWithMeasurementRefresh } from './measurement-refresh.js';
 
-// Export annotations to XFDF XML format
-export function exportToXFDF() {
-  const doc = getActiveDocument();
+const tr = (key, defaultValue, vars = {}) => i18next.t(`xfdf.${key}`, { defaultValue, ...vars });
+
+// Export annotations to XFDF XML format: the markups in the model of `doc`.
+// On a set whose pages are read when shown that is the pages read so far;
+// exportWholeDocumentToXFDF reads the others first.
+export function exportToXFDF(doc = getActiveDocument()) {
   const annotations = doc?.annotations || [];
   if (annotations.length === 0) {
     showMessage(i18next.t('noAnnotationsToExport'));
@@ -35,7 +39,7 @@ export function exportToXFDF() {
   xml += '  <annots>\n';
 
   for (const ann of annotations) {
-    xml += annotationToXFDF(ann);
+    xml += annotationToXFDF(ann, doc);
   }
 
   xml += '  </annots>\n';
@@ -44,9 +48,85 @@ export function exportToXFDF() {
   return xml;
 }
 
+/**
+ * Every page's markups in the model of `doc`, before an export or an import
+ * that must cover the whole document whatever pages were shown so far. The
+ * pages left are read as when they are shown (pdf/loader.js readAllMarkups:
+ * their annotation dictionaries, never a page's content or a render), with
+ * the page count on the progress toast and a Cancel button. Resolves true
+ * when every page is read. Otherwise nothing may be written or added, and
+ * the user is told why: cancelled, or pages that could not be read.
+ * @param {object} doc
+ * @param {'export'|'import'} what
+ */
+async function everyPageRead(doc, what) {
+  if (!doc?.pdfDoc) return true;
+  // One read of a drawing at a time: a second export or import asked for
+  // while it runs waits for the same read (and its Cancel).
+  const running = wholeReads.get(doc);
+  if (running) return running;
+  const read = readEveryPage(doc, what).finally(() => { if (wholeReads.get(doc) === read) wholeReads.delete(doc); });
+  wholeReads.set(doc, read);
+  return read;
+}
+const wholeReads = new WeakMap(); // document -> Promise<boolean> of its read under way
+
+async function readEveryPage(doc, what) {
+  const { markupPagesState, readAllMarkups } = await import('../pdf/loader.js');
+  const before = markupPagesState(doc);
+  if (before.loaded >= before.total) return true;
+  const progress = await import('../solid/stores/printProgressStore.js');
+  const label = ({ loaded, total }) => tr('readingPages', 'Reading markups: page {{loaded}} of {{total}}', { loaded, total });
+  const controller = new AbortController();
+  progress.startPrintProgress(label(before), {
+    actie: { label: i18next.t('cancel', { defaultValue: 'Cancel' }), uitvoeren: () => controller.abort() },
+  });
+  let result;
+  try {
+    result = await readAllMarkups(doc, {
+      signal: controller.signal,
+      onProgress: (now) => { if (!controller.signal.aborted) progress.updatePrintProgress(label(now), now.total ? now.loaded / now.total : 0); },
+    });
+  } catch (error) {
+    console.warn('[xfdf] reading every page failed:', error?.message ?? error);
+    result = { complete: false, cancelled: controller.signal.aborted, ...markupPagesState(doc) };
+  }
+  if (result.complete) {
+    progress.sluitPrintProgress();
+    return true;
+  }
+  if (result.cancelled) {
+    // The Cancel button closed the toast.
+    updateStatusMessage(what === 'export'
+      ? tr('exportCancelled', 'Export cancelled: nothing was written.')
+      : tr('importCancelled', 'Import cancelled: nothing was added.'));
+    return false;
+  }
+  if (!state.documents.includes(doc)) {
+    progress.sluitPrintProgress();
+    return false;
+  }
+  const count = Math.max(1, result.total - result.loaded);
+  progress.failPrintProgress(what === 'export'
+    ? tr('exportUnread', 'The markups of {{count}} pages could not be read. Nothing was exported.', { count })
+    : tr('importUnread', 'The markups of {{count}} pages could not be read. Nothing was imported.', { count }));
+  return false;
+}
+
+/**
+ * The XFDF of every page's markups of `doc`: the pages not read yet are read
+ * first. Undefined when there is nothing to export, the read was cancelled
+ * or a page could not be read (the user is told).
+ */
+export async function exportWholeDocumentToXFDF(doc = getActiveDocument()) {
+  if (!(await everyPageRead(doc, 'export'))) return undefined;
+  return exportToXFDF(doc);
+}
+
 // Export and save to file
 export async function exportXFDFToFile() {
-  const xml = exportToXFDF();
+  const doc = getActiveDocument();
+  const xml = await exportWholeDocumentToXFDF(doc);
   if (!xml) return;
 
   if (!isTauri()) {
@@ -63,7 +143,6 @@ export async function exportXFDFToFile() {
 
   // Beside the drawing on the desktop; on a tablet the user picks Share or
   // Save (mobile/share-actions.js), named after the drawing, not its URI.
-  const doc = getActiveDocument();
   const { exportSink } = await import('../mobile/share-actions.js');
   const suggested = doc?.filePath && !isContentUri(doc.filePath)
     ? doc.filePath.replace(/\.pdf$/i, '') + '.xfdf'
@@ -88,25 +167,54 @@ export async function importXFDFFromFile() {
   const decoder = new TextDecoder();
   const xml = decoder.decode(data);
 
-  importFromXFDF(xml);
+  await importXFDFIntoWholeDocument(xml);
 }
 
-// Parse XFDF XML and add annotations
-export function importFromXFDF(xml) {
+// The <annots> element of an XFDF text, or null (the user is told why).
+function xfdfAnnots(xml) {
   const parser = new DOMParser();
   const doc = parser.parseFromString(xml, 'application/xml');
 
   const parseError = doc.querySelector('parsererror');
   if (parseError) {
     showMessage(i18next.t('invalidXfdfFile'));
-    return;
+    return null;
   }
 
   const annots = doc.querySelector('annots');
   if (!annots) {
     showMessage(i18next.t('noAnnotationsInXfdf'));
-    return;
+    return null;
   }
+  return annots;
+}
+
+/**
+ * Import an XFDF into `doc` on any of its pages, whatever pages were shown
+ * so far: the pages not read yet are read first. A markup then lands on a
+ * page whose own markups are in the model (a save writes the page whole),
+ * and "already in the drawing" is asked of every page, so a repeat import
+ * adds nothing twice wherever its markups are. Resolves to the counts of
+ * importFromXFDF, or undefined when nothing was added (no XFDF, cancelled,
+ * a page that could not be read, or another drawing came to the front).
+ */
+export async function importXFDFIntoWholeDocument(xml, doc = getActiveDocument()) {
+  // Not an XFDF: say so before any page is read.
+  if (!xfdfAnnots(xml)) return undefined;
+  if (!(await everyPageRead(doc, 'import'))) return undefined;
+  // The import goes into the drawing in front, with its undo history.
+  if (getActiveDocument() !== doc) {
+    updateStatusMessage(tr('importOtherDrawing', 'Import stopped: another drawing is in front now. Nothing was added.'));
+    return undefined;
+  }
+  return importFromXFDF(xml);
+}
+
+// Parse XFDF XML and add annotations to the drawing in front. Resolves the
+// counts { added, alreadyThere, offPage }.
+export function importFromXFDF(xml) {
+  const annots = xfdfAnnots(xml);
+  if (!annots) return undefined;
 
   const newAnnotations = [];
   const activeDoc = getActiveDocument();
@@ -116,6 +224,10 @@ export function importFromXFDF(xml) {
   const existing = existingMarkupNames(activeDoc?.annotations || []);
   const usedIds = new Set((activeDoc?.annotations || []).map((a) => a.id));
   let alreadyThere = 0;
+  // A page the drawing does not have (an XFDF of a longer set): the markup is
+  // not added on some other page, nor on none; it is counted and reported.
+  const numPages = Number(activeDoc?.pdfDoc?.numPages);
+  let offPage = 0;
 
   // First pass: parse non-leader annotations and index textboxes by their id (name attr).
   const textboxByName = new Map();
@@ -128,6 +240,10 @@ export function importFromXFDF(xml) {
     }
     const ann = xfdfElementToAnnotation(el);
     if (ann) {
+      if (numPages > 0 && ann.page > numPages) {
+        offPage++;
+        continue;
+      }
       const xfdfName = el.getAttribute('name');
       // A repeat import: a markup the drawing already has (by id, else by its
       // /NM) is not added a second time. It stays as it is.
@@ -174,6 +290,8 @@ export function importFromXFDF(xml) {
 
   if (nieuweLagen) refreshAnnotationLayers();
 
+  const skipped = offPage
+    ? tr('importOffPage', '; {{count}} skipped: their page is not in this drawing', { count: offPage }) : '';
   if (newAnnotations.length > 0) {
     // A measurement is measured with the scale of the page it lands on, in
     // the same undo step as the import.
@@ -183,13 +301,16 @@ export function importFromXFDF(xml) {
     } else {
       redrawAnnotations();
     }
-    updateStatusMessage(`Imported ${newAnnotations.length} annotations from XFDF`
-      + (alreadyThere ? `; ${alreadyThere} already in the drawing` : ''));
+    updateStatusMessage(tr('imported', 'Imported {{count}} annotations from XFDF', { count: newAnnotations.length })
+      + (alreadyThere ? tr('importedAlreadyThere', '; {{count}} already in the drawing', { count: alreadyThere }) : '')
+      + skipped);
   } else if (alreadyThere) {
-    updateStatusMessage(`All ${alreadyThere} annotations in the XFDF are already in the drawing`);
+    updateStatusMessage(tr('importAllThere', 'All {{count}} annotations in the XFDF are already in the drawing', { count: alreadyThere })
+      + skipped);
   } else {
-    updateStatusMessage('No compatible annotations found in XFDF');
+    updateStatusMessage(tr('importNone', 'No compatible annotations found in XFDF') + skipped);
   }
+  return { added: newAnnotations.length, alreadyThere, offPage };
 }
 
 /**
@@ -207,8 +328,8 @@ function existingMarkupNames(annotations) {
 }
 
 // Convert a single annotation to XFDF XML element
-function annotationToXFDF(ann) {
-  const attrs = commonAttrs(ann);
+function annotationToXFDF(ann, doc = getActiveDocument()) {
+  const attrs = commonAttrs(ann, doc);
 
   switch (ann.type) {
     case 'highlight':
@@ -368,9 +489,104 @@ function annotationToXFDF(ann) {
              `    </square>\n`;
     }
 
+    case 'arc': {
+      // An arc: a polyline along it, as the PDF has it (other readers draw
+      // that), and the arc's own values in opsarc, which an import reads.
+      const arc = [ann.centerX, ann.centerY, ann.radius, ann.startAngle, ann.endAngle];
+      if (!arc.every(Number.isFinite)) return '';
+      const along = arcPolyline(ann);
+      return `    <polyline ${commonAttrs(ann, doc, boundsOf(along))} color="${colorToXFDF(ann.strokeColor || ann.color)}"` +
+             ` width="${ann.lineWidth ?? 1}"${opacityAttr(ann)} opstype="arc" opsarc="${arc.join(',')}">\n` +
+             `      <vertices>${along.map((pt) => `${pt.x},${pt.y}`).join(';')}</vertices>\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </polyline>\n`;
+    }
+
+    case 'measureAngle': {
+      // An angle: its two arms as a polyline (first point, vertex, second
+      // point), the measured value and its text as the drawing holds them.
+      const arms = [ann.point1, ann.vertex, ann.point2];
+      if (!arms.every((pt) => pt && Number.isFinite(pt.x) && Number.isFinite(pt.y))) return '';
+      return `    <polyline ${commonAttrs(ann, doc, boundsOf(arms))} color="${colorToXFDF(ann.strokeColor || ann.color)}"` +
+             ` width="${ann.lineWidth ?? 1}"${opacityAttr(ann)} opstype="measureAngle"` +
+             (Number.isFinite(ann.arcRadius) ? ` opsarcradius="${ann.arcRadius}"` : '') +
+             (Number.isFinite(ann.measureValue) ? ` opsmeasurevalue="${ann.measureValue}"` : '') +
+             (typeof ann.measureText === 'string' ? ` opsmeasuretext="${escapeXml(ann.measureText)}"` : '') + `>\n` +
+             `      <vertices>${arms.map((pt) => `${pt.x},${pt.y}`).join(';')}</vertices>\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </polyline>\n`;
+    }
+
+    case 'count': {
+      // A count: a square around its point, as the PDF has it; the point,
+      // number, category and marker in their own attributes.
+      if (!Number.isFinite(ann.x) || !Number.isFinite(ann.y)) return '';
+      const around = `${ann.x - COUNT_HALF},${ann.y - COUNT_HALF},${ann.x + COUNT_HALF},${ann.y + COUNT_HALF}`;
+      return `    <square ${commonAttrs(ann, doc, around)} color="${colorToXFDF(ann.strokeColor || ann.color)}"${opacityAttr(ann)}` +
+             ` opstype="count" opscountat="${ann.x},${ann.y}"` +
+             ` opscountnumber="${Number.isFinite(Number(ann.number)) ? Number(ann.number) : 0}"` +
+             (ann.categoryId ? ` opscountcategory="${escapeXml(ann.categoryId)}"` : '') +
+             ` opsmarkerstyle="${ann.markerStyle === 'symbol' ? 'symbol' : 'dot'}"` +
+             (ann.symbolId ? ` opssymbolid="${escapeXml(ann.symbolId)}"` : '') +
+             (Number.isFinite(ann.symbolSize) ? ` opssymbolsize="${ann.symbolSize}"` : '') +
+             (ann.showNumber === false ? ` opscountshownumber="false"` : '') + `>\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </square>\n`;
+    }
+
     default:
       return '';
   }
+}
+
+// Half the side of the square a count is written as (the PDF's own /Rect of
+// a count dot is 22 pt around its point).
+const COUNT_HALF = 11;
+
+// The points of a polyline along an arc, as the saver writes its /Vertices.
+function arcPolyline(ann, steps = 36) {
+  const start = ann.startAngle;
+  const end = ann.endAngle < start ? ann.endAngle + 2 * Math.PI : ann.endAngle;
+  const out = [];
+  for (let i = 0; i <= steps; i++) {
+    const angle = start + (end - start) * i / steps;
+    out.push({ x: ann.centerX + ann.radius * Math.cos(angle), y: ann.centerY + ann.radius * Math.sin(angle) });
+  }
+  return out;
+}
+
+// The rect attribute around `points`.
+function boundsOf(points) {
+  const xs = points.map((pt) => pt.x);
+  const ys = points.map((pt) => pt.y);
+  return `${Math.min(...xs)},${Math.min(...ys)},${Math.max(...xs)},${Math.max(...ys)}`;
+}
+
+// The standard opacity attribute, written when the markup is not opaque.
+function opacityAttr(ann) {
+  return Number.isFinite(ann.opacity) && ann.opacity > 0 && ann.opacity < 1 ? ` opacity="${ann.opacity}"` : '';
+}
+
+// `count` numbers of a comma-separated attribute, or null.
+function numbersOf(text, count) {
+  const parts = typeof text === 'string' ? text.split(',') : [];
+  if (parts.length !== count || parts.some((part) => part.trim() === '')) return null;
+  const values = parts.map(Number);
+  return values.every(Number.isFinite) ? values : null;
+}
+
+// The interior angle at `vertex` in degrees, as the angle tool measures it.
+function angleAt(point1, vertex, point2) {
+  const a1 = Math.atan2(point1.y - vertex.y, point1.x - vertex.x);
+  const a2 = Math.atan2(point2.y - vertex.y, point2.x - vertex.x);
+  let degrees = (a2 - a1) * (180 / Math.PI);
+  if (degrees < 0) degrees += 360;
+  return degrees > 180 ? 360 - degrees : degrees;
+}
+
+// A short id-like attribute (a count's category or symbol), or null.
+function shortText(value, max = 128) {
+  return typeof value === 'string' && value && value.length <= max ? value : null;
 }
 
 // Parse XFDF element to annotation
@@ -466,6 +682,27 @@ function xfdfElementToAnnotation(el) {
         }
         return symbol;
       }
+      if (opstype === 'count') {
+        // The count's own point; without it the middle of its square.
+        const at = numbersOf(el.getAttribute('opscountat'), 2) || [rect.x + rect.w / 2, rect.y + rect.h / 2];
+        const number = Number(el.getAttribute('opscountnumber'));
+        const symbolSize = Number(el.getAttribute('opssymbolsize'));
+        const symbolId = shortText(el.getAttribute('opssymbolid'));
+        return createAnnotation({
+          ...baseProps,
+          type: 'count',
+          x: at[0], y: at[1],
+          categoryId: shortText(el.getAttribute('opscountcategory')),
+          number: Number.isFinite(number) ? number : 0,
+          markerStyle: el.getAttribute('opsmarkerstyle') === 'symbol' ? 'symbol' : 'dot',
+          ...(symbolId ? { symbolId } : {}),
+          ...(el.getAttribute('opssymbolsize') !== null && Number.isFinite(symbolSize) ? { symbolSize } : {}),
+          ...(el.getAttribute('opscountshownumber') === 'false' ? { showNumber: false } : {}),
+          color: color || '#e11d48', strokeColor: color || '#e11d48',
+          subject: contents,
+          replies: replies.length > 0 ? replies : undefined
+        });
+      }
       const cloudy = opstype === 'cloud' || el.getAttribute('style') === 'cloudy';
       const boxType = cloudy ? 'cloud' : 'box';
       return createAnnotation({ ...baseProps, type: boxType, x: rect.x, y: rect.y, width: rect.w, height: rect.h, color, strokeColor: randkleur(boxType), fillColor: interiorColor, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
@@ -490,6 +727,28 @@ function xfdfElementToAnnotation(el) {
         return { x, y };
       }).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
       if (points.length < 2) return null;
+      const own = tagName === 'polyline' ? el.getAttribute('opstype') : null;
+      // An arc: its own values; the vertices are the polyline along it.
+      const arc = own === 'arc' ? numbersOf(el.getAttribute('opsarc'), 5) : null;
+      if (arc && arc[2] > 0) {
+        return createAnnotation({ ...baseProps, type: 'arc', centerX: arc[0], centerY: arc[1], radius: arc[2],
+          startAngle: arc[3], endAngle: arc[4], color, strokeColor: color, lineWidth: parseFloat(el.getAttribute('width')) || 1,
+          subject: contents, replies: replies.length > 0 ? replies : undefined });
+      }
+      // An angle: first point, vertex, second point. The measured value and
+      // its text as exported; from another program, measured from the arms.
+      if (own === 'measureAngle' && points.length >= 3) {
+        const [point1, vertex, point2] = points;
+        const arcRadius = Number(el.getAttribute('opsarcradius'));
+        const exported = el.getAttribute('opsmeasurevalue') === null ? NaN : Number(el.getAttribute('opsmeasurevalue'));
+        const measureValue = Number.isFinite(exported) ? exported : angleAt(point1, vertex, point2);
+        const text = el.getAttribute('opsmeasuretext');
+        return createAnnotation({ ...baseProps, type: 'measureAngle', point1, vertex, point2,
+          arcRadius: arcRadius > 0 ? arcRadius : 30,
+          measureValue, measureText: typeof text === 'string' && text.length <= 64 ? text : `${measureValue.toFixed(1)}\u00B0`,
+          color, strokeColor: color, lineWidth: parseFloat(el.getAttribute('width')) || 1,
+          subject: contents, replies: replies.length > 0 ? replies : undefined });
+      }
       const type = vertexType(tagName, el.getAttribute('opstype'), el.getAttribute('intent'));
       return createAnnotation({ ...baseProps, type, points, color, strokeColor: randkleur(type), fillColor: interiorColor,
         lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
@@ -510,7 +769,7 @@ function xfdfElementToAnnotation(el) {
       return createAnnotation({ ...baseProps, type: 'comment', x: rect.x, y: rect.y, width: 24, height: 24, text: contents, color, fillColor: color, icon: el.getAttribute('icon') || 'comment', replies: replies.length > 0 ? replies : undefined });
     }
     case 'freetext':
-      return createAnnotation({ ...baseProps, type: 'textbox', x: rect.x, y: rect.y, width: rect.w, height: rect.h, text: contents, color, strokeColor: randkleur('textbox'), fillColor: interiorColor || '#FFFFD0', fontSize: parseInt(el.getAttribute('fontsize')) || 14, textColor: '#000000', replies: replies.length > 0 ? replies : undefined });
+      return createAnnotation({ ...baseProps, type: 'textbox', x: rect.x, y: rect.y, width: rect.w, height: rect.h, text: contents, color, strokeColor: randkleur('textbox'), fillColor: interiorColor || '#FFFFD0', fontSize: typedNumber(el.getAttribute('fontsize')) || 14, textColor: '#000000', replies: replies.length > 0 ? replies : undefined });
     case 'stamp':
       return createAnnotation({ ...baseProps, type: 'stamp', x: rect.x, y: rect.y, width: rect.w, height: rect.h, stampName: el.getAttribute('icon') || 'Draft', stampText: contents, color: color || '#ef4444', stampColor: color || '#ef4444', replies: replies.length > 0 ? replies : undefined });
     default:
@@ -539,9 +798,11 @@ function parseRect(rectStr) {
   return { x: parts[0], y: parts[1], w: parts[2] - parts[0], h: parts[3] - parts[1] };
 }
 
-function commonAttrs(ann) {
+function commonAttrs(ann, doc = getActiveDocument(), ownRect = null) {
   let rect;
-  if (ann.x !== undefined) {
+  if (ownRect) {
+    rect = ownRect;
+  } else if (ann.x !== undefined) {
     rect = `${ann.x},${ann.y},${ann.x + (ann.width || 0)},${ann.y + (ann.height || 0)}`;
   } else if (ann.startX !== undefined) {
     const x1 = Math.min(ann.startX, ann.endX);
@@ -559,7 +820,7 @@ function commonAttrs(ann) {
 
   // Laag (#468): de naam in `opslayer`; de standaardlaag schrijft niets.
   // `name` is the markup's id (durable-markup-id.js): a repeat import finds it.
-  return `page="${ann.page - 1}" rect="${rect}" name="${escapeXml(ann.id)}" title="${escapeXml(ann.author || 'User')}" subject="${escapeXml(ann.subject || '')}" date="${ann.modifiedAt || ''}" creationdate="${ann.createdAt || ''}"${laagAttribuut(getActiveDocument(), ann)}`;
+  return `page="${ann.page - 1}" rect="${rect}" name="${escapeXml(ann.id)}" title="${escapeXml(ann.author || 'User')}" subject="${escapeXml(ann.subject || '')}" date="${ann.modifiedAt || ''}" creationdate="${ann.createdAt || ''}"${laagAttribuut(doc, ann)}`;
 }
 
 function replyToXFDF(reply) {

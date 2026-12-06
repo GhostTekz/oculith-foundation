@@ -1,4 +1,5 @@
 import { createSignal, createMemo, For, Show, Switch, Match, onMount } from 'solid-js';
+import { documentName, documentLocation } from '../../../core/document-name.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { sheetRegister } from '../../stores/sheetRegisterStore.js';
@@ -37,7 +38,7 @@ const PAGE_LABEL = { all: 'pagesAll', first: 'pagesFirst', last: 'pagesLast', ra
 const HF_SLOTS = ['headerLeft', 'headerCenter', 'headerRight', 'footerLeft', 'footerCenter', 'footerRight'];
 
 const pathKey = (path) => String(path ?? '').replace(/\\/g, '/').toLocaleLowerCase();
-const baseName = (path) => String(path ?? '').split(/[\\/]/u).pop();
+const baseName = (path) => documentName(String(path ?? ''));
 
 // Batch operations (docs/reference/editor/sets-and-batch.md): one Batch menu operation over files
 // from the current Set, a file pick or a folder, through js/batch/runner.js.
@@ -332,7 +333,7 @@ export default function BatchOpsDialog(props) {
           <For each={files()}>
             {(file, index) => (
               <div class={`batch-summary-file ${selected() === index() ? 'selected' : ''}`} role="option"
-                aria-selected={selected() === index()} title={file.path} onClick={() => setSelected(index())}>
+                aria-selected={selected() === index()} title={documentLocation(file.path)} onClick={() => setSelected(index())}>
                 <span class="batch-summary-file-name">{file.name}</span>
                 <span class={`batch-summary-file-status ${statusOf(file).cls}`} title={statusOf(file).text}>{statusOf(file).text}</span>
               </div>
@@ -394,7 +395,7 @@ export default function BatchOpsDialog(props) {
             </div>
             <label class="batch-summary-option">
               <span class="batch-summary-label">{tb('hf.fontSize')}</span>
-              <input class="batch-ops-number" type="number" min="4" max="72" disabled={running()} value={hf().fontSize}
+              <input class="batch-ops-number" type="number" min="4" max="72" step="any" disabled={running()} value={hf().fontSize}
                 onInput={(e) => setHf({ ...hf(), fontSize: e.currentTarget.value })} />
             </label>
             <label class="batch-summary-option">

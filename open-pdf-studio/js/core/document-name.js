@@ -54,6 +54,36 @@ export function exportFileName(doc, label, ext) {
   return `${exportBaseName(doc)}${slug ? `-${slug}` : ''}.${ext}`;
 }
 
+/**
+ * What to show where a document's location is shown (a path row, a tooltip,
+ * a message). A file path is shown as it is. A content:// document has no
+ * path, only an opaque id (".../document/document%3A16"): its display name
+ * stands in, so an encoded id is never shown.
+ */
+export function documentLocation(path) {
+  if (!path) return '';
+  return isContentUri(path) ? documentName(path) : String(path);
+}
+
+/**
+ * The File Name and File Path rows of Document Properties and of the
+ * Properties panel's document section. A document opened through the system
+ * picker is a content:// URI ending in an opaque id ("document%3A16"): its
+ * name is the display name the picker gave (the one on its tab), and its
+ * path row is `pickedText` (where it came from, in the user's language)
+ * instead of the id. `picked` is true for such a document.
+ * @param {{ filePath?: string, fileName?: string }|null} doc
+ * @param {string} [pickedText]
+ */
+export function documentFileRows(doc, pickedText = '-') {
+  const path = doc?.filePath || '';
+  if (!path) return { fileName: '-', filePath: '-', picked: false };
+  if (isContentUri(path)) {
+    return { fileName: doc.fileName || documentName(path), filePath: pickedText, picked: true };
+  }
+  return { fileName: documentName(path), filePath: path, picked: false };
+}
+
 /** The display name of `path`: its file name, or the remembered name of a content URI. */
 export function documentName(path) {
   if (!path) return '';

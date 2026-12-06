@@ -8,6 +8,7 @@
 import { state, getActiveDocument } from '../core/state.js';
 import { isTauri, fileExists, readBinaryFile, extractFileName, authorizePathState, isContentUri } from '../core/platform.js';
 import i18next from '../i18n/config.js';
+import { askLabels } from '../ui/chrome/confirm-labels.js';
 import {
   resolveRelativePdfPath, directoryOf, isInsideDirectory, commonDirectory,
 } from './remote-link.js';
@@ -32,7 +33,10 @@ async function status(key, options) {
 async function confirmOutside(path) {
   const message = i18next.t('setBatchLink.follow.confirmOutside', { ns: 'common', path });
   const title = i18next.t('setBatchLink.follow.title', { ns: 'common' });
-  if (window.__TAURI__?.dialog?.ask) return window.__TAURI__.dialog.ask(message, { title, kind: 'warning' });
+  if (window.__TAURI__?.dialog?.ask) {
+    return window.__TAURI__.dialog.ask(message, { title, kind: 'warning',
+      ...askLabels(i18next.t('common:open'), i18next.t('common:cancel')) });
+  }
   return confirm(message);
 }
 

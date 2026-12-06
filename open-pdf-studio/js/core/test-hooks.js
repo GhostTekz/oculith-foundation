@@ -112,6 +112,34 @@ export function installTestHooks() {
       const doc = state.documents[state.activeDocumentIndex];
       return doc?._annotationPagesReady ? [...doc._annotationPagesReady] : [];
     },
+    // The sheet names of the active drawing (sets/sheet-names-app.js). As
+    // the lists on screen show them: one number and title per page, whether
+    // they are this tablet's ('device'), whether page labels wait for the
+    // next save. And `file`: the page labels the PDF holds, which is all a
+    // stamp or an export carries (null without labels); `stamp`: what a
+    // stamp's sheet-number field gives on the page shown. Read only.
+    sheetNames: async () => {
+      const doc = state.documents[state.activeDocumentIndex];
+      if (!doc?.pdfDoc) return null;
+      const [{ documentSheetNames, filePageLabels }, { stampFieldContext }] = await Promise.all([
+        import('../sets/sheet-names-app.js'), import('../annotations/stamps.js'),
+      ]);
+      const names = await documentSheetNames(doc);
+      const file = await filePageLabels(doc);
+      const stamp = await stampFieldContext(doc, doc.currentPage || 1);
+      return { pages: doc.pdfDoc.numPages, numbers: [...names.numbers], titles: [...names.titles], kept: names.kept,
+        pending: names.pending, bookmarks: (doc.bookmarks || []).length, file: file ? [...file] : null,
+        stamp: stamp.pageLabel || String(stamp.page) };
+    },
+    // Where a point of a page (page points, origin top left of the shown
+    // sheet) is on screen, in client px: for a finger to drag a box round a
+    // title block or tap a link at a known place. Null when the page is not shown.
+    pagePoint: (page, x, y) => {
+      try {
+        const p = paginaNaarClient(Number(page), Number(x), Number(y), state.documents[state.activeDocumentIndex]);
+        return p ? { x: p.x, y: p.y } : null;
+      } catch { return null; }
+    },
     // The staged copy the active drawing is read from (a large set on a
     // tablet): its file name and size, and how often it was made again after
     // it was gone; null for a drawing read whole.
@@ -119,6 +147,24 @@ export function installTestHooks() {
       const s = state.documents[state.activeDocumentIndex]?._rangeSource;
       if (!s || typeof s.url !== 'string') return null;
       return { file: decodeURIComponent(s.url.split('/').pop() || ''), size: s.length, restaged: s.restaged || 0, inMemory: !!s.memory };
+    },
+    // Sheet navigation on a tablet: the sheet on screen with its name, the
+    // jump history Back and Forward walk (each place: drawing, page, zoom),
+    // whether the sheet index is open or pinned, and the recents.
+    nav: async () => {
+      const [jumps, index] = await Promise.all([import('./jump-history.js'), import('../solid/stores/sheetIndexStore.js')]);
+      const doc = state.documents[state.activeDocumentIndex];
+      const history = jumps.jumpHistoryState();
+      const nameOf = (id) => state.documents.find((d) => d?.id === id)?.fileName || null;
+      const parts = doc ? index.sheetNamerOf(doc)?.parts(doc.currentPage || 1) : null;
+      return {
+        page: doc?.currentPage || null, pages: doc?.pdfDoc?.numPages || 0, modified: !!doc?.modified,
+        number: parts?.number || '', title: parts?.title || '',
+        canBack: jumps.canJumpBack(), canForward: jumps.canJumpForward(), at: history.index,
+        jumps: history.entries.map((e) => ({ name: nameOf(e.doc), page: e.page, zoom: e.zoom ?? null })),
+        indexOpen: index.sheetIndexOpen(), indexPinned: index.sheetIndexPinned(),
+        recents: doc ? index.recentsOf(doc).map((r) => r.page) : [],
+      };
     },
   });
 }

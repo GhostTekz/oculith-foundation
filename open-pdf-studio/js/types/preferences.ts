@@ -220,6 +220,8 @@ export interface Preferences {
   gloveMode: boolean;
   /** Tablet: the hint about saving from a set folder was shown (mobile/set-folder-hint.js). */
   setFolderSaveHintShown: boolean;
+  /** Tablet: the links of the sheet on screen are outlined (View > Show Links, pdf/link-tap.js). */
+  showLinks: boolean;
   /** Tablet interface text size in per cent (100, 115, 130, 150); 0 follows the system font size. */
   tabletTextScale: number;
   /** Tablet: keep the screen on while a drawing is open (js/mobile/keep-awake.js). */

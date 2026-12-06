@@ -1,4 +1,6 @@
 import { state, getActiveDocument } from '../core/state.js';
+import { documentName } from '../core/document-name.js';
+import { remapPageList } from '../sets/sheet-names.js';
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, forgetPdfRangeSource, cancelAnnotationLoading, markAnnotationPagesLoaded } from './loader.js';
 import { setViewMode } from './renderer.js';
 import { generateThumbnails, clearThumbnailCache } from '../ui/panels/left-panel.js';
@@ -25,6 +27,7 @@ import { nieuwMergeVerslag, REDEN_VOORBEELD, REDEN_GEEN_PAGINAS } from './merge-
 import { spacesOnPages } from '../spaces/model.js';
 import { pageChange, writePageChange, announcePageChange } from './page-changes.js';
 import { documentPathChanged } from '../core/document-lifecycle.js';
+import { markupIdPageOrder, setMarkupIdPageOrder, movedMarkupIdPageOrder } from './markup-id-page-order.js';
 import {
   annotationRefsByPage, remapPageAnnotations, readMarkupPages, readPagesAfterChange,
 } from './page-markup-state.js';
@@ -299,6 +302,16 @@ export async function reloadFromBytes(newBytes, annotations, rotations, targetPa
   // and its pdf-lib reads: drop both, so every page is read from these bytes.
   cancelAnnotationLoading(doc);
 
+  // The place each page counts with when two markups carry the same id
+  // (markup-id-page-order.js) follows its page, in the same step: the next
+  // page read asks the rule with it. Undo and redo put back the places of
+  // their moment.
+  if (viewportUpdate?.pageMapping) {
+    setMarkupIdPageOrder(doc, movedMarkupIdPageOrder(markupIdPageOrder(doc), viewportUpdate.pageMapping, doc.pdfDoc.numPages));
+  } else if (viewportUpdate && 'markupIdOrder' in viewportUpdate) {
+    setMarkupIdPageOrder(doc, viewportUpdate.markupIdOrder);
+  }
+
   // Meetschalen uit de PDF zelf (/VP + /Measure) staan per paginanummer; na
   // invoegen, verwijderen of verplaatsen horen ze bij andere pagina's (#400).
   // Met een paginatoewijzing verhuizen ze meteen mee — het document hoeft er
@@ -319,6 +332,10 @@ export async function reloadFromBytes(newBytes, annotations, rotations, targetPa
     if (doc.pageScales) doc.pageScales = herschikViewports(doc.pageScales, viewportUpdate.pageMapping);
     // Spaces follow their pages too.
     if (Array.isArray(doc.spaces)) doc.spaces = spacesOnPages(doc.spaces, viewportUpdate.pageMapping);
+    // And the sheet numbers that wait for the next save.
+    if (Array.isArray(doc.pageLabelEdit)) {
+      doc.pageLabelEdit = remapPageList(doc.pageLabelEdit, viewportUpdate.pageMapping, doc.pdfDoc.numPages);
+    }
     if (lezingStondOpen) leesViewportsOpnieuw(doc, newBytes);
   } else {
     doc.pdfViewports = undefined;
@@ -404,11 +421,20 @@ const plainCopy = (value) => (value === undefined ? undefined : JSON.parse(JSON.
 // back the state of their moment.
 // Exported for the page operations in other modules (crop, deskew, resize,
 // shift, flatten, page labels, image removal).
-export function pageDataOf(doc) {
-  return { pageScales: plainCopy(doc.pageScales), spaces: plainCopy(doc.spaces) };
+export function pageDataOf(doc, like = null) {
+  // With the places the pages count with for a shared markup id, once a page
+  // change gave them any (markup-id-page-order.js).
+  const idOrder = markupIdPageOrder(doc);
+  const data = { pageScales: plainCopy(doc.pageScales), spaces: plainCopy(doc.spaces),
+    ...(idOrder ? { markupIdOrder: [...idOrder] } : {}) };
+  // Sheet numbers waiting for the next save (sets/sheet-names-state.js),
+  // when there are any, or were before the change (`like`).
+  if (Array.isArray(doc.pageLabelEdit)) data.pageLabelEdit = plainCopy(doc.pageLabelEdit);
+  else if (like && 'pageLabelEdit' in like) data.pageLabelEdit = null;
+  return data;
 }
 export function pageDataChange(before, doc) {
-  return { oldPageData: before, newPageData: pageDataOf(doc) };
+  return { oldPageData: before, newPageData: pageDataOf(doc, before) };
 }
 
 // Build remapped rotations object based on page mapping
@@ -598,7 +624,7 @@ async function insertPagesFromFileNu(refPage, position, sourcePath = null, { sti
     try {
       const { voegLagenSamen } = await import('./cad-import-logica.js');
       const { PDFName, PDFArray, PDFDict, PDFString, PDFHexString } = await import('pdf-lib');
-      const herkomst = String(filePath).split(/[\\/]/).pop() || '';
+      const herkomst = documentName(String(filePath)) || '';
       voegLagenSamen(destDoc, copiedPages, { PDFName, PDFArray, PDFDict, PDFString, PDFHexString }, srcDoc, herkomst);
     } catch (e) {
       console.warn('[insert-pages] lagen samenvoegen mislukt:', e);
@@ -887,11 +913,15 @@ export async function restorePageState(bytes, annotations, rotations, currentPag
   if (!doc || !state.documents.includes(doc)) return;
   showLoading('Restoring...');
   try {
-    await reloadFromBytes(bytes, annotations, rotations, currentPage, readPages ? { readPages } : null, doc);
+    // The places of that moment go in with the bytes, before a page is read.
+    const update = { ...(readPages ? { readPages } : {}),
+      ...(pageData ? { markupIdOrder: pageData.markupIdOrder || null } : {}) };
+    await reloadFromBytes(bytes, annotations, rotations, currentPage, Object.keys(update).length ? update : null, doc);
     // The page scales and spaces of that moment, on its page numbers.
     if (pageData) {
       doc.pageScales = plainCopy(pageData.pageScales);
       doc.spaces = plainCopy(pageData.spaces);
+      if ('pageLabelEdit' in pageData) doc.pageLabelEdit = plainCopy(pageData.pageLabelEdit) || null;
     }
   } finally {
     hideLoading();
@@ -1097,7 +1127,7 @@ async function mergeFilesNu(filePaths, position) {
         verslag.merged.push(filePath);
       } catch (err) {
         console.error(`Failed to merge file: ${filePath}`, err);
-        const fileName = filePath.split(/[\\/]/).pop();
+        const fileName = documentName(filePath);
         const detail = err?.message || String(err);
         verslag.failed.push({ path: filePath, error: detail });
         showMessage(`${i18next.t('failedToMergeFile', { file: fileName, error: detail })}\n(${detail})`);

@@ -27,10 +27,14 @@ export function reportLabels() {
   return labels;
 }
 
-/** The sheet name of a page: set number and title, page label, else "Page n" (sets/sheet-name.js). */
+/**
+ * The sheet name of a page in the report: set number and title, the PDF's
+ * page label, else "Page n" (sets/sheet-name.js). A report leaves the app,
+ * so it never carries a name that is only shown on a tablet.
+ */
 export async function sheetNamer(doc) {
   const { sheetNamerForDocument } = await import('../sets/sheet-name.js');
-  return sheetNamerForDocument(doc, (page) => tr('pageN', { page }));
+  return sheetNamerForDocument(doc, (page) => tr('pageN', { page }), { written: true });
 }
 
 async function canvasJpeg(canvas) {

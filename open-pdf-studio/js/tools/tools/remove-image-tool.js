@@ -15,6 +15,7 @@ import { setTool } from '../manager.js';
 import { getEffectiveScale } from '../tool-context.js';
 import { showMessage } from '../../bridge.js';
 import i18next from '../../i18n/config.js';
+import { askLabels } from '../../ui/chrome/confirm-labels.js';
 import {
   detectEmbeddedImages, getCachedEmbeddedImages, hitTestEmbeddedImage,
   removeEmbeddedImage, clearEmbeddedImageCache,
@@ -84,6 +85,7 @@ export const removeImageTool = {
       if (window.__TAURI__?.dialog?.ask) {
         confirmed = await window.__TAURI__.dialog.ask(msg, {
           title: t('drawing.removeImage', 'Remove image'), kind: 'warning',
+          ...askLabels(t('drawing.removeImage', 'Remove image'), i18next.t('common:cancel')),
         });
       } else {
         confirmed = confirm(msg);

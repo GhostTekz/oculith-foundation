@@ -53,6 +53,7 @@ import MeasuredLengthDialog from './dialogs/MeasuredLengthDialog.jsx';
 import HyperlinkDialog from './dialogs/HyperlinkDialog.jsx';
 import CaptureViewerDialog from './dialogs/CaptureViewerDialog.jsx';
 import PageLabelsDialog from './dialogs/PageLabelsDialog.jsx';
+import SheetNamesDialog from './dialogs/SheetNamesDialog.jsx';
 import BatchLinkDialog from './dialogs/BatchLinkDialog.jsx';
 import MultiplyDialog from './dialogs/MultiplyDialog.jsx';
 import TitleBlockDialog from './dialogs/TitleBlockDialog.jsx';
@@ -146,6 +147,7 @@ const DIALOG_MAP = {
   'hyperlink': HyperlinkDialog,
   'capture-viewer': CaptureViewerDialog,
   'page-labels': PageLabelsDialog,
+  'sheet-names': SheetNamesDialog,
   'title-block-template': TitleBlockTemplateDialog,
   'batch-link': BatchLinkDialog,
   'multiply': MultiplyDialog,

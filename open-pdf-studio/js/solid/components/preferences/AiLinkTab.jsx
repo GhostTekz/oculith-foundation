@@ -56,13 +56,13 @@ export default function AiLinkTab(props) {
             onInput={e => { const n = parseInt(e.target.value, 10); if (n >= 1024 && n <= 65535) p.mcpPort[1](n); }} />
           <span style={{ 'margin-left': '8px', color: '#666' }}>{statusTekst()}</span>
         </div>
-        <div class="pref-row" style={{ color: '#666', 'font-size': '11px' }}>{t('general.aiLinkHint')}</div>
+        <div class="pref-row" style={{ color: '#666', 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>{t('general.aiLinkHint')}</div>
         <div class="pref-row">
           <button type="button" class="pref-btn pref-btn-secondary" id="prefs-mcp-tool-log"
             onClick={() => openDialog('addon-tool-log')}>{tDialogs('addonTools.openLog')}</button>
         </div>
         <For each={toolFailures()}>{(f) => (
-          <div class="pref-row" role="status" style={{ color: 'var(--ox-warn-ink)', 'font-size': '11px' }}>
+          <div class="pref-row" role="status" style={{ color: 'var(--ox-warn-ink)', 'font-size': 'calc(11px * var(--ui-text-scale, 1))' }}>
             {tDialogs('addonTools.failed', { id: f.addonId, message: f.message })}
           </div>
         )}</For>

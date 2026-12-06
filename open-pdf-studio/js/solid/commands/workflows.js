@@ -26,7 +26,7 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
   w('sheets', 'files', [
     // The set and its revisions: compare and slip sheet came from Compare.
     g('set', ['file.open', 'file.openRecent', 'batch.combine', 'file.import', 'view.goToSheet', 'document.compare', 'batch.slipSheet']),
-    g('navigate', ['window.panel.thumbnails', 'window.panel.sheets', 'window.panel.bookmarks']),
+    g('navigate', ['window.panel.thumbnails', 'window.panel.sheets', 'window.panel.bookmarks', 'document.nameSheets']),
     g('pages', ['document.insertPages', 'document.extractPages', 'document.deletePages', 'document.reorderPages',
       'document.rotatePagesLeft', 'document.rotatePagesRight']),
     g('prepare', ['document.pageLabels', 'document.crop', 'document.pageSetup', 'document.shiftPage',
@@ -72,7 +72,7 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
     g('zoom', ['view.fitPage', 'view.fitWidth', 'view.actualSize', 'view.zoomIn', 'view.zoomOut']),
     g('layout', ['view.singlePage', 'view.continuous', 'view.sideBySide', 'view.rotateLeft', 'view.rotateRight']),
     g('split', ['view.splitVertical', 'view.splitHorizontal', 'view.syncDocument', 'view.syncPage', 'view.unsplit']),
-    g('display', ['view.darkMode', 'view.dimmer', 'view.thinLines', 'view.readerMode', 'window.panel.layers',
+    g('display', ['view.darkMode', 'view.dimmer', 'view.thinLines', 'view.readerMode', 'view.showLinks', 'window.panel.layers',
       'window.hidePanels', 'window.fullScreen']),
     g('snap', ['view.showGrid', 'view.snapToGrid', 'view.snapToContent', 'view.snapToMarkup']),
   ]),

@@ -111,17 +111,6 @@ textarea.field-input { resize: vertical; }
 .scale-mismatch .pref-btn { white-space: nowrap; }
 .tablet-ui .scale-mismatch .pref-btn { min-height: var(--touch-target, 48px); }
 
-/* Back / Forward after a link (tablet): bottom of the sheet, away from the strip. */
-.link-back-bar { position: fixed; bottom: 72px; left: 16px; z-index: var(--ox-z-popover); display: flex; gap: var(--ox-sp-1);
-  background: var(--ox-surface-1); border: 1px solid var(--ox-line-3); border-radius: var(--ox-r-md); padding: var(--ox-sp-1);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
-.link-back-bar.strip-left { left: auto; right: 16px; }
-.link-back-bar button { display: inline-flex; align-items: center; gap: var(--ox-sp-1); min-height: var(--touch-target, 48px);
-  padding: 0 var(--ox-sp-3); font: inherit; color: var(--ox-text); background: var(--ox-surface-2); border: 1px solid var(--ox-line-control);
-  border-radius: var(--ox-r-sm); }
-.link-back-bar button:disabled { opacity: 0.4; }
-.link-back-bar svg { width: 20px; height: 20px; }
-
 /* "Set by your organisation" beside a preference a company preset fixes. */
 .pref-managed-note { display: inline-flex; align-items: center; margin-left: var(--ox-sp-2); padding: 1px var(--ox-sp-2);
   font-size: var(--ox-fs-xs); color: var(--ox-info-ink); background: var(--ox-info-soft); border-radius: var(--ox-r-xs); white-space: nowrap; }

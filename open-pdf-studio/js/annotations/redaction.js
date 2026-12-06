@@ -4,6 +4,7 @@ import { redrawAnnotations } from './rendering.js';
 import { recordAdd } from '../core/undo-manager.js';
 import i18next from '../i18n/config.js';
 import { showMessage } from '../bridge.js';
+import { askLabels } from '../ui/chrome/confirm-labels.js';
 
 // Apply all redaction annotations permanently (flatten them)
 export async function applyRedactions() {
@@ -20,7 +21,8 @@ export async function applyRedactions() {
   const msg = `Apply ${count} redaction${count > 1 ? 's' : ''} on page ${curPage}?\n\nThis will permanently black out the marked areas. This action cannot be undone.`;
   let confirmed = false;
   if (window.__TAURI__?.dialog?.ask) {
-    confirmed = await window.__TAURI__.dialog.ask(msg, { title: 'Apply Redactions', kind: 'warning' });
+    confirmed = await window.__TAURI__.dialog.ask(msg, { title: 'Apply Redactions', kind: 'warning',
+      ...askLabels(i18next.t('common:apply'), i18next.t('common:cancel')) });
   } else {
     confirmed = confirm(msg);
   }
@@ -69,7 +71,8 @@ export async function applyAllRedactions() {
   const msg = `Apply ${count} redaction${count > 1 ? 's' : ''} across ${pages.length} page${pages.length > 1 ? 's' : ''}?\n\nThis will permanently black out all marked areas. This action cannot be undone.`;
   let confirmed = false;
   if (window.__TAURI__?.dialog?.ask) {
-    confirmed = await window.__TAURI__.dialog.ask(msg, { title: 'Apply Redactions', kind: 'warning' });
+    confirmed = await window.__TAURI__.dialog.ask(msg, { title: 'Apply Redactions', kind: 'warning',
+      ...askLabels(i18next.t('common:apply'), i18next.t('common:cancel')) });
   } else {
     confirmed = confirm(msg);
   }

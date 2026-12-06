@@ -10,7 +10,7 @@ import { useTranslation } from '../../i18n/useTranslation.js';
 // flow ('A' = arc, Backspace = undo point, click near start point = close,
 // Enter = done, Esc = cancel).
 
-const BTN = 'padding:3px 10px;font-size:11px;font-family:inherit;border:1px solid var(--theme-border,#888);background:var(--theme-surface,#fff);color:var(--theme-text,#333);cursor:pointer;border-radius:0';
+const BTN = 'padding:3px 10px;font-size:calc(11px * var(--ui-text-scale, 1));font-family:inherit;border:1px solid var(--theme-border,#888);background:var(--theme-surface,#fff);color:var(--theme-text,#333);cursor:pointer;border-radius:0';
 const BTN_ACTIVE = BTN + ';background:var(--theme-accent-soft,#cce4f7);box-shadow:inset 0 0 0 1px var(--theme-active,#0078d7)';
 
 export default function SketchModeBar() {
@@ -62,7 +62,7 @@ export default function SketchModeBar() {
         border: '1px solid var(--theme-border, #7a7a7a)',
         'box-shadow': '2px 2px 6px rgba(0,0,0,0.3)',
         'z-index': 1500,
-        'font-size': '11px',
+        'font-size': 'calc(11px * var(--ui-text-scale, 1))',
         'user-select': 'none',
       }}>
         <span style={{ opacity: 0.8, 'margin-right': '4px', 'white-space': 'nowrap' }}>{statusText()}</span>

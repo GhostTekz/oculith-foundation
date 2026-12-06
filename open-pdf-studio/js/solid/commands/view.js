@@ -25,7 +25,8 @@ const renderer = () => import('../../pdf/renderer.js');
 // on the one before it, so quick repeats are not lost (page-step.js).
 const stepPage = (delta) => {
   const target = pageStepTarget(activeDoc(), delta);
-  return target == null ? undefined : renderer().then((m) => m.goToPage(target));
+  // A step, not a jump: a tablet's Back does not replay page turns (core/jump-history.js).
+  return target == null ? undefined : renderer().then((m) => m.goToPage(target, { step: true }));
 };
 const keystrokes = lazyModule(() => import('../components/KeystrokeOverlay.jsx'));
 
@@ -118,6 +119,26 @@ for (const [id, toggle, key, shortcut, icon] of [
     run: () => toggleSnapPreference(toggle),
   });
 }
+
+// A tablet: outline the links of the sheet on screen, so the callouts a
+// finger can follow are seen (pdf/link-tap.js). Display only.
+registerCommand({
+  id: 'view.showLinks', label: 'common:commands.showLinks', icon: lucide('link'), category: C,
+  enabled: hasPdf, checked: () => !!state.preferences?.showLinks, keywords: ['hyperlink', 'callout', 'tappable', 'links'],
+  run: async () => {
+    const on = !state.preferences.showLinks;
+    state.preferences.showLinks = on;
+    const [{ applyShowLinks, shownLinkCount }, { savePreferences }, { updateStatusMessage }, { default: i18next }] = await Promise.all([
+      import('../../pdf/link-tap.js'), import('../../core/preferences.js'), import('../../ui/chrome/status-bar.js'), import('../../i18n/config.js'),
+    ]);
+    applyShowLinks(on);
+    savePreferences();
+    if (on) {
+      const count = shownLinkCount();
+      updateStatusMessage(i18next.t(count ? 'linkTap.shown' : 'linkTap.none', { ns: 'common', count }), 5000);
+    }
+  },
+});
 
 // --- Display -------------------------------------------------------------------
 

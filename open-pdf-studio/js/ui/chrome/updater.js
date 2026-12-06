@@ -21,13 +21,19 @@ export async function checkForUpdates(silent = true) {
   // Android updates itself from the Foundation releases (mobile/self-update.js).
   if (window.__TAURI__?.os?.type?.() === 'android') {
     const { checkForAndroidUpdate } = await import('../../mobile/self-update.js');
-    const r = await checkForAndroidUpdate({ manual: !silent }).catch((e) => ({ state: 'error', reason: String(e?.message || e) }));
+    const r = await checkForAndroidUpdate({ manual: !silent })
+      .catch((e) => ({ state: 'error', stage: e?.stage || 'check', reason: String(e?.message || e) }));
     if (!silent && r?.state !== 'available') {
-      const { showMessage } = await import('../../solid/stores/dialogStore.js');
-      const text = r?.state === 'upToDate' ? `${edition.productName} ${r.current} is up to date.`
-        : r?.configured === false ? `This ${edition.productName} build updates through its app store.`
-        : `Could not check for updates${r?.reason ? `: ${r.reason}` : ''}.`;
-      showMessage(text, 'Software Update');
+      const [{ showMessage }, { updateFailureText }, { default: i18next }] = await Promise.all([
+        import('../../solid/stores/dialogStore.js'), import('../../mobile/self-update-failures.js'), import('../../i18n/config.js'),
+      ]);
+      const t = (key, options) => i18next.t(`common:${key}`, options);
+      // Up to date, a store build, or what went wrong in plain words with
+      // what to do next (the technical reason follows, never alone).
+      const text = r?.state === 'upToDate' ? t('selfUpdate.upToDate', { product: edition.productName, version: r.current })
+        : r?.configured === false ? t('selfUpdate.storeBuild', { product: edition.productName })
+        : updateFailureText(r, t);
+      showMessage(text, t('selfUpdate.title'));
     }
     return;
   }

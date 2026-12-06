@@ -1,4 +1,5 @@
 import { parseTitleBlockTemplates } from './title-block-template.js';
+import { documentName } from '../core/document-name.js';
 
 const VERSION = 1;
 
@@ -11,7 +12,7 @@ function key(value) {
 }
 
 function fileName(filePath) {
-  return String(filePath ?? '').split(/[\\/]/).at(-1);
+  return documentName(String(filePath ?? ''));
 }
 
 function sourceSha256(value) {

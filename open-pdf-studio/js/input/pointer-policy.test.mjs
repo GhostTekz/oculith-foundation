@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   pointerRole, penEraseMode, createPalmGuard, createTouchGestures,
   PALM_GRACE_MS, LONG_PRESS_MS, MULTI_TAP_MAX_MS, TAP_SLOP_PX,
+  noteTypingRole, noteTypingGesture,
 } from './pointer-policy.js';
 
 test('the mouse keeps its role whatever the finger preference', () => {
@@ -269,4 +270,48 @@ test('a two-finger tap does not undo with a palm-sized contact, or just after th
   assert.equal(afterPen(1000 + MULTI_TAP_AFTER_PEN_MS - 1), false, 'the writing hand settling after the pen');
   assert.equal(afterPen(1000 + MULTI_TAP_AFTER_PEN_MS + 1), true);
   assert.deepEqual(run([10, 10], () => afterPen(1200)), [], 'just after the pen: nothing');
+});
+
+// A note being typed on a tablet: the drawing stays live under it.
+test('while a note is typed a finger navigates and a pen or mouse press ends the note', () => {
+  assert.equal(noteTypingRole({ pointerType: 'touch' }), 'navigate');
+  assert.equal(noteTypingRole({ pointerType: 'pen' }), 'close');
+  assert.equal(noteTypingRole({ pointerType: 'mouse' }), 'close');
+  assert.equal(noteTypingRole({}), 'close');
+});
+
+test('while a note is typed pan and pinch move the drawing, a tap ends the note, nothing else happens', () => {
+  for (const type of ['pan-start', 'pan', 'pan-end', 'pinch-start', 'pinch', 'pinch-end']) assert.equal(noteTypingGesture(type), 'do', type);
+  assert.equal(noteTypingGesture('tap'), 'close');
+  for (const type of ['long-press', 'undo', 'redo']) assert.equal(noteTypingGesture(type), 'ignore', type);
+});
+
+test('a drag and a pinch with a note open reach the recognizer as pan and pinch, never as a tap', () => {
+  const actions = [];
+  const g = createTouchGestures({ onAction: (a) => actions.push(a.type), setTimer: () => 0, clearTimer: () => {} });
+  g.down(1, 100, 100, 0);
+  g.move(1, 160, 140);
+  g.up(1, 160, 140, 300);
+  g.down(1, 100, 100, 1000);
+  g.down(2, 200, 100, 1010);
+  g.move(2, 300, 100);
+  g.up(2, 300, 100, 1300);
+  g.up(1, 100, 100, 1310);
+  assert.ok(actions.includes('pan') && actions.includes('pinch'));
+  assert.ok(!actions.includes('tap'), 'neither ends the note');
+  assert.ok(actions.every((type) => noteTypingGesture(type) === 'do'), JSON.stringify(actions));
+});
+
+test('the input layer asks these rules before any tool, and only on a tablet', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('./pen-touch-input.js', import.meta.url), 'utf8');
+  const down = src.slice(src.indexOf('function onPointerDown(e) {'), src.indexOf('function onPointerMove(e) {'));
+  assert.match(down, /const noteTyped = tablet && typingNote\(\) != null && onDrawingSurface\(e\.target\);/);
+  // Before the mouse leaves to the tools, and before a finger may draw or move the selection.
+  assert.ok(down.indexOf("noteTypingRole(e) === 'close'") < down.indexOf("if (role === 'mouse') {"));
+  assert.ok(down.indexOf('if (noteTyped) {') < down.indexOf("role === 'touch-navigate' && gestures.count === 0"));
+  assert.ok(down.indexOf('if (noteTyped) {') < down.indexOf("role === 'touch-draw' && gestures.count === 0"));
+  const gesture = src.slice(src.indexOf('function onGesture(a) {'), src.indexOf('const gestures = createTouchGestures'));
+  assert.match(gesture, /if \(tablet && typingNote\(\) != null\) \{\s*const what = noteTypingGesture\(a\.type\);/);
+  assert.ok(gesture.indexOf('noteTypingGesture(a.type)') < gesture.indexOf('switch (a.type)'));
 });

@@ -363,6 +363,16 @@ export async function mobileShowKeyboard() {
   return !!res?.shown;
 }
 
+/**
+ * Lowers the on-screen keyboard (Android; mobile/soft-keyboard.js). False
+ * where there is no tablet shell or nothing was lowered.
+ */
+export async function mobileHideKeyboard() {
+  if (!isMobile() || !getTauriCore()) return false;
+  const res = await documentOp('hideKeyboard', {});
+  return !!res?.hidden;
+}
+
 // Get Tauri APIs from global object
 function getTauriWindow() {
   if (!isTauri()) return null;

@@ -101,7 +101,7 @@ export default function ScreenshotOverlay() {
             background: 'rgba(0, 0, 0, 0.75)',
             color: 'white',
             padding: '6px 14px',
-            'font-size': '12px',
+            'font-size': 'calc(12px * var(--ui-text-scale, 1))',
             'z-index': '501',
             'pointer-events': 'none',
             'white-space': 'nowrap'

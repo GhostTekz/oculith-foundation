@@ -29,7 +29,7 @@ export default function PhotoPlacementSheet(props) {
     position: 'fixed', left: '0', right: '0', bottom: '0', margin: '0 auto', width: 'min(640px, 100vw)',
     background: 'var(--ox-surface-1, #fff)', color: 'var(--ox-text, #222)',
     'border-radius': 'var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0', 'box-shadow': 'var(--ox-shadow-3, 0 -4px 16px rgba(0,0,0,.3))',
-    padding: '8px 0 12px', 'z-index': 1701, 'font-family': 'var(--ox-font, inherit)', 'font-size': '16px',
+    padding: '8px 0 12px', 'z-index': 1701, 'font-family': 'var(--ox-font, inherit)', 'font-size': 'calc(16px * var(--ui-text-scale, 1))',
     top: 'auto', border: '0', 'max-height': 'none', transform: 'none',
   };
   const row = (active) => ({
@@ -52,7 +52,7 @@ export default function PhotoPlacementSheet(props) {
             <span style={{ width: '24px', height: '24px', flex: 'none' }} innerHTML={lucide(ICONS[mode])} />
             <span style={{ display: 'flex', 'flex-direction': 'column', gap: '2px', 'min-width': '0' }}>
               <span style={{ 'font-weight': 600 }}>{t(`capture.placement.${mode}`)}</span>
-              <span style={{ 'font-size': '14px', color: 'var(--ox-text-2, var(--theme-text-secondary, #555))' }}>
+              <span style={{ 'font-size': 'calc(14px * var(--ui-text-scale, 1))', color: 'var(--ox-text-2, var(--theme-text-secondary, #555))' }}>
                 {t(`capture.placement.${mode}Hint`)}</span>
             </span>
           </button>

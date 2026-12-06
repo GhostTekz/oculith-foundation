@@ -102,7 +102,7 @@ export default function StavenreeksSection() {
         {/* Tekstgrootte van het label "N ⌀ D" (papier-constant, app-px). */}
         <div class="property-group">
           <label>{t('stavenreeks.fontSize')}</label>
-          <input type="number" id="prop-sr-fontsize" step="1" min="6" max="72"
+          <input type="number" id="prop-sr-fontsize" step="any" min="6" max="72"
             value={annotProps.srFontSize}
             disabled={locked()}
             onChange={(e) => updateAnnotProp('srFontSize', e.target.value)}
