@@ -1,4 +1,5 @@
 import { applyExactValues } from '../exact-values.js';
+import { validDurableMarkupId, noteFileMarkupId } from '../../annotations/durable-markup-id.js';
 import { state, imageCache } from '../../core/state.js';
 import { createAnnotation } from '../../annotations/factory.js';
 import { generateImageId } from '../../utils/helpers.js';
@@ -95,12 +96,15 @@ export function hyperlinkLookFromPdf(annot, extraColors = {}) {
 export async function convertPdfAnnotation(annot, pageNum, viewport, stampImageMap, annotColorMap) {
   const omgezet = zonderDubbeleOpmerking(
     await converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, annotColorMap));
+  // The id the conversion made; a run's own data may name another (meet-extra.js).
+  const madeId = omgezet?.id;
   // De laag komt uit het bestand (/OC, zie color-extraction.js), nooit uit de
   // huidige laag die createAnnotation voor nieuwe markeringen invult (#468).
   // Meet-extra's (diepte, helling, soort, bijschrift) uit /OPS_MeasureExtra.
   // Capture photos uit /OPS_Capture (capture-load.js).
   const model = metCapture(metMeetExtra(zetLaagUitBestand(omgezet, extraVoorAnnotatie(annotColorMap, annot)?.layer),
     extraVoorAnnotatie(annotColorMap, annot)?.measureExtra), extraVoorAnnotatie(annotColorMap, annot)?.capturePhotos);
+  const idFromData = !!model && model.id !== madeId;
   // Het onderwerp van een meting, notitie of tekstvak staat in /Subj (zie annotatie-opmerking.js).
   // the external editor's default Subject that OcuDraw wrote on its own markup (saver/
   // ext-natief.js) is no subject the user gave: the model stays as it was.
@@ -122,6 +126,21 @@ export async function convertPdfAnnotation(annot, pageNum, viewport, stampImageM
   // Exact geometry and colours as saved (exact-values.js): a page-space
   // round trip may drop the last bits of a coordinate, and /C gives lower case.
   const result = applyExactValues(decorated || loaded, extraVoorAnnotatie(annotColorMap, annot)?.exactValues);
+  // The markup's id as the file gives it (durable-markup-id.js): its
+  // /OPS_MarkupIdV1, else an id its own data names, else a valid /NM. The
+  // page's uniqueness pass (convert-page.js) settles duplicates.
+  if (result && !result.__textboxLeader) {
+    const extra = extraVoorAnnotatie(annotColorMap, annot);
+    if (extra?.durableMarkupId) {
+      result.id = extra.durableMarkupId;
+      noteFileMarkupId(result, 'key');
+    } else if (idFromData) {
+      noteFileMarkupId(result, 'data');
+    } else if (validDurableMarkupId(extra?.nm)) {
+      result.id = extra.nm;
+      noteFileMarkupId(result, 'nm');
+    }
+  }
   // Keep a verified link to the original indirect annotation. The saver uses
   // it to carry add-on dictionary keys that this editor does not understand.
   // A copied model has a different id and therefore cannot claim this source.
@@ -600,7 +619,6 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
         lineWidth: extraColors.borderWidth ?? annot.borderStyle?.width ?? 2,
         borderStyle: mapBorderStyle(annot, extraColors)
       };
-      if (sqProps.type === 'box' && extraColors.durableMarkupId) sqProps.id = extraColors.durableMarkupId;
       if (sqRotation) sqProps.rotation = sqRotation;
       if (extraColors.cross && sqProps.type === 'box') sqProps.cross = true;
       // Vorm zonder rand (#431): strokeColor 'none' met de lijndikte-instelling.
@@ -651,8 +669,6 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
         crProps.pdfCircleSubtypePresent = true;
         crProps.pdfCircleSubtype = typeof extraColors.opsSubtype === 'string'
           && extraColors.opsSubtype.length <= 64 ? extraColors.opsSubtype : '';
-      } else if (extraColors.durableMarkupId) {
-        crProps.id = extraColors.durableMarkupId;
       }
       if (crRotation) crProps.rotation = crRotation;
       if (extraColors.cross) crProps.cross = true;
@@ -732,7 +748,6 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
 
         return createAnnotation({
           ...baseProps,
-          ...(extraColors.durableMarkupId ? { id: extraColors.durableMarkupId } : {}),
           type: isArrow ? 'arrow' : 'line',
           startX: lsx,
           startY: lsy,

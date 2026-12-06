@@ -5,7 +5,7 @@
 //
 // Wat hier geschreven wordt:
 //   << /Type /Viewport /BBox [zichtbare box] /Name (…) /OPS_PageScale true
-//      /OPS_Method (ratio)
+//      /OPS_Method (ratio) /OPS_ScaleRatio (1:48)
 //      /Measure << /Type /Measure /Subtype /RL /R (1 in = 4 ft)
 //                  /X [<< /Type /NumberFormat /U (ft) /C 0.0555… /F /D /D 100 >>]
 //                  /D [<< /Type /NumberFormat /U (ft) /C 1 /F /D /D 100 >>]
@@ -27,11 +27,11 @@
 // blijven precies staan.
 
 import { PDFName, PDFArray, PDFString, PDFHexString, PDFBool, PDFNumber } from 'pdf-lib';
-import { PAGINA_SCHAAL_SLEUTEL, isEigenPaginaSchaal, geerfd, rechthoek, doorsnede } from './pdf-viewports.js';
+import { PAGINA_SCHAAL_SLEUTEL, SCHAAL_VORM_SLEUTEL, isEigenPaginaSchaal, geerfd, rechthoek, doorsnede } from './pdf-viewports.js';
 import { geldigeSchaal } from '../annotations/schaal-op-punt.js';
 import { ratioFromPixelsPerUnit } from '../annotations/scale-entry.js';
 import { parsePrecision } from '../annotations/measure-precision.js';
-import { equationText, equationPixelsPerUnit, validEquation } from '../annotations/scale-presets.js';
+import { equationText, equationPixelsPerUnit, validEquation, equationFromText } from '../annotations/scale-presets.js';
 import { pageUserUnit } from './page-user-unit.js';
 import { CALIBRATION_KEY, calibrationToJson } from '../annotations/calibration-record.js';
 
@@ -49,10 +49,12 @@ function getal(n) {
  * @returns {string}
  */
 export function schaalTekst(schaal) {
-  // Set Scale keeps the equation the user typed ("1 in = 8 ft", "0.25 in = 1 ft").
-  const eq = validEquation(schaal.equation);
-  const ppu = eq && eq.realUnit === schaal.unit ? equationPixelsPerUnit(eq) : null;
-  if (ppu && Math.abs(ppu - schaal.pixelsPerUnit) <= 1e-9 * ppu) return equationText(eq);
+  // Set Scale keeps the equation the user typed ("1 in = 8 ft", "0.25 in = 1 ft");
+  // a scale read back from a file carries it as text.
+  for (const eq of [validEquation(schaal.equation), equationFromText(schaal.equationText), equationFromText(schaal.scaleRatio)]) {
+    const ppu = eq && eq.realUnit === schaal.unit ? equationPixelsPerUnit(eq) : null;
+    if (ppu && Math.abs(ppu - schaal.pixelsPerUnit) <= 1e-9 * ppu) return equationText(eq);
+  }
   const n = ratioFromPixelsPerUnit(schaal.pixelsPerUnit, schaal.unit);
   if (!n) return '';
   const papier = schaal.unit === 'in' || schaal.unit === 'ft' ? 'in' : 'mm';
@@ -164,6 +166,12 @@ export function schrijfPaginaSchalen(pdfDocLib, pageScales, opties = {}) {
         vp.set(PDFName.of('OPS_PixelsPerUnit'), PDFString.of(String(schaal.pixelsPerUnit)));
       }
       if (schaal.method) vp.set(PDFName.of('OPS_Method'), PDFString.of(String(schaal.method)));
+      // The form the scale was set in ("1:48") where /R words it another way
+      // ("0.25 in = 1 ft"): a reopen shows the scale as it was set.
+      const vorm = typeof schaal.scaleRatio === 'string' ? schaal.scaleRatio.trim() : '';
+      if (vorm && vorm.length <= 80 && vorm !== schaalTekst(schaal)) {
+        vp.set(PDFName.of(SCHAAL_VORM_SLEUTEL), PDFHexString.fromText(vorm));
+      }
       if (schaal.source) vp.set(PDFName.of('OPS_Source'), PDFHexString.fromText(String(schaal.source)));
       if (parsePrecision(schaal.precision, schaal.unit)) {
         vp.set(PDFName.of('OPS_Precision'), PDFString.of(String(schaal.precision)));

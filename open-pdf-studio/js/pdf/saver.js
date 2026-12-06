@@ -5,7 +5,7 @@ import { ifcCategoryForAnnotationType } from '../solid/data/ifcCategoryMap.js';
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { hexToColorArray } from '../utils/colors.js';
 import { hasFill, hasStroke, colorWithoutStroke } from '../annotations/fill-utils.js';
-import { persistsDurableMarkupId, validDurableMarkupId, uniqueDurableMarkupId } from '../annotations/durable-markup-id.js';
+import { validDurableMarkupId, uniqueDurableMarkupId } from '../annotations/durable-markup-id.js';
 import { carriedFromText } from '../annotations/carried-from.js';
 import { layoutTextboxForExport, verticaleTekstVerschuiving } from '../annotations/rendering/shapes.js';
 import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
@@ -20,6 +20,7 @@ import { inspectSource, snapshotObjects, reserveObjectNumbers, buildIncrement, p
   appendBytes, compactionDue, MAX_REVISIONS } from './saver/incremental.js';
 import { extPaginaPlan, extHoudtPlek, extVoorRegistratie } from './saver/ext-behoud.js';
 import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, RANGE_SAVE_REASONS } from './saver/range-save.js';
+import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
 import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys } from './saver/unmodeled-annotation-keys.js';
 import { writeMarkupGroups } from './markup-group-pdf.js';
@@ -462,6 +463,13 @@ function hasFormValues(doc) {
   return !!(storage && storage.size > 0 && getAnnotIdToFieldName(doc)?.size > 0);
 }
 
+/** A set whose staged copy is gone and could not be made again (staged-range.js). */
+function setOpenAgainMessage() {
+  return i18next.t('tabletSetOpenAgain', {
+    defaultValue: 'The tablet lost its working copy of this set and could not make it again. Close the set and open it again. Your markups are kept in recovery.',
+  });
+}
+
 /** The message for a save by range that `reason` stops (saver/range-save.js). */
 function rangeSaveMessage(reason) {
   const entry = RANGE_SAVE_REASONS[reason];
@@ -626,6 +634,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       perfRecord('save.rangeOpen', performance.now() - _svRange);
       if (range.reason) {
         console.warn(`[saver] save by range not possible: ${range.reason}`);
+        // The staged copy is gone and could not be made again: nothing a
+        // computer would do better. Open the set again.
+        if (stagedCopyGone(range.reason)) throw new Error(setOpenAgainMessage());
         throw new Error(i18next.t('tabletLargeSaveUnreadable', {
           defaultValue: 'This set cannot be saved on a tablet ({{reason}}). Save it on a computer. Your markups are kept in recovery.',
           reason: range.reason,
@@ -793,11 +804,14 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (missingSymbol) {
       throw new Error(`Cannot save while the symbol template "${missingSymbol.symbolId || 'unknown'}" is unavailable. Open this PDF with the edition that provides it.`);
     }
-    // Preserve valid shape IDs, repairing a collision or malformed ID before
-    // writing it. Include other model IDs to keep UI selection unambiguous.
-    const shapeIds = new Set(docAnnotations.filter(a => !persistsDurableMarkupId(a)).map(a => a.id));
+    // Every markup's id goes into the file (/OPS_MarkupIdV1, written with
+    // the dictionary below). Valid ids are kept; a collision or a malformed
+    // id is repaired here, before writing, the first one keeping it
+    // (durable-markup-id.js). A named viewport is no annotation and keeps
+    // its own /OPS_Id as it is; a markup never takes one of those ids.
+    const markupIds = new Set(docAnnotations.filter(a => a.type === 'scaleRegion').map(a => a.id));
     for (const ann of docAnnotations) {
-      if (persistsDurableMarkupId(ann)) ann.id = uniqueDurableMarkupId(ann.id, shapeIds);
+      if (ann.type !== 'scaleRegion') ann.id = uniqueDurableMarkupId(ann.id, markupIds);
     }
     const editSnapshot = saveEditSnapshot(activeDoc);
     const editsUnchanged = () => saveEditSnapshot(activeDoc) === editSnapshot;
@@ -1147,13 +1161,6 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               F: computeAnnotFlags(ann)
             };
 
-            // A box's app ID is also its PDF-local durable identity. Copies
-            // receive a new app ID in the clipboard paths; other Square-based
-            // tools deliberately do not claim this first contract.
-            if (ann.type === 'box' && validDurableMarkupId(ann.id)) {
-              annDictObj.OPS_MarkupIdV1 = PDFString.of(ann.id);
-            }
-
             annDictObj.BS = buildBorderStyle(context, borderWidth, ann.borderStyle);
 
             // Add interior color (fill) if specified
@@ -1346,12 +1353,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               F: computeAnnotFlags(ann)
             };
             if (ann.pdfCircleSubtypePresent) {
-              // A foreign/specialty /Circle remains outside the plain-shape ID
-              // contract after save. Keep key presence even if its value was
-              // empty or malformed; malformed values normalize to empty text.
+              // A /Circle read with an OPS_Subtype keeps that key present, even
+              // when its value was empty or malformed (normalized to empty text).
               annDictObj.OPS_Subtype = pdfTextString(ann.pdfCircleSubtype || '');
-            } else if (validDurableMarkupId(ann.id)) {
-              annDictObj.OPS_MarkupIdV1 = PDFString.of(ann.id);
             }
 
             annDictObj.BS = buildBorderStyle(context, borderWidth, ann.borderStyle);
@@ -1403,7 +1407,6 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               M: PDFString.of(new Date().toISOString()),
               F: computeAnnotFlags(ann)
             };
-            if (validDurableMarkupId(ann.id)) lineDict.OPS_MarkupIdV1 = PDFString.of(ann.id);
 
             // Border style
             lineDict.BS = buildBorderStyle(context, borderWidth, ann.borderStyle);
@@ -3600,6 +3603,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           // The exact geometry and colours of the model (exact-values.js), so
           // a reopen gives the same numbers, not the page-space round trip.
           writeExactValues(annotDict, annRaw);
+          // The markup's id, for every type (durable-markup-id.js): photos,
+          // issue links, exports and repeat imports find it after a reopen.
+          if (validDurableMarkupId(annRaw.id) && typeof annotDict.set === 'function') {
+            annotDict.set(PDFName.of('OPS_MarkupIdV1'), PDFString.of(annRaw.id));
+          }
           // Capture photos (capture-files.js): embedded files listed in /OPS_Capture.
           writeCapturePhotos(context, annotDict, ann);
           writeCaptionTemplate(annotDict, ann);
@@ -3937,11 +3945,35 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           // Staged source + appended bytes into a new file, checked, then the
           // document replaced with it (DocumentPlugin.appendCommit); the open
           // document then reads the new file.
-          const generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, {
+          const check = {
             base: range.length, startxref: range.source.startxref, pages: pdfDocLib.getPageCount(),
             objects: appended.objects, freed: appended.freed.length,
-          });
+          };
+          let generation;
+          try {
+            generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check);
+          } catch (error) {
+            // The staged copy went from under the open set since it was last
+            // read: staged again (the same bytes: its size is checked), and
+            // the save tried once more. Else: open the set again.
+            if (!stagedCopyGone(error)) throw error;
+            try {
+              await range.rangeSource.stageAgain();
+              generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check);
+            } catch (again) {
+              if (stagedCopyGone(again)) throw new Error(setOpenAgainMessage());
+              throw again;
+            }
+          }
           perfRecord('save.write', performance.now() - _svWrite);
+          // Written over a drawing that was opened by itself, where a set
+          // folder would have had it swapped in: said once, after the save.
+          if (generation?.folderHint) {
+            setTimeout(() => {
+              import('../mobile/set-folder-hint.js').then((m) => m.offerSetFolderHint(generation))
+                .catch((e) => console.warn('[saver] set folder hint failed:', e?.message ?? e));
+            }, 1200);
+          }
           try {
             await adoptSavedGeneration(activeDoc, range.rangeSource, generation);
             sourcePdf = activeDoc.pdfDoc;

@@ -37,7 +37,17 @@ Oculith Draw Foundation has no file format of its own for drawings. It reads and
 | Quantity or legend table | `/Square` | `OPS_Subtype scheduleTable` |
 | Parametric symbol | `/Square` | `OPS_Subtype parametricSymbol` |
 
-Every written markup also gets `/P` (its page), `/NM` (a unique name, kept from the file or created once), `/T` (author), `/CreationDate` and `/M`, and `/Subj` when it has a subject. The comment is `/Contents`. For a measurement, `/Contents` holds the measured text.
+Every written markup also gets `/P` (its page), `/NM` (a unique name, kept from the file or created once), `OPS_MarkupIdV1` (its id, see [Markup ids](#markup-ids)), `/T` (author), `/CreationDate` and `/M`, and `/Subj` when it has a subject. The comment is `/Contents`. For a measurement, `/Contents` holds the measured text.
+
+## Markup ids
+
+Every markup the editor writes carries its id in `OPS_MarkupIdV1`: 1 to 64 letters, digits, `-` or `_`. Photos, issue links, exports and repeat imports refer to a markup by this id, so it stays the same through save and reopen, for every kind of markup.
+
+- **On open** the id is `OPS_MarkupIdV1`. A markup without it (made by another program, or saved by an older version) takes its `/NM` as its id when that is a valid id. Otherwise it gets a new id once, which the next save writes. Opening a file never marks it modified.
+- **`/NM` and the id.** `/NM` stays the markup's PDF name: other programs and the standard links (`/IRT` replies and groups) use it, and the editor keeps it as read. The id is the editor's own key. For a markup made in the editor the two are different values; for one taken over from another program they start out equal.
+- **Unique in the document.** When a file holds the same id twice (a page copied in another program, merged files), one markup keeps it and each other one gets that id followed by `-p<page>-<n>`. The keeper is decided by rule, not by the order the pages happen to be read in: a markup that carries the id in `OPS_MarkupIdV1` before one that only has it as `/NM`, then the one on the lowest page, then the first in its page's `/Annots`. The editor reads the id claims of all pages before it gives any page's markups their ids, so the result is the same on every open and on every device, also when a higher page is shown first. The next save writes the repaired ids. A copy made in the editor (duplicate, paste, offset copy) always gets a new id.
+- **Untouched markups.** A markup from another program that you did not touch keeps its object as it is, without the key; on the next open its id comes from its `/NM` again.
+- **XFDF.** An exported markup's `name` is its id. On import, a markup whose `name` is the id of a markup already in the drawing, or the `/NM` of exactly one, is not added again. Otherwise the name becomes the new markup's id when it is valid and not in use.
 
 ## Private keys on annotations
 
@@ -46,7 +56,7 @@ Every written markup also gets `/P` (its page), `/NM` (a unique name, kept from 
 | Key | Meaning |
 |---|---|
 | `OPS_Subtype` | The app's markup type |
-| `OPS_MarkupIdV1` | Durable id of a rectangle, ellipse, line or arrow |
+| `OPS_MarkupIdV1` | The markup's id, on every markup (see [Markup ids](#markup-ids)) |
 | `OPS_FillOpacity` | Fill opacity separate from stroke opacity |
 | `OPS_NoStroke` | A shape drawn without a border |
 | `OPS_LineHeads`, `OPS_HeadSize` | Line ending styles and size |
@@ -120,7 +130,7 @@ A markup's review status is a standard reply: a `/Text` annotation with `/IRT` t
 
 | Entry | Meaning |
 |---|---|
-| `/VP` viewport with `OPS_PageScale true` | The page scale: a standard `/Viewport` with a `/Measure` (`/RL`) dictionary, plus `OPS_Method` and `OPS_Precision`. Readers that support PDF measure dictionaries use the same scale |
+| `/VP` viewport with `OPS_PageScale true` | The page scale: a standard `/Viewport` with a `/Measure` (`/RL`) dictionary, plus `OPS_Method`, `OPS_Precision` and, where the scale was set as a ratio, `OPS_ScaleRatio` (the form it was set in, such as `1:48`; shown again after a reopen while it still matches `/Measure`). Readers that support PDF measure dictionaries use the same scale |
 | `/VP` viewport with `OPS_Viewport true` | A named viewport with its own scale: `/BBox`, `/Name`, `/Measure`, `OPS_Id`, `OPS_ScaleString`, `OPS_Units` |
 | `OPS_Spaces` | The page's spaces: id, name, colour, outline path, parent, hidden |
 | `OPS_Flattened` | The flatten record that lets Unflatten restore markups; absent when "allow unflatten" was off |

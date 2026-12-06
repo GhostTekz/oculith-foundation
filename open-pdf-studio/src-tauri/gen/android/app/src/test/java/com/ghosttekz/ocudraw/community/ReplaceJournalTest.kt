@@ -191,4 +191,23 @@ class ReplaceJournalTest {
     assertEquals(digest, ReplaceJournal.digest(File(moved.candidate).inputStream()))
     assertEquals(250_000L, File(moved.original).length())
   }
+
+  @Test
+  fun onlyASaveWithNothingToRestoreFromMayBeSettledByTheUser() {
+    val e = ReplaceJournal.Entry("j", "content://p/doc", "E-set.pdf", "/kept/read-1.pdf", "/kept/read-2.pdf", 300L, 77L, 1L)
+    // The saved version is intact: restored or exported, never dropped.
+    assertFalse(ReplaceJournal.mayForget(e, Pair(300L, 77L)))
+    // Gone, shorter, or not what was checked: nothing to restore from.
+    assertTrue(ReplaceJournal.mayForget(e, null))
+    assertTrue(ReplaceJournal.mayForget(e, Pair(120L, -1L)))
+    assertTrue(ReplaceJournal.mayForget(e, Pair(300L, 78L)))
+  }
+
+  @Test
+  fun aKeptVersionIsSharedUnderTheDocumentsName() {
+    assertEquals("E-set.pdf", ReplaceJournal.shareName("E-set.pdf"))
+    assertEquals("A_B_C.pdf", ReplaceJournal.shareName("A/B:C.pdf"))
+    assertEquals("document.pdf", ReplaceJournal.shareName("  "))
+    assertEquals(120, ReplaceJournal.shareName("x".repeat(300)).length)
+  }
 }
