@@ -1,10 +1,17 @@
 // Where a photo from Take Photo or Attach Photo goes. Context decides, with
-// no question asked:
-//   - one markup selected that may change: onto that markup;
-//   - otherwise the last placement used (a pin by default), put on the sheet
-//     at once, in the middle of the view: a photo pin (an observation issue
-//     pin drawn as a camera bubble, photo-pin-draw.js) or a photo callout (a
-//     framed photo with an arrow to its point, photo-callout.js).
+// no question asked. There are three places: a photo callout (a framed
+// photo with an arrow to its point, photo-callout.js), a photo pin (an
+// observation issue pin drawn as a camera bubble, photo-pin-draw.js) and
+// onto a markup (kept with it, behind a badge).
+//   - On a tablet the photo is shown on the sheet: a photo callout, put
+//     there at once. With one markup selected that may change, its arrow
+//     tip is on that markup and its box beside it; otherwise it stands in
+//     the middle of the view. Another place picked in Change or in the Take
+//     Photo menu is remembered, apart for "a markup is selected" and
+//     "nothing is selected", and used from then on.
+//   - On the desktop: onto the one selected markup that may change;
+//     otherwise the last placement used (a pin by default) in the middle of
+//     the view.
 // The new pin or callout is selected and "just placed" (just-placed.js): a
 // pulsing ring and "Drag to move". A drag moves it (with a finger too, even
 // when fingers pan), and a tap elsewhere on the sheet moves it there. A
@@ -15,9 +22,10 @@
 // or a long press) picks the placement for the next photo.
 
 import i18next from '../i18n/config.js';
-import { state, getActiveDocument } from '../core/state.js';
+import { state, getActiveDocument, getAnnotationBounds } from '../core/state.js';
+import { isTabletLayout } from '../core/tablet-layout.js';
 import { CAPTURE_MAX_PHOTOS, photoTarget } from './capture.js';
-import { newIssue } from './issue-pin.js';
+import { newIssue, isPhotoPin } from './issue-pin.js';
 import { PHOTO_PIN_COLOR, photoPinBoxAt } from './photo-pin-draw.js';
 import { keepInside, photoSpot } from './photo-callout.js';
 
@@ -27,7 +35,11 @@ export const PHOTO_MOVE_TOOL = 'photoMove';
 export const PLACED_MS = 8000;
 export const PHOTO_PIN_SIZE = 30;
 export const PLACEMENTS = Object.freeze(['onto', 'pin', 'callout']);
+// The remembered place: with nothing selected, and (on a tablet) with a markup selected.
 const PLACEMENT_KEY = 'ocudraw.photoPlacement';
+const SELECTED_KEY = 'ocudraw.photoPlacementSelected';
+// A markup no larger than this (page units) is a point to a callout's arrow.
+const POINT_SIZE = 12;
 
 const tr = (key, options = {}) => i18next.t(`capture.${key}`, { ns: 'common', ...options });
 
@@ -36,27 +48,41 @@ export function photoPinIssue(annotations, title, now = new Date()) {
   return { ...newIssue(PHOTO_PIN_KIND, annotations, { now }), title: String(title || '').slice(0, 160), look: 'photo' };
 }
 
-/** The placement used when no markup is selected: 'pin' (default) or 'callout' (a photo callout). */
-export function lastPlacement() {
-  try {
-    const v = localStorage.getItem(PLACEMENT_KEY);
-    // 'picture' was the plain image before the photo callout replaced it.
-    return v === 'callout' || v === 'picture' ? 'callout' : 'pin';
-  } catch { return 'pin'; }
+const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+
+/**
+ * The place a photo goes when the menu picked none (tested). `withMarkup`:
+ * one markup that may change is selected.
+ * - On a tablet: the place remembered for that case, a photo callout when
+ *   none was ever picked.
+ * - On the desktop: onto the markup; with none, the remembered pin or
+ *   callout (a pin by default).
+ */
+export function lastPlacement(withMarkup = false, tablet = deps.tablet()) {
+  const v = stored(PLACEMENT_KEY);
+  // 'picture' was the plain image before the photo callout replaced it.
+  if (!tablet) return withMarkup ? 'onto' : (v === 'callout' || v === 'picture' ? 'callout' : 'pin');
+  if (!withMarkup) return v === 'pin' ? 'pin' : 'callout';
+  const w = stored(SELECTED_KEY);
+  return PLACEMENTS.includes(w) ? w : 'callout';
 }
 
-export function rememberPlacement(mode) {
-  if (mode !== 'pin' && mode !== 'callout') return;
-  try { localStorage.setItem(PLACEMENT_KEY, mode); } catch { /* no storage */ }
+/** Remembers a place picked in Change or in the menu, for the case it was picked in. */
+export function rememberPlacement(mode, withMarkup = false, tablet = deps.tablet()) {
+  try {
+    if (withMarkup && tablet) {
+      if (PLACEMENTS.includes(mode)) localStorage.setItem(SELECTED_KEY, mode);
+    } else if (mode === 'pin' || mode === 'callout') localStorage.setItem(PLACEMENT_KEY, mode);
+  } catch { /* no storage */ }
 }
 
 // A placement picked in the Take Photo menu for the next photo only.
 let chosen = null;
-/** The Take Photo / Attach Photo menu: where the next photo goes. */
-export function choosePlacement(mode) {
+/** The Take Photo / Attach Photo menu: where the next photo goes (`withMarkup`: a markup was selected). */
+export function choosePlacement(mode, withMarkup = false) {
   if (!PLACEMENTS.includes(mode)) return;
   chosen = mode;
-  rememberPlacement(mode);
+  rememberPlacement(mode, withMarkup);
 }
 /** The menu's pick, once. */
 export function takeChosenPlacement() {
@@ -68,13 +94,36 @@ export function takeChosenPlacement() {
 /**
  * Where a photo goes (pure; tested): { kind: 'onto'|'pin'|'callout', target }.
  * `target` is the one selected markup that may change (null when none);
- * `choice` a pick from the menu; `last` the remembered placement.
+ * `choice` a pick from the menu; `last` the place for this case when the
+ * menu picked none (lastPlacement). "Onto" without a markup falls back.
  */
 export function photoRoute(selected, choice = null, last = 'pin') {
   const target = photoTarget(selected);
-  if (choice === 'onto') return target ? { kind: 'onto', target } : { kind: last, target: null };
-  if (choice === 'pin' || choice === 'callout') return { kind: choice, target };
-  return target ? { kind: 'onto', target } : { kind: last, target: null };
+  const onSheet = (m) => (m === 'pin' || m === 'callout' ? m : null);
+  const want = PLACEMENTS.includes(choice) ? choice : last;
+  if (want === 'onto' && target) return { kind: 'onto', target };
+  return { kind: onSheet(want) || onSheet(last) || 'callout', target };
+}
+
+/**
+ * What a new callout about the selected markup `ann` points at (pure;
+ * tested): { bounds, line } in page units for calloutBeside. A note, a pin
+ * or a very small markup is a point; a line or arrow gives its line. Null
+ * for a photo callout or a photo pin (a callout does not point at another
+ * photo) and for a markup without bounds: the callout then stands in the
+ * middle of the view.
+ */
+export function calloutSubject(ann, bounds) {
+  if (!ann || ann.type === 'photoCallout' || isPhotoPin(ann)) return null;
+  if (!bounds || ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) return null;
+  // A box drawn from right to left or from the bottom up: its top left corner and its size.
+  const box = { x: Math.min(bounds.x, bounds.x + bounds.width), y: Math.min(bounds.y, bounds.y + bounds.height), width: Math.abs(bounds.width), height: Math.abs(bounds.height) };
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 };
+  if (ann.type === 'comment' || Math.max(box.width, box.height) <= POINT_SIZE) return { bounds: point, line: null };
+  let line = null;
+  if ([ann.startX, ann.startY, ann.endX, ann.endY].every(Number.isFinite)) line = [{ x: ann.startX, y: ann.startY }, { x: ann.endX, y: ann.endY }];
+  else if (ann.type === 'polyline' && Array.isArray(ann.points) && ann.points.length >= 2 && ann.points.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))) line = ann.points.map((p) => ({ x: p.x, y: p.y }));
+  return { bounds: box, line };
 }
 
 /** The placements the Change sheet offers: 'onto' only with a markup to put it on. */
@@ -90,6 +139,13 @@ export function calloutWidth(viewCssWidth, cssPerUnit, share = 0.25) {
 
 // The editor around the placement; the unit tests replace these.
 const deps = {
+  tablet: () => isTabletLayout(),
+  bounds: (ann) => getAnnotationBounds(ann),
+  // The camera and the file picker, onto a markup or to be placed (the entry points below).
+  takeOnto: (ann, opts) => import('../mobile/camera-actions.js').then((m) => m.takePhotoOnto(ann, opts)),
+  takeToPlace: (opts) => import('../mobile/camera-actions.js').then((m) => m.takePhotoToPlace(opts)),
+  attachOnto: (ann, opts) => import('./capture-actions.js').then((m) => m.attachPhotosTo(ann, opts)),
+  attachToPlace: (opts) => import('./capture-actions.js').then((m) => m.attachPhotosToPlace(opts)),
   setTool: (name) => import('../tools/manager.js').then((m) => m.setTool(name)),
   title: () => tr('photoPinTitle'),
   // Where the photo goes: the middle of the view on the sheet in front.
@@ -99,9 +155,9 @@ const deps = {
     const c = visibleCenterOnPage(page);
     return { page, x: c?.x ?? 200, y: c?.y ?? 200 };
   },
-  justPlaced: (doc, ids) => {
+  justPlaced: (doc, ids, opts) => {
     import('../solid/components/PhotoPlaceBar.jsx').then((m) => m.mountPhotoPlaceBar()).catch(() => {});
-    return import('./just-placed.js').then((m) => m.startJustPlaced(doc, ids, tr('dragToMove')));
+    return import('./just-placed.js').then((m) => m.startJustPlaced(doc, ids, tr('dragToMove'), opts));
   },
   coach: (doc, ann) => import('../solid/components/PhotoPlaceBar.jsx').then((m) => m.showPhotoCoach(doc, ann)).catch(() => {}),
   move: async (doc, anns, page, x, y) => {
@@ -127,7 +183,7 @@ const deps = {
   },
   // One photo callout holding the photos: the box in the middle of the
   // spot, the arrow tip a short way off to the lower left.
-  addCallout: async (doc, { page, x, y, photos, anchorAt = false }) => {
+  addCallout: async (doc, { page, x, y, photos, anchorAt = false, on = null }) => {
     const [{ createAnnotation }, { recordAdd }, cal] = await Promise.all([
       import('./factory.js'), import('../core/undo-manager.js'), import('./photo-callout.js'),
     ]);
@@ -135,10 +191,13 @@ const deps = {
     const first = photos[0];
     const ratio = first?.width > 0 && first?.height > 0 ? first.width / first.height : 4 / 3;
     const width = calloutWidth(viewW, doc.scale || 1, cal.lastCalloutShare());
-    // New: the box in the middle of the view. Changed from a pin: the arrow
-    // tip where the pin pointed.
+    // About a markup (`on`): the box beside it inside the view, the tip on
+    // it. New otherwise: the box in the middle of the view. Changed from a
+    // pin: the arrow tip where the pin pointed.
     // The arrow tip never starts under the snackbar or a bar.
-    const { box, anchor } = anchorAt
+    const { box, anchor } = on
+      ? cal.calloutBeside(on.bounds, width, ratio, { sheet: await deps.pageSize(doc, page).catch(() => null), safe: await deps.safeView(doc, page).catch(() => null), line: on.line })
+      : anchorAt
       ? cal.calloutAtAnchor({ x, y }, width, ratio, await deps.pageSize(doc, page).catch(() => null))
       : await (async () => { const pl = cal.calloutPlacement({ x, y }, width, ratio); return cal.shiftIntoView(pl.box, pl.anchor, await deps.safeView(doc, page).catch(() => null)); })();
     const ann = createAnnotation({
@@ -252,22 +311,37 @@ export function movePlaced(ann, page, x, y, sheet = null) {
   return ann;
 }
 
+/** What a callout about the markup `ontoId` of `doc` points at (calloutSubject), or null. */
+function subjectOf(doc, ontoId) {
+  const target = ontoId ? doc.annotations.find((a) => a.id === ontoId) : null;
+  if (!target) return null;
+  let bounds = null;
+  try { bounds = deps.bounds(target); } catch { bounds = null; }
+  const on = calloutSubject(target, bounds);
+  return on ? { ...on, page: target.page || doc.currentPage || 1 } : null;
+}
+
 /**
- * Puts `photos` (prepared capture photos) on the sheet of `doc` at once, in
- * the middle of the view, as `mode` ('pin' or 'callout'); selected and just
- * placed, with the snackbar. `ontoId`: the markup that was selected, which
- * Change can still put them on. Resolves to the new markups.
+ * Puts `photos` (prepared capture photos) on the sheet of `doc` at once as
+ * `mode` ('pin' or 'callout'); selected and just placed, with the snackbar.
+ * `ontoId`: the markup that was selected. A callout points at it, its box
+ * beside it (a photo callout or photo pin is not pointed at); a pin, and a
+ * callout with no markup, go in the middle of the view. Change can still put
+ * the photos on that markup. Resolves true once they are on the sheet.
  */
 export async function startPhotoPlacement(photos, doc = getActiveDocument(), { mode = lastPlacement(), ontoId = null } = {}) {
   if (!doc || !state.documents.includes(doc) || !photos?.length) return false;
   const kind = mode === 'callout' || mode === 'picture' ? 'callout' : 'pin';
   const list = photos.slice(0, CAPTURE_MAX_PHOTOS);
-  const at = await deps.centre(doc);
+  const on = kind === 'callout' ? subjectOf(doc, ontoId) : null;
+  const at = on
+    ? { page: on.page, x: on.bounds.x + on.bounds.width / 2, y: on.bounds.y + on.bounds.height / 2 }
+    : await deps.centre(doc);
   if (state.currentTool !== 'select') await deps.setTool('select');
-  const anns = await deps.transaction(() => addForm(doc, kind, { ...at, photos: list }));
+  const anns = await deps.transaction(() => addForm(doc, kind, { ...at, photos: list, on }));
   if (!anns.length) return false;
   deps.refresh();
-  await announce({ doc, mode: kind, anns, photos: list, ...at, ontoId });
+  await announce({ doc, mode: kind, anns, photos: list, ...at, ontoId, about: !!on });
   return true;
 }
 
@@ -289,10 +363,14 @@ async function placedNow() {
   return anns.length ? { placed, anns } : null;
 }
 
-/** A tap elsewhere on the sheet while a photo is just placed: it moves there. Resolves true when it did. */
+/**
+ * A tap elsewhere on the sheet while a photo is just placed: it moves there.
+ * Not a callout put about a markup: it points where it belongs. Resolves
+ * true when it moved.
+ */
 export async function moveJustPlacedTo(page, x, y) {
   const now = await placedNow();
-  if (!now) return false;
+  if (!now || now.placed.about) return false;
   const { justPlacedMoved } = await import('./just-placed.js');
   if (justPlacedMoved()) return false;
   await deps.move(now.placed.doc, now.anns, page, x, y);
@@ -316,12 +394,12 @@ export function movingMarkups() {
   return placed.doc.annotations.filter((a) => ids.has(String(a.id)));
 }
 
-async function addForm(doc, mode, { page, x, y, photos, ontoId, anchorAt = false }) {
+async function addForm(doc, mode, { page, x, y, photos, ontoId, anchorAt = false, on = null }) {
   if (mode === 'onto') {
     const target = doc.annotations.find((a) => a.id === ontoId);
     return target ? deps.addOnto(doc, target, photos) : [];
   }
-  if (mode === 'callout') return deps.addCallout(doc, { page, x, y, photos, anchorAt });
+  if (mode === 'callout') return deps.addCallout(doc, { page: on?.page || page, x, y, photos, anchorAt, on });
   return deps.addPin(doc, { page, x, y, issue: photoPinIssue(doc.annotations, deps.title()), photos });
 }
 
@@ -341,7 +419,8 @@ async function announce(placed) {
   ];
   const id = await deps.snackbar({ text, actions });
   if (placed.mode !== 'onto') {
-    await deps.justPlaced(placed.doc, placed.anns.map((a) => a.id));
+    // Put about a markup, it points where it belongs: a tap elsewhere does not move it.
+    await deps.justPlaced(placed.doc, placed.anns.map((a) => a.id), { tapMoves: !placed.about });
     // The just-placed state ends with the snackbar (Move keeps the photo it carries).
     let off = null;
     off = await deps.snackbarGone?.((gone) => {
@@ -379,7 +458,9 @@ export async function undoPlacement(placed) {
 
 /**
  * Change: the placed photos become `to` ('onto', 'pin' or 'callout') at the
- * same spot, as one undo step. Resolves to the new placement (or null).
+ * same spot, as one undo step; photos taken off a markup become a callout
+ * that points at it. The pick is remembered for its case (a markup was
+ * selected, or none). Resolves to the new placement (or null).
  */
 export async function changePlacement(placed, to) {
   if (!placed || !PLACEMENTS.includes(to) || to === placed.mode) return null;
@@ -390,6 +471,7 @@ export async function changePlacement(placed, to) {
   // Where it points now (it may have been moved): the new form points there.
   const liveFirst = placed.mode === 'onto' ? null : doc.annotations.find((a) => a.id === placed.anns[0]?.id);
   const spot = liveFirst ? { page: liveFirst.page, ...photoSpot(liveFirst) } : {};
+  let about = false;
   const anns = await deps.transaction(async () => {
     if (placed.mode === 'onto') {
       const target = doc.annotations.find((a) => a.id === placed.ontoId);
@@ -399,11 +481,38 @@ export async function changePlacement(placed, to) {
       const live = doc.annotations.filter((a) => ids.has(a.id));
       if (live.length) await deps.remove(doc, live);
     }
-    return addForm(doc, to, { ...placed, ...spot, anchorAt: !!liveFirst });
+    // Off the markup, as a callout: about that markup again.
+    const on = to === 'callout' && placed.mode === 'onto' ? subjectOf(doc, placed.ontoId) : null;
+    about = !!on;
+    return addForm(doc, to, { ...placed, ...spot, anchorAt: !!liveFirst, on });
   });
-  if (to !== 'onto') rememberPlacement(to);
+  rememberPlacement(to, !!placed.ontoId);
   deps.refresh();
-  const next = { ...placed, ...spot, mode: to, anns };
+  const next = { ...placed, ...spot, mode: to, anns, about: about && to === 'callout' };
   await announce(next);
   return next;
+}
+
+/**
+ * Take Photo ('camera') or Attach Photo ('files') by the route for
+ * `selected` (the selected markups): onto the markup, or on the sheet with
+ * the markup kept for the arrow and for Change. Always announced with the
+ * snackbar. Every entry point but a markup's own photo list goes through
+ * here.
+ */
+export async function photoByRoute(source, selected) {
+  const r = photoRoute(selected, takeChosenPlacement(), lastPlacement(!!photoTarget(selected)));
+  const camera = source === 'camera';
+  if (r.kind === 'onto') return (camera ? deps.takeOnto : deps.attachOnto)(r.target, { announce: true });
+  return (camera ? deps.takeToPlace : deps.attachToPlace)({ mode: r.kind, ontoId: r.target?.id || null });
+}
+
+/**
+ * A photo from a markup's own menu or selection bar. On a tablet by the
+ * route, as everywhere else; on the desktop onto that markup, as before.
+ */
+export async function photoForMarkup(ann, source) {
+  if (!ann) return 0;
+  if (deps.tablet()) return photoByRoute(source, [ann]);
+  return (source === 'camera' ? deps.takeOnto : deps.attachOnto)(ann);
 }

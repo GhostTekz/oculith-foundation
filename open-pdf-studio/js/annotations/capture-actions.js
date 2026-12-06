@@ -174,7 +174,7 @@ async function pickPhotos() {
   return { picked: files.length, photos, problems };
 }
 
-/** Context menu / Properties / command: "Attach photo…" for a markup. */
+/** "Attach photo…" onto a markup: its photo list (Properties, the viewer) and the route's "on the markup". */
 export async function attachPhotosTo(ann, { announce = false } = {}) {
   if (!ann) return 0;
   if (!canEditCapture(ann)) { notify(tr('locked')); return 0; }
@@ -194,9 +194,10 @@ export async function attachPhotosTo(ann, { announce = false } = {}) {
 }
 
 /**
- * The Attach Photo command with no markup selected (or a placement picked
- * in its menu): pick the photos, then a tap on the sheet places them as a
- * photo pin or a picture (photo-pin.js).
+ * Attach Photo onto the sheet: pick the photos, then they are put there at
+ * once as a photo callout or a photo pin (photo-pin.js). `ontoId`: the
+ * markup that was selected (a callout points at it; Change can put the
+ * photos on it).
  */
 export async function attachPhotosToPlace({ mode, ontoId = null } = {}) {
   const doc = getActiveDocument();
