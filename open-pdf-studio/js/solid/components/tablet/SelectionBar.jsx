@@ -234,8 +234,8 @@ export default function SelectionBar() {
     photo: async () => {
       const a = selected()[0];
       if (!a) return;
-      if (hasCapability('camera')) (await import('../../../mobile/camera-actions.js')).takePhotoOnto(a);
-      else (await import('../../../annotations/capture-actions.js')).attachPhotosTo(a);
+      // By the route, as Take Photo on the tool strip (annotations/photo-pin.js).
+      (await import('../../../annotations/photo-pin.js')).photoForMarkup(a, hasCapability('camera') ? 'camera' : 'files');
     },
     properties: () => openTabletProperties(),
     selectMore: () => { hideMenu(); setSelectMoreMode(true); },

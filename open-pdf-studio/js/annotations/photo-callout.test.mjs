@@ -77,6 +77,61 @@ test('placing: the box centred, the tip to the lower left; from a pin, the tip o
   assert.deepEqual(pc.photoSpot({ type: 'comment', x: 10, y: 20, width: 30, height: 40 }), { x: 25, y: 60 });
 });
 
+test('a callout about a markup: the box beside it inside the view, the tip on it', () => {
+  const sheet = { width: 1200, height: 900 };
+  const view = { x: 100, y: 50, width: 1000, height: 700 };
+  const inView = (b) => b.x >= view.x && b.y >= view.y && b.x + b.width <= view.x + view.width && b.y + b.height <= view.y + view.height;
+  const apart = (b, m) => b.x >= m.x + m.width || b.x + b.width <= m.x || b.y >= m.y + m.height || b.y + b.height <= m.y;
+  // Room all round: up and to the right, the tip on the nearest corner of the markup.
+  const rect = { x: 400, y: 300, width: 100, height: 60 };
+  const a = pc.calloutBeside(rect, 200, 4 / 3, { sheet, safe: view });
+  assert.deepEqual(a.box, { x: 570, y: 68, width: 200, height: 160 });
+  assert.deepEqual(a.anchor, { x: 500, y: 300 });
+  assert.ok(inView(a.box) && apart(a.box, rect));
+  // A point: as a callout stands by its own point.
+  const p = pc.calloutBeside({ x: 400, y: 300, width: 0, height: 0 }, 200, 4 / 3, { sheet });
+  assert.deepEqual(p, pc.calloutAtAnchor({ x: 400, y: 300 }, 200, 4 / 3, sheet));
+  // In the top right corner of the view: the first side with room (below, to the left).
+  const corner = { x: 900, y: 60, width: 100, height: 60 };
+  const c = pc.calloutBeside(corner, 200, 4 / 3, { sheet, safe: view });
+  assert.ok(inView(c.box) && apart(c.box, corner), JSON.stringify(c.box));
+  assert.deepEqual(c.anchor, { x: 900, y: 120 }, 'the corner of the markup nearest to the box');
+  // At the right edge, mid height: to the left, the tip on the middle of that side.
+  const right = { x: 980, y: 300, width: 110, height: 200 };
+  const r = pc.calloutBeside(right, 200, 4 / 3, { sheet, safe: view });
+  assert.ok(inView(r.box) && apart(r.box, right), JSON.stringify(r.box));
+  assert.equal(r.anchor.x, 980);
+  assert.ok(r.anchor.y >= 300 && r.anchor.y <= 500);
+  // A markup that fills the view: the box inside the view all the same, the tip on the middle of the markup.
+  const big = { x: 110, y: 60, width: 980, height: 680 };
+  const f = pc.calloutBeside(big, 200, 4 / 3, { sheet, safe: view });
+  assert.ok(inView(f.box), JSON.stringify(f.box));
+  assert.deepEqual(f.anchor, { x: 600, y: 400 });
+  // A markup outside the view: the box in the view, the tip still on the markup.
+  const off = { x: 1150, y: 800, width: 40, height: 40 };
+  const o = pc.calloutBeside(off, 200, 4 / 3, { sheet, safe: { x: 100, y: 50, width: 600, height: 400 } });
+  assert.ok(o.box.x >= 100 && o.box.x + 200 <= 700 && o.box.y >= 50 && o.box.y + 160 <= 450, JSON.stringify(o.box));
+  assert.deepEqual(o.anchor, { x: 1150, y: 800 });
+  // A line: the tip on the line itself, not on the empty corner of its bounds.
+  const l = pc.calloutBeside({ x: 300, y: 300, width: 200, height: 200 }, 200, 4 / 3, { sheet, line: [{ x: 300, y: 300 }, { x: 500, y: 500 }] });
+  assert.ok(Math.abs(l.anchor.x - l.anchor.y) < 1e-9 && l.anchor.x >= 300 && l.anchor.x <= 500, JSON.stringify(l.anchor));
+  // Never off the sheet, with or without a view.
+  const e = pc.calloutBeside({ x: 1100, y: 10, width: 90, height: 40 }, 200, 4 / 3, { sheet });
+  assert.ok(e.box.x >= 0 && e.box.y >= 0 && e.box.x + 200 <= 1200 && e.box.y + 160 <= 900, JSON.stringify(e.box));
+  // The photo's proportions decide the box (padding included), as for any new callout.
+  assert.equal(a.box.height, pc.calloutPlacement({ x: 0, y: 0 }, 200, 4 / 3).box.height);
+  // Without a sheet or a view the first side is taken.
+  assert.deepEqual(pc.calloutBeside(rect, 200, 4 / 3).box, a.box);
+});
+
+test('the point of a line nearest to another point', () => {
+  const line = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+  assert.deepEqual(pc.nearestOnLine(line, { x: 40, y: 30 }), { x: 40, y: 0 });
+  assert.deepEqual(pc.nearestOnLine(line, { x: 130, y: 60 }), { x: 100, y: 60 });
+  assert.deepEqual(pc.nearestOnLine(line, { x: -50, y: -50 }), { x: 0, y: 0 }, 'an end');
+  assert.deepEqual(pc.nearestOnLine([{ x: 5, y: 5 }, { x: 5, y: 5 }], { x: 9, y: 9 }), { x: 5, y: 5 }, 'a line of no length');
+});
+
 test('the size share is remembered within sane limits', () => {
   pc.rememberCalloutShare(0.4);
   assert.equal(pc.lastCalloutShare(), 0.4);

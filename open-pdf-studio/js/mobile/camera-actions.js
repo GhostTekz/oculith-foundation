@@ -1,15 +1,15 @@
-// A photo from the tablet's camera straight onto a markup or an issue pin
-// (field-bridge.js takePhoto). The photo is stored like an attached photo
-// (annotations/capture.js: ann.capturePhotos, saved in the PDF), downscaled
-// to the Capture size preference.
-//
-// With no markup selected the photo is placed by a tap on the sheet as a
-// photo pin (annotations/photo-pin.js).
+// A photo from the tablet's camera (field-bridge.js takePhoto), onto a
+// markup or onto the sheet as a photo callout or a photo pin; where it goes
+// is decided by annotations/photo-pin.js. The photo is stored like an
+// attached photo (annotations/capture.js: ann.capturePhotos, saved in the
+// PDF), downscaled to the Capture size preference.
 //
 // The camera app can run long enough for Android to end the editor. The
-// target (drawing and markup id, or "place" for a photo pin) is remembered
-// before the camera opens; on the next start the photo the plugin kept is
-// added to that markup, or waits for its tap, once its drawing is open again.
+// target (the drawing, and the markup's id or "place" with the place and the
+// markup that was selected) is remembered before the camera opens; on the
+// next start the photo the plugin kept goes where it was meant to go, once
+// its drawing is open again: onto that markup, or on the sheet, a callout
+// pointing at the markup that was selected.
 
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
@@ -90,11 +90,12 @@ export async function takePhotoOnto(ann, { announce = false } = {}) {
 }
 
 /**
- * Take Photo with no markup selected (or a placement picked in its menu):
- * the photo first, then a tap on the sheet places it as a photo pin or a
- * photo callout (`mode`). Resolves true once it is on the sheet.
+ * Take Photo onto the sheet: the photo first, then it is put there at once
+ * as a photo callout or a photo pin (`mode`). `ontoId`: the markup that was
+ * selected (a callout points at it; Change can put the photo on it).
+ * Resolves true once it is on the sheet.
  */
-export async function takePhotoToPlace({ mode = 'pin', ontoId = null } = {}) {
+export async function takePhotoToPlace({ mode = 'callout', ontoId = null } = {}) {
   const doc = getActiveDocument();
   if (!doc) return false;
   const native = await shoot({ file: doc.filePath || '', place: true, mode, ontoId });
@@ -111,6 +112,17 @@ export async function takePhotoToPlace({ mode = 'pin', ontoId = null } = {}) {
 }
 
 const RECOVER_WAIT_MS = 5 * 60_000;
+
+/**
+ * How a recovered photo for the sheet is placed (pure; tested): the place it
+ * was taken for and the markup that was selected then, as remembered before
+ * the camera opened. Null when the photo was for a markup itself.
+ */
+export function recoveredPlacement(target) {
+  if (!target?.place) return null;
+  // 'picture' was the plain image before the photo callout replaced it.
+  return { mode: target.mode === 'callout' || target.mode === 'picture' ? 'callout' : 'pin', ontoId: target.ontoId || null };
+}
 
 /**
  * Whether the recovered photo's drawing should be opened by us: it is not
@@ -152,15 +164,15 @@ export async function recoverCameraPhoto() {
         try { await openTarget(target.file); } catch (e) { console.warn('camera recovery: drawing did not open', e); }
       }
       const doc = target ? state.documents.find((d) => d?.filePath && d.filePath === target.file) : null;
-      // A photo for a new photo pin waits for its tap once the start's restore
-      // work is done and its drawing is the one in front.
+      // A photo for the sheet is placed once the start's restore work is done
+      // and its drawing is the one in front: as the place it was taken for,
+      // about the markup that was selected then.
       if (target?.place && startRestoredNow() && doc && doc.pdfDoc && getActiveDocument() === doc) {
         done = true;
         clearInterval(timer);
         try {
           const { startPhotoPlacement } = await import('../annotations/photo-pin.js');
-          const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc,
-            { mode: target.mode === 'callout' || target.mode === 'picture' ? 'callout' : 'pin', ontoId: target.ontoId || null });
+          const ok = await startPhotoPlacement([await photoEntry(native, actions.preparePhoto)], doc, recoveredPlacement(target));
           if (ok) status(tr('photoRecoveredPlace'));
           resolve(ok);
         } catch (e) {

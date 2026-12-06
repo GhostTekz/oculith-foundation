@@ -36,6 +36,16 @@ test('a recovered photo opens its own drawing once the start restore is done', a
   assert.equal(shouldOpenTarget(null, [], true, false), false);
 });
 
+test('a photo recovered after the app was ended goes where it was taken for, about the markup that was selected', async () => {
+  const { recoveredPlacement } = await import('./camera-actions.js');
+  assert.deepEqual(recoveredPlacement({ file: 'f', place: true, mode: 'callout', ontoId: 'r1' }), { mode: 'callout', ontoId: 'r1' });
+  assert.deepEqual(recoveredPlacement({ file: 'f', place: true, mode: 'pin', ontoId: null }), { mode: 'pin', ontoId: null });
+  assert.deepEqual(recoveredPlacement({ file: 'f', place: true, mode: 'picture' }), { mode: 'callout', ontoId: null }, 'the old picture is the callout');
+  assert.deepEqual(recoveredPlacement({ file: 'f', place: true }), { mode: 'pin', ontoId: null }, 'a target remembered by an earlier version');
+  assert.equal(recoveredPlacement({ file: 'f', annotationId: 'a1' }), null, 'a photo for a markup itself');
+  assert.equal(recoveredPlacement(null), null);
+});
+
 test('start-restored settles once marked', async () => {
   const m = await import('../core/start-restored.js');
   assert.equal(m.startRestoredNow(), false);
