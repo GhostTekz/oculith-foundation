@@ -149,6 +149,81 @@ export function calloutAtAnchor(anchor, width, ratio, sheet = null) {
   return { box: placed, anchor: { ...anchor } };
 }
 
+/** The point of the line through `points` (two or more) nearest to `p` (pure; tested). */
+export function nearestOnLine(points, p) {
+  let best = { x: points[0].x, y: points[0].y };
+  let d = Math.hypot(best.x - p.x, best.y - p.y);
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i];
+    const vx = b.x - a.x, vy = b.y - a.y;
+    const len = vx * vx + vy * vy;
+    const t = len > 0 ? Math.min(1, Math.max(0, ((p.x - a.x) * vx + (p.y - a.y) * vy) / len)) : 0;
+    const q = { x: a.x + vx * t, y: a.y + vy * t };
+    const dd = Math.hypot(q.x - p.x, q.y - p.y);
+    if (dd < d) { d = dd; best = q; }
+  }
+  return best;
+}
+
+// The part of `a` inside `b` (null when they do not meet).
+function meet(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  const x2 = Math.min(a.x + a.width, b.x + b.width), y2 = Math.min(a.y + a.height, b.y + b.height);
+  return x2 > x && y2 > y ? { x, y, width: x2 - x, height: y2 - y } : null;
+}
+
+/**
+ * A new callout about the markup that covers `bounds` ({ x, y, width,
+ * height }; a point when both sizes are 0): the box beside it, the arrow tip
+ * on it (pure; tested).
+ * - The box goes up and to the right of the markup, as a callout stands by
+ *   its point; when that does not fit inside the view (`safe`) and the sheet
+ *   (`sheet`), on the first other side where it does; when no side fits, on
+ *   the side where it covers the markup least, moved inside.
+ * - The tip is the markup's point; for a markup with a line (`line`, its
+ *   points) the point of that line nearest to the box; otherwise the point
+ *   of its bounds nearest to the box, or the middle of the bounds when the
+ *   box lies over them.
+ */
+export function calloutBeside(bounds, width, ratio, { sheet = null, safe = null, line = null } = {}) {
+  const { box: size } = calloutPlacement({ x: 0, y: 0 }, width, ratio);
+  const w = size.width, h = size.height;
+  const x1 = bounds.x, y1 = bounds.y, x2 = bounds.x + (bounds.width || 0), y2 = bounds.y + (bounds.height || 0);
+  const cx = (x1 + x2) / 2, cy = (y1 + y2) / 2;
+  const gx = w * 0.35, gy = h * 0.45;
+  const page = sheet && sheet.width > 0 && sheet.height > 0 ? { x: 0, y: 0, width: sheet.width, height: sheet.height } : null;
+  const view = safe && safe.width > 0 && safe.height > 0 ? safe : null;
+  const area = meet(view, page) || page || view;
+  const spots = [
+    { x: x2 + gx, y: y1 - gy - h }, { x: x2 + gx, y: cy - h / 2 }, { x: x2 + gx, y: y2 + gy },
+    { x: x1 - gx - w, y: y1 - gy - h }, { x: x1 - gx - w, y: cy - h / 2 }, { x: x1 - gx - w, y: y2 + gy },
+    { x: cx - w / 2, y: y1 - gy - h }, { x: cx - w / 2, y: y2 + gy },
+  ];
+  const inside = (s) => !area || (s.x >= area.x && s.y >= area.y && s.x + w <= area.x + area.width && s.y + h <= area.y + area.height);
+  let spot = spots.find(inside);
+  if (!spot) {
+    // No side has room: each moved inside, the one that covers the markup least.
+    const moved = (s) => ({
+      x: Math.min(Math.max(area.x, s.x), Math.max(area.x, area.x + area.width - w)),
+      y: Math.min(Math.max(area.y, s.y), Math.max(area.y, area.y + area.height - h)),
+    });
+    // A point or a level line has no area of its own: half a unit round it counts.
+    const e = 0.5;
+    const covered = (s) => Math.max(0, Math.min(s.x + w, x2 + e) - Math.max(s.x, x1 - e))
+      * Math.max(0, Math.min(s.y + h, y2 + e) - Math.max(s.y, y1 - e));
+    spot = spots.map(moved).reduce((best, s) => (covered(s) < covered(best) ? s : best));
+  }
+  const box = keepInside({ x: spot.x, y: spot.y, width: w, height: h }, sheet);
+  const mid = { x: box.x + w / 2, y: box.y + h / 2 };
+  let anchor;
+  if (Array.isArray(line) && line.length >= 2) anchor = nearestOnLine(line, mid);
+  else if (mid.x >= x1 && mid.x <= x2 && mid.y >= y1 && mid.y <= y2) anchor = { x: cx, y: cy };
+  else anchor = { x: Math.min(Math.max(mid.x, x1), x2), y: Math.min(Math.max(mid.y, y1), y2) };
+  return { box, anchor };
+}
+
 /** The point a placed photo is about: a callout's arrow tip, a pin's tip (pure; tested). */
 export function photoSpot(ann) {
   if (ann?.type === 'photoCallout') return calloutAnchor(ann);

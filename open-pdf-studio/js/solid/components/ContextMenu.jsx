@@ -361,19 +361,21 @@ const pinIcon = lucide('map-pin');
 const photosIcon = lucide('image');
 const paperclipIcon = lucide('paperclip');
 const captureActions = () => import('../../annotations/capture-actions.js');
+// Attach Photo and Take Photo: where the photo goes (annotations/photo-pin.js).
+const photoPlacing = () => import('../../annotations/photo-pin.js');
 function CaptureMenuItems(props) {
   const photoCount = () => (Array.isArray(props.ann()?.capturePhotos) ? props.ann().capturePhotos.length : 0);
   return (
     <>
       <MenuItem icon={cameraIcon} label={props.tCommon('capture.contextAttach')} disabled={props.locked()}
-        onClick={() => { const a = props.ann(); if (a) captureActions().then(m => m.attachPhotosTo(a)); }} />
+        onClick={() => { const a = props.ann(); if (a) photoPlacing().then(m => m.photoForMarkup(a, 'files')); }} />
       <Show when={props.ann()?.issue}>
         <MenuItem icon={pinIcon} label={props.tCommon('issues.commands.editIssue')} disabled={props.locked()}
           onClick={() => { const a = props.ann(); if (a) import('../../annotations/issue-actions.js').then(m => m.editIssue(a)); }} />
       </Show>
       <Show when={hasCapability('camera')}>
         <MenuItem icon={cameraIcon} label={props.tCommon('capture.takePhoto')} disabled={props.locked()}
-          onClick={() => { const a = props.ann(); if (a) import('../../mobile/camera-actions.js').then(m => m.takePhotoOnto(a)); }} />
+          onClick={() => { const a = props.ann(); if (a) photoPlacing().then(m => m.photoForMarkup(a, 'camera')); }} />
       </Show>
       <Show when={photoCount() > 0}>
         <MenuItem icon={photosIcon} label={props.tCommon('capture.contextView', { count: photoCount() })}
