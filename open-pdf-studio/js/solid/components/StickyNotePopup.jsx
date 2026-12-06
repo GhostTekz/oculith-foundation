@@ -11,6 +11,7 @@ import { paginaNaarClient, clientNaarPagina } from '../../pdf/weergave-ruimte.js
 import { WEERGAVE_GEDRAAID } from '../../pdf/weergave-draaien.js';
 import { trackPointerDrag } from '../pointer-drag.js';
 import { isTabletLayout } from '../../core/tablet-layout.js';
+import { raiseKeyboardFor } from '../../mobile/soft-keyboard.js';
 import { visibleBand, clampIntoBand } from '../../ui/text-entry.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
@@ -180,11 +181,28 @@ function StickyNotePopup(props) {
   onMount(() => {
     if (textareaRef) {
       textareaRef.focus();
+      // A tablet: the focus brings the keyboard, as in any Android text
+      // field (a note opened again had the caret but no keyboard).
+      if (tablet) void raiseKeyboardFor(textareaRef);
     }
-    document.addEventListener('mousedown', handleOutsideClick);
+    // A press outside the note takes the focus from it. Not the press that
+    // opened it: a finger tap is followed by mouse events of its own, and
+    // their mousedown lands outside the note that the tap just opened, which
+    // took the focus (and on a tablet the keyboard's field) away again at
+    // once. So presses count from the first new one after the note opened.
+    document.addEventListener('pointerdown', armOutsideClick, true);
   });
 
+  let outsideArmed = false;
+  const armOutsideClick = () => {
+    if (outsideArmed) return;
+    outsideArmed = true;
+    document.removeEventListener('pointerdown', armOutsideClick, true);
+    document.addEventListener('mousedown', handleOutsideClick);
+  };
+
   onCleanup(() => {
+    document.removeEventListener('pointerdown', armOutsideClick, true);
     document.removeEventListener('mousedown', handleOutsideClick);
     const a = ann();
     if (a) a._popupFocused = false;

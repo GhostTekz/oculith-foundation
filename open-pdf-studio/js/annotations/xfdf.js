@@ -14,6 +14,8 @@ import { colorWithoutStroke } from './fill-utils.js';
 import { colorToXFDF, xfdfColorToHex, randkleurAttribuut, randkleurUitAttribuut, vulkleurUitAttribuut } from './xfdf-kleur.js';
 import { laagAttribuut, laagUitAttribuut } from './xfdf-laag.js';
 import { assignLayer } from './annotatie-lagen.js';
+import { validDurableMarkupId, uniqueDurableMarkupId } from './durable-markup-id.js';
+import { addWithMeasurementRefresh } from './measurement-refresh.js';
 
 // Export annotations to XFDF XML format
 export function exportToXFDF() {
@@ -109,6 +111,11 @@ export function importFromXFDF(xml) {
   const newAnnotations = [];
   const activeDoc = getActiveDocument();
   let nieuweLagen = false;
+  // Ids (durable-markup-id.js): an element's `name` is its markup's id. The
+  // ids in the drawing before this import, and every id given so far.
+  const existing = existingMarkupNames(activeDoc?.annotations || []);
+  const usedIds = new Set((activeDoc?.annotations || []).map((a) => a.id));
+  let alreadyThere = 0;
 
   // First pass: parse non-leader annotations and index textboxes by their id (name attr).
   const textboxByName = new Map();
@@ -121,18 +128,23 @@ export function importFromXFDF(xml) {
     }
     const ann = xfdfElementToAnnotation(el);
     if (ann) {
+      const xfdfName = el.getAttribute('name');
+      // A repeat import: a markup the drawing already has (by id, else by its
+      // /NM) is not added a second time. It stays as it is.
+      if (xfdfName && existing(xfdfName)) {
+        alreadyThere++;
+        continue;
+      }
       // Laag (#468): uit `opslayer` (een onbekende naam wordt een nieuwe laag),
       // zonder attribuut de standaardlaag — niet de huidige laag.
       const laag = laagUitAttribuut(activeDoc, el.getAttribute('opslayer'));
       assignLayer([ann], laag.id);
       if (laag.nieuw) nieuweLagen = true;
-      // Preserve original id from XFDF "name" attribute for IRT linkage
-      const xfdfName = el.getAttribute('name');
-      if (xfdfName) {
-        ann.id = xfdfName;
-        if (ann.type === 'textbox') textboxByName.set(xfdfName, ann);
-      }
-      if (activeDoc) activeDoc.annotations.push(ann);
+      // The name is the new markup's id when it is a valid id not in use (a
+      // second element with the same name gets a new one). Leaders find
+      // their text box by the name either way.
+      ann.id = uniqueDurableMarkupId(validDurableMarkupId(xfdfName) ? xfdfName : ann.id, usedIds);
+      if (xfdfName && ann.type === 'textbox' && !textboxByName.has(xfdfName)) textboxByName.set(xfdfName, ann);
       newAnnotations.push(ann);
     }
   }
@@ -163,16 +175,35 @@ export function importFromXFDF(xml) {
   if (nieuweLagen) refreshAnnotationLayers();
 
   if (newAnnotations.length > 0) {
-    recordBulkAdd(newAnnotations);
+    // A measurement is measured with the scale of the page it lands on, in
+    // the same undo step as the import.
+    addWithMeasurementRefresh(activeDoc, newAnnotations, () => recordBulkAdd(newAnnotations));
     if (getActiveDocument()?.viewMode === 'continuous') {
       redrawContinuous();
     } else {
       redrawAnnotations();
     }
-    updateStatusMessage(`Imported ${newAnnotations.length} annotations from XFDF`);
+    updateStatusMessage(`Imported ${newAnnotations.length} annotations from XFDF`
+      + (alreadyThere ? `; ${alreadyThere} already in the drawing` : ''));
+  } else if (alreadyThere) {
+    updateStatusMessage(`All ${alreadyThere} annotations in the XFDF are already in the drawing`);
   } else {
     updateStatusMessage('No compatible annotations found in XFDF');
   }
+}
+
+/**
+ * Whether an XFDF `name` is a markup of `annotations`: its id, else the /NM
+ * of exactly one markup (an XFDF another program wrote from this PDF).
+ */
+function existingMarkupNames(annotations) {
+  const ids = new Set();
+  const nms = new Map();
+  for (const a of annotations) {
+    ids.add(a.id);
+    if (typeof a.nm === 'string' && a.nm) nms.set(a.nm, (nms.get(a.nm) || 0) + 1);
+  }
+  return (name) => ids.has(name) || nms.get(name) === 1;
 }
 
 // Convert a single annotation to XFDF XML element
@@ -236,6 +267,43 @@ function annotationToXFDF(ann) {
              `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
              `    </line>\n`;
 
+    case 'cloud':
+      // A cloud box: a square with a cloudy border, its own type in opstype.
+      return `    <square ${attrs}${randkleurAttribuut(ann)}` +
+             (ann.fillColor ? ` interior-color="${colorToXFDF(ann.fillColor)}"` : '') +
+             ` width="${ann.lineWidth ?? 2}" style="cloudy" opstype="cloud">\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </square>\n`;
+
+    case 'measureDistance':
+      // A Length: a line with the dimension intent; the value is measured
+      // again with the scale of the page it lands on.
+      return `    <line ${attrs} color="${colorToXFDF(ann.strokeColor || ann.color)}"` +
+             ` start="${ann.startX},${ann.startY}" end="${ann.endX},${ann.endY}"` +
+             ` width="${ann.lineWidth ?? 2}" intent="LineDimension" opstype="measureDistance">\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </line>\n`;
+
+    case 'polyline':
+    case 'cloudPolyline':
+    case 'measurePerimeter':
+    case 'polygon':
+    case 'filledArea':
+    case 'measureArea': {
+      // Vertex markups: a polyline or polygon, the app's type in opstype.
+      const VERTICES = { polyline: ['polyline', null], cloudPolyline: ['polygon', 'PolygonCloud'],
+        measurePerimeter: ['polyline', 'PolyLineDimension'], polygon: ['polygon', null],
+        filledArea: ['polygon', null], measureArea: ['polygon', 'PolygonDimension'] };
+      const [tag, intent] = VERTICES[ann.type];
+      if (!Array.isArray(ann.points) || ann.points.length < 2) return '';
+      return `    <${tag} ${attrs}${randkleurAttribuut(ann)}` +
+             (ann.fillColor ? ` interior-color="${colorToXFDF(ann.fillColor)}"` : '') +
+             ` width="${ann.lineWidth ?? 2}"` + (intent ? ` intent="${intent}"` : '') + ` opstype="${ann.type}">\n` +
+             `      <vertices>${ann.points.map((pt) => `${pt.x},${pt.y}`).join(';')}</vertices>\n` +
+             `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
+             `    </${tag}>\n`;
+    }
+
     case 'draw':
       if (!ann.path || ann.path.length < 2) return '';
       const inkPoints = ann.path.map(p => `${p.x},${p.y}`).join(';');
@@ -256,7 +324,7 @@ function annotationToXFDF(ann) {
     case 'callout': {
       let out = `    <freetext ${attrs}${randkleurAttribuut(ann)}` +
              (ann.fillColor ? ` interior-color="${colorToXFDF(ann.fillColor)}"` : '') +
-             ` fontsize="${ann.fontSize || 14}" name="${escapeXml(ann.id)}">\n` +
+             ` fontsize="${ann.fontSize || 14}">\n` +
              `      <contents>${escapeXml(ann.text || '')}</contents>\n` +
              `    </freetext>\n`;
       if (ann.type === 'textbox' && Array.isArray(ann.leaders)) {
@@ -308,7 +376,9 @@ function annotationToXFDF(ann) {
 // Parse XFDF element to annotation
 function xfdfElementToAnnotation(el) {
   const tagName = el.localName || el.tagName;
-  const page = parseInt(el.getAttribute('page')) || 1;
+  // XFDF counts pages from 0 (the export writes page - 1).
+  const pageIndex = parseInt(el.getAttribute('page'), 10);
+  const page = Number.isSafeInteger(pageIndex) && pageIndex >= 0 ? pageIndex + 1 : 1;
   const rect = parseRect(el.getAttribute('rect'));
   if (!rect) return null;
 
@@ -396,7 +466,9 @@ function xfdfElementToAnnotation(el) {
         }
         return symbol;
       }
-      return createAnnotation({ ...baseProps, type: 'box', x: rect.x, y: rect.y, width: rect.w, height: rect.h, color, strokeColor: randkleur('box'), fillColor: interiorColor, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
+      const cloudy = opstype === 'cloud' || el.getAttribute('style') === 'cloudy';
+      const boxType = cloudy ? 'cloud' : 'box';
+      return createAnnotation({ ...baseProps, type: boxType, x: rect.x, y: rect.y, width: rect.w, height: rect.h, color, strokeColor: randkleur(boxType), fillColor: interiorColor, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
     }
     case 'circle':
       return createAnnotation({ ...baseProps, type: 'circle', x: rect.x, y: rect.y, width: rect.w, height: rect.h, color, strokeColor: randkleur('circle'), fillColor: interiorColor, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
@@ -406,7 +478,21 @@ function xfdfElementToAnnotation(el) {
       const head = el.getAttribute('head') || 'none';
       const tail = el.getAttribute('tail') || 'none';
       const isArrow = head !== 'none' || tail !== 'none';
+      if (el.getAttribute('opstype') === 'measureDistance' || el.getAttribute('intent') === 'LineDimension') {
+        return createAnnotation({ ...baseProps, type: 'measureDistance', startX: start[0], startY: start[1], endX: end[0], endY: end[1], color, strokeColor: color, lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
+      }
       return createAnnotation({ ...baseProps, type: isArrow ? 'arrow' : 'line', startX: start[0], startY: start[1], endX: end[0], endY: end[1], color, strokeColor: color, lineWidth: width, startHead: head, endHead: tail, subject: contents, replies: replies.length > 0 ? replies : undefined });
+    }
+    case 'polyline':
+    case 'polygon': {
+      const points = (el.querySelector('vertices')?.textContent || '').split(/[;\s]+/).map((p) => {
+        const [x, y] = p.split(',').map(Number);
+        return { x, y };
+      }).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+      if (points.length < 2) return null;
+      const type = vertexType(tagName, el.getAttribute('opstype'), el.getAttribute('intent'));
+      return createAnnotation({ ...baseProps, type, points, color, strokeColor: randkleur(type), fillColor: interiorColor,
+        lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
     }
     case 'ink': {
       const gesture = el.querySelector('gesture')?.textContent || '';
@@ -432,6 +518,15 @@ function xfdfElementToAnnotation(el) {
   }
 }
 
+// The app type of an XFDF polyline or polygon: its opstype, else its intent.
+function vertexType(tag, opstype, intent) {
+  const own = tag === 'polyline' ? ['polyline', 'measurePerimeter'] : ['polygon', 'cloudPolyline', 'filledArea', 'measureArea'];
+  if (own.includes(opstype)) return opstype;
+  if (tag === 'polyline') return intent === 'PolyLineDimension' ? 'measurePerimeter' : 'polyline';
+  if (intent === 'PolygonDimension') return 'measureArea';
+  return intent === 'PolygonCloud' ? 'cloudPolyline' : 'polygon';
+}
+
 // Helper functions
 function escapeXml(str) {
   return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
@@ -454,12 +549,17 @@ function commonAttrs(ann) {
     const x2 = Math.max(ann.startX, ann.endX);
     const y2 = Math.max(ann.startY, ann.endY);
     rect = `${x1},${y1},${x2},${y2}`;
+  } else if (Array.isArray(ann.points) && ann.points.length) {
+    const xs = ann.points.map((p) => p.x);
+    const ys = ann.points.map((p) => p.y);
+    rect = `${Math.min(...xs)},${Math.min(...ys)},${Math.max(...xs)},${Math.max(...ys)}`;
   } else {
     rect = '0,0,0,0';
   }
 
   // Laag (#468): de naam in `opslayer`; de standaardlaag schrijft niets.
-  return `page="${ann.page - 1}" rect="${rect}" title="${escapeXml(ann.author || 'User')}" subject="${escapeXml(ann.subject || '')}" date="${ann.modifiedAt || ''}" creationdate="${ann.createdAt || ''}"${laagAttribuut(getActiveDocument(), ann)}`;
+  // `name` is the markup's id (durable-markup-id.js): a repeat import finds it.
+  return `page="${ann.page - 1}" rect="${rect}" name="${escapeXml(ann.id)}" title="${escapeXml(ann.author || 'User')}" subject="${escapeXml(ann.subject || '')}" date="${ann.modifiedAt || ''}" creationdate="${ann.createdAt || ''}"${laagAttribuut(getActiveDocument(), ann)}`;
 }
 
 function replyToXFDF(reply) {

@@ -6,6 +6,11 @@ package com.ghosttekz.ocudraw.community
 // been cut off; its files (the new version and the version before it) stay
 // until the document verifies (state DONE) or is restored from the new file.
 //
+// A save swapped in beside the document (AtomicReplace, mode "swap") keeps
+// the same journal, plus the folder and the two temporary names it uses: the
+// new version written beside the document, and the name the document has
+// while the new version takes its place.
+//
 // The journal and the two versions it names live in a folder the system does
 // not clear (the app's no-backup files, not its cache, which Android may
 // empty when storage runs low). The versions are moved there by a rename
@@ -45,7 +50,22 @@ class ReplaceJournal(private val dir: File) {
     val size: Long,
     val crc: Long,
     val at: Long,
-  )
+    /** "replace" (truncated and copied over) or "swap" (AtomicReplace). */
+    val mode: String = MODE_REPLACE,
+    /** Swap: the folder of the document (a document URI under the same tree grant). */
+    val parent: String = "",
+    /** Swap: the name of the new version while it is written beside the document. */
+    val sibling: String = "",
+    /** Swap: the name of the document while the new version takes its place. */
+    val backup: String = "",
+    /** Swap: the document's length and last change when the save began (-1, 0: unknown). */
+    val originalSize: Long = -1,
+    val originalModified: Long = 0,
+    /** Swap: how often the next start tried to finish it. */
+    val attempts: Int = 0,
+  ) {
+    val swap: Boolean get() = mode == MODE_SWAP
+  }
 
   enum class State {
     /** The document holds the new file: the replace finished; the journal can go. */
@@ -60,7 +80,11 @@ class ReplaceJournal(private val dir: File) {
 
   private fun fileOf(id: String) = File(dir, "commit-$id.properties")
 
-  /** Writes the entry and syncs it to storage before the document is touched. */
+  /**
+   * Writes the entry and syncs it to storage before the document is touched.
+   * It is written beside its place and renamed into it, so a kill while it
+   * is written leaves the entry as it was (or none), never half of one.
+   */
   fun write(e: Entry): File {
     dir.mkdirs()
     val p = Properties()
@@ -71,10 +95,24 @@ class ReplaceJournal(private val dir: File) {
     p.setProperty("size", e.size.toString())
     p.setProperty("crc", e.crc.toString())
     p.setProperty("at", e.at.toString())
+    if (e.swap) {
+      p.setProperty("mode", e.mode)
+      p.setProperty("parent", e.parent)
+      p.setProperty("sibling", e.sibling)
+      p.setProperty("backup", e.backup)
+      p.setProperty("originalSize", e.originalSize.toString())
+      p.setProperty("originalModified", e.originalModified.toString())
+      p.setProperty("attempts", e.attempts.toString())
+    }
     val f = fileOf(e.id)
-    FileOutputStream(f).use { out ->
+    val part = File(dir, "part-${e.id}")
+    FileOutputStream(part).use { out ->
       p.store(out, null)
       out.fd.sync()
+    }
+    if (!part.renameTo(f)) {
+      part.delete()
+      throw java.io.IOException("the save journal could not be written")
     }
     syncFolder()
     return f
@@ -176,7 +214,14 @@ class ReplaceJournal(private val dir: File) {
           size = p.getProperty("size")?.toLongOrNull() ?: return@mapNotNull null,
           crc = p.getProperty("crc")?.toLongOrNull() ?: return@mapNotNull null,
           at = p.getProperty("at")?.toLongOrNull() ?: 0L,
-        )
+          mode = p.getProperty("mode") ?: MODE_REPLACE,
+          parent = p.getProperty("parent") ?: "",
+          sibling = p.getProperty("sibling") ?: "",
+          backup = p.getProperty("backup") ?: "",
+          originalSize = p.getProperty("originalSize")?.toLongOrNull() ?: -1L,
+          originalModified = p.getProperty("originalModified")?.toLongOrNull() ?: 0L,
+          attempts = p.getProperty("attempts")?.toIntOrNull() ?: 0,
+        ).takeIf { !it.swap || (it.parent.isNotEmpty() && it.sibling.isNotEmpty() && it.backup.isNotEmpty()) }
       } catch (_: Exception) {
         null
       }
@@ -197,6 +242,9 @@ class ReplaceJournal(private val dir: File) {
   fun anyFiles(): Boolean = dir.listFiles { f -> f.name.startsWith("commit-") }.orEmpty().isNotEmpty()
 
   companion object {
+    const val MODE_REPLACE = "replace"
+    const val MODE_SWAP = "swap"
+
     /**
      * The folder, in the app's no-backup files, of the journal and the two
      * versions each entry names. res/xml/file_paths.xml names the same folder:
@@ -204,8 +252,22 @@ class ReplaceJournal(private val dir: File) {
      */
     const val KEEP_FOLDER = "save-journal"
 
+    /** The folder, in the app's no-backup files, of the staged copies of open documents. */
+    const val READ_FOLDER = "read-staging"
+
     /** A kept file older than this that no entry names is removed at start. */
     const val ORPHAN_AGE_MS = 24L * 60 * 60 * 1000
+
+    /**
+     * Whether the user may settle an entry without a restore: only when its
+     * new file is gone or not what was checked (`candidate`: its length and
+     * CRC-32, null when gone). An intact saved version is never dropped.
+     */
+    fun mayForget(e: Entry, candidate: Pair<Long, Long>?): Boolean = candidate != Pair(e.size, e.crc)
+
+    /** The document's name as a file name for the share sheet. */
+    fun shareName(name: String): String =
+      name.replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]"), "_").take(120).ifBlank { "document.pdf" }
 
     /** Length and CRC-32 of a stream, read to its end and closed. */
     fun digest(input: InputStream): Pair<Long, Long> = input.use { s ->

@@ -26,6 +26,8 @@ import { pageAnnotations, keepPageAnnotations } from './page-annotations.js';
 import { buildStampSheet } from './loader/stamp-sheet.js';
 import { renderStampSheet } from './loader/stamp-sheet-render.js';
 import { convertAndPushAnnotations as _convertAndPushAnnotations } from './loader/convert-page.js';
+import { markupIdPlan } from '../annotations/durable-markup-id.js';
+import { markupIdClaims } from './loader/markup-id-claims.js';
 import { loadIfNeeded } from './queued-load.js';
 import { pasGelezenLagenToe } from './saver/annotatie-lagen.js';
 import { readCatalogFields } from './pdf-lib-catalog.js';
@@ -242,7 +244,14 @@ async function openStagedRangeSource(filePath) {
     if (!staged) return null;
     if (staged.size < STAGED_RANGE_BYTES) { await staged.end().catch(() => {}); return null; }
     const { StagedRangeSource } = await import('./staged-range.js');
-    return new StagedRangeSource({ path: filePath, file: staged.file, size: staged.size, token: staged.token, end: staged.end });
+    return new StagedRangeSource({
+      path: filePath, file: staged.file, size: staged.size, token: staged.token, end: staged.end,
+      again: staged.again,
+      // The copy is gone and could not be made again: said once, in plain words.
+      onLost: () => showMessage(i18next.t('tabletSetOpenAgain', {
+        defaultValue: 'The tablet lost its working copy of this set and could not make it again. Close the set and open it again. Your markups are kept in recovery.',
+      })),
+    });
   } catch (e) {
     // No room to stage it: reading the whole file stages the same copy, so
     // the refusal goes to the user as it is.
@@ -399,7 +408,7 @@ export function isPdfAReadOnly() {
 
 // Load PDF from file path into a specific document by index.
 // Optional preloadedData (Uint8Array) bypasses FS plugin read.
-export async function loadPDF(filePath, docIndex, preloadedData = null, { exactScopeGranted = false } = {}) {
+export async function loadPDF(filePath, docIndex, preloadedData = null, { exactScopeGranted = false, afterRestore = false } = {}) {
   const doc = state.documents[docIndex];
   if (!doc) return;
 
@@ -411,6 +420,26 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
   const isActive = () => state.documents[state.activeDocumentIndex] === doc;
   // Helper: check if document was closed during async operations
   const isClosed = () => !state.documents.includes(doc);
+  // Android: what was asked about an interrupted save of this document
+  // before it was read, and the journals still there (interrupted-saves.js).
+  let journal = { asked: [], unsettled: [] };
+  // A question or a message about an interrupted save is not shown under the
+  // "Loading PDF…" panel (the panel lay over the question's buttons): the
+  // panel steps aside while it is up, and comes back for the load after.
+  const asking = {
+    ask: async (o) => {
+      hideLoading();
+      try {
+        return await (await import('../mobile/ask-choice.js')).askChoice(o);
+      } finally {
+        if (doc._isLoading && isActive() && !isClosed()) showLoading('Loading PDF...');
+      }
+    },
+    notify: async (message) => {
+      hideLoading();
+      return showMessage(message);
+    },
+  };
 
   try {
     const _t0 = performance.now();
@@ -544,6 +573,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     let rangeSource = null;
     let fileBytes = 0;
     forgetPdfRangeSource(doc);
+    journal = { asked: [], unsettled: [] };
 
     if (preloadedData) {
       // Use pre-loaded bytes (e.g. from virtual printer capture, or browser file input)
@@ -571,10 +601,12 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // staged copy (staged-range.js), not held whole in the page.
       else if (typeof filePath === 'string' && filePath.startsWith('content://')) {
         // A save of this document whose replace was cut off: asked about
-        // (and restored if the user says so) before it is read.
+        // (and restored if the user says so) before it is read. An open the
+        // user asked for asks again in the same run; the app's own opens
+        // right after the question at start do not (interrupted-saves.js).
         try {
-          const { offerInterruptedSaves } = await import('../core/interrupted-saves.js');
-          await offerInterruptedSaves({ uri: filePath });
+          const { offerBeforeOpen } = await import('../core/interrupted-saves.js');
+          journal = await offerBeforeOpen({ uri: filePath, ...asking });
         } catch (e) {
           console.warn('[loader] interrupted save check failed:', e?.message ?? e);
         }
@@ -582,6 +614,20 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
         rangeSource = await openStagedRangeSource(filePath);
       }
       if (isClosed()) { void rangeSource?.close(); return; }
+      // Still journaled (kept as it is): a document that ends without its
+      // cross-reference is cut, and is not handed to the reader.
+      if (rangeSource && journal.unsettled.length) {
+        const { endsCut, CUT_DOCUMENT } = await import('../core/interrupted-saves.js');
+        const end = rangeSource.length;
+        let tail = null;
+        try { tail = await rangeSource.read(Math.max(0, end - 2048), end); } catch (_) { /* unreadable: cut */ }
+        if (isClosed()) { void rangeSource.close(); return; }
+        if (endsCut(tail)) {
+          await rangeSource.close();
+          rangeSource = null;
+          throw new Error(CUT_DOCUMENT);
+        }
+      }
       if (rangeSource) {
         perfRecord('open.rangeOpen', performance.now() - _rd0);
         forgetRangeSource(filePath);
@@ -599,6 +645,10 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
         // (it transfers the buffer to a web worker, which detaches it). One
         // copy of the file, not two: `new Uint8Array(uint8Array)` copied too.
         const original = data instanceof Uint8Array ? data : new Uint8Array(data);
+        if (journal.unsettled.length) {
+          const { endsCut, CUT_DOCUMENT } = await import('../core/interrupted-saves.js');
+          if (endsCut(original.subarray(Math.max(0, original.length - 2048)))) throw new Error(CUT_DOCUMENT);
+        }
         originalBytesCache.set(filePath, original);
         typedArray = original.slice();
       }
@@ -1164,7 +1214,28 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // Suppress errors from document being closed during background loading
     if (isClosed()) return;
     console.error('Error loading PDF:', error);
-    if (isActive()) {
+    // A document whose save was interrupted and that does not open: never the
+    // reader's error. The restore question (or, when it was just answered, a
+    // plain line), and after a restore the document is opened again.
+    let journaled = false;
+    // (Too little room to open it is its own refusal, said as such below.)
+    const noRoom = !!openSpaceShortfall(String(error?.message ?? error ?? ''));
+    if (!noRoom && typeof filePath === 'string' && filePath.startsWith('content://') && !preloadedData) {
+      try {
+        const { offerAfterFailedOpen } = await import('../core/interrupted-saves.js');
+        const after = await offerAfterFailedOpen({ uri: filePath, asked: journal.asked, ...asking });
+        if (isClosed()) return;
+        journaled = after.handled;
+        if (after.retry && !afterRestore) {
+          forgetPdfRangeSource(doc);
+          doc._isLoading = false;
+          return await loadPDF(filePath, state.documents.indexOf(doc), null, { exactScopeGranted, afterRestore: true });
+        }
+      } catch (e) {
+        console.warn('[loader] interrupted save check after a failed open failed:', e?.message ?? e);
+      }
+    }
+    if (isActive() && !journaled) {
       // Too little room on the tablet to open it: how much is needed, in words.
       // (A native refusal may arrive as a plain string, not an Error.)
       const reason = String(error?.message ?? error ?? '');
@@ -1654,6 +1725,7 @@ async function openPdfLibSource(doc, source) {
       const opened = await session.open();
       catalog = opened.catalog;
       source.ownCatalog = opened.ownCatalog || null;
+      keepMarkupIdClaims(source, opened);
       console.log(`[PERF] pdf-lib worker ready: ${(performance.now() - t0).toFixed(0)}ms (parse ${opened.parseMs.toFixed(0)}ms)`);
       perfRecord('load.pdfLibWorker', performance.now() - t0);
       perfRecord('load.pdfLibParseWorker', opened.parseMs);
@@ -1702,6 +1774,28 @@ const NO_PAGE_DATA = Object.freeze({ colors: null, imageSources: 0, images: null
 // `withList`: from the worker also list, the page's markups in the shape of
 // PDF.js getAnnotations() when the page holds only the editor's own simple
 // markups (loader/own-markup-list.js), else null.
+// The ids every page of the file lays claim to (loader/markup-id-claims.js),
+// as the worker's open-time read lists them.
+function keepMarkupIdClaims(source, opened) {
+  source.markupIdClaims = Array.isArray(opened.markupIds) ? opened.markupIds : null;
+  if (!source.markupIdClaims) return;
+  perfRecord('load.markupIdClaims', opened.markupIdsMs || 0);
+  console.log(`[PERF] markup id claims: ${source.markupIdClaims.reduce((n, l) => n + l.length, 0)} on ${source.markupIdClaims.length} pages in ${(opened.markupIdsMs || 0).toFixed(1)}ms`);
+}
+
+// Who keeps an id that several pages of the file carry (durable-markup-id.js
+// markupIdPlan), from the claims of the whole file as its pdf-lib read lists
+// them. Every page's uniqueness pass asks it, so which of two markups keeps
+// a shared id never depends on the page read first. Null (the first one read
+// keeps it, as before) when the claims could not be listed, and once the
+// open document's pages were inserted, removed or moved: the file's page
+// numbers are then no longer the document's.
+function markupIdPlanOf(doc, source) {
+  if (!source || (doc?._annotationPagesEpoch || 0) !== 0) return null;
+  if (!source.markupIdPlan && source.markupIdClaims) source.markupIdPlan = markupIdPlan(source.markupIdClaims);
+  return source.markupIdPlan || null;
+}
+
 async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
   if (!source || source.unreadable) return NO_PAGE_DATA;
   const t0 = performance.now();
@@ -1717,7 +1811,7 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
       perfRecord('load.colors', performance.now() - t0);
       const images = Array.isArray(answer.images) ? new Map(answer.images) : null;
       return { colors: answer.colors, imageSources: answer.imageSources || 0, images, pdfLibDoc: null,
-        list: Array.isArray(answer.list) ? answer.list : null };
+        list: Array.isArray(answer.list) ? answer.list : null, idPlan: markupIdPlanOf(doc, source) };
     } catch (e) {
       // A reset closed the session, or the file could not be read there.
       if (!(e instanceof WorkerUnavailable)) {
@@ -1733,7 +1827,11 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
   const colors = await extractAnnotationColors(pageNum, pdfLibDoc,
     { annotationKeys: edition.pdf?.annotationKeys || [] });
   perfRecord('load.colors', performance.now() - t0);
-  return { colors, imageSources: 0, images: null, pdfLibDoc };
+  // Read in place (no worker): the claims come from this same parse, once.
+  if (!source.markupIdClaims && doc._pdfLibSource === source) {
+    try { source.markupIdClaims = markupIdClaims(pdfLibDoc); } catch { source.markupIdClaims = null; }
+  }
+  return { colors, imageSources: 0, images: null, pdfLibDoc, idPlan: markupIdPlanOf(doc, source) };
 }
 
 // The pdf-lib document the stamp images of a page come from: the one the
@@ -2049,7 +2147,8 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
 
   const _cv0 = performance.now();
   const pushed = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
-    { onStep: perfRecord, stillCurrent: () => state.documents.includes(doc) && epoch === (doc._annotationPagesEpoch || 0) });
+    { onStep: perfRecord, idPlan: data?.idPlan || null,
+      stillCurrent: () => state.documents.includes(doc) && epoch === (doc._annotationPagesEpoch || 0) });
   refineLoadedAreas(pushed);
   syncLoadedCrossings(doc, pushed);
   console.log(`[PERF] page ${pageNum}: convertAnnotations (${annotations.length}): ${(performance.now() - _cv0).toFixed(0)}ms`);
@@ -2448,7 +2547,7 @@ export async function loadExistingAnnotations(doc) {
 
       const current = () => loadId === doc._annotationLoadId && state.documents.includes(doc);
       const pushedNow = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
-        { stillCurrent: current });
+        { stillCurrent: current, idPlan: data?.idPlan || null });
       refineLoadedAreas(pushedNow);
       syncLoadedCrossings(doc, pushedNow);
       // Cancelled meanwhile (a page change): this page's markups were not added.
@@ -2489,6 +2588,7 @@ export async function loadExistingAnnotations(doc) {
         // save or a page change meanwhile never sees the page read and empty.
         // Named viewports are /VP entries, not /Annots: they stay.
         const pushed = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc, {
+          idPlan: data?.idPlan || null,
           stillCurrent: () => loadId === doc._annotationLoadId && state.documents.includes(doc),
           beforePush: () => {
             doc.annotations = doc.annotations.filter(a => a.page !== pageNum || a.type === 'scaleRegion');

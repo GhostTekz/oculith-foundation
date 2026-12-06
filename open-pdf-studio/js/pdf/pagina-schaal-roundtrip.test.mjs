@@ -17,12 +17,14 @@ const { installeerCanvas } = await import('./tekstvak-canvas.testhulp.mjs');
 installeerCanvas();
 const { state } = await import('../core/state.js');
 const { savePDF } = await import('./saver.js');
-const { leesPdfViewports } = await import('./pdf-viewports.js');
+const { leesPdfViewports, schaalVorm } = await import('./pdf-viewports.js');
 const { schaalTekst } = await import('./pagina-schaal-vp.js');
 const { decodePdfTextObject } = await import('./saver/pdf-text.js');
 const { schaalOpPunt, paginaSchaal } = await import('../annotations/schaal-op-punt.js');
 const { applyPageScale, calculateDistance, migrateDocumentScale } = await import('../annotations/measurement.js');
 const { ratioPixelsPerUnit } = await import('../annotations/scale-entry.js');
+const { scaleDataFromEquation, equationFromScale } = await import('../annotations/scale-presets.js');
+const { scaleLabel } = await import('../ui/chrome/navigation-format.js');
 const { legacySchaalSleutel } = await import('../annotations/pagina-schaal.js');
 const { invalidateScaleRegionCache } = await import('../annotations/scale-region.js');
 const undoManager = await import('../core/undo-manager.js');
@@ -76,6 +78,50 @@ async function twoPagePdf() {
   src.addPage([1191, 842]); // A3 landscape
   return src.save();
 }
+
+test('the form a page scale was set in comes back after save and reopen', async () => {
+  openDocument();
+  // Set Scale with the 1/4" = 1'-0" preset: shown as 1:48, with its equation.
+  const set = scaleDataFromEquation({ paperValue: 0.25, paperUnit: 'in', realValue: 1, realUnit: 'ft' }, { precision: 'fi16' });
+  assert.equal(set.scaleRatio, '1:48');
+  applyPageScale(set, [1]);
+  applyPageScale(MM_100, [2]);
+  const before = paginaSchaal(state.documents[0], 1);
+  const bytes = await save(await twoPagePdf());
+
+  const { lib, doc: reopened } = await reopen(bytes);
+  const after = paginaSchaal(reopened, 1);
+  assert.equal(after.scaleRatio, '1:48', 'the label is the one that was set, not the /R wording');
+  assert.equal(after.pixelsPerUnit, before.pixelsPerUnit);
+  assert.equal(after.unit, before.unit);
+  assert.equal(after.precision, before.precision);
+  // The equation the scale was set with is still the one shown and saved.
+  assert.deepEqual(equationFromScale(after), equationFromScale(before));
+  assert.equal(scaleLabel(after), scaleLabel(before));
+  // /Measure itself is unchanged: /R still words the scale as an equation.
+  const measure = ownVps(lib, 0)[0].lookup(PDFName.of('Measure'));
+  assert.equal(measure.lookup(PDFName.of('R')).decodeText(), '0.25 in = 1 ft');
+  // 1:100 in mm: its /R is "1 mm = 100 mm", the label stays 1:100.
+  assert.equal(paginaSchaal(reopened, 2).scaleRatio, '1:100');
+
+  // A second save from the reopened document keeps the form.
+  state.documents[0] = { ...state.documents[0], pageScales: {}, pdfViewports: reopened.pdfViewports };
+  applyPageScale(paginaSchaal(reopened, 1), [1]);
+  const again = await reopen(await save(bytes));
+  assert.equal(paginaSchaal(again.doc, 1).scaleRatio, '1:48');
+  assert.deepEqual(equationFromScale(paginaSchaal(again.doc, 1)), equationFromScale(before));
+});
+
+test('a stored form that no longer says the scale is not shown', () => {
+  const ft48 = { pixelsPerUnit: ratioPixelsPerUnit(48, 'ft'), unit: 'ft' };
+  assert.equal(schaalVorm('1:48', ft48), '1:48');
+  assert.equal(schaalVorm(' 1:48 ', ft48), '1:48');
+  assert.equal(schaalVorm('1:50', ft48), '', 'another program changed /Measure');
+  assert.equal(schaalVorm('0.25 in = 1 ft', ft48), '', 'only the ratio form is a stored form');
+  assert.equal(schaalVorm('1:48', { pixelsPerUnit: 0, unit: 'ft' }), '');
+  assert.equal(schaalVorm('1:53.4', { pixelsPerUnit: ratioPixelsPerUnit(53.4, 'm'), unit: 'm' }), '1:53.4');
+  assert.equal(schaalVorm('', ft48), '');
+});
 
 test('1/4" = 1\'-0" on page 1 and 1:100 mm on page 2 survive save and reopen, without duplicate viewports', async () => {
   const doc = openDocument();

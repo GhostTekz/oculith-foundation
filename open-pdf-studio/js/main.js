@@ -601,7 +601,12 @@ async function restoreAfterStartSteps({ session }) {
   // shell restarts the app; no notice survives that), so the drawings come
   // back as they were (unclean-end.js).
   const notice = (await takeWebviewTermination()) || (isMobile() && endedUncleanly ? { reason: 'renderer-gone' } : null);
-  if (session) await restoreLastSession({ afterCrash: !!notice });
+  // The drawings of the last session are the app's own opens: an interrupted
+  // save answered a moment ago (above) is not asked about again for them.
+  if (session) {
+    const { duringAutomaticOpens } = await import('./core/interrupted-saves.js');
+    await duringAutomaticOpens(() => restoreLastSession({ afterCrash: !!notice }));
+  }
   let offerFailed = false;
   let carried = [];
   try {
