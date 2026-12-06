@@ -138,7 +138,7 @@ export default function KeystrokeOverlay() {
               color: '#ffffff',
               border: '1px solid rgba(255,255,255,0.25)',
               padding: '8px 14px',
-              'font-size': '20px',
+              'font-size': 'calc(20px * var(--ui-text-scale, 1))',
               'font-weight': 600,
               'font-family': 'Segoe UI, Arial, sans-serif',
               'box-shadow': '0 2px 8px rgba(0,0,0,0.4)',

@@ -24,7 +24,7 @@ export default function GeneralSection() {
           <div class="property-group">
             <label>ID</label>
             <input type="text" value={annotProps.id} readonly
-              style="font-family: monospace; font-size: 11px;"
+              style="font-family: monospace; font-size: calc(11px * var(--ui-text-scale, 1));"
               onClick={(e) => e.target.select()} />
           </div>
         </Show>
@@ -48,7 +48,7 @@ export default function GeneralSection() {
             disabled={isLocked()}
             onChange={(e) => updateAnnotProp('ifcCategory', e.target.value)} />
           <Show when={ifcCategoryLabel(annotProps.ifcCategory)}>
-            <small style="display:block; margin-top:2px; font-size:11px; color: var(--theme-text-secondary, #888);">
+            <small style="display:block; margin-top:2px; font-size:calc(11px * var(--ui-text-scale, 1)); color: var(--theme-text-secondary, #888);">
               {ifcCategoryLabel(annotProps.ifcCategory)}
             </small>
           </Show>
@@ -144,7 +144,7 @@ export default function GeneralSection() {
           <label>{t('general.altText')}</label>
           <textarea rows="2"
             placeholder={mixedPlaceholder('altText', tCommon('mixed'), t('general.altTextPlaceholder'))}
-            style="width: 100%; resize: vertical; font-size: 12px;"
+            style="width: 100%; resize: vertical; font-size: calc(12px * var(--ui-text-scale, 1));"
             value={annotProps.altText}
             disabled={isLocked()}
             {...textFieldHandlers('altText')} />
@@ -170,7 +170,7 @@ export default function GeneralSection() {
             <option value="reviewed">{t('general.reviewed')}</option>
           </select>
           <Show when={annotProps.status && annotProps.status !== 'none' && annotProps.statusBy}>
-            <small style="display:block; margin-top:2px; font-size:11px; color: var(--theme-text-secondary, #888);">
+            <small style="display:block; margin-top:2px; font-size:calc(11px * var(--ui-text-scale, 1)); color: var(--theme-text-secondary, #888);">
               {t('general.statusSetBy', { author: annotProps.statusBy, date: annotProps.statusAt })}
             </small>
           </Show>

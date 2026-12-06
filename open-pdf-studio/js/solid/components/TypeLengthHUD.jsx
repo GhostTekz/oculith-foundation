@@ -37,7 +37,7 @@ export default function TypeLengthHUD() {
           border: '1px solid #000000',
           padding: '2px 6px',
           'font-family': 'Consolas, monospace',
-          'font-size': '12px',
+          'font-size': 'calc(12px * var(--ui-text-scale, 1))',
           color: '#000000',
           'pointer-events': 'none',
           'z-index': 9999,

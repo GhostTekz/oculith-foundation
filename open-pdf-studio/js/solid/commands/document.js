@@ -108,6 +108,14 @@ registerCommand({
   run: () => openDialog('page-labels', {}),
 });
 registerCommand({
+  // A tablet: the sheets' numbers and titles, read from a box marked on the
+  // title block or typed, checked in a list before they are applied
+  // (sets/sheet-naming-flow.js).
+  id: 'document.nameSheets', label: 'common:commands.nameSheets', icon: lucide('scan-text'), category: C,
+  enabled: hasPdf, keywords: ['sheet number', 'sheet title', 'title block', 'page label', 'rename', 'bookmarks'],
+  run: () => import('../../sets/sheet-naming-flow.js').then((m) => m.openSheetNames()),
+});
+registerCommand({
   id: 'document.addWatermark', label: 'common:commands.addWatermark', icon: watermarkIcon, category: C,
   enabled: editable, keywords: ['stamp', 'draft', 'confidential'],
   run: () => watermarks().then((m) => m.showWatermarkDialog()),

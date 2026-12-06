@@ -858,7 +858,8 @@
 
 #placeholder.draw-empty-state h2 {
   color: var(--theme-placeholder-heading);
-  font-size: clamp(24px, 2.5vw, 34px);
+  /* follows the tablet's text size (js/ui/text-scale.js), which reaches px sizes only */
+  font-size: calc(clamp(24px, 2.5vw, 34px) * var(--ui-text-scale, 1));
   letter-spacing: -0.03em;
   margin: 0 0 10px;
 }

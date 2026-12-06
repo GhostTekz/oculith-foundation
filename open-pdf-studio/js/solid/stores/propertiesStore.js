@@ -1,4 +1,6 @@
 import { createSignal, batch, untrack } from 'solid-js';
+import { typedNumber } from '../../core/typed-number.js';
+import { documentFileRows } from '../../core/document-name.js';
 import { DRAFTING_RULE_TYPES, effectiveDraftingLineWidth } from '../../annotations/drafting-rules.js';
 import { createStore } from 'solid-js/store';
 import { state, getActiveDocument } from '../../core/state.js';
@@ -6,6 +8,7 @@ import {
   recordPropertyChange,
   recordModify,
   recordBulkModify,
+  recordBulkPropertyChange,
   recordMeasureScale,
   beginUndoTransaction,
   endUndoTransaction,
@@ -882,7 +885,9 @@ export function storeShowTextEditProperties(info) {
 
   // Override type display and hide irrelevant sections
   setAnnotProps('typeDisplay', i18next.t('pdfText', { ns: 'properties' }));
-  setAnnotProps('textFontSize', Math.round(info.fontSize || 12));
+  // The size found in the page's text is shown in whole points, as before; a
+  // size the user typed for this text is shown as typed (10.5).
+  setAnnotProps('textFontSize', info.fontSizeTyped && info.fontSize > 0 ? info.fontSize : Math.round(info.fontSize || 12));
 
   setSectionVis({
     general: false,
@@ -926,9 +931,10 @@ export async function populateDocInfo() {
   const doc = getActiveDocument();
   const filePath = doc?.filePath || '';
   if (filePath) {
-    const parts = filePath.replace(/\\/g, '/').split('/');
-    setDocInfo('filename', parts[parts.length - 1]);
-    setDocInfo('filepath', filePath);
+    // The name on the tab, never the id a picked document's URI ends in.
+    const rows = documentFileRows(doc, i18next.t('pickedDocumentLocation', { defaultValue: 'Opened from the device\'s file picker' }));
+    setDocInfo('filename', rows.fileName);
+    setDocInfo('filepath', rows.filePath);
   } else {
     setDocInfo('filename', i18next.t('docInfo.noFileOpen', { ns: 'properties' }));
     setDocInfo('filepath', '-');
@@ -999,11 +1005,11 @@ function _clampLineTail(value) {
 }
 
 // Tekstgrootte van het stavenreeks-label: 6..72, ongeldige invoer valt terug
-// op de standaardwaarde.
+// op de standaardwaarde. As typed: 10.5 stays 10.5.
 function _clampFontSize(value) {
   const n = parseFloat(String(value).replace(',', '.'));
   if (!Number.isFinite(n) || !(n > 0)) return STAVENREEKS_DEFAULTS.fontSize;
-  return Math.max(6, Math.min(72, Math.round(n)));
+  return Math.max(6, Math.min(72, n));
 }
 
 // Systeem-eigenschappen (systeemraster/-plafond). TYPE-sleutels (sgType*)
@@ -1149,6 +1155,10 @@ function applyPropToAnnotation(ann, key, value) {
       break;
     case 'fillColor': ann.fillColor = value; break;
     case 'strokeColor': ann.strokeColor = value; break;
+    // Head size for several arrows and for a tool's defaults: a number, as
+    // for one markup. (The default branch below stored whatever it was
+    // handed: a number from the size field as it is, a text as text.)
+    case 'headSize': ann.headSize = typedNumber(value); break;
     case 'lineWidth':
       zetRanddikte(ann, parseFloat(value));
       // Een stempel wordt als raster getekend en kent geen ctx.lineWidth; de
@@ -1163,16 +1173,17 @@ function applyPropToAnnotation(ann, key, value) {
     case 'cross': ann.cross = value === true || undefined; break;
     case 'hatchPattern': ann.hatchPattern = value; break;
     case 'hatchColor': ann.hatchColor = value; break;
-    case 'hatchScale': ann.hatchScale = parseInt(value); break;
-    case 'hatchAngle': ann.hatchAngle = parseInt(value); break;
+    case 'hatchScale': ann.hatchScale = typedNumber(value); break;
+    case 'hatchAngle': ann.hatchAngle = typedNumber(value); break;
     case 'text': ann.text = value; break;
-    case 'fontSize': ann.fontSize = parseInt(value); break;
+    // A size as typed: 10.5 stays 10.5 (core/typed-number.js).
+    case 'fontSize': ann.fontSize = typedNumber(value); break;
     case 'textColor':
       ann.textColor = value;
       ann.color = value;
       break;
     case 'fontFamily': ann.fontFamily = value; break;
-    case 'textFontSize': ann.fontSize = parseInt(value); break;
+    case 'textFontSize': ann.fontSize = typedNumber(value); break;
     case 'fontBold': ann.fontBold = value; zetRunsStijl(ann, 'bold', value); break;
     case 'fontItalic': ann.fontItalic = value; zetRunsStijl(ann, 'italic', value); break;
     case 'fontUnderline': ann.fontUnderline = value; break;
@@ -1185,7 +1196,7 @@ function applyPropToAnnotation(ann, key, value) {
       }
       break;
     }
-    case 'rotation': ann.rotation = Math.max(-360, Math.min(360, parseInt(value) || 0)); break;
+    case 'rotation': ann.rotation = Math.max(-360, Math.min(360, typedNumber(value) || 0)); break;
     case 'measureScale': ann.measureScale = parseFloat(value) || 0; recomputeMeasureText(ann); break;
     case 'measureUnit': ann.measureUnit = value; recomputeMeasureText(ann); break;
     case 'measurePrecision': ann.measurePrecision = parseInt(value); recomputeMeasureText(ann); break;
@@ -1200,7 +1211,7 @@ function applyPropToAnnotation(ann, key, value) {
     case 'scaleBarUnit': ann.unit = value; break;
     case 'scaleBarTotalUnits': ann.totalUnits = parseFloat(value) || 1; break;
     case 'scaleBarDivisions': ann.divisions = Math.max(1, Math.min(20, parseInt(value) || 5)); break;
-    case 'scaleBarHeight': ann.height = Math.max(4, parseInt(value) || 14); break;
+    case 'scaleBarHeight': ann.height = Math.max(4, typedNumber(value) || 14); break;
     // Stavenreeks — parameters; de geometrie wordt bij het renderen afgeleid
     // uit start/eind + deze waarden (geen coördinaten herberekenen hier).
     case 'srCount': ann.count = Math.max(1, Math.min(999, parseInt(value) || 1)); break;
@@ -1394,6 +1405,13 @@ function zetRunsStijl(ann, veld, waarde) {
   ann.textRuns = ann.textRuns.map(line => (line || []).map(r => ({ ...r, [veld]: !!waarde })));
 }
 
+// What a field shows after a value was given: the value as stored. Opacity is
+// stored in whole percent (12.5 typed stores 0.12), so it shows 12.
+function shownProp(key, value) {
+  if (key === 'opacity') { const n = parseInt(value); return Number.isNaN(n) ? value : n; }
+  return value;
+}
+
 // One field change is one reactive update: the change writes the field, the
 // modification time and sometimes more, and every write on its own reran
 // everything that watches the annotation (#491).
@@ -1413,8 +1431,8 @@ function applyAnnotProp(key, value) {
 
     const originals = selected.map(annotation => cloneAnnotation(annotation));
     for (const ann of selected) applyPropToAnnotation(ann, key, value);
-    recordBulkModify(selected, originals);
-    setAnnotProps(key, value);
+    recordBulkPropertyChange(selected, originals, key);
+    setAnnotProps(key, shownProp(key, value));
     if (MIXED_FLAG[key]) setAnnotProps(MIXED_FLAG[key], false);
 
     // After toggling lock, refresh the panel to update locked state
@@ -1444,7 +1462,7 @@ function applyAnnotProp(key, value) {
   if (currentAnnotation.id === '__tool-defaults__') {
     // Apply to synthetic for immediate panel feedback.
     applyPropToAnnotation(currentAnnotation, key, value);
-    setAnnotProps(key, value);
+    setAnnotProps(key, shownProp(key, value));
     // Persist to state.preferences so annotation-creators picks it up.
     (async () => {
       try {
@@ -1473,7 +1491,7 @@ function applyAnnotProp(key, value) {
   // Route formatting changes to the active edit instead of mutating the pseudo
   // (issue #264 — formatting changes previously did nothing).
   if (currentAnnotation.id === '_pdfTextEdit') {
-    setAnnotProps(key, value); // panel feedback
+    setAnnotProps(key, shownProp(key, value)); // panel feedback
     import('../../tools/text-edit-tool.js')
       .then(m => m.applyActiveTextEditStyle && m.applyActiveTextEditStyle(key, value))
       .catch(() => {});
@@ -1585,16 +1603,17 @@ function applyAnnotProp(key, value) {
     case 'cross': currentAnnotation.cross = value === true || undefined; break;
     case 'hatchPattern': currentAnnotation.hatchPattern = value; break;
     case 'hatchColor': currentAnnotation.hatchColor = value; break;
-    case 'hatchScale': currentAnnotation.hatchScale = parseInt(value); break;
-    case 'hatchAngle': currentAnnotation.hatchAngle = parseInt(value); break;
+    case 'hatchScale': currentAnnotation.hatchScale = typedNumber(value); break;
+    case 'hatchAngle': currentAnnotation.hatchAngle = typedNumber(value); break;
     case 'text': currentAnnotation.text = value; break;
-    case 'fontSize': currentAnnotation.fontSize = parseInt(value); break;
+    // A size as typed: 10.5 stays 10.5 (core/typed-number.js).
+    case 'fontSize': currentAnnotation.fontSize = typedNumber(value); break;
     case 'textColor':
       currentAnnotation.textColor = value;
       currentAnnotation.color = value;
       break;
     case 'fontFamily': currentAnnotation.fontFamily = value; break;
-    case 'textFontSize': currentAnnotation.fontSize = parseInt(value); break;
+    case 'textFontSize': currentAnnotation.fontSize = typedNumber(value); break;
     case 'fontBold': currentAnnotation.fontBold = value; zetRunsStijl(currentAnnotation, 'bold', value); break;
     case 'fontItalic': currentAnnotation.fontItalic = value; zetRunsStijl(currentAnnotation, 'italic', value); break;
     case 'fontUnderline': currentAnnotation.fontUnderline = value; break;
@@ -1608,7 +1627,7 @@ function applyAnnotProp(key, value) {
       }
       break;
     }
-    case 'rotation': currentAnnotation.rotation = Math.max(-360, Math.min(360, parseInt(value) || 0)); break;
+    case 'rotation': currentAnnotation.rotation = Math.max(-360, Math.min(360, typedNumber(value) || 0)); break;
     // Breedte/hoogte van een afbeelding: ELKE positieve waarde mag, met
     // decimalen. Was geheeltallig met "leeg of 0 -> 20 pt" en een vloer van
     // 1 pt (35 mm op 1:100) op de partner-as. Een tussenstand tijdens het
@@ -1669,7 +1688,7 @@ function applyAnnotProp(key, value) {
     }
     case 'startHead': currentAnnotation.startHead = value; break;
     case 'endHead': currentAnnotation.endHead = value; break;
-    case 'headSize': currentAnnotation.headSize = parseInt(value); break;
+    case 'headSize': currentAnnotation.headSize = typedNumber(value); break;
     case 'measureScale': currentAnnotation.measureScale = parseFloat(value) || 0; recomputeMeasureText(currentAnnotation); break;
     case 'measureUnit': currentAnnotation.measureUnit = value; recomputeMeasureText(currentAnnotation); break;
     case 'measurePrecision': currentAnnotation.measurePrecision = parseInt(value); recomputeMeasureText(currentAnnotation); break;
@@ -1742,7 +1761,7 @@ function applyAnnotProp(key, value) {
       break;
     }
     case 'scaleBarHeight': {
-      const newH = Math.max(4, parseInt(value) || 14);
+      const newH = Math.max(4, typedNumber(value) || 14);
       currentAnnotation.height = newH;
       break;
     }
@@ -1925,7 +1944,7 @@ function applyAnnotProp(key, value) {
   }
 
   if (!key.startsWith('tb') && !key.includes('.')) {
-    setAnnotProps(key, value);
+    setAnnotProps(key, shownProp(key, value));
   }
 
   redraw();

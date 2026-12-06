@@ -28,6 +28,7 @@ import { pinchActief } from '../../../pdf/zoom-rek.js';
 import { selectionIsOneGroup } from '../../../tools/tool-chest-groups.js';
 import { hasCapability } from '../../../core/capabilities.js';
 import { showSnackbar } from '../../../ui/chrome/snackbar.js';
+import { Swatch, SwatchChip, sameColor } from './TabletSwatch.jsx';
 import {
   barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, unionRect, sharedColorProp,
   QUICK_COLORS, BAR_PAD_DP,
@@ -274,7 +275,7 @@ export default function SelectionBar() {
       aria-expanded={['color', 'align', 'more'].includes(p.id) ? String(menu() === p.id) : undefined}
       disabled={actionDisabled(p.id, sel())} onClick={(e) => tap(p.id, e)}>
       <Show when={p.id === 'color'} fallback={<span class="tsb-icon" innerHTML={ICON[p.id]()} />}>
-        <span class="tsb-color" classList={{ mixed: !currentColor() }} style={currentColor() ? { background: currentColor() } : undefined} />
+        <SwatchChip color={currentColor()} kind={currentColor() ? undefined : 'mixed'} />
       </Show>
     </button>
   );
@@ -301,10 +302,7 @@ export default function SelectionBar() {
             <Show when={menu() === 'color'}>
               <div class="tsb-swatches">
                 <For each={QUICK_COLORS}>{(c) => (
-                  <button type="button" class="tsb-swatch" role="menuitemradio" data-color={c} aria-label={c}
-                    aria-checked={String((currentColor() || '').toLowerCase() === c)} onClick={() => pickColor(c)}>
-                    <span style={{ background: c }} />
-                  </button>
+                  <Swatch class="tsb-swatch" role="menuitemradio" color={c} selected={sameColor(currentColor(), c)} onPick={pickColor} />
                 )}</For>
               </div>
               <button type="button" class="tsb-row" role="menuitem" data-action="moreColors"
@@ -330,7 +328,7 @@ export default function SelectionBar() {
                 <button type="button" class="tsb-row" role="menuitem" data-action={id} disabled={actionDisabled(id, sel())}
                   onClick={(e) => { if (id === 'color' || id === 'align') openMenu(id, e); else tap(id, e); }}>
                   <Show when={id === 'color'} fallback={<span class="tsb-icon" innerHTML={ICON[id]()} />}>
-                    <span class="tsb-icon"><span class="tsb-color" style={currentColor() ? { background: currentColor() } : undefined} /></span>
+                    <span class="tsb-icon"><SwatchChip color={currentColor()} kind={currentColor() ? undefined : 'mixed'} /></span>
                   </Show>
                   <span>{label(id)}</span>
                 </button>

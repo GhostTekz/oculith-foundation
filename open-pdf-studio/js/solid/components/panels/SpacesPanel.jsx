@@ -4,6 +4,7 @@
 // outline or delete it. Floor-plan rooms (and Dynamic Fill "Space" output)
 // are listed as spaces too. Markups get their Space in the Markups List.
 import { For, Show, createMemo, createSignal } from 'solid-js';
+import { exportBaseName } from '../../../core/document-name.js';
 import { state, getActiveDocument } from '../../../core/state.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
@@ -39,7 +40,7 @@ export default function SpacesPanel() {
     if (!d) return;
     try {
       const bytes = new TextEncoder().encode(`\uFEFF${spaceBidCsv(d)}`);
-      const base = String(d.filePath || d.fileName || 'drawing').split(/[/\\]/u).pop().replace(/\.pdf$/iu, '') || 'drawing';
+      const base = exportBaseName(d);
       const platform = await import('../../../core/platform.js');
       const path = await platform.saveFileDialog(`${base}-spaces-bid.csv`, [{ name: 'CSV', extensions: ['csv'] }]);
       if (!path) return;

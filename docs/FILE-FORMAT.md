@@ -21,9 +21,10 @@ Oculith Draw Foundation has no file format of its own for drawings. It reads and
 | Line, arrow, dimension | `/Line` | Heads in `/LE` |
 | Pen | `/Ink` | |
 | Polyline | `/PolyLine` | |
-| Arc, spline, curved arrow | `/PolyLine` | `OPS_Subtype` `arc`, `spline`, `splineArrow`; arc data in `OPS_ArcRadius`, `OPS_StartAngle`, `OPS_EndAngle`, `OPS_ArcBulges`, `OPS_ArcFlags` |
+| Arc | `/PolyLine` | `OPS_Subtype arc`; `/Vertices` are 37 points along the arc; the arc itself in `OPS_CenterX`, `OPS_CenterY`, `OPS_Radius`, `OPS_StartAngle`, `OPS_EndAngle` (see [Arcs](#arcs)) |
+| Spline, curved arrow | `/PolyLine` | `OPS_Subtype` `spline`, `splineArrow`; the clicked control points in `OPS_Points` |
 | Polygon, cloud, Cloud+ | `/Polygon` | `OPS_Subtype` `cloud` or `cloudPolyline` for clouds |
-| Hatch (filled area) | `/Polygon` | `OPS_Subtype filledArea`, holes in `OPS_Holes` |
+| Hatch (filled area) | `/Polygon` | `OPS_Subtype filledArea`, holes in `OPS_Holes`; for an outline with arc segments `OPS_ArcFlags` and `OPS_ArcBulges`, one entry per vertex |
 | Text box, callout, typewriter | `/FreeText` | Callouts use `/IT /FreeTextCallout`, typewriters `/IT /FreeTextTypeWriter`; rich text in `/RC`, text style in `/DS` |
 | Note, flag | `/Text` | A flag uses the `/Flag` icon |
 | Text highlight, underline, strikeout, squiggly | Text markup subtypes | Quad points along the text |
@@ -45,7 +46,7 @@ Every markup the editor writes carries its id in `OPS_MarkupIdV1`: 1 to 64 lette
 
 - **On open** the id is `OPS_MarkupIdV1`. A markup without it (made by another program, or saved by an older version) takes its `/NM` as its id when that is a valid id. Otherwise it gets a new id once, which the next save writes. Opening a file never marks it modified.
 - **`/NM` and the id.** `/NM` stays the markup's PDF name: other programs and the standard links (`/IRT` replies and groups) use it, and the editor keeps it as read. The id is the editor's own key. For a markup made in the editor the two are different values; for one taken over from another program they start out equal.
-- **Unique in the document.** When a file holds the same id twice (a page copied in another program, merged files), one markup keeps it and each other one gets that id followed by `-p<page>-<n>`. The keeper is decided by rule, not by the order the pages happen to be read in: a markup that carries the id in `OPS_MarkupIdV1` before one that only has it as `/NM`, then the one on the lowest page, then the first in its page's `/Annots`. The editor reads the id claims of all pages before it gives any page's markups their ids, so the result is the same on every open and on every device, also when a higher page is shown first. The next save writes the repaired ids. A copy made in the editor (duplicate, paste, offset copy) always gets a new id.
+- **Unique in the document.** When a file holds the same id twice (a page copied in another program, merged files), one markup keeps it and each other one gets that id followed by `-p<page>-<n>`. The keeper is decided by rule, not by the order the pages happen to be read in: a markup that carries the id in `OPS_MarkupIdV1`, before one whose own data names it (a run saved by a version before the key has its id as `rid` in `OPS_MeasureExtra` or `OPS_RunV1`), before one that only has it as `/NM`; then the one on the lowest page, then the first in its page's `/Annots`. The editor reads the id claims of all pages before it gives any page's markups their ids, so the result is the same on every open and on every device, also when a higher page is shown first. When pages are inserted, removed or moved while the file is open, each page keeps the place it was opened with for this rule and a new page counts after them, so the markups of pages not shown yet get the ids they would have had. The next save writes the repaired ids. A copy made in the editor (duplicate, paste, offset copy) always gets a new id.
 - **Untouched markups.** A markup from another program that you did not touch keeps its object as it is, without the key; on the next open its id comes from its `/NM` again.
 - **XFDF.** An exported markup's `name` is its id. On import, a markup whose `name` is the id of a markup already in the drawing, or the `/NM` of exactly one, is not added again. Otherwise the name becomes the new markup's id when it is valid and not in use.
 
@@ -57,6 +58,7 @@ Every markup the editor writes carries its id in `OPS_MarkupIdV1`: 1 to 64 lette
 |---|---|
 | `OPS_Subtype` | The app's markup type |
 | `OPS_MarkupIdV1` | The markup's id, on every markup (see [Markup ids](#markup-ids)) |
+| `OPS_ExactV1` | JSON of the markup's own numbers and colours (coordinates, sizes, point lists, an arc's angles) as the drawing held them, used on open where a value read from the standard keys differs from it by rounding only |
 | `OPS_FillOpacity` | Fill opacity separate from stroke opacity |
 | `OPS_NoStroke` | A shape drawn without a border |
 | `OPS_LineHeads`, `OPS_HeadSize` | Line ending styles and size |
@@ -69,10 +71,25 @@ Every markup the editor writes carries its id in `OPS_MarkupIdV1`: 1 to 64 lette
 | `OPS_AssemblyIdV1` | The assembly attached to a count or length |
 | `OPS_IfcCategory`, `OPS_IfcPredefined` | IFC class for the IFC report |
 
+### Arcs
+
+An arc is written as a `/PolyLine` of 37 points along it, which is what other readers draw, with `OPS_Subtype arc` and the arc itself in five numbers:
+
+| Key | Meaning |
+|---|---|
+| `OPS_CenterX`, `OPS_CenterY` | The centre |
+| `OPS_Radius` | The radius |
+| `OPS_StartAngle`, `OPS_EndAngle` | Where the arc starts and ends, in radians from the x axis towards the y axis |
+
+They are in the editor's page space of the page as it lies in the file: origin at the top left of the CropBox, y down, in page points times the user unit, before `/Rotate`. On a page with `/Rotate` the editor turns them back to the page as shown when it reads them. `OPS_ExactV1` holds the same five values as the drawing had them, so they come back without rounding.
+
+On open the markup is an arc again when all five keys are there and the `/Vertices` still lie on that arc: the first on its start, the last on its end, every one on its circle. Otherwise it is the polyline the file shows: a `/PolyLine` without the keys is never turned into an arc by guessing from its points, and an arc that another program moved or reshaped while keeping the keys is read where that program left it. Versions before this one wrote the same keys but read an arc back as the 37-point polyline; such a file opens as arcs now, unless one of those versions changed and saved that page, which wrote the polyline without the keys.
+
 ### Measurements and scale
 
 | Key | Meaning |
 |---|---|
+| `OPS_ArcRadius` | The radius an angle measurement's arc is drawn with, when it is not the default |
 | `OPS_MeasureValue`, `OPS_MeasureUnit` | The computed value and its unit |
 | `OPS_Holes` | Hole rings of an area |
 | `OPS_MeasureExtra` | JSON for extra measurement kinds: polylength, volume, arc, run settings (kind, sizes, service, material, marks), fittings, bend totals, conductor fill, supports, slope fall, duct areas, and the run id that branches refer to |
@@ -185,6 +202,25 @@ A group written by another program that only markups use is adopted as a markup 
 | Flattened markups | Part of the page content |
 
 A count opens in other readers as a rectangle-type annotation with its drawn marker. A caption is drawn only by Oculith Draw; it is not in the appearance stream.
+
+## XFDF
+
+**File ▸ Export ▸ Annotations (XFDF)** writes the markups of every page as standard XFDF elements (ISO 19444-1), each named by its markup id, with the page counted from 0. Where one element stands for several markup types the editor adds attributes of its own, whose names start with `ops`; other programs ignore them.
+
+| Markup | Element | Own attributes |
+|---|---|---|
+| Rectangle, cloud, count, scale region, parametric symbol | `square` | `opstype`; a count: `opscountat` (its point), `opscountnumber`, `opscountcategory`, `opsmarkerstyle`, `opssymbolid`, `opssymbolsize`, `opscountshownumber` |
+| Ellipse | `circle` | |
+| Line, arrow, Length | `line` | `opstype measureDistance` with `intent LineDimension` |
+| Polyline, perimeter, arc, angle | `polyline` | `opstype`; an arc: `opsarc` (centre x, centre y, radius, start angle, end angle; the vertices follow the arc); an angle: vertices first point, vertex, second point, with `opsarcradius`, `opsmeasurevalue`, `opsmeasuretext` |
+| Polygon, Cloud+, hatch, area | `polygon` | `opstype` |
+| Pen | `ink` | |
+| Note, issue pin | `text` | `opsissue` |
+| Text box, callout | `freetext` | leaders as `polyline` with `opstype textboxLeader` |
+| Stamp | `stamp` | |
+| Highlight, underline, strikeout | `highlight`, `underline`, `strikeout` | |
+
+Every element may carry `opslayer` (the markup layer's name). Coordinates and measured values are written as the full numbers the drawing holds, so an export and import gives the same values back exactly. A Length, area or perimeter is measured again with the scale of the page it lands on; an angle keeps its value. A count drawn with an imported symbol needs that symbol on the importing device. A run is written as its perimeter, without its run data. Placed pictures, splines, typewriter text, hyperlinks and tables are not written to XFDF.
 
 ## Other files
 

@@ -1,5 +1,6 @@
 import { applyExactValues } from '../exact-values.js';
 import { validDurableMarkupId, noteFileMarkupId } from '../../annotations/durable-markup-id.js';
+import { arcOnShownPage, pointsFollowArc } from './arc-load.js';
 import { state, imageCache } from '../../core/state.js';
 import { createAnnotation } from '../../annotations/factory.js';
 import { generateImageId } from '../../utils/helpers.js';
@@ -942,6 +943,24 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
             lineWidth: extraColors.borderWidth ?? annot.borderStyle?.width ?? 1,
             borderStyle: mapBorderStyle(annot, extraColors),
           });
+        }
+
+        // An arc (loader/arc-load.js): its own values, when the file holds
+        // them and the points still lie on that arc. Otherwise it is the
+        // polyline the file shows, as an arc saved without them always was.
+        if (extraColors.opsSubtype === 'arc' && extraColors.opsArc) {
+          const arc = arcOnShownPage(extraColors.opsArc, viewport.rotation || 0, viewport.width, viewport.height);
+          if (pointsFollowArc(plPoints, arc)) {
+            return createAnnotation({
+              ...baseProps,
+              type: 'arc',
+              ...arc,
+              color: colorArrayToHex(annot.color, '#000000'),
+              strokeColor: colorArrayToHex(annot.color, '#000000'),
+              lineWidth: extraColors.borderWidth ?? annot.borderStyle?.width ?? 1,
+              borderStyle: mapBorderStyle(annot, extraColors)
+            });
+          }
         }
 
         return createAnnotation({

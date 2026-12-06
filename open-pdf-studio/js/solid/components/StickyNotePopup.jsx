@@ -1,5 +1,7 @@
 import { For, Show, onMount, onCleanup, createSignal, createEffect, untrack } from 'solid-js';
-import { getOpenPopups, closeStickyPopup, updatePopupText, updatePopupPosition } from '../stores/stickyNotePopupStore.js';
+import {
+  getOpenPopups, closeStickyPopup, updatePopupText, updatePopupPosition, setTypingNote, clearTypingNote,
+} from '../stores/stickyNotePopupStore.js';
 import { showAnnotationMenu } from '../stores/contextMenuStore.js';
 import { storeShowProperties, updateAnnotProp } from '../stores/propertiesStore.js';
 import { state, getActiveDocument } from '../../core/state.js';
@@ -11,13 +13,18 @@ import { paginaNaarClient, clientNaarPagina } from '../../pdf/weergave-ruimte.js
 import { WEERGAVE_GEDRAAID } from '../../pdf/weergave-draaien.js';
 import { trackPointerDrag } from '../pointer-drag.js';
 import { isTabletLayout } from '../../core/tablet-layout.js';
-import { raiseKeyboardFor } from '../../mobile/soft-keyboard.js';
+import { raiseKeyboardFor, releaseKeyboard, lowerKeyboardIfIdle } from '../../mobile/soft-keyboard.js';
 import { visibleBand, clampIntoBand } from '../../ui/text-entry.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
 // On a tablet the note is a touch surface: 48 dp controls, Cancel and Done
-// in its footer, kept on screen above the keyboard, and closed by a tap
-// outside it (the text is kept). Never smaller than this there:
+// in its footer, kept on screen above the keyboard. No layer lies over the
+// drawing while it is open: the note is not modal. A finger still pans and
+// zooms the sheet under it (to read the tag the note is about), and the note
+// follows its place on the sheet. A tap on the sheet, a pen or mouse press
+// there, or a press on anything else outside the note ends the note being
+// typed and keeps its text, as a tap away ends a text box; that tap does
+// nothing else (no second note). Never smaller than this there:
 const TABLET_MIN = { w: 320, h: 240 };
 
 // Icon name to label mapping
@@ -127,6 +134,9 @@ function StickyNotePopup(props) {
     window.removeEventListener(WEERGAVE_GEDRAAID, naWeergaveGedraaid);
   });
 
+  // Set when the note's place on screen was computed anew (the effect below).
+  let rebase = false;
+
   // Calculate initial position
   createEffect(() => {
     weergaveTik();
@@ -146,6 +156,7 @@ function StickyNotePopup(props) {
     // als het beeld klaar is.
     const pagina = a.page ?? getActiveDocument()?.currentPage ?? 1;
     const opScherm = untrack(() => paginaNaarClient(pagina, px, py));
+    rebase = true;
     if (opScherm) {
       setLocalPos(opScherm);
       return;
@@ -159,6 +170,30 @@ function StickyNotePopup(props) {
       y: canvasRect.top + py * scale
     });
   });
+
+  // Tablet: the drawing pans and zooms under the open note, so the note
+  // follows its place on the sheet (and stays on screen: shownPos). It moves
+  // by as much as its place moved, which keeps where a resize from its left
+  // or top edge put it; the place stored with the note does not change.
+  if (tablet) {
+    let last = null;
+    let frame = requestAnimationFrame(function follow() {
+      frame = requestAnimationFrame(follow);
+      const a = ann();
+      const at = a ? paginaNaarClient(a.page ?? getActiveDocument()?.currentPage ?? 1,
+        a.popupX !== undefined ? a.popupX : a.x + 30, a.popupY !== undefined ? a.popupY : a.y) : null;
+      // While the note itself is dragged its place moves with it; a view that
+      // was turned sets the place anew (the effect above).
+      if (!at || dragging() || rebase) { last = at; rebase = false; return; }
+      if (last && (Math.abs(at.x - last.x) >= 0.5 || Math.abs(at.y - last.y) >= 0.5)) {
+        const dx = at.x - last.x;
+        const dy = at.y - last.y;
+        setLocalPos((p) => ({ x: p.x + dx, y: p.y + dy }));
+      }
+      last = at;
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+  }
 
   // Sync active state to annotation for canvas leader rendering
   createEffect(() => {
@@ -255,7 +290,11 @@ function StickyNotePopup(props) {
     trackPointerDrag(e, { onMove: handleMouseMove, onEnd: handleMouseUp, preventMouseDown: true });
   };
 
-  // Resize from any edge or corner
+  // Resize from any edge or corner. On a tablet (where a finger reaches the
+  // edges, styles/text-entry.css) never smaller than the note opens there:
+  // its footer's buttons need the width.
+  const minW = tablet ? TABLET_MIN.w : 160;
+  const minH = tablet ? TABLET_MIN.h : 100;
   const handleEdgeResize = (edge, e) => {
     if (e.button !== 0) return;
     const startX = e.clientX;
@@ -271,15 +310,15 @@ function StickyNotePopup(props) {
       let newW = startSize.w, newH = startSize.h;
       let newX = startPos.x, newY = startPos.y;
 
-      if (edge.includes('r')) newW = Math.max(160, startSize.w + dx);
-      if (edge.includes('b')) newH = Math.max(100, startSize.h + dy);
+      if (edge.includes('r')) newW = Math.max(minW, startSize.w + dx);
+      if (edge.includes('b')) newH = Math.max(minH, startSize.h + dy);
       if (edge.includes('l')) {
-        newW = Math.max(160, startSize.w - dx);
-        if (newW > 160) newX = startPos.x + dx;
+        newW = Math.max(minW, startSize.w - dx);
+        if (newW > minW) newX = startPos.x + dx;
       }
       if (edge.includes('t')) {
-        newH = Math.max(100, startSize.h - dy);
-        if (newH > 100) newY = startPos.y + dy;
+        newH = Math.max(minH, startSize.h - dy);
+        if (newH > minH) newY = startPos.y + dy;
       }
 
       setSize({ w: newW, h: newH });
@@ -319,8 +358,15 @@ function StickyNotePopup(props) {
     updatePopupText(ann().id, e.target.value);
   };
 
-  const handleClose = () => {
+  // `next`: what was pressed to end the note, when that is known. On a
+  // tablet the note's field gives up the keyboard as it closes, unless
+  // `next` takes typing (mobile/soft-keyboard.js).
+  const handleClose = (next = null) => {
+    if (tablet) releaseKeyboard(textareaRef, next?.nodeType === 1 ? next : null);
     closeStickyPopup(ann().id);
+    // The field may have lost the focus before (the note's menu, a button):
+    // once the focus settles, the keyboard goes down if nothing takes typing.
+    if (tablet) void lowerKeyboardIfIdle();
     if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
     else redrawAnnotations();
   };
@@ -330,6 +376,30 @@ function StickyNotePopup(props) {
     updatePopupText(ann().id, props.entry.textSnapshot ?? '');
     handleClose();
   };
+
+  // Tablet: the note being typed (it has the focus) is known to the input
+  // layer, which keeps the drawing live under it and ends the note on a tap
+  // or a pen or mouse press on the drawing (js/input/pen-touch-input.js). A
+  // press on anything else outside the note (a bar, a pane) ends it here,
+  // and still reaches what was pressed. The note's own Options menu is not
+  // outside it.
+  if (tablet) {
+    const noteId = props.entry.annotationId;
+    createEffect(() => {
+      if (focused()) setTypingNote(noteId, handleClose);
+      else clearTypingNote(noteId);
+    });
+    const onOutsidePress = (e) => {
+      if (!focused() || !popupRef || popupRef.contains(e.target)) return;
+      if (e.target?.closest?.('.context-menu')) return;
+      handleClose(e.target);
+    };
+    document.addEventListener('pointerdown', onOutsidePress, true);
+    onCleanup(() => {
+      document.removeEventListener('pointerdown', onOutsidePress, true);
+      clearTypingNote(noteId);
+    });
+  }
 
   const accentColor = () => ann()?.color || ann()?.fillColor || '#FFFF00';
   const bgColor = () => lighten(accentColor(), 0.85);
@@ -357,11 +427,6 @@ function StickyNotePopup(props) {
 
   return (
     <>
-    {/* Tablet: a tap outside the note being typed closes it (the text is
-        kept) and does not also land on the sheet. */}
-    <Show when={tablet && focused()}>
-      <div class="sticky-popup-scrim" onPointerDown={(e) => { e.preventDefault(); handleClose(); }} />
-    </Show>
     <div
       ref={popupRef}
       class="sticky-popup"
@@ -402,7 +467,7 @@ function StickyNotePopup(props) {
             {formatDate(ann()?.modifiedAt || ann()?.createdAt)}
           </span>
         </div>
-        <button class="sticky-popup-close" aria-label={t('close')} onClick={handleClose}>&times;</button>
+        <button class="sticky-popup-close" aria-label={t('close')} onClick={() => handleClose()}>&times;</button>
       </div>
       <textarea
         ref={textareaRef}
@@ -446,7 +511,7 @@ function StickyNotePopup(props) {
         <Show when={tablet} fallback={<button class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}>Reply</button>}>
           <div class="sticky-popup-actions">
             <button type="button" class="sticky-popup-cancel" data-note="cancel" onClick={handleCancel}>{t('cancel')}</button>
-            <button type="button" class="sticky-popup-done" data-note="done" onClick={handleClose}>{t('textEntry.done')}</button>
+            <button type="button" class="sticky-popup-done" data-note="done" onClick={() => handleClose()}>{t('textEntry.done')}</button>
           </div>
         </Show>
       </div>

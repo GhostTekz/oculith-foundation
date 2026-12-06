@@ -182,3 +182,23 @@ test("cut pages: copy and delete stay on the tab where the cut started", async (
   assert.equal(cache.get("b.pdf"), bBefore, "B is untouched");
   assert.equal(b.pdfDoc.numPages, 2);
 });
+
+test("sheet numbers waiting for the save follow their pages, and a page operation's undo step keeps them", async () => {
+  const { a, recorded } = await twoTabs();
+  a.pageLabelEdit = ["E-201", "E-202"];
+  // Page 1 goes: the number of page 2 is on page 1 now.
+  await pm.deletePages([1], a);
+  assert.deepEqual(a.pageLabelEdit, ["E-202"]);
+  assert.deepEqual(recorded[0][8].oldPageData.pageLabelEdit, ["E-201", "E-202"]);
+  assert.deepEqual(recorded[0][8].newPageData.pageLabelEdit, ["E-202"]);
+  // Undo: the numbers of that moment, on its page numbers.
+  await pm.restorePageState(recorded[0][0], [], {}, 1, null, { doc: a, pageData: recorded[0][8].oldPageData });
+  assert.deepEqual(a.pageLabelEdit, ["E-201", "E-202"]);
+
+  // Page Labels writes its labels into the file: none wait for the save any
+  // more, and its own undo step puts the waiting ones back.
+  await applyDocumentLabels(["A1", "A2"]);
+  assert.equal(a.pageLabelEdit, null);
+  assert.deepEqual(recorded[1][8].oldPageData.pageLabelEdit, ["E-201", "E-202"]);
+  assert.equal(recorded[1][8].newPageData.pageLabelEdit, null);
+});

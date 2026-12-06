@@ -146,7 +146,7 @@ export default function AppearanceSection() {
               value={() => annotProps.opacity}
               setValue={(val) => updateAnnotProp('opacity', val)}
               options={[100, 90, 80, 70, 60, 50, 40, 30, 20, 10]}
-              min={0} max={100} fallback={100} suffix="%"
+              min={0} max={100} fallback={100} suffix="%" showStored
               disabled={isLocked}
             />
           </div>

@@ -19,6 +19,7 @@
 // desktop hooks, so node tests run these on real bytes.
 
 import { PDFDocument } from 'pdf-lib';
+import { typedNumber } from '../core/typed-number.js';
 import { flattenPdfDocument } from '../pdf/flatten.js';
 import { rotatePdfLibPage } from '../pdf/rotate-pages-core.js';
 import { saveWatermarksToPages } from '../pdf/saver/watermarks.js';
@@ -173,7 +174,7 @@ export function headerFooterSpec(options = {}) {
     headerLeft: options.headerLeft || '', headerCenter: options.headerCenter || '', headerRight: options.headerRight || '',
     footerLeft: options.footerLeft || '', footerCenter: options.footerCenter || '', footerRight: options.footerRight || '',
     fontFamily: options.fontFamily || 'Helvetica',
-    fontSize: parseInt(options.fontSize) || 10,
+    fontSize: typedNumber(options.fontSize) || 10,
     color: options.color || '#000000',
     marginTop: parseInt(options.marginTop) || 30,
     marginBottom: parseInt(options.marginBottom) || 30,

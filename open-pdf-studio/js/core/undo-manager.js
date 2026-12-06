@@ -10,6 +10,7 @@ import { unwrap } from 'solid-js/store';
 import {
   rawOf, undoStackOf, redoStackOf, clearRedoStack, historyChanged,
 } from './undo-stacks.js';
+import { setSheetNamesState } from '../sets/sheet-names-state.js';
 export {
   undoStackOf, redoStackOf, trackUndoHistory, undoDepth, redoDepth,
 } from './undo-stacks.js';
@@ -119,7 +120,7 @@ function pagesForCommand(cmd) {
   const skipTypes = new Set([
     'addWatermark', 'removeWatermark', 'modifyWatermark',
     'addBookmark', 'removeBookmark', 'modifyBookmark',
-    'modifyExtensionState', 'modifyAnnotationLayers',
+    'modifyExtensionState', 'modifyAnnotationLayers', 'modifySheetNames',
     // pageStructure (insert/delete/reorder pages) shifts page numbers and is
     // handled by restorePageState → clearThumbnailCache + generateThumbnails,
     // which regenerates every thumbnail. A per-page hook here would be wrong.
@@ -160,7 +161,7 @@ function commandPreservesSelection(cmd) {
       cmd.type === 'reorderAnnotations' || cmd.type === 'modifyMeasureScale' ||
       cmd.type === 'modifyPageScales' || cmd.type === 'modifySpaces' ||
       cmd.type === 'modifyAssemblies' || cmd.type === 'modifyExtensionState' ||
-      cmd.type === 'modifyAnnotationLayers') {
+      cmd.type === 'modifyAnnotationLayers' || cmd.type === 'modifySheetNames') {
     return true;
   }
   if (cmd.type !== 'compound') return false;
@@ -598,6 +599,12 @@ function applyUndo(cmd, lookup) {
       doc.assemblies = clonePlainValue(cmd.oldState);
       break;
     }
+    // The sheets' names (sets/sheet-names-app.js applySheetNames): the page
+    // labels waiting for the save, the bookmarks, the names kept on this device.
+    case 'modifySheetNames': {
+      setSheetNamesState(doc, cmd.oldState);
+      break;
+    }
     case 'modifyExtensionState': {
       globalThis.__ocudrawEdition?.undo?.restoreExtensionState?.(doc, cmd.extensionId,
         clonePlainValue(cmd.oldState), clonePlainValue(cmd.oldMeta));
@@ -818,6 +825,10 @@ function applyRedo(cmd, lookup) {
     }
     case 'modifyAssemblies': {
       doc.assemblies = clonePlainValue(cmd.newState);
+      break;
+    }
+    case 'modifySheetNames': {
+      setSheetNamesState(doc, cmd.newState);
       break;
     }
     case 'modifyExtensionState': {
@@ -1221,19 +1232,91 @@ export function recordPropertyChange(annotation) {
   }, 400);
 }
 
+// A field typed in Properties with several markups selected: the field writes
+// on every keystroke and again on Enter and on leaving it. The first write is
+// one undo step at once; later writes of the same field to the same selection,
+// each within 400 ms of the one before, change that step instead of adding
+// steps, so one Undo gives every markup its own value back. Another field,
+// another selection, a pause, or any other step starts a new one.
+// A write that changes no markup (the value it already had, as Enter or
+// leaving the field writes after a pause) is no step at all and leaves the
+// markups as they were.
+let lastBulkProperty = null;
+
+// Whether two snapshots of a markup hold the same values, field by field and
+// exactly (Object.is: no tolerance, no rounding), apart from when it was last
+// changed (modifiedAt, at the top level only).
+function sameValues(a, b, top = true) {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = (o) => Object.keys(o).filter((k) => !(top && k === 'modifiedAt') && o[k] !== undefined);
+  const ka = keys(a);
+  const kb = keys(b);
+  if (ka.length !== kb.length) return false;
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && sameValues(a[k], b[k], false));
+}
+function unchangedMarkup(current, original) {
+  return !!current && !!original && sameValues(historyClone(current), historyClone(original));
+}
+
+export function recordBulkPropertyChange(currentAnnotations, originalAnnotations, key = '') {
+  if (!currentAnnotations || currentAnnotations.length === 0) return;
+  const doc = getActiveDocument();
+  if (!doc) return;
+  const originalOf = (id) => (originalAnnotations || []).find(o => o?.id === id);
+  const unchanged = currentAnnotations.every((ann) => {
+    const original = originalOf(ann.id);
+    return unchangedMarkup(ann, original);
+  });
+  if (unchanged) {
+    for (const ann of currentAnnotations) {
+      const original = originalOf(ann.id);
+      if (original && ann.modifiedAt !== original.modifiedAt) ann.modifiedAt = original.modifiedAt;
+    }
+    return;
+  }
+  const ids = currentAnnotations.map(a => a.id).join('\u0000');
+  const at = Date.now();
+  const last = lastBulkProperty;
+  const top = undoStackOf(doc).at(-1);
+  if (last && top && last.cmd === top && last.docId === doc.id && last.key === key && last.ids === ids
+      && at - last.at < 400 && redoStackOf(doc).length === 0) {
+    for (const item of top.items) {
+      const ann = currentAnnotations.find(a => a.id === item.id);
+      if (ann) item.newState = historyClone(ann);
+    }
+    last.at = at;
+    syncModifiedState(doc);
+    scheduleStoredGeometry(currentAnnotations);
+    return;
+  }
+  lastBulkProperty = null;
+  recordBulkModify(currentAnnotations, originalAnnotations);
+  const pushed = undoStackOf(doc).at(-1);
+  if (pushed?.type === 'bulkModify') lastBulkProperty = { cmd: pushed, docId: doc.id, key, ids, at };
+}
+
 export function flushPropertyChange() {
+  lastBulkProperty = null;
   if (!pendingPropertyChange) return;
 
   const targetDoc = state.documents.find(d => d.id === pendingPropertyChange.docId);
   if (!targetDoc) { pendingPropertyChange = null; return; }
 
   const current = targetDoc.annotations.find(a => a.id === pendingPropertyChange.id);
-  if (current) {
+  const newState = current ? (pendingPropertyChange.newState || historyClone(current)) : null;
+  // A change that changed nothing (the value it already had, as Enter or
+  // leaving a field writes after a pause) is no step, and the markup keeps
+  // the time it was last changed.
+  if (current && unchangedMarkup(newState, pendingPropertyChange.oldState)) {
+    if (current.modifiedAt !== pendingPropertyChange.oldState?.modifiedAt) current.modifiedAt = pendingPropertyChange.oldState?.modifiedAt;
+  } else if (current) {
     const cmd = {
       type: 'modifyAnnotation',
       id: pendingPropertyChange.id,
       oldState: pendingPropertyChange.oldState,
-      newState: pendingPropertyChange.newState || historyClone(current)
+      newState
     };
     const undoStack = undoStackOf(targetDoc);
     // If clean point was beyond current position, it's now unreachable

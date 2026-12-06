@@ -9,6 +9,7 @@ import { For, Show, createSignal, createMemo, onMount, onCleanup } from 'solid-j
 import { Portal } from 'solid-js/web';
 import { OPEN_GO_TO_SHEET, sheetCandidates, rankSheets, folderSheetCandidates } from '../commands/go-to-sheet.js';
 import { noteLinkJump } from '../../pdf/link-trail.js';
+import { shownPageLabels, sheetTitlesOfDocument } from '../../sets/sheet-names-app.js';
 import { sheetRegister } from '../stores/sheetRegisterStore.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { lucide } from '../data/lucideIcons.js';
@@ -19,10 +20,12 @@ export const goToSheetOpen = open;
 
 const SHEET_ICON = lucide('file-text');
 
-async function pageLabels(pdfDoc) {
-  if (!pdfDoc || typeof pdfDoc.getPageLabels !== 'function') return null;
+// The sheet numbers the rows show: the PDF's page labels, and on a tablet the
+// numbers found for pages it does not label (sets/sheet-names-app.js).
+async function pageLabels(doc) {
+  if (!doc?.pdfDoc || typeof doc.pdfDoc.getPageLabels !== 'function') return null;
   try {
-    const labels = await pdfDoc.getPageLabels();
+    const labels = await shownPageLabels(doc);
     return Array.isArray(labels) ? labels : null;
   } catch {
     return null;
@@ -53,7 +56,9 @@ export default function GoToSheet() {
       name: doc.fileName || doc.filePath?.split(/[\\/]/).pop() || `#${index + 1}`,
       filePath: doc.filePath || '',
       numPages: doc.pdfDoc.numPages || 0,
-      labels: await pageLabels(doc.pdfDoc),
+      labels: await pageLabels(doc),
+      // The titles found for the drawing's sheets (a tablet).
+      titles: await sheetTitlesOfDocument(doc).catch(() => []),
     })));
     if (open()) setDocs(out);
     try {

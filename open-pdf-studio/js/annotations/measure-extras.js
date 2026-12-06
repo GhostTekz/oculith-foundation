@@ -563,6 +563,21 @@ export function measureExtrasToJson(ann) {
   return JSON.stringify(data);
 }
 
+/**
+ * The id the extras JSON of a markup of base type `type` names for it (a
+ * run's `rid`), or null. The same answer measureExtrasFromJson gives as
+ * `id`, without the rest: the whole-file id claims ask it for every run
+ * that carries no id key (pdf/loader/markup-id-claims.js).
+ */
+export function runIdFromExtrasJson(type, json) {
+  // No "rid" in the text: no id, and nothing to parse.
+  if (!BASE_MEASURE_TYPES.includes(type) || typeof json !== 'string' || !json.includes('"rid"')) return null;
+  let d;
+  try { d = JSON.parse(json); } catch { return null; }
+  if (!d || typeof d !== 'object' || d.v !== 1) return null;
+  return d.kind === 'raceway' && KIND_BASE.raceway === type && validRunId(d.rid) ? d.rid : null;
+}
+
 /** Properties for a loaded measurement from the /OPS_MeasureExtra JSON. */
 export function measureExtrasFromJson(type, json) {
   if (!BASE_MEASURE_TYPES.includes(type) || typeof json !== 'string') return null;

@@ -1,5 +1,6 @@
 import { state, getActiveDocument } from '../../core/state.js';
 import { isTauri } from '../../core/platform.js';
+import { documentFileRows } from '../../core/document-name.js';
 import { meldingTekst } from '../../core/webfuncties.js';
 import {
   openDialog, closeDialog, showMessage,
@@ -46,16 +47,31 @@ export function hideDocPropertiesDialog() {
   closeDialog('doc-properties');
 }
 
-async function gatherDocProperties() {
-  const doc = getActiveDocument();
-  const filePath = doc?.filePath || '-';
-  const fileName = filePath !== '-' ? filePath.split(/[\\/]/).pop() : '-';
+/** What the path row says for a document from the system picker. */
+function pickedDocumentLocation() {
+  return i18next.t('pickedDocumentLocation', { defaultValue: 'Opened from the device\'s file picker' });
+}
+
+// Exported for the tests of what the dialog shows.
+export async function gatherDocProperties(doc = getActiveDocument()) {
+  const { fileName, filePath, picked } = documentFileRows(doc, pickedDocumentLocation());
 
   let fileSize = '-';
-  if (filePath !== '-' && isTauri() && window.__TAURI__?.fs) {
+  if (doc?.filePath && !picked && isTauri() && window.__TAURI__?.fs) {
     try {
-      const stats = await window.__TAURI__.fs.stat(filePath);
+      const stats = await window.__TAURI__.fs.stat(doc.filePath);
       fileSize = formatFileSize(stats.size);
+    } catch (e) {
+      fileSize = '-';
+    }
+  }
+  // A document from the system picker has no path to ask the size of: the
+  // length it was opened with.
+  if (fileSize === '-' && doc?.filePath) {
+    try {
+      const { getPdfByteLength } = await import('../../pdf/loader.js');
+      const length = getPdfByteLength(doc.filePath);
+      if (Number.isFinite(length) && length > 0) fileSize = formatFileSize(length);
     } catch (e) {
       fileSize = '-';
     }

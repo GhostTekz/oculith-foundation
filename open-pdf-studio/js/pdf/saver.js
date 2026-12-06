@@ -65,6 +65,7 @@ import { hasMixedRuns, textboxLineRuns, runsToText, dsMargeUitInzet } from '../a
 import { saveWatermarksToPages } from './saver/watermarks.js';
 import { writeOcrResults } from './saver/ocr-text-layer.js';
 import { saveBookmarksToOutline, bladwijzerHandtekening } from './saver/bookmarks.js';
+import { writePageLabelsIfChanged } from './page-labels.js';
 import { saveStylePresetsToCatalog } from './saver/style-presets.js';
 import { saveToolSequencesToCatalog } from './saver/tool-sequences-catalog.js';
 import { markupTextColumnForSave, saveMarkupTextColumn, secondTextColumnForSave,
@@ -294,7 +295,7 @@ let _saveBezig = null;
 // only after the write succeeds.
 function saveEditSnapshot(doc) {
   const fields = [
-    'annotations', 'textEdits', 'pageScales', 'pageRotations', 'bookmarks',
+    'annotations', 'textEdits', 'pageScales', 'pageRotations', 'bookmarks', 'pageLabelEdit',
     'ocrResults', 'watermarks', 'spaces', 'stylePresets', 'toolSequences',
     'annotationLayers', 'markupTextColumnName', 'markupTextColumn2Name',
     'markupChoiceColumn', 'markupChoiceColumn2', 'markupNumberColumn',
@@ -3796,6 +3797,13 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       saveBookmarksToOutline(pdfDocLib, activeDoc);
     }
 
+    // Sheet numbers applied from the review list (sets/sheet-names-app.js)
+    // become the page labels; the old label tree is a cleanup candidate.
+    if (Array.isArray(activeDoc.pageLabelEdit)) {
+      const oudeLabels = pdfDocLib.catalog.get(PDFName.of('PageLabels'));
+      if (writePageLabelsIfChanged(pdfDocLib, activeDoc.pageLabelEdit) && oudeLabels instanceof PDFRef) vervangenObjecten.push(oudeLabels);
+    }
+
     // Save named line-style presets into the catalog (travel with the PDF)
     saveStylePresetsToCatalog(pdfDocLib, activeDoc.stylePresets || null);
     // Tool Chest sequence counters travel with the PDF (reopen continues
@@ -4083,6 +4091,14 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
 
     // Mark document as saved
     markDocumentSaved(activeDoc);
+    // What a tablet remembers of the drawing outside the PDF (sheet names
+    // kept on the tablet, "Not now") goes by the file's bytes: it follows
+    // the drawing to the file just written (sets/sheet-names-app.js).
+    if (activeDoc._sheetNamesLoad) {
+      import('../sets/sheet-names-app.js')
+        .then((m) => m.followSavedDocument(activeDoc, { bytes: savedBytes || null, saveAs: !!saveAsPath }))
+        .catch((error) => console.warn('[saver] sheet names did not follow the save:', error?.message ?? error));
+    }
 
     // Vastgezette knipsels staan nu in de pagina-inhoud van outputPath. Zie
     // alInBasis(): een volgende save op die basis tekent ze niet nogmaals.

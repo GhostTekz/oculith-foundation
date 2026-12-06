@@ -2,6 +2,11 @@
 // Left: split view (MultiView: Unsplit / Split Vertical / Split Horizontal),
 // page layout, pan / select.
 // Centre: first / previous / page field / next / last, Previous / Next View.
+// On a tablet the centre is Back, previous, the sheet chip, next, Forward:
+// the chip names the sheet on screen (its number and title when known, and
+// "37 of 149") and opens the sheet index (tablet/TabletSheetIndex.jsx),
+// where a page or sheet number is typed; Back and Forward follow jumps
+// (core/jump-history.js) and are always there.
 // The page field, zoom, page size and scale have fixed widths, so the page
 // buttons stay put while their text changes from page to page
 // (navigation-bar.css).
@@ -13,6 +18,8 @@
 
 import { Show, For, createMemo, createResource, createEffect, createSignal, onMount, onCleanup } from 'solid-js';
 import { state } from '../../core/state.js';
+import { sheetNamesRevision } from '../../sets/sheet-names-state.js';
+import { shownPageLabels } from '../../sets/sheet-names-app.js';
 import { useTranslation, localizeNumber } from '../../i18n/useTranslation.js';
 import { lucide } from '../data/lucideIcons.js';
 import { edition } from '../../editions/active.js';
@@ -28,6 +35,7 @@ import { tabletLayout } from '../stores/tabletStore.js';
 import { DRAWER_PANELS, TABLET_ICONS } from '../../core/tablet-layout.js';
 // The tablet Markups list is its own pane, docked by window width.
 import { tabletMarkupsOpen, toggleTabletMarkups } from './tablet/TabletMarkupsPane.jsx';
+import { sheetIndexOpen, toggleSheetIndex, sheetNamerOf } from '../stores/sheetIndexStore.js';
 import { STATUS_TOGGLES, TOGGLE_ICONS } from './StatusBar.jsx';
 import { isSnapToggleOn, toggleSnapPreference } from '../../tools/snap-toggles.js';
 import { pageScaleStatus } from '../../annotations/scale-entry.js';
@@ -71,12 +79,21 @@ const ICON = {
 
 const renderer = () => import('../../pdf/renderer.js');
 
-// PDF page labels (/PageLabels), read once per PDF.
+// The page labels the page field shows: the PDF's (/PageLabels), and on a
+// tablet the sheet numbers found for pages it does not label
+// (sets/sheet-names-app.js shownPageLabels). Read once per PDF and per
+// change of the sheet names (sets/sheet-names-state.js).
 const labelCache = new WeakMap();
-function readPageLabels(pdfDoc) {
+let labelCacheRevision = -1;
+function readPageLabels(doc) {
+  const pdfDoc = doc?.pdfDoc;
   if (!pdfDoc || typeof pdfDoc.getPageLabels !== 'function') return Promise.resolve(null);
+  if (labelCacheRevision !== sheetNamesRevision()) {
+    labelCacheRevision = sheetNamesRevision();
+    for (const open of state.documents) if (open?.pdfDoc) labelCache.delete(open.pdfDoc);
+  }
   if (!labelCache.has(pdfDoc)) {
-    labelCache.set(pdfDoc, Promise.resolve().then(() => pdfDoc.getPageLabels())
+    labelCache.set(pdfDoc, Promise.resolve().then(() => shownPageLabels(doc))
       .then((labels) => (Array.isArray(labels) && labels.some(Boolean) ? labels : null))
       .catch(() => null));
   }
@@ -113,7 +130,11 @@ export default function NavigationBar() {
     applyContentFilter();
   });
 
-  const [labels] = createResource(() => doc()?.pdfDoc, readPageLabels);
+  // Read again when the sheet names change (the PDF.js document stays the same then).
+  const [labels] = createResource(() => {
+    const pdfDoc = doc()?.pdfDoc;
+    return pdfDoc ? { doc: doc(), pdfDoc, revision: sheetNamesRevision() } : null;
+  }, (source) => readPageLabels(source.doc));
   // The page field has a fixed width (the Previous / Next buttons never move
   // with its text); a long page label is shortened to what fits, the full
   // text is the tooltip.
@@ -121,6 +142,11 @@ export default function NavigationBar() {
   const pageOf = (p, n) => t('navbar.pageOf', { page: localizeNumber(p), total: localizeNumber(n) });
   const pageText = () => formatPageField(page(), numPages(), labels() || null, pageOf, fieldChars());
   const pageFullText = () => formatPageField(page(), numPages(), labels() || null, pageOf);
+  // Tablet: the sheet chip. The name comes from the lookup the sheet index
+  // and the Markups pane use (sets/sheet-name.js), so the three agree.
+  const sheetParts = () => (tabletLayout ? sheetNamerOf(doc())?.parts(page()) : null) || { number: '', title: '' };
+  const sheetCount = () => pageOf(page(), numPages());
+  const sheetChipLabel = () => [sheetParts().number, sheetParts().title, sheetCount(), t('common:sheetIndex.open')].filter(Boolean).join(', ');
 
   const [pageInfo] = createResource(
     () => (hasPdf() ? { pdfDoc: doc().pdfDoc, page: page() } : null),
@@ -159,7 +185,7 @@ export default function NavigationBar() {
   const step = async (delta) => {
     if (!hasPdf()) return;
     const target = pageStepTarget(doc(), delta);
-    if (target != null) await (await renderer()).goToPage(target);
+    if (target != null) await (await renderer()).goToPage(target, { step: true });
   };
   let pageInput;
   // Set on focus: the click of the tap that focused the field selects its text.
@@ -268,7 +294,16 @@ export default function NavigationBar() {
   // (the scale, the page layouts) and the document properties.
   const openTabletMore = () => {
     const r = document.getElementById('nav-tablet-more').getBoundingClientRect();
+    // What a narrow bar leaves out stays one tap further, here.
+    const offBar = (id) => !document.getElementById(id)?.getClientRects().length;
     const items = [
+      ...(offBar('nav-forward') ? [{
+        label: t('common:sheetIndex.forward'), icon: ICON.nextView, disabled: !isCommandEnabled('view.nextView'), run: () => runCommand('view.nextView'),
+      }, { separator: true }] : []),
+      ...(offBar('nav-zoom-in') ? [
+        ...['view.zoomIn', 'view.zoomOut', ...(offBar('nav-zoom-input') ? ['view.fitPage', 'view.fitWidth'] : [])]
+          .filter((id) => getCommand(id)).map((id) => ({ label: commandLabel(getCommand(id), t), icon: getCommand(id).icon, run: () => runCommand(id) })),
+        { separator: true }] : []),
       ...STATUS_TOGGLES.map((toggle) => ({
         label: t(`snapToggles.${toggle.id}`), title: t(`snapToggles.${toggle.id}Title`), icon: TOGGLE_ICONS[toggle.id],
         checked: isSnapToggleOn(state.preferences, toggle.id), run: () => toggleSnapPreference(toggle.id),
@@ -320,7 +355,26 @@ export default function NavigationBar() {
             <span class="nav-sep nav-sep-drawers" />
           </Show>
           <Btn id="nav-first" icon={ICON.first} title={t('firstPage')} disabled={page() <= 1} onClick={() => go(1)} />
+          {/* Tablet: Back, always there; greyed with nothing to go back to. */}
+          <Show when={tabletLayout}>
+            <Btn id="nav-back" icon={ICON.prevView} title={t('common:sheetIndex.back')}
+              disabled={!isCommandEnabled('view.previousView')} onClick={() => runCommand('view.previousView')} />
+          </Show>
           <Btn id="nav-prev" icon={ICON.prev} title={`${t('previousPage')} (PageUp)`} disabled={page() <= 1} onClick={() => step(-1)} />
+          <Show when={!tabletLayout} fallback={
+            <button type="button" class="nav-sheet-chip" id="nav-sheet-chip" classList={{ active: sheetIndexOpen() }}
+              aria-haspopup="dialog" aria-expanded={sheetIndexOpen() ? 'true' : 'false'} aria-label={sheetChipLabel()}
+              data-page={page()} data-named={String(!!(sheetParts().number || sheetParts().title))}
+              onClick={() => toggleSheetIndex()}>
+              <Show when={sheetParts().number || sheetParts().title}>
+                <span class="nav-sheet-name">
+                  <Show when={sheetParts().number}><span class="nav-sheet-number">{sheetParts().number}</span></Show>
+                  <Show when={sheetParts().title}><span class="nav-sheet-title">{sheetParts().title}</span></Show>
+                </span>
+              </Show>
+              <span class="nav-sheet-count">{sheetCount()}</span>
+            </button>
+          }>
           <input ref={(el) => {
               pageInput = el;
               if (typeof ResizeObserver === 'function') {
@@ -341,7 +395,12 @@ export default function NavigationBar() {
               else if (e.key === 'Escape') { e.preventDefault(); resetPageInput(); e.currentTarget.blur(); }
             }}
             onBlur={() => { selectOnTap = false; resetPageInput(); }} />
+          </Show>
           <Btn id="nav-next" icon={ICON.next} title={`${t('nextPage')} (PageDown)`} disabled={page() >= numPages()} onClick={() => step(1)} />
+          <Show when={tabletLayout}>
+            <Btn id="nav-forward" icon={ICON.nextView} title={t('common:sheetIndex.forward')}
+              disabled={!isCommandEnabled('view.nextView')} onClick={() => runCommand('view.nextView')} />
+          </Show>
           <Btn id="nav-last" icon={ICON.last} title={t('lastPage')} disabled={page() >= numPages()} onClick={() => go(numPages())} />
           <span class="nav-sep" />
           <Btn id="nav-previous-view" icon={ICON.prevView} title={`${t('navbar.previousView')} (Alt+Left)`} disabled={!canGoBackView()} onClick={() => goBackView()} />

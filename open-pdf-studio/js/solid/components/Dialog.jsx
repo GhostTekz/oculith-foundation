@@ -4,6 +4,7 @@ import { isTopmostDialog } from './dialog-stack.js';
 import { trackPointerDrag } from '../pointer-drag.js';
 import { orderFooter, primaryLast } from './dialog-footer.js';
 import { isMobile } from '../../core/platform.js';
+import { takesKeyboard, lowerKeyboardIfIdle } from '../../mobile/soft-keyboard.js';
 import { numberInputMode } from '../../ui/text-entry.js';
 import i18next from '../../i18n/config.js';
 
@@ -188,7 +189,15 @@ export default function Dialog(props) {
     if (opener?.focus && opener !== document.body && !dialogRef.contains(opener)) {
       returnFocus = opener;
     }
+    // A text field outside the dialog gives up the focus first, so its
+    // keyboard goes down with it (a field that is removed or passed over with
+    // the focus leaves the Android keyboard up over the dialog, and the next
+    // Back only lowers it). A field inside the dialog keeps it.
+    const outsideField = isMobile() && takesKeyboard(opener) && !dialogRef.contains(opener);
+    if (outsideField) opener.blur();
     if (!dialogRef.contains(document.activeElement)) dialogRef.focus();
+    // That field's keyboard goes down unless the dialog's own field takes it.
+    if (outsideField) void lowerKeyboardIfIdle();
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', placeOnDevicePixels);
     if (isMobile()) {

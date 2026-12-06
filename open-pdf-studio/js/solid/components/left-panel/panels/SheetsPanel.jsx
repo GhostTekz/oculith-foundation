@@ -1,4 +1,5 @@
 import { For, Show, createMemo, createSignal, onMount, onCleanup } from 'solid-js';
+import { documentLocation } from '../../../../core/document-name.js';
 import { activeTab } from '../../../stores/leftPanelStore.js';
 import { sheetRegister, saveSheetRegister, userTitleBlockTemplates, saveUserTitleBlockTemplates } from '../../../stores/sheetRegisterStore.js';
 import { setTitleBlockTemplates, updateSheet, replaceSheet, relinkSheet, relinkHistoricalSource, removeSheet, parseSheetRegister, filterSheets, sortSheetsByLabel, adjacentSheet, drawingLogCsv } from '../../../../sets/sheet-register.js';
@@ -532,10 +533,10 @@ export default function SheetsPanel() {
         setSourceAvailability(status);
         if (status !== 'Present') {
           setMessage(status === 'Missing'
-            ? `Cannot open ${description}: PDF missing at ${source.filePath}. ${historical
+            ? `Cannot open ${description}: PDF missing at ${documentLocation(source.filePath)}. ${historical
               ? 'Use Relink on this earlier revision to locate an identical PDF.'
               : 'Use Relink to point to its new location.'}`
-            : `Cannot check file access for ${description}: ${source.filePath}. ${historical
+            : `Cannot check file access for ${description}: ${documentLocation(source.filePath)}. ${historical
               ? 'Use Relink on this earlier revision if the PDF moved.'
               : 'Use Relink if the file moved.'}`);
           return;
@@ -544,7 +545,7 @@ export default function SheetsPanel() {
         const bytes = await readBinaryFile(source.filePath);
         if (!bytes?.length) {
           setSourceAvailability('Missing');
-          setMessage(`Cannot open ${description}: PDF unavailable in this browser session (${source.filePath}). ${historical
+          setMessage(`Cannot open ${description}: PDF unavailable in this browser session (${documentLocation(source.filePath)}). ${historical
             ? 'Use Relink on this earlier revision to locate an identical PDF.'
             : 'Add the PDF again or use Relink.'}`);
           return;
@@ -1033,11 +1034,11 @@ export default function SheetsPanel() {
                 <div>Prior {row.prior.revision || 'Unnumbered'} · {extractFileName(row.prior.filePath)} · Page {row.prior.page} · {sourceStateLabel(row.prior)}</div>
               </Show>
               <details class="sheets-summary-hashes"><summary>Source paths and SHA-256</summary>
-                <div>Current: {row.current.filePath}</div>
+                <div>Current: {documentLocation(row.current.filePath)}</div>
                 <div>Recorded: <code>{row.current.sourceSha256 || 'None'}</code></div>
                 <div>Observed: <code>{row.current.observedSha256 || 'Unavailable'}</code></div>
                 <Show when={row.prior}>
-                  <div>Prior: {row.prior.filePath}</div>
+                  <div>Prior: {documentLocation(row.prior.filePath)}</div>
                   <div>Recorded: <code>{row.prior.sourceSha256 || 'None'}</code></div>
                   <div>Observed: <code>{row.prior.observedSha256 || 'Unavailable'}</code></div>
                 </Show>
@@ -1074,7 +1075,7 @@ export default function SheetsPanel() {
                 </details>
               </Show>
               <Show when={!row.geometry}><details class="sheets-summary-hashes"><summary>Source evidence</summary>
-                <div>Path: {row.filePath}</div>
+                <div>Path: {documentLocation(row.filePath)}</div>
                 <div>Recorded: <code>{row.recordedSha256 || 'None'}</code></div>
                 <div>Observed: <code>{row.observedSha256 || 'Unavailable'}</code></div>
               </details></Show>
@@ -1099,7 +1100,7 @@ export default function SheetsPanel() {
               </label></Show>
               <For each={row.issues}>{(issue) => <div class="sheets-metadata-error">{transmittalAction(issue, row)}</div>}</For>
               <details class="sheets-summary-hashes"><summary>Source path and SHA-256</summary>
-                <div>Path: {row.filePath}</div>
+                <div>Path: {documentLocation(row.filePath)}</div>
                 <div>Recorded: <code>{row.recordedSha256 || 'None'}</code></div>
                 <div>Observed: <code>{row.observedSha256 || 'Unavailable'}</code></div>
               </details>
@@ -1150,7 +1151,7 @@ export default function SheetsPanel() {
             {(sheet) => <button type="button" class={`sheets-row${selectedId() === sheet.id ? ' selected' : ''}`}
               aria-pressed={selectedId() === sheet.id}
               onClick={() => { setSelectedId(sheet.id); setNextRevision(''); setSourceCandidate(null); setCompareCandidate(null); }}
-              onDblClick={() => openSheet(sheet)} title={sheet.filePath}>
+              onDblClick={() => openSheet(sheet)} title={documentLocation(sheet.filePath)}>
               <strong>{sheet.label}</strong><span>{sheet.revision || '—'}</span>
               <small>{sheet.title || `${extractFileName(sheet.filePath)} · Page ${sheet.page}`}{availability()[sheet.id] === 'Missing' ? ' · Missing file' : availability()[sheet.id] === 'Unavailable' ? ' · Access unavailable' : ''}</small>
             </button>}
@@ -1190,7 +1191,7 @@ export default function SheetsPanel() {
             <label class="sheets-field">Sheet date<input aria-label="Sheet date" value={sheet().date || ''} onChange={(event) => edit(sheet().id, { date: event.currentTarget.value })} /></label>
             <div class="sheets-history-title">Current source</div>
             <div class="sheets-source">{extractFileName(sheet().filePath)} · Page {sheet().page} · Revision {sheet().revision || 'Unnumbered'}</div>
-            <div class="sheets-path" title={sheet().filePath}>{sheet().filePath}</div>
+            <div class="sheets-path" title={documentLocation(sheet().filePath)}>{documentLocation(sheet().filePath)}</div>
             <div class="sheets-actions"><button onClick={() => openSheet(sheet())}>Open sheet</button><button onClick={() => chooseSource('relink')}>Relink</button><button onClick={removeSelected}>Remove</button></div>
             <label class="sheets-field">Next revision<input aria-label="Next revision" value={nextRevision()} onInput={(event) => setNextRevision(event.currentTarget.value)} /></label>
             <button class="sheets-wide-action" onClick={() => chooseSource('replace')}>Choose revised PDF</button>
@@ -1198,7 +1199,7 @@ export default function SheetsPanel() {
               <div class="sheets-candidate">
                 <div class="sheets-history-title">{sourceCandidate().mode === 'replace' ? 'New revision source'
                   : sourceCandidate().mode === 'history' ? 'Relink earlier revision' : 'Relink current source'}</div>
-                <div class="sheets-path" title={sourceCandidate().path}>{sourceCandidate().path}</div>
+                <div class="sheets-path" title={documentLocation(sourceCandidate().path)}>{documentLocation(sourceCandidate().path)}</div>
                 <Show when={sourceCandidate().mode === 'relink'}>
                   <div class="sheets-source">{sheet().sourceSha256
                     ? 'Exact PDF fingerprint match · the registered sheet source is preserved.'
@@ -1220,7 +1221,7 @@ export default function SheetsPanel() {
               </div>
             </Show>
             <Show when={sheet().history.length}><div class="sheets-history-title">Earlier revisions</div>
-              <For each={[...sheet().history].reverse()}>{(item, reverseIndex) => <div class="sheets-history-item" title={item.filePath}>
+              <For each={[...sheet().history].reverse()}>{(item, reverseIndex) => <div class="sheets-history-item" title={documentLocation(item.filePath)}>
                 <div><strong>Revision {item.revision || 'Unnumbered'}</strong> · {extractFileName(item.filePath)} · Page {item.page}
                   <small>Replaced {item.replacedAt}{historyAvailability()[item.filePath] === 'Missing' ? ' · Missing file' : historyAvailability()[item.filePath] === 'Unavailable' ? ' · Access unavailable' : ''}</small>
                 </div>

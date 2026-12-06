@@ -80,9 +80,13 @@ class MainActivity : TauriActivity() {
     }
     warnIfWebViewTooOld()
     // The back button and the back gesture (predictive back, through the
-    // dispatcher): the page steps back one level, a dialog, a menu, a
-    // drawer, the drawing (asking about unsaved changes), and answers
-    // 'exit' only with nothing open; then the app goes to the background.
+    // dispatcher): the page steps back one level (a dialog, a menu, a
+    // drawer or pane, a shape being placed, one jump between sheets) and
+    // answers 'exit' when nothing of that is left; then the app goes to the
+    // background with its task, as the root of a task does since Android 12.
+    // On a tablet no drawing is closed by Back: they stay open as they are
+    // (js/input/android-back.js has the order). The phone viewer still
+    // closes its drawing before it answers 'exit'.
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         val view = webView

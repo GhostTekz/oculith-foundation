@@ -1,4 +1,5 @@
 import { Show, For, createMemo, createSignal, createEffect, on, onCleanup, onMount } from 'solid-js';
+import { documentLocation } from '../../core/document-name.js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { lineStylesVersion } from '../stores/lineStylesStore.js';
@@ -263,7 +264,7 @@ export default function PropertiesToolbar() {
               <span class="ptb-caret" innerHTML={lucide('chevron-down')} />
             </button>
             <span class="ptb-label">{t('toolbar.name')}:</span>
-            <strong class="ptb-doc-name" title={doc()?.filePath || doc()?.fileName}>{doc()?.fileName || edition.productName}</strong>
+            <strong class="ptb-doc-name" title={documentLocation(doc()?.filePath) || doc()?.fileName}>{doc()?.fileName || edition.productName}</strong>
             <Show when={doc()?.pdfDoc}>
               <span class="ptb-label">{t('toolbar.pages')}:</span>
               <strong class="ptb-doc-pages">{doc().pdfDoc.numPages}</strong>

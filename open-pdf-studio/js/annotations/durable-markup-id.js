@@ -17,12 +17,17 @@
 // Within one document an id is unique. When two markups in a file carry the
 // same id (a page pasted in another program, merged files), one keeps it by
 // rule and the others get an id made from it: the keeper is the one with the
-// better source (the key before a /NM), then the one on the lowest page, then
-// the first in its page's list. The rule is asked of the whole file's claims
-// (pdf/loader/markup-id-claims.js), so the answer does not depend on which
-// page is read first: the same on every open of the same file, on every
-// device. A copy made in the editor (paste, duplicate, offset, slip sheet)
-// always gets a new id.
+// better source (the key, then the markup's own data, then a /NM), then the
+// one on the lowest page, then the first in its page's list. The rule is
+// asked of the whole file's claims (pdf/loader/markup-id-claims.js), so the
+// answer does not depend on which page is read first: the same on every open
+// of the same file, on every device. A copy made in the editor (paste,
+// duplicate, offset, slip sheet) always gets a new id.
+//
+// "The lowest page" is the page's place in the file as it was opened. Pages
+// inserted, removed or moved in the open document keep the rule's answer:
+// each page carries its place along (pdf/markup-id-page-order.js), and a
+// page that came in later counts after every page of the file.
 
 export function validDurableMarkupId(value) {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
@@ -65,20 +70,35 @@ export function derivedDurableMarkupId(base, page, used, reserved = null) {
  * keeper of an id is its claim with the best source, then on the lowest
  * page; `keeper.get(id)` is { rank, page } (pages count from 1), `ids` every
  * id claimed anywhere in the file.
+ *
+ * `order` (pdf/markup-id-page-order.js): after pages of the open document
+ * were inserted, removed or moved, `order[page - 1]` is the place page
+ * `page` counts with, instead of its number. The plan keeps it (`order`)
+ * for the page reads that ask it.
  * @param {Array<Array<[number, string]>>} claims
+ * @param {ReadonlyArray<number>|null} [order]
  */
-export function markupIdPlan(claims) {
+export function markupIdPlan(claims, order = null) {
   const keeper = new Map();
   const ids = new Set();
+  const places = Array.isArray(order) ? order : null;
+  const place = (page) => placeOfPage(places, page);
   (claims || []).forEach((list, index) => {
     const page = index + 1;
     for (const [rank, id] of list || []) {
       ids.add(id);
       const best = keeper.get(id);
-      if (!best || rank < best.rank || (rank === best.rank && page < best.page)) keeper.set(id, { rank, page });
+      if (!best || rank < best.rank || (rank === best.rank && place(page) < place(best.page))) keeper.set(id, { rank, page });
     }
   });
-  return { keeper, ids };
+  return { keeper, ids, order: places };
+}
+
+// The place a page counts with in the lowest-page rule: its own number,
+// unless the plan carries the places of a document whose pages changed.
+function placeOfPage(order, page) {
+  const place = order ? order[page - 1] : undefined;
+  return Number.isFinite(place) ? place : page;
 }
 
 // Where each loaded model's id came from (see the list at the top). Kept
@@ -107,19 +127,22 @@ export function fileMarkupIdSource(model) {
  * read in. A markup that is not its id's keeper takes its derived id at once,
  * also when the keeper's page has not been read yet; the keeper finds its id
  * free whenever its page is read. No id of a markup already made ever
- * changes. Without a plan the first one read keeps the id, as before.
+ * changes. Without a plan, and for an id the plan lists no claim for, the
+ * first one read keeps the id, as before.
  */
 export function assignLoadedMarkupIds(models, used, page, plan = null) {
   const order = models.map((model, index) => ({ model, index, rank: PRIORITY[fileMarkupIdSource(model)] ?? 3 }))
     .sort((a, b) => a.rank - b.rank || a.index - b.index);
   const at = page ?? models[0]?.page;
   // Whether a model of this page with this source is the file's keeper of
-  // `id`. A source the plan does not list (an id named by the markup's own
-  // data) and an id the plan has no claim for are settled as without a plan.
+  // `id`: no claim of the file has a better source, or the same source on a
+  // page that counts lower. An id the plan has no claim for is settled as
+  // without a plan.
   const keeps = (id, rank) => {
     const best = plan?.keeper.get(id);
-    if (!best || rank === PRIORITY.data) return true;
-    return rank < best.rank || (rank === best.rank && at <= best.page);
+    if (!best) return true;
+    return rank < best.rank
+      || (rank === best.rank && placeOfPage(plan.order, at) <= placeOfPage(plan.order, best.page));
   };
   // Every id read from the file that is still free first, so a derived id
   // never takes one that a later markup in the file carries.

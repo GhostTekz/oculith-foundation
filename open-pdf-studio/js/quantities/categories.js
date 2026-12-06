@@ -3,6 +3,7 @@
 // set uitleesbare velden. Eén register, géén per-type code elders.
 
 import { totalBarLengthM } from '../annotations/stavenreeks.js';
+import { documentName } from '../core/document-name.js';
 import { nettoVlakOppervlak } from '../annotations/vlak-ringen.js';
 
 // --- Vertaalhaak -----------------------------------------------------------
@@ -251,7 +252,7 @@ function lengthUnit(el) {
 function imageName(el) {
   if (el.stampName) return el.stampName;
   const p = el.linkedPath || el.fileName || '';
-  const base = String(p).split(/[\\/]/).pop();
+  const base = documentName(String(p));
   return base || el.label || el.subject || '';
 }
 function realArea(el) {

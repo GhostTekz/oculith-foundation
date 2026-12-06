@@ -180,6 +180,14 @@
   background: rgba(255, 255, 0, 0.3);
 }
 
+/* View > Show Links on a tablet (pdf/link-tap.js): every link of the sheet
+   outlined, so the callouts a finger can follow are seen. Display only. */
+html.show-links .linkLayer .pdf-link {
+  outline: 2px solid var(--ox-accent, #ff7a00);
+  outline-offset: 1px;
+  background: var(--ox-accent-soft, rgb(255 122 0 / 0.12));
+}
+
 /* Select Text tool (js/text/select-text-tool.js): its own highlight, drawn in
    the layer's coordinates. The three probes mark the layer's origin and axes
    so the tool can read the screen-to-layer mapping off them. */

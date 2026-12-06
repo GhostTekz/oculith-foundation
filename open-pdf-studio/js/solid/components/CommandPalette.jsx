@@ -16,6 +16,8 @@ import { commandUsage } from '../stores/commandUsage.js';
 import { isPinned, togglePinned } from '../stores/quickAccess.js';
 import { getRegisteredPalettes } from '../../plugins/palette-registry.js';
 import { state } from '../../core/state.js';
+import { sheetNamesRevision } from '../../sets/sheet-names-state.js';
+import { shownPageLabels } from '../../sets/sheet-names-app.js';
 import { lucide } from '../data/lucideIcons.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 
@@ -34,14 +36,20 @@ function Keys(props) {
   );
 }
 
-// Page labels of a PDF (/PageLabels), read once per PDF.
+// The page labels the palette's page rows show: the PDF's (/PageLabels), and
+// on a tablet the sheet numbers found for pages it does not label
+// (sets/sheet-names-app.js shownPageLabels). Read once per PDF and per
+// change of the sheet names (sets/sheet-names-state.js).
 const labelCache = new WeakMap();
-function readPageLabels(pdfDoc) {
+function readPageLabels(doc) {
+  const pdfDoc = doc?.pdfDoc;
   if (!pdfDoc || typeof pdfDoc.getPageLabels !== 'function') return Promise.resolve(null);
+  if (labelCache.get(pdfDoc)?.revision !== sheetNamesRevision()) labelCache.delete(pdfDoc);
   if (!labelCache.has(pdfDoc)) {
-    labelCache.set(pdfDoc, Promise.resolve().then(() => pdfDoc.getPageLabels()).catch(() => null));
+    labelCache.set(pdfDoc, { revision: sheetNamesRevision(),
+      labels: Promise.resolve().then(() => shownPageLabels(doc)).catch(() => null) });
   }
-  return labelCache.get(pdfDoc);
+  return labelCache.get(pdfDoc).labels;
 }
 
 export default function CommandPalette() {
@@ -124,7 +132,7 @@ export default function CommandPalette() {
     setOpen(true);
     collectExtra();
     const doc = state.documents[state.activeDocumentIndex];
-    readPageLabels(doc?.pdfDoc).then((l) => { if (open()) setLabels(Array.isArray(l) ? l : null); });
+    readPageLabels(doc).then((l) => { if (open()) setLabels(Array.isArray(l) ? l : null); });
     queueMicrotask(() => inputEl?.focus());
   };
   onMount(() => window.addEventListener(OPEN_COMMAND_PALETTE, onOpen));

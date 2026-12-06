@@ -51,13 +51,50 @@ test('a store proxy clones to plain data', () => {
   assert.equal(c.imageData, bigImage);
 });
 
+// What a clone costs is the text it serialises and parses, so that is what
+// is counted here: a wall-clock comparison of the two paths failed whenever
+// the machine was busy.
+function jsonWork(run) {
+  const { stringify, parse } = JSON;
+  const work = { calls: 0, written: 0, read: 0 };
+  JSON.stringify = function (...args) {
+    const text = stringify.apply(this, args);
+    work.calls++;
+    if (typeof text === 'string') work.written += text.length;
+    return text;
+  };
+  JSON.parse = function (text, ...rest) {
+    work.read += String(text).length;
+    return parse.call(this, text, ...rest);
+  };
+  try { run(); } finally { JSON.stringify = stringify; JSON.parse = parse; }
+  return work;
+}
+
 test('a frame of drag clones no longer pays for the image', () => {
   const a = imageMarkup();
-  const t0 = performance.now();
-  for (let i = 0; i < 20; i++) cloneAnnotation(a);
-  const shared = (performance.now() - t0) / 20;
-  const t1 = performance.now();
-  for (let i = 0; i < 20; i++) jsonCopy(a);
-  const copied = (performance.now() - t1) / 20;
-  assert.ok(shared * 5 < copied, `shared ${shared.toFixed(3)} ms vs copied ${copied.toFixed(3)} ms`);
+  a.capturePhotos = [{ id: 'photo-1', dataUrl: bigImage }];
+  const FRAMES = 20;
+  // Everything of the markup but its image and its photos: all a clone may serialise.
+  const { imageData, capturePhotos, ...rest } = a;
+  const restLength = JSON.stringify(rest).length;
+  assert.ok(restLength < 1024, `the markup without its image is ${restLength} characters`);
+
+  let clone;
+  const shared = jsonWork(() => { for (let i = 0; i < FRAMES; i++) clone = cloneAnnotation(a); });
+  assert.equal(shared.calls, FRAMES, 'one serialisation per clone');
+  assert.equal(shared.written, FRAMES * restLength, 'the image and the photos are never serialised');
+  assert.equal(shared.read, FRAMES * restLength, 'nor parsed back');
+  assert.equal(clone.imageData, bigImage, 'the clone still holds the whole image');
+  assert.equal(clone.capturePhotos[0], a.capturePhotos[0], 'a photo is the same object, not a copy');
+  assert.notEqual(clone.capturePhotos, a.capturePhotos, 'in a list of the clone\'s own');
+
+  // The plain copy this replaced serialises the image and the photo, and
+  // parses them back, for every frame.
+  const copied = jsonWork(() => { for (let i = 0; i < FRAMES; i++) jsonCopy(a); });
+  assert.ok(copied.written >= FRAMES * 2 * bigImage.length, `the plain copy writes ${copied.written} characters`);
+  assert.ok(copied.read >= FRAMES * 2 * bigImage.length);
+  // The old check was "five times cheaper"; counted, it is thousands of times.
+  assert.ok(shared.written * 1000 < copied.written,
+    `shared ${shared.written} characters vs copied ${copied.written}`);
 });

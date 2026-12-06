@@ -118,7 +118,7 @@ mod android {
 /// still there, reading and writing it in chunks, and a shipped notice
 /// (DocumentPlugin.kt).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const CHUNK_OPS: [&str; 21] = [
+const CHUNK_OPS: [&str; 22] = [
     "exists", "readBegin", "readChunk", "readEnd", "restage", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
     // A save by range: the staged read copied, the appended update sent with
     // writeChunk, the result checked and committed (DocumentPlugin.appendCommit).
@@ -132,8 +132,10 @@ const CHUNK_OPS: [&str; 21] = [
     "readNotice",
     // Whether the app was restarted because its page's process died (once).
     "takeRendererGone",
-    // The on-screen keyboard for the field the page put the focus in.
+    // The on-screen keyboard for the field the page put the focus in, and
+    // down again when nothing that takes typing has the focus.
     "showKeyboard",
+    "hideKeyboard",
     // A call that costs nothing: the page makes it when an answer is overdue
     // (an answer can wait on its way back until the next call).
     "ping",
@@ -353,6 +355,7 @@ mod op_tests {
         assert!(CHUNK_OPS.contains(&"forgetSaved"));
         assert!(CHUNK_OPS.contains(&"restage"));
         assert!(CHUNK_OPS.contains(&"showKeyboard"));
+        assert!(CHUNK_OPS.contains(&"hideKeyboard"));
         assert!(CHUNK_OPS.contains(&"ping"));
         assert!(!CHUNK_OPS.contains(&"pick"));
         assert!(!CHUNK_OPS.contains(&"write"));

@@ -10,6 +10,8 @@
 //   press opens the context menu, two- and three-finger taps undo and redo.
 //   With "Draw with finger" on, one finger draws like the pen and a second
 //   finger turns the stroke into a pinch;
+// - a note being typed on a tablet: a finger pans and zooms the drawing
+//   under it and a tap ends the note; a pen or mouse press ends it too;
 // - palms: touch is ignored while a pen is down or near, and shortly after;
 // - pointercancel ends the stroke in progress without leaving a markup.
 
@@ -17,7 +19,12 @@ import { state, getActiveDocument, getAnnotationBounds } from '../core/state.js'
 import { resolvePointerCoords } from '../tools/tool-context.js';
 import {
   pointerRole, penEraseMode, createPalmGuard, createTouchGestures, fingerDraws, MULTI_TAP_AFTER_PEN_MS,
+  TAP_SLOP_PX, TAP_MAX_MS,
+  noteTypingRole, noteTypingGesture,
 } from './pointer-policy.js';
+import { linkAtPoint, followLink, tapFollowsLink, createPenLinkTap, blocksNativeLinkClick } from '../pdf/link-tap.js';
+import { findAnnotationAt } from '../annotations/geometry.js';
+import { activeDrawingToolPreset } from '../tools/tool-chest-presets.js';
 import { cancelPointerGesture } from '../tools/tool-dispatcher.js';
 import { hideMenu } from '../bridge.js';
 import { showInkPrediction, clearInkPrediction } from './ink-prediction.js';
@@ -29,6 +36,8 @@ import { hasSnapGeometryAt, ensureSnapGeometryNear } from '../tools/pdf-snap-ext
 import { statusText } from '../tools/snap-kind-label.js';
 import { showLoupe, hideLoupe } from './touch-loupe.js';
 import { selectMoreMode } from '../solid/stores/tabletSelection.js';
+import { wantsPenSelectMore, penSelectMoreDown, penSelectMoreUp } from './select-more-pen.js';
+import { typingNote, closeTypingNote } from '../solid/stores/stickyNotePopupStore.js';
 
 // Tools whose points a finger or a pen places with a loupe (touch-loupe.js).
 const LOUPE_TOOLS = new Set(['measureDistance', 'measureArea', 'measurePerimeter', 'measurePolylength',
@@ -67,6 +76,8 @@ let eraseEndedAt = -Infinity;     // a pen button's contextmenu can follow the r
 let installed = false;
 let penGoneTimer = 0;             // clears the pen's hover preview once it is gone
 let penUpAt = null;               // where the pen lifted ({x, y})
+const penLinkTap = createPenLinkTap(); // a pen's tap on a link with Select or Hand (tablet)
+let linkFollowedAt = -Infinity;   // when the pen last followed a link (native click guard)
 
 const now = () => performance.now();
 // When the event happened (not when a busy main thread got to it): tap and
@@ -190,6 +201,13 @@ function tapAt(x, y, id) {
     return;
   }
   if (!onDrawingSurface(target)) return;
+  // A link in the PDF under the finger is followed, whatever the tool (a
+  // tablet; pdf/link-tap.js). Beside a small link, in its wider touch
+  // target, a markup under the finger comes first with Select and Hand.
+  if (tablet && hasDoc()) {
+    const link = linkAtPoint(x, y);
+    if (link && (link.direct || !markupAt(target, x, y))) { followLink(link.el); return; }
+  }
   // Select and Hand: a tap selects (or opens) the markup under the finger.
   // A tap on the markup that is already the selection opens it for editing,
   // as a double-click does on the desktop (its text, a note's popup, ...).
@@ -224,6 +242,49 @@ function tapAt(x, y, id) {
     }
   }
   compatMouse(target, x, y);
+}
+
+// Whether a tap here would select a markup (Select and Hand).
+function markupAt(target, x, y) {
+  if (!['select', 'hand'].includes(state.currentTool)) return false;
+  try {
+    const c = resolvePointerCoords({ clientX: x, clientY: y, target });
+    return !!c?.canvas && !!findAnnotationAt(c.x, c.y, c.pageNum ?? null);
+  } catch { return false; }
+}
+
+// A finger that draws lifted after a still, short tap on a link, with a tool
+// for which such a tap makes nothing or a dot (pdf/link-tap.js): the link is
+// followed and the dot is not drawn. `d` is the finger's touchDrawing entry.
+function followLinkOnDrawTap(e, d) {
+  if (!tablet || !d || d.t0 == null || activeStroke !== e.pointerId || !hasDoc()) return false;
+  const tool = state.currentTool;
+  if (!tapFollowsLink({ role: 'touch-draw', tool, preset: !!activeDrawingToolPreset(tool) })) return false;
+  const far = Math.max(d.far || 0, Math.hypot(e.clientX - d.x0, e.clientY - d.y0));
+  if (far >= TAP_SLOP_PX || eventTime(e) - d.t0 > TAP_MAX_MS) return false;
+  const link = linkAtPoint(d.x0, d.y0);
+  if (!link) return false;
+  cancelPointerGesture();
+  block(e);
+  followLink(link.el);
+  return true;
+}
+
+// A pen's still, short tap with Select or Hand on a link (createPenLinkTap):
+// follow it as a finger's tap does (tapAt). A markup under the pen comes
+// first beside a small link; inside the link's own rectangle the link wins.
+function followPenLink(x, y, target) {
+  if (!hasDoc() || !['select', 'hand'].includes(state.currentTool)) return;
+  const link = linkAtPoint(x, y);
+  if (!link || (!link.direct && markupAt(target, x, y))) return;
+  linkFollowedAt = now();
+  followLink(link.el);
+}
+
+// The browser's own click on a link right after the pen followed it is not
+// followed a second time (one tap, one follow).
+function onLinkClick(e) {
+  if (blocksNativeLinkClick({ isTrusted: e.isTrusted, onLink: !!e.target?.closest?.('.pdf-link'), at: now(), followedAt: linkFollowedAt })) block(e);
 }
 
 // "Select more": a tap on a selected markup takes it out of the selection.
@@ -287,6 +348,13 @@ export function isLongPressMenu(e) {
 }
 
 function onGesture(a) {
+  // A note is being typed (tablet): pan and pinch move the drawing under
+  // it; a tap ends the note; nothing else happens (noteTypingGesture).
+  if (tablet && typingNote() != null) {
+    const what = noteTypingGesture(a.type);
+    if (what === 'ignore') return;
+    if (what === 'close') { closeTypingNote(); return; }
+  }
   switch (a.type) {
     case 'pan-start': nav.panStart(a.x, a.y); break;
     case 'pan': nav.panMove(a.dx, a.dy, a.x, a.y); break;
@@ -488,11 +556,25 @@ function onLoupeMoveBubble(e) {
 }
 
 // ── Listeners ───────────────────────────────────────────────────────────────
+// A pen tap held back for Select more (select-more-pen.js), by pointer id.
+let penSelectMore = null;
+
 function onPointerDown(e) {
   if (synthetic.has(e)) return;
   if (e.pointerType) setSnapPointer(e.pointerType);
   const role = pointerRole(e, prefs(), { tool: state.currentTool, tablet });
   if (role === 'pen') notePenSeen(e);
+  // A note is being typed (tablet): the drawing under it stays live for a
+  // finger's pan and zoom (below); a pen or a mouse press on the drawing
+  // ends the note and is used up, so it draws nothing (noteTypingRole).
+  const noteTyped = tablet && typingNote() != null && onDrawingSurface(e.target);
+  if (noteTyped && noteTypingRole(e) === 'close') {
+    if (role === 'pen') palm.pen('down', now());
+    swallowed.add(e.pointerId);
+    block(e);
+    closeTypingNote();
+    return;
+  }
   if (role === 'mouse') {
     if (onDrawingSurface(e.target)) activeStroke = e.pointerId;
     return;
@@ -506,12 +588,21 @@ function onPointerDown(e) {
       if (activeStroke != null && touchDrawing.has(activeStroke)) { cancelPointerGesture(); activeStroke = null; }
       touchDrawing.clear();
     }
+    penLinkTap.cancel();
     if (!onDrawingSurface(e.target)) return;
     penButton.stroke();
     swallowed.delete(e.pointerId);
     activeStroke = e.pointerId;
     penPoint = { id: e.pointerId, before: keys ? keys.pointsInProgress() : 0 };
     if (penEraseMode(e) && hasDoc()) { startErase(e); return; }
+    // Select more: the pen's tap adds or takes out, as a finger's does.
+    if (wantsPenSelectMore({ tablet, selectMore: selectMoreMode(), tool: state.currentTool, hasDoc: hasDoc() })) {
+      block(e);
+      penSelectMore = penSelectMoreDown(getActiveDocument(), e, redispatch);
+      return;
+    }
+    // A still, short tap with Select or Hand follows a link (pdf/link-tap.js).
+    if (tablet && hasDoc()) penLinkTap.down(e.pointerId, e.clientX, e.clientY, eventTime(e), state.currentTool);
     // The pen's hand hides the spot too (on a tablet; a pen tablet beside
     // the screen does not).
     if (tablet && hasDoc()) {
@@ -526,6 +617,15 @@ function onPointerDown(e) {
   if (!onDrawingSurface(e.target)) return;
   touchSeenAt = now();
   if (palm.blocksTouch(now())) { swallowed.add(e.pointerId); block(e); return; }
+  // A note is being typed: the finger navigates whatever the tool. It never
+  // draws, and never moves the selected markup (the note's own pin).
+  if (noteTyped) {
+    if (touchDrawing.size) fingerStrokeToGesture();
+    block(e);
+    touchOwned.add(e.pointerId);
+    gestures.down(e.pointerId, e.clientX, e.clientY, eventTime(e), Math.max(e.width || 0, e.height || 0));
+    return;
+  }
   // A finger on the selected markup moves or resizes it (onSelectedMarkup).
   if (role === 'touch-navigate' && gestures.count === 0 && touchDrawing.size === 0 && hasDoc() && onSelectedMarkup(e)) {
     touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY, onSelection: { x: e.clientX, y: e.clientY, t: now() } });
@@ -534,7 +634,8 @@ function onPointerDown(e) {
     return; // reaches the select tool like a pen
   }
   if (role === 'touch-draw' && gestures.count === 0 && touchDrawing.size === 0 && hasDoc()) {
-    touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    // Where and when it landed: a still, short tap on a link may follow it (followLinkOnDrawTap).
+    touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: eventTime(e), far: 0 });
     if (LOUPE_TOOLS.has(state.currentTool)) startLoupe(e);
     if (POINT_TOOLS.has(state.currentTool)) {
       // The point comes on the lift (see POINT_TOOLS).
@@ -558,7 +659,10 @@ function onPointerDown(e) {
 function onPointerMove(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
+  if (e.pointerType === 'pen') penLinkTap.move(id, e.clientX, e.clientY);
   if (loupe && loupe.id === id) { loupe.x = e.clientX; loupe.y = e.clientY; }
+  // A pen tap of Select more is a tap: its moves drag nothing.
+  if (penSelectMore?.id === id) { block(e); return; }
   if (held?.id === id) {
     if (e.pointerType === 'pen') palm.pen('move', now());
     held.queue.push({ type: 'pointermove', e });
@@ -590,7 +694,10 @@ function onPointerMove(e) {
     return;
   }
   const d = touchDrawing.get(id);
-  if (d) { d.x = e.clientX; d.y = e.clientY; }
+  if (d) {
+    d.x = e.clientX; d.y = e.clientY;
+    if (d.t0 != null) d.far = Math.max(d.far, Math.hypot(e.clientX - d.x0, e.clientY - d.y0));
+  }
   if (deferredPoints.has(id)) {
     // The point comes on the lift; meanwhile the tool sees the finger as a
     // hovering pen (its snap marker and preview follow it), and so does
@@ -604,11 +711,26 @@ function onPointerMove(e) {
 function onPointerUp(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
+  const penLink = e.pointerType === 'pen' && !swallowed.has(id) ? penLinkTap.up(id, e.clientX, e.clientY, eventTime(e)) : null;
+  if (e.pointerType === 'pen' && !penLink) penLinkTap.cancel();
+  if (penLink) {
+    // After the tool has had the tap (the pointerup goes on to it first).
+    const target = e.target;
+    setTimeout(() => followPenLink(penLink.x, penLink.y, target), 0);
+  }
   if (loupe?.id === id) endLoupe();
   if (held?.id === id) { held.queue.push({ type: 'pointerup', e }); block(e); }
   if (e.pointerType === 'pen') { palm.pen('up', now()); clearInkPrediction(); penUpAt = { x: e.clientX, y: e.clientY }; penGoneSoon(); }
   if (swallowed.has(id)) { swallowed.delete(id); block(e); if (activeStroke === id) activeStroke = null; return; }
   if (e.pointerType === 'pen') {
+    if (penSelectMore?.id === id) {
+      block(e);
+      const pending = penSelectMore;
+      penSelectMore = null;
+      if (activeStroke === id) activeStroke = null;
+      penSelectMoreUp(pending, getActiveDocument(), e, { redispatch, deselectAt });
+      return;
+    }
     if (eraseOverride?.id === id) {
       block(e);
       redispatch(e, 'pointerup', { button: 0, buttons: 0 });
@@ -627,6 +749,7 @@ function onPointerUp(e) {
       const [x, y] = [e.clientX, e.clientY];
       setTimeout(() => editSelectedAt(x, y), 0);
     }
+    if (followLinkOnDrawTap(e, touchDrawing.get(id))) activeStroke = null;
     touchDrawing.delete(id);
     if (deferredPoints.has(id)) {
       // The finger lifted alone: now its point, where it lifted (once the
@@ -651,7 +774,14 @@ function onPointerCancel(e) {
   const id = e.pointerId;
   if (loupe?.id === id) endLoupe();
   if (held?.id === id) { held = null; block(e); } // the point never went down
-  if (e.pointerType === 'pen') { palm.pen('cancel', now()); clearInkPrediction(); }
+  if (e.pointerType === 'pen') { palm.pen('cancel', now()); clearInkPrediction(); penLinkTap.cancel(); }
+  if (penSelectMore?.id === id) {
+    penSelectMore = null;
+    if (activeStroke === id) activeStroke = null;
+    block(e);
+    redispatch(e, 'pointercancel', { shiftKey: true });
+    return;
+  }
   if (swallowed.has(id)) { swallowed.delete(id); return; }
   if (touchOwned.has(id)) {
     touchOwned.delete(id);
@@ -741,6 +871,7 @@ export function installPenTouchInput() {
   window.addEventListener('pointerout', onPointerOut, capture);
   window.addEventListener('contextmenu', onContextMenu, capture);
   window.addEventListener('touchstart', onTouchStart, { capture: true, passive: false });
+  window.addEventListener('click', onLinkClick, capture);
   window.addEventListener('pointermove', onPenMoveBubble);
   window.addEventListener('pointermove', onLoupeMoveBubble);
   window.addEventListener('ocudraw:pen-button', (e) => penButton.button(!!e.detail?.down));

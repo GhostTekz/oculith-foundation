@@ -90,8 +90,8 @@ export default function BoxSizeOverlay() {
   const onDimMouseUp = (e) => { if (_selectOnClick) { e.preventDefault(); _selectOnClick = false; } };
 
   const inputStyle = {
-    width: '64px',
-    'font-size': '12px',
+    width: 'calc(64px * var(--ui-text-scale, 1))',
+    'font-size': 'calc(12px * var(--ui-text-scale, 1))',
     padding: '2px 4px',
     border: '1px solid #888',
     background: 'var(--theme-bg, #fff)',
@@ -112,7 +112,7 @@ export default function BoxSizeOverlay() {
         display: 'flex',
         'flex-direction': 'column',
         gap: '4px',
-        'font-size': '12px',
+        'font-size': 'calc(12px * var(--ui-text-scale, 1))',
       }}>
         <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
           <span style={{ width: '14px', 'font-weight': 600 }}>{t('boxWidthAbbr')}</span>

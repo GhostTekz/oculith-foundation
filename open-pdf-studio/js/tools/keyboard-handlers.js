@@ -622,7 +622,7 @@ export async function handleKeydown(e) {
           ? `Delete ${selected.length} annotations?`
           : 'Delete this annotation?';
         const title = selected.length > 1 ? 'Delete Annotations' : 'Delete Annotation';
-        const confirmed = await showConfirm({ title, message: msg, preferenceKey: 'confirmBeforeDelete' });
+        const confirmed = await showConfirm({ title, message: msg, confirm: 'delete', destructive: true, preferenceKey: 'confirmBeforeDelete' });
         if (!confirmed || !stillActive()) return;
       }
 
@@ -677,7 +677,7 @@ export async function handleKeydown(e) {
         const total = navDoc.pdfDoc.numPages || 1;
         const cur = navDoc.currentPage || 1;
         const next = e.key === 'ArrowDown' ? Math.min(total, cur + 1) : Math.max(1, cur - 1);
-        if (next !== cur) goToPage(next);
+        if (next !== cur) goToPage(next, { step: true });
       }
     }
   }

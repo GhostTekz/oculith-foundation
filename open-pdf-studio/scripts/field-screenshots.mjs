@@ -4,7 +4,12 @@
 // plugin calls are recorded (mobile_field_op), and synthetic sheets only.
 // A visual check, not a test: a scenario may print what it saw.
 //
-//   node scripts/field-screenshots.mjs <scenario> <output-dir> [--light] [--portrait]
+//   node scripts/field-screenshots.mjs <scenario> <output-dir> [--light] [--portrait] [--size=WxH] [--screen=WxH] [--dpr=N]
+//
+// --size sets the window in CSS px (dp) instead of 1280 x 800 (or 800 x 1280
+// with --portrait); --dpr the device pixel ratio (1 by default); --screen the
+// device's screen when the window is smaller than it (split screen: the
+// tablet editor in a compact window).
 //
 // scripts/field-scenarios/<scenario>.mjs exports
 //   default async function (ctx) where ctx = { page, shot, run, app, sleep, fieldCalls }
@@ -24,6 +29,9 @@ const out = args[1];
 if (!scenario || !out) throw new Error('Usage: node scripts/field-screenshots.mjs <scenario> <output-dir> [--light] [--portrait]');
 const light = args.includes('--light');
 const portrait = args.includes('--portrait');
+const sizeArg = /^--size=(\d+)x(\d+)$/u.exec(args.find((a) => a.startsWith('--size=')) || '');
+const screenArg = /^--screen=(\d+)x(\d+)$/u.exec(args.find((a) => a.startsWith('--screen=')) || '');
+const dprArg = Number((args.find((a) => a.startsWith('--dpr=')) || '').slice(6)) || 1;
 await mkdir(out, { recursive: true });
 process.env.OCUDRAW_EDITION = 'community';
 const temp = await mkdtemp(join(tmpdir(), 'field-shots-'));
@@ -71,8 +79,10 @@ export async function syntheticSheet({ pages = 1, rotate = 0, crop = false, shee
 
 const errors = [];
 try {
-  const viewport = portrait ? { width: 800, height: 1280 } : { width: 1280, height: 800 };
-  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, hasTouch: true, colorScheme: light ? 'light' : 'dark' });
+  const viewport = sizeArg ? { width: Number(sizeArg[1]), height: Number(sizeArg[2]) }
+    : portrait ? { width: 800, height: 1280 } : { width: 1280, height: 800 };
+  const context = await browser.newContext({ viewport, deviceScaleFactor: dprArg, hasTouch: true, colorScheme: light ? 'light' : 'dark',
+    ...(screenArg ? { screen: { width: Number(screenArg[1]), height: Number(screenArg[2]) } } : {}) });
   await context.addInitScript(() => {
     window.__fieldCalls = [];
     window.__fieldAnswers = {};
@@ -112,7 +122,7 @@ try {
       document.documentElement.dataset.theme = 'light';
     });
   }
-  const tag = `${scenario}${light ? '-light' : ''}${portrait ? '-portrait' : ''}`;
+  const tag = `${scenario}${light ? '-light' : ''}${portrait ? '-portrait' : ''}${sizeArg ? `-${sizeArg[1]}x${sizeArg[2]}` : ''}`;
   const ctx = {
     page,
     sleep: (ms) => page.waitForTimeout(ms),
@@ -131,6 +141,8 @@ try {
       await page.waitForTimeout(1200);
     },
     syntheticSheet,
+    viewport,
+    args,
   };
   const mod = await import(new URL(`./field-scenarios/${scenario}.mjs`, import.meta.url));
   await mod.default(ctx);

@@ -21,13 +21,13 @@ export default function RepliesSection() {
       <CollapsibleSection title={t('replies.title')} name="replies" id="prop-replies-section">
         <div class="prop-replies-list">
           <Show when={!annotProps.replies || annotProps.replies.length === 0}>
-            <div style="font-size: 11px; color: var(--theme-text-secondary); font-style: italic; padding: 4px 0;">
+            <div style="font-size: calc(11px * var(--ui-text-scale, 1)); color: var(--theme-text-secondary); font-style: italic; padding: 4px 0;">
               {t('replies.noReplies')}
             </div>
           </Show>
           <For each={annotProps.replies}>
             {(reply, index) => (
-              <div style="padding: 4px 0; border-bottom: 1px solid var(--theme-border); font-size: 11px;">
+              <div style="padding: 4px 0; border-bottom: 1px solid var(--theme-border); font-size: calc(11px * var(--ui-text-scale, 1));">
                 <div style="display: flex; justify-content: space-between; color: var(--theme-text-secondary);">
                   <strong>{reply.author || t('replies.user')}</strong>
                   <span>{formatDate(reply.createdAt)}</span>
