@@ -10,7 +10,15 @@
 // Kept per drawing: the markups of every page whose markups were read (the
 // app reads them page by page), with the page count to check against when
 // they come back, and the drawing's scales (each page's scale and
-// calibration, doc.pageScales, and the document-wide one, doc.measureScale). Pages never read are left to the file. Page structure
+// calibration, doc.pageScales, and the document-wide one, doc.measureScale). Pages never read are left to the file.
+//
+// An entry can be written while the drawing is still being read: its named
+// scale regions arrive after the first sheet's markups, and a markup can be
+// drawn on a sheet whose own markups are not in the model yet. The entry
+// therefore says what it had read (`regionsRead`, `readPages`). Putting it
+// back replaces only that; for the rest the file's stays and the entry's is
+// added to it. An entry without these fields (written by a version before
+// them) keeps the file's regions. Page structure
 // edits live in the drawing's working copy (page-manager.js), which is the
 // path kept here; text edits, watermarks and other unsaved document changes
 // are not recovered.
@@ -38,6 +46,20 @@ function readPages(doc) {
   return [...pages].sort((a, b) => a - b);
 }
 
+// The pages whose markups were in the model for certain (the loader's own
+// mark), among `pages`.
+function pagesReadWhole(doc, pages) {
+  const ready = doc?._annotationPagesReady;
+  if (!ready || typeof ready.has !== 'function') return [...pages];
+  return pages.filter((page) => ready.has(page));
+}
+
+// Whether the file's named scale regions were in the model (loader.js
+// expectFileReads; a document never loaded from a file holds its own).
+const regionsWereRead = (doc) => doc?._eigenViewportsGelezen !== false;
+
+const isRegion = (annotation) => annotation?.type === 'scaleRegion';
+
 /** The recovery entry of one document, or null when it has nothing unsaved. */
 export function recoveryEntry(doc, { clone = jsonCopy } = {}) {
   if (!doc?.modified || typeof doc.filePath !== 'string' || !doc.filePath) return null;
@@ -59,6 +81,9 @@ export function recoveryEntry(doc, { clone = jsonCopy } = {}) {
     annotations,
     pageScales: plainOrNull(doc.pageScales, clone),
     measureScale: plainOrNull(doc.measureScale, clone),
+    // What of the file was in the model when this was written.
+    readPages: pagesReadWhole(doc, pages),
+    regionsRead: regionsWereRead(doc),
   };
 }
 
@@ -102,6 +127,7 @@ export function recoverySignature(documents, historyLength = () => 0) {
     historyLength(doc),
     doc?.annotations?.length || 0,
     doc?._annotationPagesReady?.size || 0,
+    regionsWereRead(doc) ? 1 : 0,
     scalesKey(doc),
   ].join('|')).join('\n');
 }
@@ -127,11 +153,19 @@ export function parseRecovery(text) {
 
 /**
  * Put a recovered entry's markups back into its (re)opened document. Each
- * kept page is read from the file first (`ensurePage(page, doc)`), then its
- * markups become the recovered ones; the document is marked as changed.
+ * kept page is read from the file first (`ensurePage(page, doc)`), and the
+ * rest of the file is waited for (`wholeFile(doc)`: its named regions come
+ * after the first sheets). Then, per kept page:
+ * - the entry had the page's markups read: they become the recovered ones;
+ *   otherwise the recovered ones are added to the file's (same id: the
+ *   recovered one);
+ * - the entry had the file's regions read: the page's regions become the
+ *   recovered ones; otherwise the file's stay and the recovered ones are
+ *   added.
+ * The document is marked as changed.
  * @returns {Promise<{restored: number, skipped?: string}>}
  */
-export async function applyRecoveredMarkups(doc, entry, { ensurePage }) {
+export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile = null }) {
   if (!doc || !entry) return { restored: 0, skipped: 'missing' };
   const numPages = Number(doc.pdfDoc?.numPages) || 0;
   if (entry.numPages && numPages && entry.numPages !== numPages) {
@@ -139,13 +173,27 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage }) {
   }
   const pages = new Set(entry.pages.filter((page) => !numPages || page <= numPages));
   for (const page of pages) await ensurePage(page, doc);
+  if (wholeFile) { try { await wholeFile(doc); } catch { /* the reads failed: the file's stay in the file */ } }
   const recovered = entry.annotations.filter((annotation) => pages.has(pageOf(annotation)));
-  doc.annotations = [
-    ...(doc.annotations || []).filter((annotation) => !pages.has(pageOf(annotation))),
-    ...recovered,
-  ];
-  // The scales as they were (a snapshot from before scales were kept has none).
-  if (entry.pageScales && typeof entry.pageScales === 'object') doc.pageScales = entry.pageScales;
+  // An entry from before these fields: its pages count as read, as they
+  // always did; its regions do not (the fault this guards against cannot be
+  // told from a region the user removed).
+  const hadPage = Array.isArray(entry.readPages) ? new Set(entry.readPages) : null;
+  const hadRegions = entry.regionsRead === true;
+  const recoveredIds = new Set(recovered.map((annotation) => annotation?.id).filter((id) => id != null));
+  const stays = (annotation) => {
+    const page = pageOf(annotation);
+    if (!pages.has(page)) return true;
+    const replaced = isRegion(annotation) ? hadRegions : (!hadPage || hadPage.has(page));
+    return !replaced && !recoveredIds.has(annotation?.id);
+  };
+  doc.annotations = [...(doc.annotations || []).filter(stays), ...recovered];
+  // The scales as they were (a snapshot from before scales were kept has
+  // none). Written before the file was read whole: the scales the read put
+  // on other pages since stay.
+  if (entry.pageScales && typeof entry.pageScales === 'object') {
+    doc.pageScales = hadRegions ? entry.pageScales : { ...(doc.pageScales || {}), ...entry.pageScales };
+  }
   if (entry.measureScale && typeof entry.measureScale === 'object') doc.measureScale = entry.measureScale;
   if (entry.saveTargetPath && entry.saveTargetPath !== doc.filePath) {
     doc.saveTargetPath = entry.saveTargetPath;

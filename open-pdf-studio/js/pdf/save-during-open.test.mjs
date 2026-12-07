@@ -276,7 +276,7 @@ test('the file\'s scales cannot be read: a save keeps the file\'s regions and sp
   assert.ok(!doc.modified);
 });
 
-test('the whole-file read fails: a save keeps the file\'s regions and spaces and the labels', async (t) => {
+test('the whole-file read fails: a save keeps the file\'s regions and spaces and the labels, and the unread markups are said', async (t) => {
   const { bytes, filed } = await drawing('C:/set/during-open-c2.pdf');
   closeAll(t);
   const said = [];
@@ -298,7 +298,9 @@ test('the whole-file read fails: a save keeps the file\'s regions and spaces and
   const labels = lib.getPages()[0].node.lookup(PDFName.of('Annots')).asArray()
     .map((ref) => lib.context.lookup(ref).lookup(PDFName.of('Contents'))?.decodeText?.());
   assert.deepEqual(labels, filed.measurements.map((m) => m.text), 'every label as filed, markers included');
-  assert.deepEqual(said, [], 'as before: no message');
+  // The sheet's markups could not be read with their data: said once
+  // (read-whole.test.mjs has the rest of that state).
+  assert.deepEqual(said, ['markupsUnreadDrawing'], 'the drawing\'s markups are said to be unread, once');
 });
 
 test('a load that ends before its whole-file reads does not hold a save for good, and the save keeps the file\'s regions and spaces', async (t) => {
@@ -348,4 +350,60 @@ test('a tab closed while a save waits for its load: the save ends, nothing is wr
   assert.notEqual(ok, true, 'a closed drawing is not saved');
   assert.equal(out, null);
   await endPdfjs(doc);
+});
+
+// ─── Crash recovery across the open ──────────────────────────────────────
+
+test('a recovery entry written before the file was read whole, restored after it: the file\'s region stays in the model and in the next save', async (t) => {
+  const { recoveryEntry, applyRecoveredMarkups, parseRecovery } = await import('../core/crash-recovery.js');
+  const { bytes, filed } = await drawing('C:/set/during-open-f.pdf');
+  closeAll(t);
+  // The run that ended: a change in the first seconds, the entry written
+  // before the whole-file reads.
+  const first = openHeld(bytes, 'C:/set/during-open-f-open.pdf');
+  await first.shown;
+  first.doc.annotations.find((a) => a.type === 'measureDistance').color = '#00aa00';
+  first.doc.modified = true;
+  const written = JSON.stringify({ version: 1, savedAt: 1, documents: [recoveryEntry(first.doc)] });
+  assert.equal(JSON.parse(written).documents[0].annotations.filter((a) => a.type === 'scaleRegion').length, 0, 'the entry holds no region: it was not read yet');
+  first.release();
+  await first.loaded;
+  await first.doc._catalogApplied;
+  await endPdfjs(first.doc);
+  state.documents = [];
+
+  // The next start: the drawing opened again and left to settle, then the
+  // entry put back, as the offer does (ensurePage, then the whole file).
+  for (const order of ['after the whole-file reads', 'while they are still held']) {
+    const entry = parseRecovery(written).documents[0];
+    const again = openHeld(bytes, 'C:/set/during-open-f-open.pdf');
+    await again.shown;
+    let restoring;
+    if (order === 'after the whole-file reads') {
+      again.release();
+      await again.loaded;
+      await again.doc._catalogApplied;
+      await turns();
+      assert.equal(again.doc.annotations.filter((a) => a.type === 'scaleRegion').length, 1, 'the region is in the model');
+      restoring = applyRecoveredMarkups(again.doc, entry, { ensurePage: (page, d) => L.ensureAnnotationsForPage(page, d), wholeFile: (d) => d._catalogApplied });
+    } else {
+      restoring = applyRecoveredMarkups(again.doc, entry, { ensurePage: (page, d) => L.ensureAnnotationsForPage(page, d), wholeFile: (d) => d._catalogApplied });
+      await turns(60);
+      again.release();
+      await again.loaded;
+    }
+    const result = await restoring;
+    await turns();
+    assert.equal(result.restored, 4, `the four measurements come back (${order})`);
+    assert.equal(again.doc.annotations.filter((a) => a.type === 'scaleRegion').length, 1, `the file's region is still in the model (${order})`);
+    assert.equal(again.doc.annotations.filter((a) => a.type?.startsWith('measure')).length, 4, 'each measurement once');
+    assert.equal(again.doc.annotations.find((a) => a.type === 'measureDistance').color, '#00aa00', 'with the unsaved change');
+    const { ok, bytes: out } = await save(again.doc);
+    assert.equal(ok, true);
+    const saved = await held(out);
+    assert.deepEqual(saved.fields.ownViewports, filed.fields.ownViewports, `the region stays in the file (${order})`);
+    assert.deepEqual(saved.measurements, filed.measurements, 'label, value and unit of every measurement as filed');
+    await endPdfjs(again.doc);
+    state.documents = [];
+  }
 });

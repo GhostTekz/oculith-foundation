@@ -7,6 +7,7 @@ import FindBar from './components/FindBar.jsx';
 import FormFieldsBar from './components/FormFieldsBar.jsx';
 import PdfABar from './components/PdfABar.jsx';
 import HandtekeningBar from './components/HandtekeningBar.jsx';
+import UnreadMarkupsBar from './components/UnreadMarkupsBar.jsx';
 import NotificationBar from './components/NotificationBar.jsx';
 import StatusBar from './components/StatusBar.jsx';
 import NavigationBar from './components/NavigationBar.jsx';
@@ -171,6 +172,8 @@ function DesktopApp() {
           <PdfABar />
 
           <HandtekeningBar />
+
+          <UnreadMarkupsBar />
 
           {/* MultiView (docs/reference/editor/workspace.md): display: contents while unsplit,
               a grid of split tab rows + views when split. #pdf-container is

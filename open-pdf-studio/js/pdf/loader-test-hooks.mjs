@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 const LOADER = new URL('./loader.js', import.meta.url).href;
 const KEEP = [
   '../core/state.js', '../core/perf.js', '../core/yield-to-main.js', 'solid-js/store',
-  './page-annotations.js', './pdfjs-idle-cleanup.js', './large-open.js',
+  './page-annotations.js', './pdfjs-idle-cleanup.js', './large-open.js', './unread-markups.js', './unread-markups-words.js',
 ];
 
 export function initialize(data) {

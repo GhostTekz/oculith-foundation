@@ -50,6 +50,8 @@ import { pdfjsWorkerSrc } from './pdfjs-worker-src.js';
 import { ownCatalogAnswers, loadOwnCatalog } from './own-catalog.js';
 import { FileRangeSource, createRangeTransport, onRangeSourceFailed, RANGE_CHUNK_BYTES } from './file-range.js';
 import { documentName } from '../core/document-name.js';
+import { noteUnreadSheet, forgetUnreadSheet, forgetUnreadSheets, unreadMarkupSheets, UNREAD_FAILED, UNREAD_TOO_LARGE } from './unread-markups.js';
+import { unreadDrawingNotice } from './unread-markups-words.js';
 
 
 // Cache for original PDF bytes (used by saver to avoid re-reading)
@@ -784,6 +786,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     if (doc._annotationPagesReady) doc._annotationPagesReady.clear();
     annotationReads.delete(doc);
     doc._pagesNeedingColorUpdate.clear();
+    forgetUnreadSheets(doc);
     forgetPdfLibReads(doc);
     // Another file in this tab: its pages count with their own numbers.
     setMarkupIdPageOrder(doc, null);
@@ -908,6 +911,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // As read: while unchanged, the saver keeps the file's outline.
       const { bladwijzerHandtekening } = await import('./saver/bookmarks.js');
       doc._bookmarksBron = bladwijzerHandtekening(doc.bookmarks);
+      doc._bookmarksRead = true;
     }
     // A tablet: a set that opens without sheet names is offered naming, once
     // (sets/sheet-naming-flow.js). After the bookmarks: they can hold names.
@@ -927,6 +931,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       if (!Array.isArray(doc.stylePresets)) doc.stylePresets = [];
       catalogReads.push(pdfLibCatalog(doc).then((catalog) => {
         if (isClosed() || !catalog) return;
+        doc._catalogFieldsRead = true;
         if (catalog.stylePresets?.length > 0) doc.stylePresets = catalog.stylePresets;
       }).catch(() => { /* presets zijn optioneel — negeer leesfouten */ }));
     }
@@ -1281,8 +1286,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
 // have been applied to the model, or when the load ended without starting
 // them (the tab closed, the file did not open).
 // notReadYet(), once the load holds the file's PDF.js document, marks its
-// named regions and spaces as not read: the saver then keeps the file's
-// instead of writing the model's none. The reads clear the marks as they
+// named regions, spaces, catalog fields and bookmarks as not read: the saver
+// then keeps the file's instead of writing the model's none. The reads clear the marks as they
 // land; a load that never gets to them leaves the marks set.
 function expectFileReads(doc) {
   let settle;
@@ -1293,6 +1298,9 @@ function expectFileReads(doc) {
     notReadYet() {
       doc._eigenViewportsGelezen = false;
       doc._spacesRead = false;
+      // Its presets and counters, and its bookmarks (saver/unread-catalog.js).
+      doc._catalogFieldsRead = false;
+      doc._bookmarksRead = false;
     },
     follow(reads) {
       started = true;
@@ -1592,6 +1600,7 @@ export function cancelAnnotationLoading(doc) {
   doc._loadedAnnotationPages.clear();
   if (doc._annotationPagesReady) doc._annotationPagesReady.clear();
   doc._pagesNeedingColorUpdate.clear();
+  forgetUnreadSheets(doc);
   forgetPdfLibReads(doc);
   notePagesChanged(doc);
 }
@@ -1655,6 +1664,7 @@ class PdfLibReads {
     this.catalog = null;     // readCatalogFields() of the file
     this.settled = false;    // the catalog read is done (or failed)
     this.unreadable = false; // pdf-lib could not read the file
+    this.cause = null;       // why not: UNREAD_FAILED or UNREAD_TOO_LARGE (unread-markups.js)
     this.ready = null;       // Promise<this>
     this.pdfjs = null;       // the PDF.js transport of the document these bytes opened
     this.ownCatalog = null;  // the file's own catalog entries (own-catalog.js) { bytes, keys }, from the worker
@@ -1702,10 +1712,12 @@ export const TABLET_WHOLE_PARSE_MAX_BYTES = 192 * 1024 * 1024;
 // On a tablet a whole-file pdf-lib parse of a very large set does not fit:
 // an 801 MB set took the worker to 2.1 GB, inside the page's own process.
 // Without the small range document the sheets' markups come from PDF.js.
+class TooLargeForTablet extends Error {}
+
 function refuseWholeParseOnTablet(source) {
   if (!source.small && !source.bytes && source.reader && isMobile()
       && source.reader.length > TABLET_WHOLE_PARSE_MAX_BYTES) {
-    throw new Error(`a ${Math.round(source.reader.length / 1048576)} MB set is not parsed whole on a tablet`);
+    throw new TooLargeForTablet(`a ${Math.round(source.reader.length / 1048576)} MB set is not parsed whole on a tablet`);
   }
 }
 
@@ -1734,11 +1746,20 @@ function pdfLibSource(doc) {
   source.reader = reader;
   source.pdfjs = doc.pdfDoc?._transport || null;
   doc._pdfLibSource = source;
-  source.ready = openPdfLibSource(doc, source).catch((e) => {
+  const failed = (e) => {
     console.warn('[loader] pdf-lib read failed:', e?.message ?? e);
     source.unreadable = true;
+    source.cause = e instanceof TooLargeForTablet ? UNREAD_TOO_LARGE : UNREAD_FAILED;
     source.settled = true;
     return source;
+  };
+  source.ready = openPdfLibSource(doc, source).catch((e) => {
+    // A refusal by size stands. Anything else (a worker short of memory, a
+    // read of the file that failed) gets one more try before the file's
+    // markup data and catalog are given up for this open.
+    if (e instanceof TooLargeForTablet || doc._pdfLibSource !== source) return failed(e);
+    console.warn('[loader] pdf-lib read failed, trying once more:', e?.message ?? e);
+    return openPdfLibSource(doc, source).catch(failed);
   });
   return source.ready;
 }
@@ -1817,6 +1838,41 @@ async function openPdfLibSource(doc, source) {
 
 const NO_PAGE_DATA = Object.freeze({ colors: null, imageSources: 0, images: null, pdfLibDoc: null });
 
+// A page's markup data is lacking: not read at all, or read in part (a
+// dictionary of the page the reader could not get through). A markup
+// converted without it would lose what the file keeps beside it, and a save
+// would write it back that way.
+const dataLacking = (data) => !data || data === NO_PAGE_DATA || data.incomplete === true;
+
+// pageMarkupData, with one more try when the first came back lacking. Not
+// for a file that could not be read at all: that was tried twice already
+// (pdfLibSource), and a set refused for its size stays refused.
+async function pageMarkupDataTwice(doc, source, pageNum, options) {
+  const data = await pageMarkupData(doc, source, pageNum, options);
+  if (!dataLacking(data) || !source || source.unreadable || doc._pdfLibSource !== source) return data;
+  console.warn(`[loader] page ${pageNum}: markup data not read, trying once more`);
+  return pageMarkupData(doc, source, pageNum, options);
+}
+
+// The markups of `pageNum` stay in the file: its data could not be read.
+// Nothing of the page enters the model and the page is not ready, so a save
+// keeps the file's annotations for it (saver.js). Said on the sheet
+// (UnreadMarkupsBar.jsx); when no sheet of the file can be read, also once
+// when the first such sheet is met.
+function leaveSheetUnread(doc, source, pageNum) {
+  const whole = !source || source.unreadable;
+  const cause = (whole && source?.cause) || UNREAD_FAILED;
+  doc._pagesNeedingColorUpdate.delete(pageNum);
+  noteUnreadSheet(doc, pageNum, cause);
+  console.warn(`[loader] page ${pageNum}: markups left in the file (${cause})`);
+  if (!whole || !source || source.said) return;
+  source.said = true;
+  showMessage(unreadDrawingNotice(i18next.t.bind(i18next), cause));
+}
+
+/** The sheets of `doc` whose markups were left in the file: [{ page, cause }] (unread-markups.js). */
+export { unreadMarkupSheets };
+
 // One page's markup data from `source`: { colors, imageSources, images, pdfLibDoc }.
 // colors is extractAnnotationColors' Map (null when unreadable). From the
 // worker, imageSources counts the page's image markups and images holds
@@ -1869,6 +1925,7 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
       perfRecord('load.colors', performance.now() - t0);
       const images = Array.isArray(answer.images) ? new Map(answer.images) : null;
       return { colors: answer.colors, imageSources: answer.imageSources || 0, images, pdfLibDoc: null,
+        incomplete: answer.incomplete === true,
         list: Array.isArray(answer.list) ? answer.list : null, idPlan: markupIdPlanOf(doc, source) };
     } catch (e) {
       // A reset closed the session, or the file could not be read there.
@@ -1889,7 +1946,8 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
   if (!source.markupIdClaims && doc._pdfLibSource === source) {
     try { source.markupIdClaims = markupIdClaims(pdfLibDoc); } catch { source.markupIdClaims = null; }
   }
-  return { colors, imageSources: 0, images: null, pdfLibDoc, idPlan: markupIdPlanOf(doc, source) };
+  return { colors, imageSources: 0, images: null, pdfLibDoc, incomplete: colors.incomplete === true,
+    idPlan: markupIdPlanOf(doc, source) };
 }
 
 // The pdf-lib document the stamp images of a page come from: the one the
@@ -2079,6 +2137,8 @@ function ownListSource(doc, page) {
 // What loadAnnotationsForSinglePage returns for a page of a large set whose
 // markups wait for the deferred pdf-lib read (see there).
 const DEFERRED_READ = 'deferred';
+// ... or for a page whose markup data could not be read (leaveSheetUnread).
+const LEFT_UNREAD = 'unread';
 
 // Markups drawn from their colors and the editor's own data (fill opacity,
 // layer, the keys of an outline the file marks as something more): their
@@ -2123,7 +2183,7 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
   const parsedSource = ownListSource(doc, page);
   if (parsedSource) {
     const _ol0 = performance.now();
-    data = await pageMarkupData(doc, parsedSource, pageNum, { withList: true });
+    data = await pageMarkupDataTwice(doc, parsedSource, pageNum, { withList: true });
     if (!state.documents.includes(doc)) return;
     if (data.list) {
       annotations = keepPageAnnotations(page, data.list);
@@ -2173,7 +2233,7 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
   if (needsExtraData && !data) {
     if (source) {
       const _ce0 = performance.now();
-      data = await pageMarkupData(doc, source, pageNum);
+      data = await pageMarkupDataTwice(doc, source, pageNum);
       console.log(`[PERF] page ${pageNum}: colorExtraction: ${(performance.now() - _ce0).toFixed(0)}ms`);
       await yieldToMain();
     } else if (doc._deferSharedPdfLib) {
@@ -2189,8 +2249,16 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
       doc._pagesNeedingColorUpdate.add(pageNum);
     }
   }
+  // The page's markups need their data and it could not be read: they stay
+  // in the file, and none enters the model (leaveSheetUnread).
+  if (needsExtraData && data && dataLacking(data)) {
+    if (!state.documents.includes(doc) || epoch !== (doc._annotationPagesEpoch || 0)) return;
+    leaveSheetUnread(doc, parsedSource || source, pageNum);
+    return LEFT_UNREAD;
+  }
   // Read with the page's data: no longer waiting for a deferred read.
   if (data) doc._pagesNeedingColorUpdate.delete(pageNum);
+  forgetUnreadSheet(doc, pageNum);
   const annotColorMap = data?.colors || null;
 
   // What follows holds the main thread in long pieces (a stamp render, the
@@ -2271,7 +2339,8 @@ export async function ensureAnnotationsForPage(pageNum, doc, { mayDefer = false,
     if (epoch !== (doc._annotationPagesEpoch || 0)) return;
     // No markups entered the model: the page is not ready, and a save keeps
     // its markups as the file has them (readDeferredPages reads it again).
-    if (result === DEFERRED_READ) return;
+    // Nor did any when the page's markup data could not be read.
+    if (result === DEFERRED_READ || result === LEFT_UNREAD) return;
     // Pas nu staan de annotaties echt in het model; eerder mag de saver
     // deze pagina niet als 'geladen' behandelen (dataverlies-wachter).
     if (doc._annotationPagesReady) doc._annotationPagesReady.add(pageNum);
@@ -2661,8 +2730,10 @@ export async function loadExistingAnnotations(doc) {
       let data = null;
 
       if (needsExtraData && source) {
-        data = await pageMarkupData(doc, source, pageNum);
+        data = await pageMarkupDataTwice(doc, source, pageNum);
         if (loadId !== doc._annotationLoadId || !state.documents.includes(doc)) return;
+        // Its data could not be read: the page stays the file's, unread.
+        if (dataLacking(data)) { leaveSheetUnread(doc, source, pageNum); continue; }
       }
       const annotColorMap = data?.colors || null;
 
@@ -2703,7 +2774,9 @@ export async function loadExistingAnnotations(doc) {
 
         const needsExtraData = annotations.some(a => ['FreeText', 'Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'Text', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Stamp', 'Caret', 'Link'].includes(a.subtype));
 
-        const data = needsExtraData ? await pageMarkupData(doc, source, pageNum) : null;
+        const data = needsExtraData ? await pageMarkupDataTwice(doc, source, pageNum) : null;
+        // Not read this time either: the page keeps the markups it has.
+        if (needsExtraData && dataLacking(data)) continue;
         const annotColorMap = data?.colors || null;
         const stampImageMap = await pageStampImages(doc, page, viewport, annotations, pageNum, data);
 
