@@ -158,12 +158,50 @@ function inhoudOcgTags(context, bladen) {
 }
 
 const vreemdeCache = new WeakMap();
+const onbekendCache = new WeakMap();
+
+// A document without what its pages draw: the small document of a large set
+// (range-document.js) leaves out every page's content and resources. Whether
+// page content uses a group cannot be read from it.
+const zonderInhoud = new WeakSet();
+
+/**
+ * Mark `context` as a document without its pages' content and resources.
+ * The layer reader then does not look for them: a group it cannot place is
+ * "not known" (onbekendeOcgs), never taken for a markup layer.
+ * @param {import('pdf-lib').PDFContext} context
+ */
+export function zonderPaginaInhoud(context) {
+  if (!context) return;
+  zonderInhoud.add(context);
+  vreemdeCache.delete(context);
+  onbekendCache.delete(context);
+}
+
+/**
+ * The groups of a document without page content (zonderPaginaInhoud) that a
+ * markup's /OC points at and that cannot be told apart there: another
+ * program's markup layer, or a drawing layer. As reference tags ("12 0 R"),
+ * in the order of /OCGs. Empty for a whole file.
+ * @param {import('pdf-lib').PDFContext} context
+ * @returns {string[]}
+ */
+export function onbekendeOcgs(context) {
+  if (!context) return [];
+  vreemdeMarkeringOcgs(context);
+  return [...(onbekendCache.get(context) || [])];
+}
 
 /**
  * De markeringslagen van andere programma's in een document: id → OCG-ref.
  * Alleen OCG's uit /OCProperties /OCGs, zonder /OPS_LayerId, waar een
  * annotatie met /OC (direct, geen OCMD) naar wijst en die de pagina-inhoud
  * niet gebruikt. Leest alleen; per context één keer berekend.
+ *
+ * In a document without page content (zonderPaginaInhoud) the last of these
+ * cannot be read. A group the editor's own list (/OPS_AnnotLayers /Layers)
+ * names was taken for a markup layer by an earlier save and stays one; any
+ * other is not known (onbekendeOcgs) and is not in the answer.
  * @param {import('pdf-lib').PDFContext} context
  * @returns {Map<string, PDFRef>}
  */
@@ -172,6 +210,7 @@ export function vreemdeMarkeringOcgs(context) {
   const bewaard = vreemdeCache.get(context);
   if (bewaard) return bewaard;
   const uit = new Map();
+  const onbekend = new Set();
   try {
     const catalog = opgezocht(context, context.trailerInfo?.Root);
     const oc = catalog instanceof PDFDict ? opgezocht(context, catalog.get(N('OCProperties'))) : null;
@@ -192,7 +231,15 @@ export function vreemdeMarkeringOcgs(context) {
           if (ocRef instanceof PDFRef && vreemd.has(ocRef.tag)) opAnnotaties.add(ocRef.tag);
         }
       }
-      if (opAnnotaties.size) {
+      if (opAnnotaties.size && zonderInhoud.has(context)) {
+        const lijst = arrayVan(context, opgezocht(context, catalog.get(N(LAGEN_CATALOGUS_SLEUTEL))), 'Layers');
+        const genoemd = new Set((lijst?.asArray() || []).filter((r) => r instanceof PDFRef).map((r) => r.tag));
+        for (const [tag, ref] of vreemd) {
+          if (!opAnnotaties.has(tag)) continue;
+          if (genoemd.has(tag)) uit.set(vreemdLaagId(ref), ref);
+          else onbekend.add(tag);
+        }
+      } else if (opAnnotaties.size) {
         const inhoud = inhoudOcgTags(context, bladen);
         // In de volgorde van /OCGs.
         for (const [tag, ref] of vreemd) {
@@ -202,8 +249,10 @@ export function vreemdeMarkeringOcgs(context) {
     }
   } catch {
     uit.clear();
+    onbekend.clear();
   }
   vreemdeCache.set(context, uit);
+  onbekendCache.set(context, onbekend);
   return uit;
 }
 
@@ -481,6 +530,28 @@ function werkVreemdeOcgBij(context, dict, laag) {
 export function ocVoorAnnotatie(refs, ann) {
   if (!refs) return null;
   return refs.get(layerIdOf(ann)) || refs.get(DEFAULT_LAYER_ID) || null;
+}
+
+/**
+ * The /OC of a markup that is written again from the model: the group of its
+ * layer (ocVoorAnnotatie), with one exception. `bronOc` is the /OC of the
+ * annotation the markup was read from. Where that is not a layer of the
+ * editor (its own, or another program's markup layer it took over), the
+ * model has no layer for it and the markup shows on the default layer: a
+ * drawing layer's group, a membership dictionary, or a group that is not
+ * known in a document without page content (onbekendeOcgs). While the markup
+ * is still on the default layer, the file's /OC is written back: what the
+ * editor does not model is not replaced. A markup the user moved to a named
+ * layer gets that layer's group.
+ * @param {import('pdf-lib').PDFContext} context
+ * @param {Map<string, PDFRef>|null} refs  schrijfAnnotatieLagen's answer
+ * @param {object} ann
+ * @param {*} bronOc
+ */
+export function ocVoorHerschreven(context, refs, ann, bronOc) {
+  if (bronOc !== undefined && bronOc !== null && layerIdOf(ann) === DEFAULT_LAYER_ID
+      && laagVanOc(context, bronOc) === undefined) return bronOc;
+  return ocVoorAnnotatie(refs, ann);
 }
 
 /** Het laag-id achter /OC van een annotatie, alleen als het een eigen OCG is. */

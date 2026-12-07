@@ -7,13 +7,18 @@
 //
 // Messages in:  { op: 'begin', length }, then { op: 'chunk', begin, bytes }
 //                 (a file sent in chunks, before an 'open' without bytes)
-//               { id, op: 'open', bytes }   (bytes: an ArrayBuffer it owns)
+//               { id, op: 'open', bytes, reduced }   (bytes: an ArrayBuffer it owns;
+//                 reduced: the file is the small document of a large set,
+//                 without its pages' content and resources, range-document.js)
 //               { id, op: 'colors', page, withList }
 //               { id, op: 'stampSheet', page, ids }
 // Messages out: { id, result } or { id, error }
-//   open   → { catalog, parseMs, catalogMs, ownCatalog }
+//   open   → { catalog, parseMs, catalogMs, ownCatalog, unknownGroups }
 //            ownCatalog: the file's own catalog entries as a small PDF
 //            (own-catalog.js) { bytes, keys }, or null
+//            unknownGroups: in a reduced document, how many optional content
+//            groups markups point at that cannot be placed without page
+//            content (saver/annotatie-lagen.js onbekendeOcgs)
 //   colors → { colors: Map, incomplete, snippets: Uint8Array[], imageSources, images, ms, imagesMs }
 //            incomplete: the page's read stopped at a dictionary it could
 //            not get through; the map is not the whole page's.
@@ -36,11 +41,12 @@ import { toCloneable } from './pdf-lib-clone.js';
 import { ownMarkupList } from './loader/own-markup-list.js';
 import { buildStampSheet } from './loader/stamp-sheet.js';
 import { markupIdClaims } from './loader/markup-id-claims.js';
+import { zonderPaginaInhoud, onbekendeOcgs } from './saver/annotatie-lagen.js';
 
 let parsed = null; // Promise<PDFDocument>
 let incoming = null; // Uint8Array a chunked file is assembled in
 
-async function open(bytes) {
+async function open(bytes, reduced) {
   const t0 = performance.now();
   // Straight through, as on the main thread (pdf-lib-tempo.js): a worker
   // has nothing to give the event loop to, and its timers can be stretched
@@ -50,6 +56,8 @@ async function open(bytes) {
   if (!data) throw new Error('No file bytes');
   parsed = PDFDocument.load(data, { ignoreEncryption: true, parseSpeed: PARSE_OBJECTS_PER_TICK });
   const pdf = await parsed;
+  // Before any read: the layer reader does not look for page resources then.
+  if (reduced) zonderPaginaInhoud(pdf.context);
   const parseMs = performance.now() - t0;
   const t1 = performance.now();
   const catalog = toCloneable(readCatalogFields(pdf), 'catalog');
@@ -61,7 +69,9 @@ async function open(bytes) {
   const t2 = performance.now();
   let markupIds = null;
   try { markupIds = markupIdClaims(pdf); } catch { markupIds = null; }
-  return { catalog, parseMs, catalogMs, ownCatalog, markupIds, markupIdsMs: performance.now() - t2 };
+  let unknownGroups = 0;
+  try { unknownGroups = reduced ? onbekendeOcgs(pdf.context).length : 0; } catch { unknownGroups = 0; }
+  return { catalog, parseMs, catalogMs, ownCatalog, markupIds, markupIdsMs: performance.now() - t2, unknownGroups };
 }
 
 async function colors(page, withList, annotationKeys) {
@@ -103,7 +113,7 @@ self.onmessage = async (e) => {
     } else if (op === 'chunk') {
       incoming.set(new Uint8Array(e.data.bytes), e.data.begin);
     } else if (op === 'open') {
-      self.postMessage({ id, result: await open(e.data.bytes) });
+      self.postMessage({ id, result: await open(e.data.bytes, e.data.reduced === true) });
     } else if (op === 'stampSheet') {
       if (!parsed) throw new Error('No document');
       const sheet = await buildStampSheet(await parsed, e.data.page, e.data.ids);

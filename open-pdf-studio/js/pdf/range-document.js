@@ -14,10 +14,17 @@
 // their content.
 //
 // It answers null, and the caller reads the whole file as before, for a file
-// it does not follow: encrypted, with optional content (the layer reader
-// walks page resources then), a stream with a filter other than FlateDecode
-// where it must be unpacked (object and cross-reference streams), a length
-// that does not hold, or a result over half the file.
+// it does not follow: encrypted, a stream with a filter other than
+// FlateDecode where it must be unpacked (object and cross-reference
+// streams), a length that does not hold, or a result over half the file.
+//
+// A file with optional content (PDF layers): one open-time reader walks page
+// resources, to tell another program's markup layer from a drawing layer
+// (saver/annotatie-lagen.js). The small document cannot answer that, so by
+// default such a file is read whole too. With `optionalContent` it is made
+// all the same, for a set too large to parse whole; its reader must then be
+// told that the pages' resources are not in it (zonderPaginaInhoud), and
+// takes what it cannot tell for "not known".
 
 const WINDOW = 4096;          // first read of an object
 const GAP = 16 * 1024;        // reads closer than this are joined
@@ -520,8 +527,8 @@ function objectReader(file, entries) {
  * The bytes of a small PDF of every object of `source` (a FileRangeSource,
  * or anything with `length` and `read(begin, end)`) that the open-time
  * pdf-lib reads need, or null (see the top of this file). `maxShare`: the
- * largest result, as a share of the file. Resolves to
- * { bytes, objects, bytesRead, reads }.
+ * largest result, as a share of the file. `optionalContent`: also for a
+ * file with PDF layers. Resolves to { bytes, objects, bytesRead, reads }.
  */
 export async function readRangeDocument(source, options = {}) {
   try {
@@ -550,7 +557,7 @@ export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 10
 
 class Refusal extends Error {}
 
-async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity } = {}) {
+async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity, optionalContent = false } = {}) {
   // Open-time reads: any file this does not follow goes to the whole read.
   const refuse = (reason) => { if (forSave) throw new Refusal(reason); return null; };
   const file = new FileReader(source);
@@ -568,10 +575,11 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
   const { getNode, forget } = objectReader(file, entries);
 
   // The catalog first: optional content makes the layer reader walk page
-  // resources, which this document leaves out.
+  // resources, which this document leaves out. Made for such a file only
+  // where the caller asks (and tells its reader).
   const catalog = await getNode(root.n);
   if (!catalog || catalog.node.t !== 'dict') return refuse('no-catalog');
-  if (!forSave && catalog.node.map.has('OCProperties')) return null;
+  if (!forSave && !optionalContent && catalog.node.map.has('OCProperties')) return null;
 
   const visited = new Set();
   let level = [];

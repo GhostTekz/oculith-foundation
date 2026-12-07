@@ -1674,9 +1674,15 @@ class PdfLibReads {
 
 // The small file of a range source (range-document.js), read once per
 // source: the source is one opened version of the file.
+// A set with PDF layers gets one only where it cannot be parsed whole (a
+// tablet, over the whole-parse limit below): the small document cannot tell
+// another program's markup layer from a drawing layer, so wherever the whole
+// file fits it is read whole, as before.
 const smallDocuments = new WeakMap(); // FileRangeSource -> Promise<{ bytes, ... } | null>
 function smallDocumentOf(rangeSource) {
-  if (!smallDocuments.has(rangeSource)) smallDocuments.set(rangeSource, readRangeDocument(rangeSource));
+  if (!smallDocuments.has(rangeSource)) {
+    smallDocuments.set(rangeSource, readRangeDocument(rangeSource, { optionalContent: tooLargeToParseWhole(rangeSource) }));
+  }
   return smallDocuments.get(rangeSource);
 }
 
@@ -1714,9 +1720,21 @@ export const TABLET_WHOLE_PARSE_MAX_BYTES = 192 * 1024 * 1024;
 // Without the small range document the sheets' markups come from PDF.js.
 class TooLargeForTablet extends Error {}
 
+// The worker read the small document (its session says so with each open:
+// `reduced`). Optional content groups that markups point at and that cannot
+// be told there to be another program's markup layer or a drawing layer are
+// not taken for either (saver/annotatie-lagen.js); how many, for the log.
+function noteUnknownGroups(opened) {
+  if (!(opened.unknownGroups > 0)) return;
+  console.info(`[loader] layers: ${opened.unknownGroups} group(s) that markups point at cannot be placed without page content; they stay as the file has them`);
+}
+
+function tooLargeToParseWhole(reader) {
+  return !!reader && isMobile() && reader.length > TABLET_WHOLE_PARSE_MAX_BYTES;
+}
+
 function refuseWholeParseOnTablet(source) {
-  if (!source.small && !source.bytes && source.reader && isMobile()
-      && source.reader.length > TABLET_WHOLE_PARSE_MAX_BYTES) {
+  if (!source.small && !source.bytes && tooLargeToParseWhole(source.reader)) {
     throw new TooLargeForTablet(`a ${Math.round(source.reader.length / 1048576)} MB set is not parsed whole on a tablet`);
   }
 }
@@ -1788,6 +1806,7 @@ async function openPdfLibSource(doc, source) {
     }
     refuseWholeParseOnTablet(source);
     const session = new PdfLibSession(() => source.small || source.bytes || source.reader, {
+      reduced: () => !!source.small,
       canIdle: (idleMs) => current() && (allSheetsRead(doc) || idleMs >= PDF_LIB_UNUSED_MS),
       // A parse kept here for stamp images or an edition reader goes too.
       onIdle: () => { if (current() && !doc._sharedPdfLibDocPromise) doc._sharedPdfLibDoc = null; },
@@ -1798,6 +1817,7 @@ async function openPdfLibSource(doc, source) {
       catalog = opened.catalog;
       source.ownCatalog = opened.ownCatalog || null;
       keepMarkupIdClaims(source, opened);
+      noteUnknownGroups(opened);
       console.log(`[PERF] pdf-lib worker ready: ${(performance.now() - t0).toFixed(0)}ms (parse ${opened.parseMs.toFixed(0)}ms)`);
       perfRecord('load.pdfLibWorker', performance.now() - t0);
       perfRecord('load.pdfLibParseWorker', opened.parseMs);
