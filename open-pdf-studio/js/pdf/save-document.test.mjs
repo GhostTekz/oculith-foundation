@@ -31,6 +31,12 @@ function harness() {
     saveTextEditsToPages: async (_pdf, _pages, doc) => owners.push(doc),
     saveWatermarksToPages: async (_pdf, _pages, doc) => owners.push(doc),
     saveBookmarksToOutline: (_pdf, doc) => owners.push(doc), saveStylePresetsToCatalog() {},
+    // No sheet of these documents was left unread (unread-markups.js).
+    unreadSheetCause: () => null, unreadSheetSaveRefusal: () => '',
+    // Their catalog data was read (saver/unread-catalog.js).
+    stylePresetsForSave: doc => doc.stylePresets || [], toolSequencesForSave: () => null,
+    markupLayersForSave: (_doc, _pdf, layers) => ({ keep: false, layers }),
+    bookmarksUnread: () => false, bookmarksUnreadMessage: () => '',
     markupTextColumnForSave: doc => doc.markupTextColumnName || '',
     saveMarkupTextColumn: (_pdf, name) => { assert.equal(name, ''); },
     markupChoiceColumnForSave: () => null,

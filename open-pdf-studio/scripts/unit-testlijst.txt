@@ -225,6 +225,7 @@ js/annotations/scale-crossing.test.mjs
 js/pdf/measurement-trust-roundtrip.test.mjs
 js/pdf/old-file-crossing-marker.test.mjs
 js/pdf/save-during-open.test.mjs
+js/pdf/read-whole.test.mjs
 js/pdf/calibration-record-roundtrip.test.mjs
 js/pdf/large-set-notice.test.mjs
 js/core/reader-mode.test.mjs

@@ -133,7 +133,11 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
     const doc = index === -1 ? null : state.documents[index];
     if (!doc?.pdfDoc) continue;
     try {
-      const result = await applyRecoveredMarkups(doc, entry, { ensurePage: (page, d) => ensureAnnotationsForPage(page, d) });
+      const result = await applyRecoveredMarkups(doc, entry, {
+        ensurePage: (page, d) => ensureAnnotationsForPage(page, d),
+        // What the load reads after the first sheet (loader.js expectFileReads).
+        wholeFile: (d) => d._catalogApplied,
+      });
       if (result.skipped) console.warn(`[crash-recovery] markups of a drawing not restored (${result.skipped})`);
       restored += result.restored;
     } catch (e) {
