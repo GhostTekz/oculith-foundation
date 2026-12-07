@@ -637,6 +637,7 @@ js/solid/components/preferences/settings-one-place.test.mjs
 scripts/check-android-16k.test.mjs
 js/mobile/self-update-policy.test.mjs
 js/mobile/self-update-failures.test.mjs
+js/mobile/self-update-flow.test.mjs
 scripts/android-update-manifest.test.mjs
 scripts/android-version-code.test.mjs
 js/mobile/keep-awake.test.mjs
