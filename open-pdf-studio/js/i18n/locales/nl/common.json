@@ -2051,8 +2051,8 @@
     "nothingSelected": "Tik op een markering om haar eigenschappen te zien."
   },
   "selfUpdate": {
-    "ready": "Update {{version}} staat klaar",
-    "readyAfterSave": "Update {{version}} staat klaar. Hij wordt geïnstalleerd als u opslaat",
+    "ready": "Update {{version}} staat klaar. De app sluit om hem te installeren; open de app daarna opnieuw.",
+    "readyAfterSave": "Update {{version}} staat klaar. Hij wordt geïnstalleerd als u opslaat. De app sluit om hem te installeren; open de app daarna opnieuw.",
     "installNow": "Nu installeren",
     "later": "Later",
     "whatsNew": "Nieuw in {{version}}",
@@ -2062,6 +2062,13 @@
     "storeBuild": "Deze versie van {{product}} wordt via de app-winkel bijgewerkt.",
     "allowInstall": "Om update {{version}} te installeren: sta in de Android-instelling die is geopend toe dat deze app updates installeert, en kom dan hier terug.",
     "tryAgain": "Opnieuw proberen",
+    "checking": "Zoeken naar updates…",
+    "downloading": "Update {{version}} wordt gedownload… {{percent}} %. De app sluit om hem te installeren; open de app daarna opnieuw.",
+    "installing": "Update {{version}} wordt geïnstalleerd… De app sluit om de update af te ronden; open de app daarna opnieuw.",
+    "notAllowed": "Update {{version}} kan pas worden geïnstalleerd als deze app updates mag installeren. Kies Opnieuw proberen, sta het toe in de Android-instelling die opent en kom dan hier terug.",
+    "confirm": "Android vraagt u update {{version}} te bevestigen. Bevestig hem in het venster van Android om hem te installeren.",
+    "confirmShow": "Vraag tonen",
+    "confirmHidden": "Android moet u vragen update {{version}} te bevestigen, maar de vraag kon niet worden getoond. Houd deze app open op het scherm en probeer het opnieuw.",
     "fail": {
       "offline": "De updateserver is niet bereikbaar. Controleer de internetverbinding en probeer het opnieuw.",
       "server": "De updateserver gaf geen bruikbaar antwoord. Probeer het later opnieuw.",
@@ -2075,6 +2082,12 @@
       "download": "De update kon niet worden gedownload. Probeer het later opnieuw.",
       "installStorage": "Er is te weinig vrije opslagruimte op deze tablet om de update te installeren. Maak ruimte vrij en probeer het opnieuw.",
       "install": "Update {{version}} kon niet worden geïnstalleerd. De versie die u hebt blijft werken. Probeer het opnieuw.",
+      "cancelled": "De update is niet geïnstalleerd: hij is niet bevestigd, of Android heeft hem tegengehouden. De versie die u hebt blijft werken. Probeer het opnieuw en bevestig de update als Android erom vraagt.",
+      "blocked": "Android staat op deze tablet niet toe dat updates worden geïnstalleerd; update {{version}} is daarom niet geïnstalleerd. De versie die u hebt blijft werken. Vraag het aan wie de tablet beheert.",
+      "conflict": "Android heeft update {{version}} geweigerd omdat hij niet past bij de app die hier is geïnstalleerd. De versie die u hebt blijft werken. Installeer de huidige versie met de hand, van de plek waar u de app vandaan hebt.",
+      "incompatible": "Update {{version}} werkt niet met deze tablet of deze versie van Android en is daarom niet geïnstalleerd. De versie die u hebt blijft werken. Werk Android bij als dat kan en zoek dan opnieuw naar updates.",
+      "invalid": "Android kon update {{version}} niet aannemen; hij is daarom niet geïnstalleerd. De versie die u hebt blijft werken. Zoek later opnieuw naar updates, of installeer de huidige versie met de hand.",
+      "noAnswer": "Android heeft niet gemeld of update {{version}} is geïnstalleerd. De versie die u hebt blijft werken. Probeer het opnieuw.",
       "details": "Details: {{detail}}"
     }
   },

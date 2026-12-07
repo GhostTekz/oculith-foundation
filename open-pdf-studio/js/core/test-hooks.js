@@ -148,6 +148,13 @@ export function installTestHooks() {
       if (!s || typeof s.url !== 'string') return null;
       return { file: decodeURIComponent(s.url.split('/').pop() || ''), size: s.length, restaged: s.restaged || 0, inMemory: !!s.memory };
     },
+    // The app's own update on a tablet (mobile/self-update.js): the step it
+    // is at, as the banner shows it. Read only.
+    update: () => import('../mobile/self-update.js').then((m) => m.androidUpdateState()),
+    // Android's confirmation asked for on every install of an update from
+    // now on, also where Android would install without asking (it can only
+    // make an install stricter). Nothing in the app turns this on.
+    updateAskConfirmation: (on = true) => import('../mobile/self-update.js').then((m) => m.requireInstallConfirmation(on)),
     // Sheet navigation on a tablet: the sheet on screen with its name, the
     // jump history Back and Forward walk (each place: drawing, page, zoom),
     // whether the sheet index is open or pinned, and the recents.
