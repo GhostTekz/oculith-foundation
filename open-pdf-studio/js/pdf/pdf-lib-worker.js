@@ -14,7 +14,9 @@
 //   open   → { catalog, parseMs, catalogMs, ownCatalog }
 //            ownCatalog: the file's own catalog entries as a small PDF
 //            (own-catalog.js) { bytes, keys }, or null
-//   colors → { colors: Map, snippets: Uint8Array[], imageSources, images, ms, imagesMs }
+//   colors → { colors: Map, incomplete, snippets: Uint8Array[], imageSources, images, ms, imagesMs }
+//            incomplete: the page's read stopped at a dictionary it could
+//            not get through; the map is not the whole page's.
 //            images: the page's stamp and image-markup pictures
 //            (loader/image-extraction.js extractStampImages) as [key, entry]
 //            pairs, or null when they could not be made here.
@@ -89,7 +91,8 @@ async function colors(page, withList, annotationKeys) {
     try { images = [...(await extractStampImages(page, pdf))]; } catch { images = null; }
     imagesMs = performance.now() - t1;
   }
-  return { colors: toCloneable(map, `page ${page}`), snippets, imageSources, images, ms: performance.now() - t0, imagesMs, list, listMs };
+  return { colors: toCloneable(map, `page ${page}`), incomplete: map.incomplete === true, snippets, imageSources, images,
+    ms: performance.now() - t0, imagesMs, list, listMs };
 }
 
 self.onmessage = async (e) => {
