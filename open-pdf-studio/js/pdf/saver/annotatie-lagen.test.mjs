@@ -323,7 +323,8 @@ test('de saver schrijft de lagen één keer en zet /OC vlak voor de annotatie de
   assert.equal((saver.match(/schrijfAnnotatieLagen\(pdfDocLib, /g) || []).length, 1);
   assert.match(saver, /const lagen = markupLayersForSave\(doc, pdfDocLib, layersForSave\(doc\)\);\s*\n\s*const laagOcgs = lagen\.keep \? null : schrijfAnnotatieLagen\(pdfDocLib, lagen\.layers, \{/);
   const kern = saver.slice(saver.indexOf('// Add annotation to page'), saver.indexOf('annotsArray.push(parentAnnotRef);'));
-  assert.match(kern, /const ocRef = ocVoorAnnotatie\(laagOcgs, ann\);/);
+  // The layer's group, or the file's own /OC where the editor has no layer for it (ocVoorHerschreven).
+  assert.match(kern, /ocRef = ocVoorHerschreven\(context, laagOcgs, ann,\s*\n\s*sourceOptionalContent\(context, [^\n]*, annRaw\)\);/);
   assert.match(kern, /if \(ocRef && typeof annotDict\.set === 'function'\) annotDict\.set\(PDFName\.of\('OC'\), ocRef\);/);
   // De aanhaallijnen van een tekstvak horen bij dezelfde laag.
   assert.match(saver, /ldrDict\.set\(PDFName\.of\('OC'\), ocRef\)/);

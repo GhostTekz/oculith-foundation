@@ -26,6 +26,21 @@ function text(context, raw) {
 }
 
 /**
+ * The /OC of the annotation `model` was read from, when this page still has
+ * that annotation under the same reference and name; undefined otherwise (a
+ * new markup, a copy, a source that changed).
+ */
+export function sourceOptionalContent(context, annotationRefs, model) {
+  const source = model?.pdfSource;
+  if (!source || source.modelId !== model.id) return undefined;
+  const ref = annotationRefs.find((item) => item instanceof PDFRef && item.toString() === source.ref);
+  const original = ref ? context.lookup(ref) : null;
+  if (!(original instanceof PDFDict)) return undefined;
+  if (source.nm != null && text(context, original.get(N('NM'))) !== source.nm) return undefined;
+  return original.get(N('OC'));
+}
+
+/**
  * Copy unmodeled entries only from the exact annotation this model came from.
  * New/copy annotations have no valid source identity and cannot inherit private
  * fields by accident. Existing values written by the editor or add-on win.
