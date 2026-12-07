@@ -416,6 +416,10 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
   // Guard against loading into a document that's already loading
   if (doc._isLoading) return;
   doc._isLoading = true;
+  // What the file holds beyond its pages (named regions, spaces, columns,
+  // presets) reaches the model late in this load. A save waits for it from
+  // here on, and until then takes none of it for read and empty.
+  const fileReads = expectFileReads(doc);
 
   // Helper: check if this document is the currently active one
   const isActive = () => state.documents[state.activeDocumentIndex] === doc;
@@ -666,6 +670,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     doc.pdfDoc = await pdfjsLib.getDocument(rangeSource
       ? pdfjsRangeParams(rangeSource)
       : { ...PDFJS_OPTIONS, data: typedArray }).promise;
+    // This file's named regions and spaces are not in the model yet.
+    fileReads.notReadYet();
     if (isClosed()) return;
     console.log(`[PERF] PDF.js getDocument done: ${(performance.now() - _t0).toFixed(0)}ms, pages: ${doc.pdfDoc.numPages}`);
     perfRecord('open.pdfjs', performance.now() - _t0);
@@ -971,8 +977,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     }).catch(() => { /* Optional metadata cannot block PDF loading. */ }));
 
     // Spaces (/OPS_Spaces per page) into doc.spaces. Until then the saver
-    // keeps the file's spaces (spaces/pdf-spaces.js).
-    doc._spacesRead = false;
+    // keeps the file's spaces (spaces/pdf-spaces.js; expectFileReads).
     catalogReads.push(pdfLibCatalog(doc).then(async (catalog) => {
       if (isClosed() || !catalog) return;
       const { takeOverSpaces } = await import('../spaces/model.js');
@@ -1000,8 +1005,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       const kenmerk = beginViewportLezing(doc);
       let paginaAantal = 0;
       // Benoemde viewports van OcuDraw (/OPS_Viewport) komen als scaleRegion-
-      // annotaties in het model. Tot dan laat de saver ze in het bestand staan.
-      doc._eigenViewportsGelezen = false;
+      // annotaties in het model. Tot dan laat de saver ze in het bestand staan
+      // (expectFileReads).
       try {
         const catalog = await pdfLibCatalog(doc);
         const geldig = !isClosed() && catalog && catalog.viewports;
@@ -1028,7 +1033,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // A save waits for these reads (pdf/saver.js): one started before they
     // land would take a model they are still filling in, and their arrival
     // would read as an edit made during the save.
-    doc._catalogApplied = Promise.all(catalogReads).then(() => {});
+    fileReads.follow(Promise.all(catalogReads));
 
     // Look for a drawing scale ("1:100") in the page text if no scale is set
     // (fire-and-forget). This is only a suggestion: it is kept on the
@@ -1266,8 +1271,42 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     }
   } finally {
     doc._isLoading = false;
+    fileReads.end();
     if (isActive()) hideLoading();
   }
+}
+
+// The whole-file reads of a document whose load begins (loadPDF).
+// `doc._catalogApplied` is what a save waits for: it settles when the reads
+// have been applied to the model, or when the load ended without starting
+// them (the tab closed, the file did not open).
+// notReadYet(), once the load holds the file's PDF.js document, marks its
+// named regions and spaces as not read: the saver then keeps the file's
+// instead of writing the model's none. The reads clear the marks as they
+// land; a load that never gets to them leaves the marks set.
+function expectFileReads(doc) {
+  let settle;
+  let started = false;
+  const applied = new Promise((resolve) => { settle = resolve; });
+  doc._catalogApplied = applied;
+  return {
+    notReadYet() {
+      doc._eigenViewportsGelezen = false;
+      doc._spacesRead = false;
+    },
+    follow(reads) {
+      started = true;
+      reads.then(settle, settle);
+    },
+    end() {
+      if (started) return;
+      // A load started again from inside this one took the document over:
+      // whoever waits here waits for that one.
+      const later = doc._catalogApplied;
+      if (later && later !== applied) later.then(settle, settle);
+      else settle();
+    },
+  };
 }
 
 // Load a file into the tab an open route just got from createTab() - unless

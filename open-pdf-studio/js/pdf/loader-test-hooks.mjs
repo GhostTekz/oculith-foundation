@@ -3,7 +3,9 @@
 // loader.js imports half the app (renderer, tabs, dialogs, pdf.js). These
 // hooks keep the modules the page reads run on (the state store, the page
 // annotation cache, solid-js/store, timing helpers) and replace every other
-// module loader.js imports with a stub whose named exports do nothing.
+// module loader.js imports with a stub whose named exports do nothing, or
+// call `globalThis.__loaderTest.impl[name]` when a test set one (the page
+// render that reads a sheet's markups, a bookmarks read that holds the load).
 // Register app-test-hooks.mjs first, then these. A test that needs more of
 // them real passes their specifiers as loader.js writes them:
 // register('./loader-test-hooks.mjs', import.meta.url, { data: { keep: [...] } }).
@@ -31,11 +33,14 @@ const add = (from, list) => {
   }
   names.set(from, set);
 };
-for (const m of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g)) add(m[2], m[1]);
-for (const m of source.matchAll(/\{([^}]*)\}\s*=\s*await import\('([^']+)'\)/g)) add(m[2], m[1]);
+for (const m of source.matchAll(/import\s*\{([^{}]*)\}\s*from\s*'([^']+)'/g)) add(m[2], m[1]);
+for (const m of source.matchAll(/\{([^{}]*)\}\s*=\s*await import\('([^']+)'\)/g)) add(m[2], m[1]);
+// import('x').then((m) => m.name(...)) and .then(({ name }) => ...)
+for (const m of source.matchAll(/import\('([^']+)'\)\s*\.then\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\2\.(\w+)/g)) add(m[1], m[3]);
+for (const m of source.matchAll(/import\('([^']+)'\)\s*\.then\(\s*(?:async\s*)?\(\s*\{([^{}]*)\}\s*\)\s*=>/g)) add(m[1], m[2]);
 
 const stub = (from) => {
-  const lines = [...(names.get(from) || [])].map((n) => `export const ${n} = () => undefined;`);
+  const lines = [...(names.get(from) || [])].map((n) => `export const ${n} = (...a) => globalThis.__loaderTest?.impl?.[${JSON.stringify(n)}]?.(...a);`);
   lines.push('export default { t: (key) => key };');
   if (from === 'pdfjs-dist') lines.push('export const GlobalWorkerOptions = {};');
   return `data:text/javascript,${encodeURIComponent(lines.join('\n'))}`;
