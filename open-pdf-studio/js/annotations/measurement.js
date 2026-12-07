@@ -630,26 +630,34 @@ export function writeEngineArea(ann, pixels, doc = null) {
  * every other one keeps what the file says. No undo step: this is reading
  * the file, as the label would have been written. Returns the number
  * relabelled; the active document is redrawn when any were.
+ * A marker is added as soon as two scales are found under the points. It is
+ * taken away only once the file's scales have been read: a page's markups
+ * can be read before them, and until then "no second scale here" says
+ * nothing about the file, so the label and the value stay the file's.
+ * A page load hands over the objects it pushed, not the store's view of
+ * them. The label is read and written through the store all the same: a
+ * label written on the object itself never reaches a reader that already
+ * followed it, and the store then keeps answering the file's text.
  * @param {object} doc
  * @param {Array<object>} [annotations]  the markups just read (default: all of `doc`)
  */
 export function syncCrossingLabels(doc, annotations = doc?.annotations) {
   if (!doc || !Array.isArray(annotations) || !annotations.length) return 0;
+  const scalesRead = fileScalesRead(doc);
   let changed = 0;
   batch(() => metSchaalBronnen(() => {
-    for (const ann of annotations) {
-      if (!ann || !CROSSING_TYPES.includes(ann.type) || ann.extMeasure) continue;
+    for (const model of annotations) {
+      if (!model || !CROSSING_TYPES.includes(model.type) || model.extMeasure) continue;
+      const ann = storeProxy(model);
       if (ann.type === 'measureDistance' && Number(ann.measureScale) > 0) continue; // its own scale
       const resolved = measurementScaleOf(ann, doc);
-      if (!resolved?.crossing) {
-        // Not crossing (any more): a stray marker from an earlier save goes.
-        if (labelMarked(ann)) { recalculateMeasurement(ann, doc); changed += 1; }
-        continue;
-      }
-      if (resolved.ambiguous !== labelMarked(ann)) {
-        recalculateMeasurement(ann, doc);
-        changed += 1;
-      }
+      // Marked: crossing with no scale chosen. Not crossing (any more), or
+      // a scale chosen: a stray marker from an earlier save goes.
+      const wanted = !!resolved?.crossing && resolved.ambiguous;
+      if (wanted === labelMarked(ann)) continue;
+      if (!wanted && !scalesRead) continue;
+      recalculateMeasurement(ann, doc);
+      changed += 1;
     }
   }));
   if (changed && doc === getActiveDocument()) {
@@ -657,6 +665,13 @@ export function syncCrossingLabels(doc, annotations = doc?.annotations) {
     else redrawAnnotations();
   }
   return changed;
+}
+
+// Whether the file's scales are in the model: its page scales and viewports
+// and, last, its named regions (named-viewports.js neemEigenViewportsOver,
+// from the open's whole-file read). Not yet, or the read failed: false.
+function fileScalesRead(doc) {
+  return doc?._eigenViewportsGelezen === true;
 }
 
 function labelMarked(ann) {
