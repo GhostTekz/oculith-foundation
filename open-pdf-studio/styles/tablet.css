@@ -930,8 +930,9 @@ html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditab
   user-select: text;
 }
 
-/* A downloaded app update (mobile/self-update.js): what it waits for, and
-   Install now. Above the page, below the top bar. */
+/* The app's own update (mobile/self-update.js): what it is doing (checking,
+   downloading with a bar, installing), what it waits for, and Install now.
+   Above the page, below the top bar. */
 .update-banner {
   position: fixed;
   top: calc(var(--tt, 48px) + 64px);
@@ -964,9 +965,15 @@ html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditab
 }
 /* A message of more than a line (a failed install, with its detail) wraps
    and keeps its line break; the buttons keep their size beside it. */
-.update-banner .update-banner-text {
+.update-banner .update-banner-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
   min-width: 0;
   max-width: 60ch;
+}
+.update-banner .update-banner-text {
+  min-width: 0;
   padding: 6px 0;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -974,8 +981,51 @@ html.tablet-ui :is(input, textarea, select, [contenteditable]:not([contenteditab
 .update-banner button {
   flex: none;
 }
+.update-banner [hidden] {
+  display: none;
+}
 .update-banner[data-state='failed'] {
   border-color: var(--ox-danger, #f87171);
+}
+/* Something the person has to do in Android (confirm, allow). */
+.update-banner[data-state='action'] {
+  border-color: var(--ox-warn, #ffb020);
+}
+/* A step that is running: a plain bar under the text. With a measure (the
+   download) it fills; without one (checking, installing) a block moves
+   along it, or stands still for someone who asked for less motion. */
+.update-banner:is([data-state='checking'], [data-state='downloading'], [data-state='installing']) {
+  min-width: min(340px, calc(100vw - 32px));
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.update-banner .update-banner-bar {
+  height: 4px;
+  margin: 0 0 6px;
+  overflow: hidden;
+  border-radius: var(--ox-r-xs, 3px);
+  background: var(--ox-line-2, var(--theme-border));
+}
+.update-banner .update-banner-bar-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ox-accent);
+}
+.update-banner .update-banner-bar[data-measure='none'] .update-banner-bar-fill {
+  width: 30%;
+  animation: update-banner-working 1.4s linear infinite;
+}
+@keyframes update-banner-working {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(334%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-banner .update-banner-bar[data-measure='none'] .update-banner-bar-fill {
+    width: 100%;
+    opacity: 0.45;
+    animation: none;
+  }
 }
 
 /* ── The sheet index (TabletSheetIndex.jsx) ──────────────────────────────────

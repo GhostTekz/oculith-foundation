@@ -48,6 +48,18 @@ test('the install: a damaged file, no room, anything else', () => {
   assert.equal(key({ stage: 'install', reason: '' }), 'install');
 });
 
+test("the install Android turned down: worded by the installer's status, a plain failure by its reason", () => {
+  const turnedDown = { aborted: 'cancelled', blocked: 'blocked', conflict: 'conflict', incompatible: 'incompatible', invalid: 'invalid',
+    storage: 'installStorage', noAnswer: 'noAnswer' };
+  for (const [code, k] of Object.entries(turnedDown)) assert.equal(key({ stage: 'install', code, reason: 'INSTALL_FAILED_X: why' }), k, code);
+  assert.equal(key({ stage: 'install', code: 'failure', reason: 'INSTALL_FAILED_INTERNAL_ERROR' }), 'install');
+  assert.equal(key({ stage: 'install', code: 'failure', reason: 'INSTALL_FAILED_INSUFFICIENT_STORAGE' }), 'installStorage');
+  assert.equal(key({ stage: 'install', code: 'toString', reason: '' }), 'install', 'an unknown word is no key');
+  // The status words an install only.
+  assert.equal(key({ stage: 'download', code: 'conflict', reason: 'x' }), 'download');
+  assert.equal(key({ stage: 'check', code: 'noAnswer', reason: '' }), 'check');
+});
+
 test('the text is the plain message, with the technical reason after it and never alone', () => {
   const t = (k, o) => (k === 'selfUpdate.fail.details' ? `Details: ${o.detail}` : `[${k}${o?.version ? ` ${o.version}` : ''}]`);
   assert.equal(updateFailureText({ stage: 'download', reason: '  No space left on device\n(os error 28) ' }, t),
@@ -64,7 +76,7 @@ test('an error keeps the step it came from', () => {
 
 test('every failure message exists in English and Dutch, says what to do, and carries no code of its own', () => {
   const keys = ['offline', 'server', 'untrusted', 'check', 'tooOld', 'refused', 'interrupted', 'storage', 'damaged',
-    'download', 'installStorage', 'install', 'details'];
+    'download', 'installStorage', 'install', 'cancelled', 'blocked', 'conflict', 'incompatible', 'invalid', 'noAnswer', 'details'];
   for (const lang of ['en', 'nl']) {
     const all = JSON.parse(readFileSync(new URL(`../i18n/locales/${lang}/common.json`, import.meta.url), 'utf8'));
     const fail = all.selfUpdate?.fail || {};
@@ -84,16 +96,19 @@ test('the page words every failing step, and the update itself runs as before', 
   const page = readFileSync(new URL('./self-update.js', import.meta.url), 'utf8');
   // The download's failure is told apart from the check's; the error goes on as it did.
   assert.match(page, /const d = await invoke\('mobile_update_download'\)\.catch\(\(e\) => \{ throw stageError\('download', e\); \}\);/);
-  // A failed install shows on the banner, which then offers Try again.
-  assert.match(page, /installing = false;\s*showBanner\(\{ failure: \{ stage: 'install', reason: e\?\.message \?\? e \} \}\);/);
-  assert.match(page, /t\(note\?\.failure \? 'selfUpdate\.tryAgain' : 'selfUpdate\.installNow'\)/);
-  // Android's "install unknown apps" setting is explained while it is open.
-  assert.match(page, /showBanner\(\{ hint: 'selfUpdate\.allowInstall' \}\);\s*return false;/);
+  // A failed install goes to the banner with its reason (self-update-flow.js
+  // makes it the failed state, which offers Try again; its test covers that,
+  // and Android's "install unknown apps" setting explained while it is open).
+  assert.match(page, /step\(\{ type: 'installFailed', reason: e\?\.message \?\? e \}\);\s*return false;/);
+  assert.match(page, /const text = view\.text\.failure \? updateFailureText\(view\.text\.failure, t\) : t\(view\.text\.key, view\.text\.options\);/);
+  assert.match(page, /step\(\{ type: 'installResult', result: r \}\);\s*return r\?\.state !== 'permission';/);
   // The check at start stays silent when it fails.
   assert.match(page, /checkForAndroidUpdate\(\)\.catch\(\(e\) => console\.warn\('\[update\] check failed:', e\?\.message \|\| e\)\);/);
-  // Still the same three native calls, in the same order.
-  const calls = [...page.matchAll(/invoke\('(mobile_update_[a-z_]+)'/g)].map((m) => m[1]);
-  assert.deepEqual(calls, ['mobile_update_install', 'mobile_update_whats_new', 'mobile_update_check', 'mobile_update_download']);
+  // The update itself still goes through the same native calls; the page
+  // also asks what became of an install and can show Android's question again.
+  const calls = [...new Set([...page.matchAll(/invoke\('(mobile_update_[a-z_]+)'/g)].map((m) => m[1]))].sort();
+  assert.deepEqual(calls, ['mobile_update_check', 'mobile_update_confirm', 'mobile_update_download', 'mobile_update_install',
+    'mobile_update_status', 'mobile_update_whats_new']);
 });
 
 test('Help > Check for Updates shows the plain message, translated, never the bare reason', () => {

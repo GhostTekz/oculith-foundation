@@ -23,7 +23,9 @@ export async function checkForUpdates(silent = true) {
     const { checkForAndroidUpdate } = await import('../../mobile/self-update.js');
     const r = await checkForAndroidUpdate({ manual: !silent })
       .catch((e) => ({ state: 'error', stage: e?.stage || 'check', reason: String(e?.message || e) }));
-    if (!silent && r?.state !== 'available') {
+    // An update that is there shows on the banner, and so does a check or
+    // an install that was running already (a second tap shows its step).
+    if (!silent && r?.state !== 'available' && r?.state !== 'running') {
       const [{ showMessage }, { updateFailureText }, { default: i18next }] = await Promise.all([
         import('../../solid/stores/dialogStore.js'), import('../../mobile/self-update-failures.js'), import('../../i18n/config.js'),
       ]);
