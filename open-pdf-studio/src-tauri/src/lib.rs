@@ -5478,6 +5478,8 @@ pub fn run(opts: StartupOpts) {
             mobile_update::mobile_update_check,
             mobile_update::mobile_update_download,
             mobile_update::mobile_update_install,
+            mobile_update::mobile_update_status,
+            mobile_update::mobile_update_confirm,
             mobile_update::mobile_update_whats_new,
             mobile_field::mobile_field_op,
             save_session,

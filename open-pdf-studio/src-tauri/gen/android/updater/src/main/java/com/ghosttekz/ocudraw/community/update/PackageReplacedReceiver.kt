@@ -7,7 +7,7 @@ package com.ghosttekz.ocudraw.community.update
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import app.tauri.Logger
+import android.util.Log
 
 class PackageReplacedReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -16,8 +16,9 @@ class PackageReplacedReceiver : BroadcastReceiver() {
     launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
       context.startActivity(launch)
+      Log.i(UpdateInstall.TAG, "update: replaced; asked Android to open the app again")
     } catch (e: Exception) {
-      Logger.info("update: replaced; not reopened (${e.message})")
+      Log.i(UpdateInstall.TAG, "update: replaced; not reopened (${e.javaClass.simpleName})")
     }
   }
 }

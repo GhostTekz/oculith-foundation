@@ -24,20 +24,34 @@ const DAMAGED = /sha256 does not match|does not match the manifest|larger than t
 const STOPPED = /the download stopped at|error decoding response body|body error|incomplete/iu;
 // The installed version cannot jump straight to the new one.
 const TOO_OLD = /too old to update directly/iu;
+// What Android's installer answered once it had the update (the updater
+// names its status: InstallLedger.codeOf), and 'noAnswer' for no answer at
+// all while the app stayed open. A plain 'failure' is worded by its reason.
+const INSTALLER = Object.freeze({
+  aborted: 'cancelled',
+  blocked: 'blocked',
+  conflict: 'conflict',
+  incompatible: 'incompatible',
+  invalid: 'invalid',
+  storage: 'installStorage',
+  noAnswer: 'noAnswer',
+});
 
 /**
  * The message for a failed update step: `{ key, detail }`. `key` is an i18n
  * key under `selfUpdate.fail` (common.json); `detail` is the technical
  * reason, trimmed, or '' when there is none.
- * @param {{ stage?: string, state?: string, reason?: unknown }} failure
+ * @param {{ stage?: string, state?: string, reason?: unknown, code?: string }} failure
  *   stage: 'check' | 'download' | 'install'; state 'refused' for an update
- *   the app turned down after reading its signed description.
+ *   the app turned down after reading its signed description; code: the
+ *   installer's status for an install that Android turned down.
  */
-export function updateFailure({ stage = 'check', state = 'error', reason = '' } = {}) {
+export function updateFailure({ stage = 'check', state = 'error', reason = '', code = '' } = {}) {
   const detail = String(reason ?? '').replace(/\s+/gu, ' ').trim();
   const s = UPDATE_STAGES.includes(stage) ? stage : 'check';
   let key;
   if (state === 'refused') key = TOO_OLD.test(detail) ? 'tooOld' : 'refused';
+  else if (s === 'install' && Object.hasOwn(INSTALLER, code)) key = INSTALLER[code];
   else if (STORAGE.test(detail)) key = s === 'install' ? 'installStorage' : 'storage';
   else if (s === 'install') key = DAMAGED.test(detail) ? 'damaged' : 'install';
   else if (DAMAGED.test(detail)) key = 'damaged';
@@ -53,7 +67,7 @@ export function updateFailure({ stage = 'check', state = 'error', reason = '' } 
  * The whole text: the plain message, then the technical detail on its own
  * line when there is one. `t(key, options)` translates in the `common`
  * namespace.
- * @param {{ stage?: string, state?: string, reason?: unknown, version?: string }} failure
+ * @param {{ stage?: string, state?: string, reason?: unknown, code?: string, version?: string }} failure
  * @param {(key: string, options?: object) => string} t
  */
 export function updateFailureText(failure, t) {

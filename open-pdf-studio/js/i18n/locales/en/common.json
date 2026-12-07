@@ -1829,8 +1829,8 @@
     "nothingSelected": "Tap a markup to see its properties."
   },
   "selfUpdate": {
-    "ready": "Update {{version}} is ready",
-    "readyAfterSave": "Update {{version}} is ready. It installs when you save",
+    "ready": "Update {{version}} is ready. The app closes to install it; open the app again afterwards.",
+    "readyAfterSave": "Update {{version}} is ready. It installs when you save. The app closes to install it; open the app again afterwards.",
     "installNow": "Install now",
     "later": "Later",
     "whatsNew": "What's new in {{version}}",
@@ -1840,6 +1840,13 @@
     "storeBuild": "This {{product}} build is updated through its app store.",
     "allowInstall": "To install update {{version}}, allow this app to install updates in the Android setting that opened, then come back here.",
     "tryAgain": "Try again",
+    "checking": "Checking for updates…",
+    "downloading": "Downloading update {{version}}… {{percent}} %. The app closes to install it; open the app again afterwards.",
+    "installing": "Installing update {{version}}… The app closes to finish the update; open the app again afterwards.",
+    "notAllowed": "Update {{version}} cannot be installed until this app is allowed to install updates. Choose Try again, allow it in the Android setting that opens, then come back here.",
+    "confirm": "Android asks you to confirm update {{version}}. Confirm it in Android's window to install it.",
+    "confirmShow": "Show the question",
+    "confirmHidden": "Android has to ask you to confirm update {{version}}, but its question could not be shown. Keep this app open on the screen and try again.",
     "fail": {
       "offline": "The update server could not be reached. Check the internet connection and try again.",
       "server": "The update server did not answer as expected. Try again later.",
@@ -1853,6 +1860,12 @@
       "download": "The update could not be downloaded. Try again later.",
       "installStorage": "There is not enough free storage on this tablet to install the update. Free up some space and try again.",
       "install": "Update {{version}} could not be installed. The version you have keeps running. Try again.",
+      "cancelled": "The update was not installed: it was not confirmed, or Android stopped it. The version you have keeps running. Try again, and confirm the update when Android asks.",
+      "blocked": "Android does not allow updates to be installed on this tablet, so update {{version}} was not installed. The version you have keeps running. Ask whoever manages the tablet.",
+      "conflict": "Android refused update {{version}} because it does not match the app that is installed here. The version you have keeps running. Install the current version by hand, from where you got the app.",
+      "incompatible": "Update {{version}} does not work with this tablet or its version of Android, so it was not installed. The version you have keeps running. Update Android if you can, then check for updates again.",
+      "invalid": "Android could not accept update {{version}}, so it was not installed. The version you have keeps running. Check for updates again later, or install the current version by hand.",
+      "noAnswer": "Android has not said whether update {{version}} was installed. The version you have keeps running. Try again.",
       "details": "Details: {{detail}}"
     }
   },

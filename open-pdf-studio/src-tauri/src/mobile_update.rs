@@ -10,7 +10,10 @@
 //! thread, resumable, then checked against the manifest's size and SHA-256.
 //! The Kotlin updater module installs it (PackageInstaller) when the page
 //! says there is no unsaved work. Android itself refuses an APK signed with
-//! another key.
+//! another key. Once the installer has the update the page asks what became
+//! of it (`mobile_update_status`: waiting for the person's confirmation,
+//! refused, or nothing heard yet) and can have Android's confirmation shown
+//! again (`mobile_update_confirm`).
 //!
 //! A build without the key, a Play build (feature `play-store`) and other
 //! platforms answer `configured: false` and make no request.
@@ -221,11 +224,22 @@ pub async fn mobile_update_download(app: tauri::AppHandle) -> Result<Downloaded,
     Ok(Downloaded { version: manifest.version, path: done.to_string_lossy().into(), bytes: received })
 }
 
+/// What the Kotlin updater's `install` is given: the downloaded file, and
+/// whether Android's confirmation is asked for even where Android would not
+/// ask. Always a boolean: the updater's argument reader refuses a null.
+#[cfg(any(test, all(target_os = "android", not(feature = "play-store"))))]
+fn install_args(path: &str, confirm: Option<bool>) -> serde_json::Value {
+    serde_json::json!({ "path": path, "confirm": confirm.unwrap_or(false) })
+}
+
 /// Install the downloaded update (the page calls this only with no unsaved
 /// work). Its notes are kept for "What's new" after the restart; the Kotlin
-/// updater asks for "install unknown apps" the first time.
+/// updater asks for "install unknown apps" the first time. `confirm` asks
+/// for Android's confirmation on this install whatever Android would do by
+/// itself (the acceptance suites use it; it can only make an install
+/// stricter).
 #[tauri::command]
-pub async fn mobile_update_install(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+pub async fn mobile_update_install(app: tauri::AppHandle, confirm: Option<bool>) -> Result<serde_json::Value, String> {
     let manifest = CHECKED.lock().map_err(|e| e.to_string())?.clone().ok_or("no update was checked")?;
     let apk = update_dir(&app, true)?.join(format!("{}.apk", manifest.version));
     // The file is checked again right before it is handed over.
@@ -241,14 +255,52 @@ pub async fn mobile_update_install(app: tauri::AppHandle) -> Result<serde_json::
         .map_err(|e| e.to_string())?;
     #[cfg(all(target_os = "android", not(feature = "play-store")))]
     {
-        let path = apk.to_string_lossy().to_string();
-        return tauri::async_runtime::spawn_blocking(move || android::install(&app, &path))
+        let args = install_args(&apk.to_string_lossy(), confirm);
+        return tauri::async_runtime::spawn_blocking(move || android::call(&app, android::INSTALL, args))
             .await
             .map_err(|e| e.to_string())?;
     }
     #[cfg(not(all(target_os = "android", not(feature = "play-store"))))]
     {
-        let _ = apk;
+        let _ = (apk, confirm);
+        Err("self-update exists only in the Android direct build".into())
+    }
+}
+
+/// What became of the update handed to Android's installer in this run of
+/// the app: `state` "none", "committed" (no answer yet), "confirm" (Android
+/// waits for the person; `opened` says whether its confirmation was shown,
+/// `openError` why not), "failed" (`code` and `message` say why) or
+/// "success"; `front` whether the app's own screen is in front, `allowed`
+/// whether this app may install updates.
+#[tauri::command]
+pub async fn mobile_update_status(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(all(target_os = "android", not(feature = "play-store")))]
+    {
+        return tauri::async_runtime::spawn_blocking(move || android::call(&app, android::INSTALL_STATUS, serde_json::json!({})))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(all(target_os = "android", not(feature = "play-store"))))]
+    {
+        let _ = app;
+        Err("self-update exists only in the Android direct build".into())
+    }
+}
+
+/// Show Android's confirmation of the waiting install again, from the app's
+/// own screen. Answers `{ opened, error }`.
+#[tauri::command]
+pub async fn mobile_update_confirm(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    #[cfg(all(target_os = "android", not(feature = "play-store")))]
+    {
+        return tauri::async_runtime::spawn_blocking(move || android::call(&app, android::OPEN_CONFIRMATION, serde_json::json!({})))
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(all(target_os = "android", not(feature = "play-store"))))]
+    {
+        let _ = app;
         Err("self-update exists only in the Android direct build".into())
     }
 }
@@ -293,14 +345,29 @@ mod android {
             .build()
     }
 
-    pub fn install(app: &tauri::AppHandle, path: &str) -> Result<serde_json::Value, String> {
+    /// The updater's commands (`@Command` methods of `UpdatePlugin`).
+    pub const INSTALL: &str = "install";
+    pub const INSTALL_STATUS: &str = "installStatus";
+    pub const OPEN_CONFIRMATION: &str = "openConfirmation";
+
+    pub fn call(app: &tauri::AppHandle, command: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
         let updater = app.state::<Updater<tauri::Wry>>();
-        updater
-            .0
-            .run_mobile_plugin::<serde_json::Value>("install", serde_json::json!({ "path": path }))
-            .map_err(|e| e.to_string())
+        updater.0.run_mobile_plugin::<serde_json::Value>(command, args).map_err(|e| e.to_string())
     }
 }
 
 #[cfg(all(target_os = "android", not(feature = "play-store")))]
 pub use android::plugin;
+
+#[cfg(test)]
+mod tests {
+    use super::install_args;
+
+    #[test]
+    fn the_install_is_given_the_file_and_always_a_boolean_for_the_confirmation() {
+        let plain = install_args("/cache/update/2026.68.45.apk", None);
+        assert_eq!(plain, serde_json::json!({ "path": "/cache/update/2026.68.45.apk", "confirm": false }));
+        assert_eq!(install_args("/a.apk", Some(false))["confirm"], serde_json::json!(false));
+        assert_eq!(install_args("/a.apk", Some(true))["confirm"], serde_json::json!(true));
+    }
+}

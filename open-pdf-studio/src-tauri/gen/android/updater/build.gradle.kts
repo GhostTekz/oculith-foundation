@@ -25,4 +25,6 @@ android {
 
 dependencies {
     implementation(project(":tauri-android"))
+    // InstallLedgerTest (plain JVM): ./gradlew :updater:testDebugUnitTest
+    testImplementation("junit:junit:4.13.2")
 }
