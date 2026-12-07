@@ -272,7 +272,10 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
     for (let i = 0; i < annots.size(); i++) {
       await slice();
       const annotDict = context.lookup(annots.get(i));
-      if (!annotDict) continue;
+      // Not a dictionary (a null some programs leave where an annotation
+      // was removed, a stray number): no markup, and the ones after it are
+      // read as on any page.
+      if (!(annotDict instanceof PDFDict)) continue;
       const subtype = annotDict.get(PDFName.of('Subtype'));
       if (!subtype) continue;
       const subtypeName = subtype.toString();
@@ -1243,7 +1246,8 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         // A /Measure OcuDraw derived from the model for the external editor (saver/ext-
         // natief.js) is no scale of its own: the model keeps its page scale.
         const afgeleid = measureDict?.get?.(PDFName.of('OPS_RevuMeasure')) !== undefined;
-        if (measureDict && !afgeleid) {
+        // A /Measure that is not a dictionary holds no scale to read.
+        if (measureDict instanceof PDFDict && !afgeleid) {
           // Helper: read a single NumberFormat dict, extract C (scale), U (unit), D (precision)
           const readOneNF = (dict) => {
             if (!dict || typeof dict.get !== 'function') return null;
@@ -1324,7 +1328,8 @@ const result = {};
       const bsRaw = annotDict.get(PDFName.of('BS'));
       if (bsRaw) {
         const bsDict = context.lookup(bsRaw);
-        if (bsDict) {
+        // A /BS that is not a dictionary holds no dash pattern to read.
+        if (bsDict instanceof PDFDict) {
           const dRaw = bsDict.get(PDFName.of('D'));
           if (dRaw) {
             const dArr = context.lookup(dRaw) || dRaw;
@@ -1443,7 +1448,7 @@ const result = {};
       const bwBsRaw = annotDict.get(PDFName.of('BS'));
       if (bwBsRaw) {
         const bwBs = context.lookup(bwBsRaw);
-        if (bwBs) {
+        if (bwBs instanceof PDFDict) {
           const wRaw = bwBs.get(PDFName.of('W'));
           if (wRaw !== undefined && wRaw !== null) {
             const w = pdfNum(context.lookup(wRaw) || wRaw);
@@ -1690,11 +1695,13 @@ const result = {};
         const apRaw = annotDict.get(PDFName.of('AP'));
         if (apRaw) {
           const ap = context.lookup(apRaw);
-          if (ap) {
+          // An /AP, or its /N, that is not a dictionary or a stream holds no
+          // appearance to read.
+          if (ap instanceof PDFDict) {
             const nRaw = ap.get(PDFName.of('N'));
             if (nRaw) {
               const nStream = context.lookup(nRaw);
-              if (nStream) {
+              if (nStream && (nStream.dict || nStream) instanceof PDFDict) {
                 const nDict = nStream.dict || nStream;
 
                 // Extract rotation from /Matrix [a, b, c, d, e, f]
@@ -1913,11 +1920,11 @@ const result = {};
         const apRaw2 = annotDict.get(PDFName.of('AP'));
         if (apRaw2) {
           const ap2 = context.lookup(apRaw2);
-          if (ap2) {
+          if (ap2 instanceof PDFDict) {
             const nRaw2 = ap2.get(PDFName.of('N'));
             if (nRaw2) {
               const nStream2 = context.lookup(nRaw2);
-              if (nStream2) {
+              if (nStream2 && (nStream2.dict || nStream2) instanceof PDFDict) {
                 const nDict2 = nStream2.dict || nStream2;
 
                 // Extract rotation from /Matrix [a, b, c, d, e, f]
@@ -1986,6 +1993,11 @@ const result = {};
       }
     }
   } catch (e) {
+    // The page was read in part: the markups after the one that failed have
+    // no data here. The caller must not take the map for the whole page
+    // (loader.js dataLacking); the flag does not cross a worker boundary by
+    // itself, the worker sends it beside the map.
+    colorMap.incomplete = true;
     console.warn('Failed to extract annotation colors:', e);
   }
   return colorMap;

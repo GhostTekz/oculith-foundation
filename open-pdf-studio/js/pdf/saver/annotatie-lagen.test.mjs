@@ -318,7 +318,10 @@ const bron = (pad) => readFileSync(new URL(pad, import.meta.url), 'utf8');
 
 test('de saver schrijft de lagen één keer en zet /OC vlak voor de annotatie de pagina in gaat', () => {
   const saver = bron('../saver.js');
-  assert.equal((saver.match(/schrijfAnnotatieLagen\(pdfDocLib, layersForSave\(/g) || []).length, 1);
+  // The layers to write go through the rule for layers the loader did not
+  // read (saver/unread-catalog.js): then the file's stay.
+  assert.equal((saver.match(/schrijfAnnotatieLagen\(pdfDocLib, /g) || []).length, 1);
+  assert.match(saver, /const lagen = markupLayersForSave\(doc, pdfDocLib, layersForSave\(doc\)\);\s*\n\s*const laagOcgs = lagen\.keep \? null : schrijfAnnotatieLagen\(pdfDocLib, lagen\.layers, \{/);
   const kern = saver.slice(saver.indexOf('// Add annotation to page'), saver.indexOf('annotsArray.push(parentAnnotRef);'));
   assert.match(kern, /const ocRef = ocVoorAnnotatie\(laagOcgs, ann\);/);
   assert.match(kern, /if \(ocRef && typeof annotDict\.set === 'function'\) annotDict\.set\(PDFName\.of\('OC'\), ocRef\);/);

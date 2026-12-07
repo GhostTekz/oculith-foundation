@@ -216,3 +216,81 @@ test('a save clears the drawing from the recovery file at once, also when a writ
   const tabs = readFileSync(new URL('../ui/chrome/tabs.js', import.meta.url), 'utf8');
   assert.match(tabs, /doc\.modified = false;[\s\S]{0,400}new CustomEvent\('ocudraw:document-saved'\)/);
 });
+
+// ─── An entry written before the file was read whole ─────────────────────
+
+const region = (id, page) => ({ id, type: 'scaleRegion', page, x: 100, y: 100, width: 200, height: 150, scaleString: '1:20', units: 'mm', label: 'Detail 3' });
+
+test('the entry says what of the file was in the model when it was written', () => {
+  const early = recoveryEntry(openDoc({ _eigenViewportsGelezen: false, _annotationPagesReady: new Set([1]) }));
+  assert.equal(early.regionsRead, false, 'the file\'s regions were not read yet');
+  assert.deepEqual(early.pages, [1, 3], 'a page with a markup is kept, as before');
+  assert.deepEqual(early.readPages, [1], 'but only page 1\'s own markups had been read');
+  const settled = recoveryEntry(openDoc({ _eigenViewportsGelezen: true }));
+  assert.equal(settled.regionsRead, true);
+  assert.deepEqual(settled.readPages, [1, 2, 3]);
+  // A document that was never loaded from a file holds its own regions.
+  assert.equal(recoveryEntry(openDoc()).regionsRead, true);
+  // The fields are extra: the entry still passes the file's own check.
+  const parsed = parseRecovery(JSON.stringify(recoverySnapshot([openDoc({ _eigenViewportsGelezen: false })], 1)));
+  assert.equal(parsed.documents[0].regionsRead, false);
+});
+
+test('the regions\' arrival changes the signature (the file is written again)', () => {
+  const doc = openDoc({ _eigenViewportsGelezen: false });
+  const before = recoverySignature([doc]);
+  doc._eigenViewportsGelezen = true;
+  assert.notEqual(recoverySignature([doc]), before);
+});
+
+test('an entry from before the regions were read does not take the file\'s regions out of the model', async () => {
+  // Written in the first seconds of an open: sheet 3's markups, no region.
+  const entry = recoveryEntry(openDoc({ _eigenViewportsGelezen: false, _annotationPagesReady: new Set([3]),
+    annotations: [markup('b', 3, { color: '#f00' }), markup('c', 3)] }));
+  // Reopened, read whole: the file's region is in the model.
+  const reopened = openDoc({ modified: false, _eigenViewportsGelezen: true,
+    annotations: [region('vp-1', 3), markup('b', 3), markup('c', 3), markup('other', 1)] });
+  const waited = [];
+  const result = await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {}, wholeFile: async () => { waited.push('whole file'); } });
+  assert.deepEqual(waited, ['whole file'], 'the restore waits for the rest of the file');
+  assert.equal(result.restored, 2);
+  assert.deepEqual(reopened.annotations.map((a) => a.id).sort(), ['b', 'c', 'other', 'vp-1'], 'the region stays');
+  assert.equal(reopened.annotations.find((a) => a.id === 'b').color, '#f00', 'the markups are the recovered ones');
+});
+
+test('an entry from a version before these fields keeps the file\'s regions too', async () => {
+  const entry = recoveryEntry(openDoc({ annotations: [markup('b', 3)] }));
+  delete entry.regionsRead;
+  delete entry.readPages;
+  const reopened = openDoc({ modified: false, annotations: [region('vp-1', 3), markup('b', 3), markup('gone', 3)] });
+  await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
+  assert.deepEqual(reopened.annotations.map((a) => a.id).sort(), ['b', 'vp-1'], 'the region stays; the page\'s markups are the entry\'s, as before');
+});
+
+test('an entry that had the regions read is the truth for them: a region removed before the crash stays removed', async () => {
+  const entry = recoveryEntry(openDoc({ _eigenViewportsGelezen: true, annotations: [region('vp-kept', 3), markup('b', 3)] }));
+  const reopened = openDoc({ modified: false, annotations: [region('vp-kept', 3), region('vp-removed', 3), markup('b', 3)] });
+  await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
+  assert.deepEqual(reopened.annotations.map((a) => a.id).sort(), ['b', 'vp-kept']);
+});
+
+test('a markup drawn on a sheet whose own markups were not read yet is added to them, not put in their place', async () => {
+  // Sheet 3 was shown but not read (a large set's sheet waiting for its
+  // data) when the markup was drawn and the entry written.
+  const entry = recoveryEntry(openDoc({ _annotationPagesReady: new Set([1]), annotations: [markup('a', 1), markup('new', 3)] }));
+  assert.deepEqual(entry.readPages, [1]);
+  const reopened = openDoc({ modified: false, annotations: [markup('a', 1), markup('filed-1', 3), markup('filed-2', 3)] });
+  const result = await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
+  assert.equal(result.restored, 2);
+  assert.deepEqual(reopened.annotations.map((a) => a.id).sort(), ['a', 'filed-1', 'filed-2', 'new'], 'the file\'s markups of sheet 3 stay beside the new one');
+  // The same markup recovered twice is there once.
+  await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
+  assert.deepEqual(reopened.annotations.map((a) => a.id).sort(), ['a', 'filed-1', 'filed-2', 'new']);
+});
+
+test('page scales the file\'s read put on other pages stay when the entry was written before it', async () => {
+  const entry = recoveryEntry(openDoc({ _eigenViewportsGelezen: false, pageScales: { 3: { pixelsPerUnit: 2, unit: 'mm' } } }));
+  const reopened = openDoc({ modified: false, pageScales: { 1: { pixelsPerUnit: 5, unit: 'mm' } } });
+  await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
+  assert.deepEqual(reopened.pageScales, { 1: { pixelsPerUnit: 5, unit: 'mm' }, 3: { pixelsPerUnit: 2, unit: 'mm' } });
+});

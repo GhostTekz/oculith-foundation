@@ -67,6 +67,10 @@ import { writeOcrResults } from './saver/ocr-text-layer.js';
 import { saveBookmarksToOutline, bladwijzerHandtekening } from './saver/bookmarks.js';
 import { writePageLabelsIfChanged } from './page-labels.js';
 import { saveStylePresetsToCatalog } from './saver/style-presets.js';
+import { unreadSheetCause } from './unread-markups.js';
+import { unreadSheetSaveRefusal } from './unread-markups-words.js';
+import { stylePresetsForSave, toolSequencesForSave, markupLayersForSave, bookmarksUnread,
+  bookmarksUnreadMessage } from './saver/unread-catalog.js';
 import { saveToolSequencesToCatalog } from './saver/tool-sequences-catalog.js';
 import { markupTextColumnForSave, saveMarkupTextColumn, secondTextColumnForSave,
   saveMarkupSecondTextColumn } from './markup-text-column.js';
@@ -829,7 +833,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Annotatielagen (#468): per laag een OCG in /OCProperties, zodat de lagen
     // ook in andere lezers aan en uit kunnen. Een document zonder lagen geeft
     // null en laat het bestand hier ongemoeid (saver/annotatie-lagen.js).
-    const laagOcgs = schrijfAnnotatieLagen(pdfDocLib, layersForSave(doc), {
+    // The file's layers not read (unread-catalog.js): they stay, and a
+    // layer made meanwhile is written beside them.
+    const lagen = markupLayersForSave(doc, pdfDocLib, layersForSave(doc));
+    const laagOcgs = lagen.keep ? null : schrijfAnnotatieLagen(pdfDocLib, lagen.layers, {
       standaardNaam: i18next.t('ribbon:annotationLayers.defaultName'),
       huidigeLaag: currentLayerId(doc),
       annotaties: docAnnotations,
@@ -937,6 +944,14 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       // (bestaande blijven staan én het model komt erbij). Dit trad op
       // wanneer de gereedheids-sets gewist werden terwijl doc.annotations
       // bleef staan (sluiten-met-opslaan). Breek af vóór de schijfschrijfactie.
+      // A sheet whose markups could not be read (unread-markups.js): the
+      // file's markups for it are not in the model, and a sheet is written
+      // from the model or left as the file has it, nothing in between. A
+      // markup added there is refused in its own words; the other sheets
+      // save as long as nothing was added here.
+      if (!pageAnnotsLoaded && pageAnnotations.length > 0 && unreadSheetCause(activeDoc, pageNum)) {
+        throw new Error(unreadSheetSaveRefusal(i18next.t.bind(i18next), unreadSheetCause(activeDoc, pageNum), pageNum));
+      }
       if (!pageAnnotsLoaded && pageAnnotations.length > 0) {
         console.warn(`[saver] pagina ${pageNum}: ${pageAnnotations.length} model-annotaties maar pagina niet als geladen gemarkeerd — opslaan afgebroken om duplicaten te voorkomen`);
         throw changedDuringSave();
@@ -3792,7 +3807,12 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Unchanged bookmarks read from the file: the file's outline stays.
     const bladwijzersOngewijzigd = oudeOutlines !== undefined && typeof activeDoc._bookmarksBron === 'string'
       && activeDoc._bookmarksBron === bladwijzerHandtekening(activeDoc.bookmarks);
-    if (!bladwijzersOngewijzigd) {
+    // The file's outline was never read (the load ended before it): it
+    // stays. New bookmarks cannot be told from the file's, so a save that
+    // would replace the outline with them is refused.
+    const bladwijzersOngelezen = oudeOutlines !== undefined && bookmarksUnread(activeDoc);
+    if (bladwijzersOngelezen && activeDoc.bookmarks?.length) throw new Error(bookmarksUnreadMessage());
+    if (!bladwijzersOngewijzigd && !bladwijzersOngelezen) {
       if (oudeOutlines instanceof PDFRef) vervangenObjecten.push(oudeOutlines);
       saveBookmarksToOutline(pdfDocLib, activeDoc);
     }
@@ -3805,10 +3825,13 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     }
 
     // Save named line-style presets into the catalog (travel with the PDF)
-    saveStylePresetsToCatalog(pdfDocLib, activeDoc.stylePresets || null);
+    // Presets the loader did not read stay in the file (unread-catalog.js).
+    const presets = stylePresetsForSave(activeDoc, pdfDocLib);
+    if (presets) saveStylePresetsToCatalog(pdfDocLib, presets);
     // Tool Chest sequence counters travel with the PDF (reopen continues
     // numbering). Before the loader has read them, the catalog stays as is.
-    if (activeDoc.toolSequences) saveToolSequencesToCatalog(pdfDocLib, activeDoc.toolSequences);
+    const sequences = toolSequencesForSave(activeDoc, pdfDocLib);
+    if (sequences) saveToolSequencesToCatalog(pdfDocLib, sequences);
     saveMarkupTextColumn(pdfDocLib, savedMarkupTextColumn);
     saveMarkupSecondTextColumn(pdfDocLib, savedMarkupSecondTextColumn);
     saveMarkupChoiceColumn(pdfDocLib, savedMarkupChoiceColumn);
