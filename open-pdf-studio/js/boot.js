@@ -1,5 +1,8 @@
 // Start-up. An optional add-on is loaded through js/plugin/host.js before
 // the editor starts; without one, the editor runs as Foundation.
+// First: the standard functions an older web view lacks, before any module
+// that calls them (PDF.js) is evaluated.
+import './core/standard-additions.js';
 import { EARLY, HOST_API_VERSION, installHost, loadHostModules, provides } from './plugin/host.js';
 import { finish, rememberIdentity, setEdition, setStatus, showLaunchActions, side, startLaunchScreen } from './launch-screen.js';
 import { edition as foundation } from './editions/community.js';

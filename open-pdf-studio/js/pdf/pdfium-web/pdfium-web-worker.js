@@ -22,6 +22,8 @@
 // apply_annotation_appearance, plus formuliervelden verborgen (de webversie
 // tekent die als HTML-laag).
 
+// The standard functions an older web view lacks, before anything else runs here.
+import '../../core/standard-additions.js';
 import { init } from '@embedpdf/pdfium';
 import wasmUrl from '@embedpdf/pdfium/pdfium.wasm?url';
 import { blockReader } from './pdfium-blocks.js';

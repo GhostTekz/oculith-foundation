@@ -131,9 +131,10 @@ class MainActivity : TauriActivity() {
   }
 
   // ── An Android System WebView too old for the page ──────────────────────
-  // The page is built for Chrome MIN_WEBVIEW_MAJOR and later (Vite's default
-  // target): an older WebView shows a broken or blank app. Say so plainly,
-  // with the way to update it. A test build can pretend an old version
+  // The page needs Chrome MIN_WEBVIEW_MAJOR or later. Below it the page does
+  // not start, or starts and cannot open a drawing, so there is no way on
+  // from here: the notice says what to update, offers the Play Store, and
+  // stays until the app is closed. A test build can pretend an old version
   // (the intent extra ocudraw.webviewVersion).
   private fun warnIfWebViewTooOld() {
     val pretend = if (BuildConfig.DEBUG) intent?.getStringExtra("ocudraw.webviewVersion") else null
@@ -142,18 +143,31 @@ class MainActivity : TauriActivity() {
     val major = version.substringBefore('.').toIntOrNull() ?: return
     if (major >= MIN_WEBVIEW_MAJOR) return
     val store = pkg?.packageName ?: "com.google.android.webview"
-    AlertDialog.Builder(this)
+    val notice = AlertDialog.Builder(this)
       .setTitle("Update Android System WebView")
-      .setMessage("This tablet's Android System WebView is version $version. Oculith Draw needs version $MIN_WEBVIEW_MAJOR or later to show drawings correctly. Update it in the Play Store, then open the app again.")
-      .setPositiveButton("Open Play Store") { _, _ ->
-        try {
-          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$store")))
-        } catch (_: Exception) {
-          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$store")))
-        }
-      }
-      .setNegativeButton("Continue anyway", null)
+      .setMessage("This tablet's Android System WebView is version $version. Oculith Draw needs version $MIN_WEBVIEW_MAJOR or later to show drawings correctly. Update Android System WebView in the Play Store or through the tablet's system updates, then open the app again.")
+      .setPositiveButton("Open Play Store", null)
+      .setNegativeButton("Close") { _, _ -> finishAffinity() }
+      // Back closes the app like Close; a touch beside the notice does nothing.
+      .setOnCancelListener { finishAffinity() }
       .show()
+    notice.setCanceledOnTouchOutside(false)
+    // Set on the shown button, not in the builder: a builder button closes
+    // the notice, and it has to be there still when the store does not open
+    // or the person comes back without the update.
+    notice.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { openInStore(store) }
+  }
+
+  // The store's page of the WebView: the store app, else its web page. A
+  // tablet with neither keeps the notice, whose words say what to update.
+  private fun openInStore(pkg: String) {
+    for (address in listOf("market://details?id=$pkg", "https://play.google.com/store/apps/details?id=$pkg")) {
+      try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+        return
+      } catch (_: Exception) { /* nothing on this tablet opens that address */ }
+    }
+    Logger.error("no app opens the store page of $pkg")
   }
 
   // ── The page's web process died ─────────────────────────────────────────
@@ -264,9 +278,12 @@ class MainActivity : TauriActivity() {
     const val SHELL_PREFS = "ocudraw-shell"
     const val RENDERER_GONE_AT = "rendererGoneAt"
 
-    // Vite's default build target (chrome107): container queries, :has(),
-    // and the language features the page uses.
-    const val MIN_WEBVIEW_MAJOR = 107
+    // The oldest Android System WebView on which a drawing is opened, marked
+    // up and saved in the acceptance runs. The page is built for Chrome 107
+    // and defines the newer functions it calls itself
+    // (js/core/standard-additions.js); scripts/webview-floor.mjs lists what
+    // the bundle may use above this number, and a build fails on anything else.
+    const val MIN_WEBVIEW_MAJOR = 109
 
     // KEYCODE_F21 (the OnePlus Stylo) and KEYCODE_STYLUS_BUTTON_PRIMARY,
     // _SECONDARY, _TERTIARY and _TAIL (Android 14).

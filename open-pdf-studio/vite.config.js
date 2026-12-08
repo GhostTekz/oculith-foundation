@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import solidPlugin from 'vite-plugin-solid';
 import { pdfjsAssets } from './scripts/pdfjs-assets.mjs';
 import { preloadMain } from './scripts/preload-main.mjs';
+import { BUILD_TARGET, webviewFloor } from './scripts/webview-floor.mjs';
 import { readFileSync } from 'fs';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
@@ -9,7 +10,9 @@ const edition = 'community';
 
 export default defineConfig({
   cacheDir: process.env.OCUDRAW_VITE_CACHE_DIR || undefined,
-  plugins: [solidPlugin(), pdfjsAssets(), preloadMain()],
+  // webviewFloor: the build fails when the bundle uses a feature newer than
+  // the oldest Android System WebView the app starts on and nothing defines it.
+  plugins: [solidPlugin(), pdfjsAssets(), preloadMain(), webviewFloor()],
   resolve: {
     alias: [
       // Add-ons load through the public plug-in host at startup.
@@ -55,6 +58,9 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
+    // Written out (it is the bundler's default today) so that a bundler
+    // update cannot raise it above the oldest WebView the app starts on.
+    target: [...BUILD_TARGET],
     // OCULITH_SOURCEMAP=hidden (release-test builds): source maps beside the
     // bundle, unreferenced, to read profiles of the minified code.
     sourcemap: process.env.OCULITH_SOURCEMAP === 'hidden' ? 'hidden' : false,
@@ -62,8 +68,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 6000,
     // The PDF.js worker shim (js/pdf/pdfjs-worker-shim.js) reads the worker
     // to load from its own URL's query; a data: URL has none, so it stays a
-    // file however small it is.
-    assetsInlineLimit: (filePath) => (/pdfjs-worker-shim\.js$/.test(filePath) ? false : undefined),
+    // file however small it is. The standard functions it loads first
+    // (js/core/standard-additions.js) stay a file too: the worker imports
+    // them by URL, and the page's content policy has no data: scripts.
+    assetsInlineLimit: (filePath) => (/(?:pdfjs-worker-shim|standard-additions)\.js$/.test(filePath) ? false : undefined),
     rollupOptions: {
       output: {
         // Force .js extensions on entry chunks and dynamic-import chunks
