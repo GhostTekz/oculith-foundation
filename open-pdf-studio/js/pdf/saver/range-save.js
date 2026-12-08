@@ -28,6 +28,7 @@
 import { PDFParser, PDFDocument, PDFObjectParser, PDFDict, PDFRef, PDFName, PDFNumber } from 'pdf-lib';
 import { readRangeSaveDocument } from '../range-document.js';
 import { reserveObjectNumbers } from './incremental.js';
+import { zonderPaginaInhoud } from './annotatie-lagen.js';
 
 /** What a markup save by range does not cover, by reason (the editor's message names it). */
 export const RANGE_SAVE_REASONS = Object.freeze({
@@ -137,6 +138,9 @@ export async function openRangeSave(source, { maxBytes } = {}) {
   } catch (e) {
     return { reason: `unreadable: ${e?.message || e}` };
   }
+  // The pages' content and resources are not in this document: the layer
+  // writer does not look for them, and leaves a group it cannot place alone.
+  zonderPaginaInhoud(context);
   // Nothing the save makes may take a number the file already uses, the
   // info dictionary pdf-lib adds below included.
   reserveObjectNumbers(context, xref.size);

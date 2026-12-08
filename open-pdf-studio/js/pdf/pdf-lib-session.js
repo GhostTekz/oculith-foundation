@@ -39,10 +39,12 @@ const STREAM_CHUNK_BYTES = 8 * 1024 * 1024;
 export class PdfLibSession {
   /**
    * @param {() => Uint8Array|{length:number, read:Function}|null} getBytes  the document's file bytes (not copied by the caller), or its range source
-   * @param {{ canIdle?: (idleMs: number) => boolean, onIdle?: () => void }} [opts]
+   * @param {{ canIdle?: (idleMs: number) => boolean, onIdle?: () => void, reduced?: () => boolean }} [opts]
+   *   reduced: the bytes are the small document of a large set (range-document.js), told to the worker with each open
    */
-  constructor(getBytes, { canIdle = () => false, onIdle = () => {} } = {}) {
+  constructor(getBytes, { canIdle = () => false, onIdle = () => {}, reduced = () => false } = {}) {
     this.getBytes = getBytes;
+    this.reduced = reduced;
     this.canIdle = canIdle;
     this.onIdle = onIdle;
     this.worker = null;
@@ -76,13 +78,13 @@ export class PdfLibSession {
     this.worker = worker;
     if (isRangeReader(bytes)) {
       this.sent = this.stream(worker, bytes);
-      this.opening = this.sent.then(() => this.request('open', {}));
+      this.opening = this.sent.then(() => this.request('open', { reduced: this.reduced() === true }));
       this.sent.catch((err) => { if (this.worker === worker) this.fail(worker, err); });
     } else {
       // Its own copy: the cache keeps the original for the saver.
       const copy = bytes.slice();
       this.sent = Promise.resolve();
-      this.opening = this.request('open', { bytes: copy.buffer }, [copy.buffer]);
+      this.opening = this.request('open', { bytes: copy.buffer, reduced: this.reduced() === true }, [copy.buffer]);
     }
     // A failed open (a file pdf-lib cannot read) is the caller's to handle.
     this.opening.catch(() => {});
