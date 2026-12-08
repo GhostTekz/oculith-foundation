@@ -6,7 +6,12 @@
 // oude versie tot iemand Vite herstartte. Daarom leest dev bij het opstarten
 // package.json vers van de dev-server en werkt het signaal (en daarmee elke
 // titel die erop leunt) live bij.
+//
+// A packaged app (not dev) asks its own native version once at start and
+// shows that when it differs from the build's (shown-version.js): the title,
+// About and the update check then name the same version.
 import { createSignal } from 'solid-js';
+import { packagedVersion } from './shown-version.js';
 
 const bouwVersie = typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '';
 const [appVersion, setAppVersion] = createSignal(bouwVersie);
@@ -41,5 +46,21 @@ export async function initDevVersionSync() {
     }
   } catch {
     // Geen dev-server of geen package.json bereikbaar — stil laten.
+  }
+}
+
+export async function initPackagedVersionSync() {
+  if (import.meta.env.DEV) return;
+  const app = typeof window !== 'undefined' ? window.__TAURI__?.app : null;
+  if (typeof app?.getVersion !== 'function') return;
+  try {
+    const versie = packagedVersion(appVersion(), await app.getVersion());
+    if (versie === appVersion()) return;
+    setAppVersion(versie);
+    window.__APP_VERSION__ = versie;
+    const { updateWindowTitle } = await import('../ui/chrome/tabs.js');
+    updateWindowTitle();
+  } catch {
+    // The native side did not answer: the build's version stays.
   }
 }

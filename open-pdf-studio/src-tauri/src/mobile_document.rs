@@ -107,6 +107,22 @@ mod android {
         run::<Written>(app, "write", json(WriteArgs { uri, data })).map(|_| ())
     }
 
+    #[derive(Deserialize)]
+    struct Opened {
+        #[serde(default)]
+        opened: bool,
+    }
+
+    #[derive(Serialize)]
+    struct LinkArgs<'a> {
+        url: &'a str,
+    }
+
+    /// Whether an app took the address (DocumentPlugin.openLink).
+    pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<bool, String> {
+        Ok(run::<Opened>(app, "openLink", json(LinkArgs { url }))?.opened)
+    }
+
     /// One of the plugin's chunk or check commands (super::CHUNK_OPS), with
     /// its arguments as they came from the page.
     pub fn op(app: &tauri::AppHandle, command: &'static str, args: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -143,6 +159,20 @@ const CHUNK_OPS: [&str; 22] = [
 
 #[cfg(target_os = "android")]
 pub use android::plugin;
+
+/// A web, mail or phone address (open_target.rs checked it) handed to the
+/// app Android picks for it: the browser, the mail app, the dialer. Only
+/// `open_url` calls it; the page cannot reach the plugin's openLink itself
+/// (it is not in CHUNK_OPS). No app for it: open_target::NO_APP_FOR_LINK.
+#[cfg(target_os = "android")]
+pub async fn open_link(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    let opened = blocking(app, move |app| android::open_link(app, &url)).await?;
+    if opened {
+        Ok(())
+    } else {
+        Err(crate::open_target::NO_APP_FOR_LINK.into())
+    }
+}
 
 /// Only content URIs reach the document plugin.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -358,6 +388,8 @@ mod op_tests {
         assert!(CHUNK_OPS.contains(&"hideKeyboard"));
         assert!(CHUNK_OPS.contains(&"ping"));
         assert!(!CHUNK_OPS.contains(&"pick"));
+        // A link leaves the app only through open_url and its checks.
+        assert!(!CHUNK_OPS.contains(&"openLink"));
         assert!(!CHUNK_OPS.contains(&"write"));
     }
 }

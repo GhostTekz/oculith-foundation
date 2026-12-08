@@ -17,7 +17,7 @@ import { lucide } from '../data/lucideIcons.js';
 import * as icons from '../data/ribbonIcons.js';
 import { edition } from '../../editions/active.js';
 import { tabletLayout } from '../stores/tabletStore.js';
-import { tabletFieldOrder } from '../../core/tablet-options.js';
+import { tabletFieldOrder, fitOptionsRow } from '../../core/tablet-options.js';
 import { TabletColorField, TabletNumberField } from './tablet/TabletOptionFields.jsx';
 
 // external plan-review files Properties toolbar (docs/reference/editor/workspace.md, WP4): 36 px,
@@ -200,14 +200,14 @@ export default function PropertiesToolbar() {
     if (!bar) return;
     const kids = [...bar.children].filter((el) => !el.classList.contains('ptb-more') && el.offsetWidth > 0);
     const css = getComputedStyle(bar);
-    const gap = parseFloat(css.columnGap) || 0;
     // The right end's left margin is the free room (auto), not a need.
-    const need = kids.reduce((sum, el) => {
+    const items = kids.map((el) => {
       const m = getComputedStyle(el);
-      const left = el.classList.contains('ptb-right') ? 0 : (parseFloat(m.marginLeft) || 0);
-      return sum + el.offsetWidth + left + (parseFloat(m.marginRight) || 0);
-    }, 0) + gap * Math.max(0, kids.length - 1);
-    const overflows = need > bar.clientWidth - 2 * (parseFloat(css.paddingLeft) || 0);
+      return { width: el.offsetWidth, marginLeft: el.classList.contains('ptb-right') ? 0 : (parseFloat(m.marginLeft) || 0),
+        marginRight: parseFloat(m.marginRight) || 0 };
+    });
+    const overflows = fitOptionsRow(items, { width: bar.clientWidth, gap: parseFloat(css.columnGap) || 0,
+      pad: parseFloat(css.paddingLeft) || 0 }).wraps;
     setWraps(overflows);
     if (!overflows) setExpanded(false);
   };
@@ -360,7 +360,8 @@ export default function PropertiesToolbar() {
 
         <Show when={has('fontFamily')}>
           <span class="ptb-group" data-field="font" style={ord('fontFamily')}>
-            <span class="ptb-label">{t('toolbar.font')}:</span>
+            {/* A tablet: no caption (the list shows the font's name), so the list stays on the row. */}
+            <Show when={!tabletLayout}><span class="ptb-label">{t('toolbar.font')}:</span></Show>
             <select class="ptb-font" aria-label={t('textFormat.font')} title={t('textFormat.font')}
               value={annotProps.fontFamily} disabled={locked()}
               onChange={(e) => updateAnnotProp('fontFamily', e.target.value)}>

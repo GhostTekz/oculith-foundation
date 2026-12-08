@@ -167,7 +167,8 @@ html.tablet-ui #workflow-bar .wf-tools {
 }
 
 html.tablet-ui #workflow-bar .wf-tool,
-html.tablet-ui #workflow-bar .wf-more {
+html.tablet-ui #workflow-bar .wf-more,
+html.tablet-ui #workflow-bar .wf-group-menu {
   min-width: var(--tt);
   min-height: var(--tt);
 }
@@ -1845,6 +1846,13 @@ html.tablet-ui .properties-toolbar .ptb-more .ptb-icon svg {
 
 html.tablet-ui .properties-toolbar.ptb-tablet .ptb-select {
   height: 36px;
+}
+
+/* The line-style list shows its sample at the width the row already uses
+   in a narrow window: the row shares its width with the document tab, and
+   those 36 px are what keeps the font list of a text box on the row. */
+html.tablet-ui .properties-toolbar.ptb-tablet .ptb-linestyle .ptb-select-preview {
+  width: 64px;
 }
 
 /* A field's button: the value, in a touch target. */

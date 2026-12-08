@@ -177,6 +177,21 @@ export function shouldRefit({ rotated, scale, fittedScale }) {
   return Math.abs(scale - fittedScale) <= fittedScale * 1e-3;
 }
 
+/** Space between a notice over the page and the top of the page area (dp). */
+export const NOTICE_GAP_DP = 12;
+
+/**
+ * Where a notice over the page starts: NOTICE_GAP_DP under the top of the
+ * page area. The page area begins below any bar of the sheet (not editable,
+ * markups not read, form fields, signatures), so the notice never covers
+ * one. `pageAreaTop`: the page area's top on screen in px; without one
+ * (null) the stylesheet's own place stays, under the two rows.
+ */
+export function noticeTop(pageAreaTop) {
+  if (typeof pageAreaTop !== 'number' || !Number.isFinite(pageAreaTop) || pageAreaTop < 0) return null;
+  return Math.round(pageAreaTop + NOTICE_GAP_DP);
+}
+
 /** Portrait or landscape for a width and height. */
 export function orientationOf(width, height) {
   return height > width ? 'portrait' : 'landscape';

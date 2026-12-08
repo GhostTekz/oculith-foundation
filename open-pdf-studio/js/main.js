@@ -202,7 +202,8 @@ async function init() {
   document.querySelector('link[rel="apple-touch-icon"]')?.setAttribute('href', edition.appleIconPath);
   // Dev: versienummer live uit package.json zodat de titelbalk na een
   // versie-bump klopt zonder Vite-herstart.
-  import('./core/app-version.js').then((m) => m.initDevVersionSync()).catch(() => {});
+  // A packaged app: its own version, where the build's differs from it.
+  import('./core/app-version.js').then((m) => { m.initDevVersionSync(); m.initPackagedVersionSync(); }).catch(() => {});
   const mobile = isMobile();
 
   // STANDALONE PRINT-QUEUE WINDOW (?view=printqueue): a separate Tauri window

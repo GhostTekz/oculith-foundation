@@ -203,16 +203,24 @@ export function scaleNoteText(resolved) {
  * naming them: "Its points lie under 2 scales: Detail 3 (1:20) and Page
  * scale (1:100). The value uses Detail 3 (1:20) until you pick the scale
  * that applies." Empty when the measurement does not cross scales.
+ * `filed`: the value shown is the one its file holds, by another rule than
+ * today's (measurement.js showsFiledValue): the sentence then says that
+ * instead of naming a scale the value does not use.
  * @param {ReturnType<typeof crossingScale>|null} resolved
  * @param {(key:string, fallback:string, vars?:object) => string} [t]
+ * @param {{filed?:boolean}} [about]
  */
-export function crossingWarning(resolved, t) {
+export function crossingWarning(resolved, t, { filed = false } = {}) {
   if (!resolved?.crossing) return '';
   const tr = t || ((_k, fallback, vars = {}) => fallback.replace(/\{\{(\w+)\}\}/gu, (_m, k) => String(vars[k] ?? '')));
   const names = resolved.options.map((o) => scaleOptionLabel(o.scale, tr));
   const list = names.length === 2 ? tr('scaleCrossing.pair', '{{a}} and {{b}}', { a: names[0], b: names[1] })
     : names.join(', ');
   const used = scaleOptionLabel(resolved.scale, tr);
+  if (resolved.ambiguous && filed) {
+    return tr('scaleCrossing.filed', 'Its points lie under {{count}} scales: {{list}}. The value is the one stored in the file; it is recalculated when you pick the scale that applies.',
+      { count: names.length, list });
+  }
   return resolved.ambiguous
     ? tr('scaleCrossing.ambiguous', 'Its points lie under {{count}} scales: {{list}}. The value uses {{used}} until you pick the scale that applies.',
       { count: names.length, list, used })
