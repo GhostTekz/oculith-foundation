@@ -30,6 +30,8 @@
 //            markups; listMs its time.
 //   stampSheet → { bytes, stamps } (loader/stamp-sheet.js) or null
 
+// The standard functions an older web view lacks, before anything else runs here.
+import '../core/standard-additions.js';
 import { PDFDocument } from 'pdf-lib';
 import { PARSE_OBJECTS_PER_TICK } from './pdf-lib-tempo.js';
 import { extractAnnotationColors } from './loader/color-extraction.js';

@@ -3,6 +3,8 @@
 // regionsInsideLoop on them. The gap-bridge cache in fill-region.js is keyed
 // on the segments array, so it lives here too.
 
+// The standard functions an older web view lacks, before anything else runs here.
+import '../../core/standard-additions.js';
 import { findFillRegion, regionsInsideLoop } from './fill-region.js';
 
 const pages = new Map(); // key → segments
