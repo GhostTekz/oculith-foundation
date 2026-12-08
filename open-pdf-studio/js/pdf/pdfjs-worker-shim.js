@@ -24,6 +24,11 @@
 // worker to load is the `worker` parameter of this module's own URL (not the
 // worker's location: under a custom scheme PDF.js starts the worker from a
 // blob that imports this module).
+//
+// Before PDF.js the worker loads the standard functions an older web view
+// lacks (core/standard-additions.js, the `additions` parameter): PDF.js's
+// worker calls Promise.withResolvers and ArrayBuffer.prototype.
+// transferToFixedLength, and its own build defines neither.
 
 /** Is this WebKitGTK (Linux WebKit, not Chromium)? Same test as page-canvas-context.js. */
 export function isWebKitGtkAgent(userAgent) {
@@ -55,19 +60,33 @@ export function hideWorkerCanvasApis(scope) {
   return hidden;
 }
 
-/**
- * The PDF.js worker URL named by `moduleUrl`'s `worker` parameter, or null
- * when it is missing or on another scheme or host than this module.
- */
-export function pdfjsWorkerUrlFrom(moduleUrl) {
+// The URL named by one parameter of `moduleUrl`, or null when it is missing
+// or on another scheme or host than this module.
+function ownOriginParameter(moduleUrl, name) {
   let own;
   try { own = new URL(moduleUrl); } catch { return null; }
-  const named = own.searchParams.get('worker');
+  const named = own.searchParams.get(name);
   if (!named) return null;
   let target;
   try { target = new URL(named, own); } catch { return null; }
   if (target.protocol !== own.protocol || target.host !== own.host) return null;
   return target.href;
+}
+
+/**
+ * The PDF.js worker URL named by `moduleUrl`'s `worker` parameter, or null
+ * when it is missing or on another scheme or host than this module.
+ */
+export function pdfjsWorkerUrlFrom(moduleUrl) {
+  return ownOriginParameter(moduleUrl, 'worker');
+}
+
+/**
+ * The URL of core/standard-additions.js named by `moduleUrl`'s `additions`
+ * parameter, under the same rule as the worker URL.
+ */
+export function standardAdditionsUrlFrom(moduleUrl) {
+  return ownOriginParameter(moduleUrl, 'additions');
 }
 
 const WorkerScope = globalThis.WorkerGlobalScope;
@@ -76,5 +95,7 @@ if (inWorker) {
   if (isWebKitGtkAgent(globalThis.navigator?.userAgent)) hideWorkerCanvasApis(globalThis);
   const worker = pdfjsWorkerUrlFrom(import.meta.url);
   if (!worker) throw new Error('pdfjs-worker-shim: no PDF.js worker URL');
+  const additions = standardAdditionsUrlFrom(import.meta.url);
+  if (additions) await import(additions);
   await import(worker);
 }

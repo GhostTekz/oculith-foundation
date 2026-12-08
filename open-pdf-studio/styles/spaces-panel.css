@@ -39,7 +39,12 @@
 }
 .ws-spaces-row:hover { background: var(--theme-hover); }
 .ws-spaces-row:focus-visible { box-shadow: inset 0 0 0 1px var(--ox-focus); }
-.ws-spaces-row.selected { background: color-mix(in srgb, var(--ox-accent) 16%, transparent); }
+/* The plain tint for a web view that does not read color-mix() (before
+   Chrome 111), the mixed one where it is read. */
+.ws-spaces-row.selected { background: var(--theme-accent-soft); }
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ws-spaces-row.selected { background: color-mix(in srgb, var(--ox-accent) 16%, transparent); }
+}
 .ws-spaces-row.hidden-outline .ws-spaces-name { color: var(--theme-text-secondary); }
 .ws-spaces-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .ws-spaces-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

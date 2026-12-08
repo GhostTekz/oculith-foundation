@@ -2,6 +2,8 @@
 // RGBA raster to ink and runs the NCC search (matcher.js) off the main
 // thread, so a whole-document search never freezes the UI.
 
+// The standard functions an older web view lacks, before anything else runs here.
+import '../../core/standard-additions.js';
 import { rgbaToInk, searchImage } from './matcher.js';
 
 self.onmessage = (e) => {

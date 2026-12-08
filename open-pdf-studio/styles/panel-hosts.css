@@ -260,7 +260,14 @@
   cursor: pointer;
 }
 .ws-search-row:hover { background: var(--theme-hover); }
-.ws-search-row.current { background: color-mix(in srgb, var(--ox-accent) 16%, transparent); }
+/* A web view older than Chrome 111 does not read color-mix() and would show
+   the current hit with no mark at all: it gets the plain tint. (A plain line
+   before the mixed one in the same rule would not do: a value with var() in
+   it is only found unreadable after the earlier line is already dropped.) */
+.ws-search-row.current { background: var(--theme-accent-soft); }
+@supports (color: color-mix(in srgb, red, blue)) {
+  .ws-search-row.current { background: color-mix(in srgb, var(--ox-accent) 16%, transparent); }
+}
 .ws-search-count { color: var(--theme-text-secondary); }
 
 /* --- Popup menu (tab context menu and panel ▾ menu) ------------------------ */
