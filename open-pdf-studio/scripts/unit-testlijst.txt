@@ -679,3 +679,5 @@ js/sets/title-block-read.test.mjs
 js/pdf/sheet-names-save.test.mjs
 js/tools/box-pick-gesture.test.mjs
 js/pdf/link-tap.test.mjs
+js/core/standard-additions.test.mjs
+scripts/webview-floor.test.mjs
