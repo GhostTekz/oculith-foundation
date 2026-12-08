@@ -112,6 +112,29 @@ export function installTestHooks() {
       const doc = state.documents[state.activeDocumentIndex];
       return doc?._annotationPagesReady ? [...doc._annotationPagesReady] : [];
     },
+    // What the model holds of the active drawing's file beyond its pages
+    // (read after the first sheet is shown): its markup layers and style
+    // presets, and whether each was read. Read only.
+    fileData: () => {
+      const doc = state.documents[state.activeDocumentIndex];
+      if (!doc) return null;
+      return {
+        layers: (doc.annotationLayers || []).map((l) => ({ id: l.id, name: l.name || '', visible: l.visible !== false })),
+        layersRead: doc._annotatieLagenGelezen === true,
+        stylePresets: (doc.stylePresets || []).map((p) => ({ id: p.id, name: p.name })),
+        catalogRead: doc._catalogFieldsRead === true,
+      };
+    },
+    // The drawing's own PDF layers as the Layers panel has them: each with
+    // its default and its current visibility, and whether PDFium can show a
+    // changed view of this file (pdf/native-ocg-selection.js). Read only.
+    pdfLayers: () => import('../pdf/native-ocg-selection.js').then(async (m) => {
+      const doc = state.documents[state.activeDocumentIndex];
+      if (!doc) return null;
+      await m.initializeNativeOcgSelection(doc);
+      return JSON.parse(JSON.stringify({ layers: m.nativeOcgLayerStates(doc), differs: m.nativeOcgSelectionDiffers(doc),
+        support: await m.nativeOcgRenderSupport(doc) }));
+    }),
     // The sheet names of the active drawing (sets/sheet-names-app.js). As
     // the lists on screen show them: one number and title per page, whether
     // they are this tablet's ('device'), whether page labels wait for the

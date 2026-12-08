@@ -22,7 +22,7 @@ import { extPaginaPlan, extHoudtPlek, extVoorRegistratie } from './saver/ext-beh
 import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, RANGE_SAVE_REASONS } from './saver/range-save.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
-import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys } from './saver/unmodeled-annotation-keys.js';
+import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys, sourceOptionalContent } from './saver/unmodeled-annotation-keys.js';
 import { writeMarkupGroups } from './markup-group-pdf.js';
 import { extNatief } from './saver/ext-natief.js';
 import { ONDERWERP_IN_SUBJ } from './loader/annotatie-opmerking.js';
@@ -86,7 +86,7 @@ import { numberText } from '../annotations/custom-number-column.js';
 import { markupCheckmarkColumnForSave, saveMarkupCheckmarkColumn } from './markup-checkmark-column.js';
 import { checkmarkValue } from '../annotations/custom-checkmark-column.js';
 import { markupFormulaColumnForSave, saveMarkupFormulaColumn } from './markup-formula-column.js';
-import { schrijfAnnotatieLagen, ocVoorAnnotatie } from './saver/annotatie-lagen.js';
+import { schrijfAnnotatieLagen, ocVoorHerschreven } from './saver/annotatie-lagen.js';
 import { writeNativeOcgDefault } from './saver/native-ocg-default.js';
 import { layersForSave, currentLayerId } from '../annotations/annotatie-lagen.js';
 import { pdfTextString, toWinAnsiText, winAnsiLiteral, asciiPdfName } from './saver/pdf-text.js';
@@ -3571,6 +3571,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
 
         // Add annotation to page
         let parentAnnotRef = null;
+        let ocRef = null; // the markup's /OC; its leaders get the same
         if (annotDict) {
           const markupText = savedMarkupTextColumn
             ? customTextValue(ann.markupTextValue) : '';
@@ -3628,7 +3629,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           writeCapturePhotos(context, annotDict, ann);
           writeCaptionTemplate(annotDict, ann);
           // voor alle soorten. Zonder lagen is laagOcgs null en komt er niets bij.
-          const ocRef = ocVoorAnnotatie(laagOcgs, ann);
+          // A group the file's /OC names that could not be placed stays the
+          // markup's (annotatie-lagen.js ocVoorHerschreven).
+          ocRef = ocVoorHerschreven(context, laagOcgs, ann,
+            sourceOptionalContent(context, annotsLijst instanceof PDFArray ? annotsLijst.asArray() : [], annRaw));
           if (ocRef && typeof annotDict.set === 'function') annotDict.set(PDFName.of('OC'), ocRef);
           // A loaded markup may carry fields owned by an add-on that is not
           // installed in this editor. Keep those fields when editing its
@@ -3735,7 +3739,6 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             }), ldrRect);
             zetDoorzichtigheidInAp(context, ldrDict, ann.opacity !== undefined ? ann.opacity : 1, { alsGroep: true });
             // Een aanhaallijn hoort bij de laag van haar tekstvak (#468).
-            const ocRef = ocVoorAnnotatie(laagOcgs, ann);
             if (ocRef) ldrDict.set(PDFName.of('OC'), ocRef);
             const ldrRef = context.register(ldrDict);
             annotsArray.push(...metPaginaEnNaam([ldrRef]));
