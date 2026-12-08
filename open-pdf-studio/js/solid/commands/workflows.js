@@ -5,7 +5,7 @@
 // adds its own workflows (edition.workflows), placed after the workflow its
 // `after` names. Pure data plus helpers, so tests read it without the app.
 //
-// Workflow: { id, label: 'ns:key', icon: <svg>, groups: [{ id, label, items: [commandId…] }],
+// Workflow: { id, label: 'ns:key', icon: <svg>, groups: [{ id, label, items: [commandId…], menu?: true }],
 //             contextual?: 'selection' | 'image', after?: workflowId }
 // Unknown ids are skipped when the bar renders (a later package may register
 // them), and the coverage test (workflows.test.mjs) names every one.
@@ -59,7 +59,10 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
     // Counting (with the symbol library) and the results; the runs on their own.
     g('count', ['tools.measure.count', 'tools.measure.tally', 'tools.symbols.library', 'tools.parametricSymbol', 'tools.visualSearch',
       'window.panel.measurements', 'window.panel.quantities', 'tools.quantities']),
-    g('runs', ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']),
+    // `menu`: where the row is too short for all its tools (a tablet), the
+    // runs stay together as one "Runs" button with a menu beside More,
+    // instead of ending More's list (components/workflow-fit.js).
+    { ...g('runs', ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']), menu: true },
   ], { keywords: ['takeoff', 'quantities'] }),
   // (An edition's workflows go here: after: 'measure'.)
   w('output', 'file-output', [

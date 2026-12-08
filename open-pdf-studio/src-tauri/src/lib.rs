@@ -1591,10 +1591,18 @@ fn file_exists(app: tauri::AppHandle, path: String) -> bool {
 }
 
 #[tauri::command]
-async fn open_url(url: String) -> Result<(), String> {
+async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
     // Only a web, mail or phone address: never a path or a program.
     let target = open_target::openable_url(&url)?;
-    open::that(target.as_str()).map_err(|e| e.to_string())
+    // Android: no program may be started; the address goes to the app the
+    // platform picks for it, by an intent (DocumentPlugin.openLink).
+    #[cfg(target_os = "android")]
+    return mobile_document::open_link(app, open_target::openable_on_android(target)?.as_str().to_string()).await;
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        open::that(target.as_str()).map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command(async)]

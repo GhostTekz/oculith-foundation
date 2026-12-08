@@ -1,7 +1,8 @@
 import { state, getActiveDocument, getPageRotation } from '../core/state.js';
 import { goToPage } from './renderer.js';
-import { openExternal } from '../core/platform.js';
-import { destTopOffsetPt, isSafeLinkUrl, parseDestinationArray } from './link-destination.js';
+import { isMobile } from '../core/platform.js';
+import { destTopOffsetPt, linkVerdict, parseDestinationArray, shortAddress } from './link-destination.js';
+import { followWebLink, sayLinkRefused } from './link-open.js';
 import i18next from '../i18n/config.js';
 import { viewportRectangle } from './pdfjs-record.js';
 import { parseRemotePdfLink } from './remote-link.js';
@@ -179,8 +180,35 @@ function createLinkElement(ann, viewport, pageNum) {
   if (ann.action) {
     return setupActionLink(linkEl, ann.action, pageNum) ? linkEl : null;
   }
+  // An address PDF.js does not pass on (another scheme: a file, a program,
+  // an application): never opened, but a tap says so instead of nothing.
+  if (typeof ann.unsafeUrl === 'string' && ann.unsafeUrl.trim()) {
+    bindRefusedLink(linkEl, ann.unsafeUrl);
+    return linkEl;
+  }
   // Unknown link type, make it non-interactive
   return null;
+}
+
+/**
+ * A link whose address is not opened: a tap or click says so on the status
+ * line. No `href`, so nothing navigates.
+ * @param {HTMLElement} linkEl
+ * @param {string} url
+ */
+function bindRefusedLink(linkEl, url) {
+  console.warn('[link-layer] Link address not opened:', String(url).slice(0, 80));
+  linkEl.title = shortAddress(url);
+  linkEl.dataset.linkRefused = 'true';
+  linkEl.addEventListener('click', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    sayLinkRefused(url);
+  });
+  linkEl.addEventListener('auxclick', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
 }
 
 /**
@@ -193,9 +221,11 @@ function createLinkElement(ann, viewport, pageNum) {
  * @returns {boolean} of de link bruikbaar is
  */
 function bindExternalLink(linkEl, url) {
-  if (!isSafeLinkUrl(url)) {
-    console.warn('[link-layer] Onveilig linkschema genegeerd:', String(url).slice(0, 80));
-    return false;
+  // A tablet opens only web, mail and phone addresses (link-destination.js
+  // linkVerdict); another one keeps its element and says so when tapped.
+  if (!linkVerdict(url, { tablet: isMobile() }).ok) {
+    bindRefusedLink(linkEl, url);
+    return true;
   }
   linkEl.title = url;
   linkEl.addEventListener('click', (e) => {
@@ -212,12 +242,12 @@ function bindExternalLink(linkEl, url) {
 }
 
 /**
- * Opens an external URL in the default browser
+ * Opens an external URL in the default browser (on a tablet: the app
+ * Android picks for it), with words when it cannot (link-open.js).
  * @param {string} url - URL to open
  */
 function openExternalLink(url) {
-  if (!isSafeLinkUrl(url)) return;
-  openExternal(url);
+  followWebLink(url);
 }
 
 /**

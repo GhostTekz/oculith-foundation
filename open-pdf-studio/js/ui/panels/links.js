@@ -1,8 +1,8 @@
 import i18next from '../../i18n/config.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { goToPage } from '../../pdf/renderer.js';
-import { isTauri, saveFileDialog, writeBinaryFile, openExternal } from '../../core/platform.js';
-import { openSafeLink } from '../../pdf/link-destination.js';
+import { isTauri, saveFileDialog, writeBinaryFile } from '../../core/platform.js';
+import { followWebLink } from '../../pdf/link-open.js';
 import {
   setLinkGroups as setGroups, setLinkCountText as setCountText,
   setLinkEmptyMessage as setEmptyMessage, setLinkSelectedIndex as setSelectedIndex,
@@ -237,8 +237,9 @@ export function filterLinks(filterValue) {
 // --- Navigation helpers ---
 
 // A link's address comes from the PDF: only a web, mail or phone address
-// leaves the app, the rule a link clicked on the page follows (link-layer.js).
-const openLinkUrl = (url) => openSafeLink(url, openExternal);
+// leaves the app, the rule a link clicked on the page follows (link-layer.js),
+// with words when it does not (link-open.js).
+const openLinkUrl = (url) => followWebLink(url);
 
 export async function navigateToLink(index) {
   if (index < 0 || index >= allLinks.length) return;

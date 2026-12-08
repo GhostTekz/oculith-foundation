@@ -3,6 +3,7 @@ import solidPlugin from 'vite-plugin-solid';
 import { pdfjsAssets } from './scripts/pdfjs-assets.mjs';
 import { preloadMain } from './scripts/preload-main.mjs';
 import { BUILD_TARGET, webviewFloor } from './scripts/webview-floor.mjs';
+import { buildVersion } from './js/core/shown-version.js';
 import { readFileSync } from 'fs';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
@@ -23,7 +24,9 @@ export default defineConfig({
     ],
   },
   define: {
-    '__APP_VERSION__': JSON.stringify(pkg.version),
+    // The version the app shows: the release's when this build is one
+    // (the release sets OCUDRAW_RELEASE_VERSION), else package.json's.
+    '__APP_VERSION__': JSON.stringify(buildVersion(pkg.version, process.env.OCUDRAW_RELEASE_VERSION)),
     '__OCUDRAW_EDITION__': JSON.stringify(edition),
   },
   server: {

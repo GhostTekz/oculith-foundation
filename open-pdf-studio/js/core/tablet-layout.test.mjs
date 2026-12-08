@@ -4,8 +4,9 @@ import test from 'node:test';
 import {
   TOUCH_TARGET_DP, GLOVE_TARGET_DP, GLOVE_PRIMARY_DP, GLOVE_GAP_DP, STRIP_TOOLS, STRIP_FIXED, DRAWER_PANELS,
   touchTargetDp, dpToMm, stripSide, fitStrip, stripMetrics, gloveStripLayout, swipeClosesDrawer, shouldRefit, orientationOf,
-  applyTabletRoot, isTabletLayout,
+  applyTabletRoot, isTabletLayout, noticeTop, NOTICE_GAP_DP,
 } from './tablet-layout.js';
+import { readFileSync } from 'node:fs';
 
 test('touch targets: 48 dp; in glove mode 80 dp, and 96 dp (15 mm) with 20 dp (3 mm) gaps for primary ones', () => {
   assert.equal(TOUCH_TARGET_DP, 48);
@@ -119,4 +120,27 @@ test('glove strip: one column when Select, Hand, Pen, the current tool and undo/
   for (const id of ['edit.select', 'edit.pan', 'tools.markup.pen', 'tools.measure.area']) assert.ok(port.outer.includes(id), id);
   const all = STRIP_TOOLS.filter((e) => e !== '|');
   assert.deepEqual([...shown, ...low.overflow].sort(), [...all].sort());
+});
+
+test('a notice over the page starts under the top of the page area, so below any bar of the sheet', () => {
+  assert.equal(NOTICE_GAP_DP, 12);
+  // Two rows of 49 px and no sheet bar: the page area starts at 98.
+  assert.equal(noticeTop(98), 110);
+  // A one-line sheet bar (24 px) and a two-line one upright (42 px): the notice moves down by as much.
+  assert.equal(noticeTop(98 + 24), 134);
+  assert.equal(noticeTop(98 + 42), 152);
+  assert.equal(noticeTop(121.6), 134, 'whole pixels');
+  // No page area to measure: the stylesheet's place stays.
+  for (const none of [null, undefined, NaN, -1, '98']) assert.equal(noticeTop(none), null);
+});
+
+test('the sheet-naming offer and its reading progress take their top from the page area; without a sheet bar that is the stylesheet\'s place', () => {
+  const bar = readFileSync(new URL('../solid/components/tablet/SheetNamingBar.jsx', import.meta.url), 'utf8');
+  assert.match(bar, /noticeTop\(document\.getElementById\('pdf-container'\)\?\.getBoundingClientRect\(\)\.top \?\? null\)/u);
+  assert.match(bar, /style=\{boxStep\(\) && corner\(\) \? corner\(\) : \(top\(\) \|\| undefined\)\}/u, 'every step that is not a box step');
+  assert.match(bar, /new ResizeObserver\(place\)/u, 'followed when a sheet bar comes or goes');
+  // The stylesheet's place: two rows (touch target + 1 px each) + the same gap.
+  const css = readFileSync(new URL('../../styles/tablet.css', import.meta.url), 'utf8');
+  const rule = css.slice(css.indexOf('html.tablet-ui .tablet-notice {'));
+  assert.match(rule.slice(0, rule.indexOf('}')), new RegExp(`top: calc\\(2 \\* \\(var\\(--tt\\) \\+ 1px\\) \\+ ${NOTICE_GAP_DP}px\\);`, 'u'));
 });

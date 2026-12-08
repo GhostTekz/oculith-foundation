@@ -1,7 +1,9 @@
 // When the Android app checks for and installs an update.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { startupCheckAllowed, hasUnsavedWork, readyBanner, releaseNotes } from './self-update-policy.js';
+import { readFileSync } from 'node:fs';
+import { startupCheckAllowed, hasUnsavedWork, readyBanner, releaseNotes, notesToShow } from './self-update-policy.js';
+import { WHATS_NEW } from './whats-new-notes.js';
 
 test('the startup check follows the update-check setting (off: no request)', () => {
   assert.equal(startupCheckAllowed({ checkForUpdatesOnStart: true }), true);
@@ -47,7 +49,8 @@ test('What\'s new shows written notes, and none for a release that carries only 
   // The page shows the "no notes" text in its place.
   const { readFileSync } = await import('node:fs');
   const src = readFileSync(new URL('./self-update.js', import.meta.url), 'utf8');
-  assert.ok(src.includes("showMessage(releaseNotes(n.notes) || t('selfUpdate.noNotes'), t('selfUpdate.whatsNew', { version: n.version }));"));
+  // (The notes now come through notesToShow: the manifest's written ones, else the version's own.)
+  assert.ok(src.includes("showMessage(notes || t('selfUpdate.noNotes'), t('selfUpdate.whatsNew', { version: n.version }));"));
   for (const lang of ['en', 'nl']) {
     const all = JSON.parse(readFileSync(new URL(`../i18n/locales/${lang}/common.json`, import.meta.url), 'utf8')).selfUpdate;
     assert.ok(all.noNotes.length > 10, `${lang}: selfUpdate.noNotes`);
@@ -61,4 +64,40 @@ test('the page wires: What\'s new first, the check only behind the setting, inst
   assert.ok(start.indexOf('whatsNew()') < start.indexOf('startupCheckAllowed'), "What's new does not wait for the setting");
   assert.ok(start.indexOf('if (!startupCheckAllowed(state.preferences))') < start.indexOf('checkForAndroidUpdate()'), 'no check with the setting off');
   assert.match(src, /async function install\(\) \{\n  if \(!canInstall\(flow\) \|\| unsaved\(\)\) return false;/, 'never installs over unsaved work');
+});
+
+test('What\'s new: written manifest notes first, else the notes this version ships, else none', () => {
+  const sha = '8f9deb5c0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+  const build = `Oculith Draw Foundation 2026.68.50 from ${sha}.`;
+  const own = { en: ['One.', ' Two. ', ''], nl: ['Een.'] };
+  assert.equal(notesToShow('Written for this release.', own), 'Written for this release.', 'manifest notes someone wrote');
+  assert.equal(notesToShow(build, own), 'One.\nTwo.', 'the build line is no notes: the version\'s own, one per line');
+  assert.equal(notesToShow(undefined, own, 'nl'), 'Een.');
+  assert.equal(notesToShow(undefined, own, 'nl-NL'), 'Een.', 'a regional language uses its base');
+  assert.equal(notesToShow(undefined, own, 'de'), 'One.\nTwo.', 'a language without its own lines: English');
+  assert.equal(notesToShow(undefined, { en: ['One.'], nl: [] }, 'nl'), 'One.');
+  assert.equal(notesToShow(build, { en: [] }, 'en'), '', 'none written: "This update has no release notes."');
+  assert.equal(notesToShow(build, { en: ['  '] }, 'nl'), '');
+  assert.equal(notesToShow(null, null), '');
+});
+
+test('the notes this version ships: at most five short plain sentences, English and Dutch', () => {
+  assert.deepEqual(Object.keys(WHATS_NEW).sort(), ['en', 'nl']);
+  assert.ok(Object.isFrozen(WHATS_NEW) && Object.isFrozen(WHATS_NEW.en));
+  for (const [lang, lines] of Object.entries(WHATS_NEW)) {
+    assert.ok(lines.length <= 5, `${lang}: at most five lines (${lines.length})`);
+    for (const line of lines) {
+      assert.equal(typeof line, 'string');
+      assert.ok(line.trim() === line && line.length > 0 && line.length <= 140, `${lang}: ${line.length} characters: ${line}`);
+      assert.doesNotMatch(line, /[\n<>*_`#]|\]\(/, `${lang}: plain text, one line: ${line}`);
+      assert.match(line, /[.!?]$/, `${lang}: a sentence: ${line}`);
+    }
+  }
+  // Dutch, when it has lines, has as many as English (the same notes).
+  if (WHATS_NEW.nl.length) assert.equal(WHATS_NEW.nl.length, WHATS_NEW.en.length);
+  // What's new uses them; the dialog keeps the line breaks.
+  const flow = readFileSync(new URL('./self-update.js', import.meta.url), 'utf8');
+  assert.match(flow, /notesToShow\(n\.notes, WHATS_NEW, i18next\.language\)/);
+  const css = readFileSync(new URL('../../styles/dialogs.css', import.meta.url), 'utf8');
+  assert.match(css, /\.message-dialog-body p \{[^}]*white-space: pre-line;/);
 });

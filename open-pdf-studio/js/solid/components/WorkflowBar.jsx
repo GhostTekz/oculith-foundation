@@ -8,7 +8,8 @@
 //      fold toggle.
 //   2. The active workflow's tools, grouped, each an icon with its label.
 //      When the row is too narrow the labels go first, then the last tools
-//      move into a "More" menu.
+//      move into a "More" menu. On a tablet a group marked `menu` (the
+//      runs) then stays together as one named menu button beside More.
 // Every button runs a registry command; right-click pins or unpins it in
 // Quick Access. Tooltips show the label and the shortcut (TooltipLayer).
 
@@ -28,7 +29,7 @@ import {
 } from '../stores/quickAccess.js';
 import { openPanelMenu } from './panels/PanelMenu.jsx';
 import { lucide } from '../data/lucideIcons.js';
-import { planFit, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
+import { planFitWithMenus, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { tabletLayout, ribbonOpen, setRibbonOpen } from '../stores/tabletStore.js';
 
@@ -37,7 +38,7 @@ export function workflowItems(workflow, known = (id) => !!getCommand(id)) {
   const out = [];
   for (const group of workflow?.groups || []) {
     const ids = group.items.filter(known);
-    ids.forEach((id, i) => out.push({ id, group: group.id, groupLabel: group.label, first: i === 0 }));
+    ids.forEach((id, i) => out.push({ id, group: group.id, groupLabel: group.label, first: i === 0, ...(group.menu ? { menu: true } : {}) }));
   }
   return out;
 }
@@ -82,6 +83,8 @@ export default function WorkflowBar() {
       window.removeEventListener('keydown', outside, true);
     });
   }
+  // Space between a group's menu button and More (styles/workflow-bar.css).
+  const MENU_BUTTON_GAP_PX = 4;
   const [compactFrom, setCompactFrom] = createSignal(Infinity);
   const [visibleCount, setVisibleCount] = createSignal(Infinity);
   let row;
@@ -94,7 +97,23 @@ export default function WorkflowBar() {
     const hidden = new Set(profileHiddenWorkflowItems(activeProfile()));
     return workflowItems(workflow(), (id) => !!getCommand(id) && !hidden.has(id));
   });
-  const overflow = () => items().slice(visibleCount());
+  // Tablet: the groups that stay together (workflows.js `menu`) and, when
+  // the row cannot show every tool, show as one menu button each.
+  const [collapsed, setCollapsed] = createSignal([]);
+  const menuCandidates = createMemo(() => {
+    if (!tabletLayout) return [];
+    const out = [];
+    for (const item of items()) {
+      if (!item.menu) continue;
+      if (out.at(-1)?.id !== item.group) out.push({ id: item.group, label: item.groupLabel, items: [] });
+      out.at(-1).items.push(item);
+    }
+    return out;
+  });
+  const isCollapsed = (groupId) => collapsed().includes(groupId);
+  // The tools on the row, in order: everything but the collapsed groups.
+  const rowItems = createMemo(() => items().filter((item) => !isCollapsed(item.group)));
+  const overflow = () => rowItems().slice(visibleCount());
 
   // Fit: labels on every tool when the row has room; else the last groups
   // drop their labels first (one group at a time, from the end), then the
@@ -124,14 +143,25 @@ export default function WorkflowBar() {
     cancelAnimationFrame(frame);
     setCompactFrom(Infinity);
     setVisibleCount(Infinity);
+    setCollapsed([]);
     frame = requestAnimationFrame(() => {
       if (!row) return;
       const groupEls = [...row.querySelectorAll('.wf-group')];
-      const plan = planFit({
+      // A group's menu button is in the row already, out of sight, so its
+      // width is known before the group gives way to it.
+      const menuButton = (id) => row.querySelector(`.wf-group-menu[data-wf-group-menu="${id}"]`);
+      const measured = groupEls.map((el) => {
+        const button = menuButton(el.dataset.group);
+        return { id: el.dataset.group, full: el.getBoundingClientRect().width, count: el.querySelectorAll('[data-wf-index]').length,
+          ...(button ? { menu: true, menuPx: button.getBoundingClientRect().width } : {}) };
+      });
+      const plan = planFitWithMenus({
         available: row.clientWidth - 2 * ROW_PADDING_PX,
-        groups: groupEls.map((el) => ({ full: el.getBoundingClientRect().width, count: el.querySelectorAll('[data-wf-index]').length })),
+        groups: measured,
+        gapPx: MENU_BUTTON_GAP_PX,
         ...measuredSizes(row),
       });
+      setCollapsed(plan.collapsed.map((i) => measured[i].id));
       setCompactFrom(plan.compactFrom);
       setVisibleCount(plan.visibleCount);
     });
@@ -168,7 +198,7 @@ export default function WorkflowBar() {
   };
   const onToolsKeyDown = (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    const buttons = [...e.currentTarget.querySelectorAll('button:not(:disabled):not(.wf-hidden)')];
+    const buttons = [...e.currentTarget.querySelectorAll('button:not(:disabled):not(.wf-hidden):not(.wf-measure)')];
     if (!buttons.length) return;
     const at = buttons.indexOf(document.activeElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
@@ -192,11 +222,22 @@ export default function WorkflowBar() {
       lastGroup = item.group;
       const cmd = getCommand(item.id);
       list.push({
-        label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd),
+        label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd), command: item.id,
         disabled: !isCommandEnabled(cmd), run: () => { afterTool(); runCommand(item.id); },
       });
     }
     openPanelMenu(Math.max(4, r.right - 220), r.bottom + 2, list);
+  };
+  // A group shown as one button: its tools, as More lists them.
+  const openGroupMenu = (e, group) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    openPanelMenu(Math.max(4, r.right - 220), r.bottom + 2, group.items.map((item) => {
+      const cmd = getCommand(item.id);
+      return {
+        label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd), command: item.id,
+        disabled: !isCommandEnabled(cmd), run: () => { afterTool(); runCommand(item.id); },
+      };
+    }));
   };
   const quickMenu = (e, id) => {
     e.preventDefault();
@@ -267,7 +308,7 @@ export default function WorkflowBar() {
   // Groups of the active workflow with each item's flat index.
   const groups = createMemo(() => {
     const out = [];
-    items().forEach((item, index) => {
+    rowItems().forEach((item, index) => {
       if (item.first || !out.length) out.push({ id: item.group, label: item.groupLabel, items: [] });
       out.at(-1).items.push({ item, index });
     });
@@ -359,6 +400,18 @@ export default function WorkflowBar() {
                   )}</For>
                 </div>
               </Show>
+            )}</For>
+            {/* Tablet: a group that stays together, as one button with its
+                name. Out of sight (only measured) while its tools show. */}
+            <For each={menuCandidates()}>{(group) => (
+              <button type="button" class="wf-group-menu" aria-haspopup="menu"
+                classList={{ 'wf-measure': !isCollapsed(group.id), active: group.items.some((item) => !!isCommandChecked(getCommand(item.id))) }}
+                data-wf-group-menu={group.id} data-overflow={group.items.map((item) => item.id).join(' ')} aria-label={t(group.label)}
+                aria-hidden={isCollapsed(group.id) ? undefined : 'true'} tabIndex={isCollapsed(group.id) ? undefined : -1}
+                onClick={(e) => openGroupMenu(e, group)}>
+                <span>{t(group.label)}</span>
+                <span class="wf-more-icon" innerHTML={lucide('chevron-down')} />
+              </button>
             )}</For>
             <Show when={overflow().length}>
               <button type="button" class="wf-more" aria-haspopup="menu" data-tip={t('workflow.more')}

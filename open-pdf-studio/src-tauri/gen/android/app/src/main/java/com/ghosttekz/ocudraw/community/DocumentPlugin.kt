@@ -62,6 +62,11 @@ class NoticeArgs {
 }
 
 @InvokeArg
+class LinkArgs {
+  var url: String? = null
+}
+
+@InvokeArg
 class DocumentUriArgs {
   lateinit var uri: String
 }
@@ -210,6 +215,38 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(res)
       } catch (e: Exception) {
         invoke.reject(e.message ?: "the keyboard could not be lowered")
+      }
+    }
+  }
+
+  // A web, mail or phone address from a drawing, after a tap on it, handed
+  // to the app the platform picks for it (LinkTarget): the browser, the mail
+  // app, the dialer with the number filled in. No permission and no
+  // <queries> entry: the start is tried, and a device without such an app
+  // answers opened=false, which the page says in words.
+  @Command
+  fun openLink(invoke: Invoke) {
+    val raw = try { invoke.parseArgs(LinkArgs::class.java).url } catch (_: Exception) { null }
+    val target = LinkTarget.of(raw)
+    if (target == null) {
+      invoke.reject("This address cannot be opened from Oculith Draw.")
+      return
+    }
+    val intent = when (target.kind) {
+      LinkKind.WEB -> Intent(Intent.ACTION_VIEW, Uri.parse(target.url)).addCategory(Intent.CATEGORY_BROWSABLE)
+      LinkKind.MAIL -> Intent(Intent.ACTION_SENDTO, Uri.parse(target.url))
+      LinkKind.PHONE -> Intent(Intent.ACTION_DIAL, Uri.parse(target.url))
+    }
+    activity.runOnUiThread {
+      try {
+        activity.startActivity(intent)
+        android.util.Log.i("OcuDocument", "openLink: ${target.kind} handed on")
+        invoke.resolve(JSObject().apply { put("opened", true) })
+      } catch (_: ActivityNotFoundException) {
+        android.util.Log.i("OcuDocument", "openLink: no app for ${target.kind}")
+        invoke.resolve(JSObject().apply { put("opened", false) })
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "the link could not be opened")
       }
     }
   }

@@ -30,7 +30,8 @@
 import { invoke } from '../core/platform.js';
 import { state } from '../core/state.js';
 import i18next from '../i18n/config.js';
-import { startupCheckAllowed, hasUnsavedWork, releaseNotes } from './self-update-policy.js';
+import { startupCheckAllowed, hasUnsavedWork, notesToShow } from './self-update-policy.js';
+import { WHATS_NEW } from './whats-new-notes.js';
 import { updateFailureText, stageError } from './self-update-failures.js';
 import { initialFlow, flowReduce, bannerView, checkCall, canInstall, needsStatus, STATUS_POLL_MS } from './self-update-flow.js';
 
@@ -188,8 +189,10 @@ async function whatsNew() {
     const n = await invoke('mobile_update_whats_new');
     if (n?.version) {
       const { showMessage } = await import('../solid/stores/dialogStore.js');
-      // Notes that are only the release's generated build line are no notes.
-      showMessage(releaseNotes(n.notes) || t('selfUpdate.noNotes'), t('selfUpdate.whatsNew', { version: n.version }));
+      // Notes that are only the release's generated build line are no notes;
+      // then this version's own (whats-new-notes.js).
+      const notes = notesToShow(n.notes, WHATS_NEW, i18next.language);
+      showMessage(notes || t('selfUpdate.noNotes'), t('selfUpdate.whatsNew', { version: n.version }));
     }
   } catch { /* none */ }
 }
