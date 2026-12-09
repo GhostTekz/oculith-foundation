@@ -21,7 +21,7 @@ const { menuCommandIds, menuPathOf, MENUS, walkMenus } = await import('./menus.j
 const wf = await import('./workflows.js');
 const { commandAvailable } = await import('../../core/capabilities.js');
 const { paletteResults, PALETTE_HIDDEN } = await import('./palette.js');
-const { planFit, ICON_BUTTON_PX, SEPARATOR_PX, MORE_PX } = await import('../components/workflow-fit.js');
+const { planFit, planFitWithMenus, ICON_BUTTON_PX, SEPARATOR_PX, MORE_PX } = await import('../components/workflow-fit.js');
 const qa = await import('../stores/quickAccess.js');
 const store = await import('../stores/workflowStore.js');
 const wl = await import('../stores/workspaceLayout.js');
@@ -188,6 +188,61 @@ test('the tool row fits with the widths on screen: 48 px touch targets send more
   assert.equal(touch.compactFrom, 0);
   assert.ok(touch.visibleCount < 12, `tablet: not all twelve fit (${touch.visibleCount})`);
   assert.ok(touch.visibleCount * 55 + 135 <= 12 * ICON_BUTTON_PX + 2 * SEPARATOR_PX + 2 * 13, 'what shows fits beside More');
+});
+
+test('a tablet: the runs stay together as one "Runs" button beside More, two taps from the open tab', () => {
+  const measure = wf.BUILTIN_WORKFLOWS.find((w) => w.id === 'measure');
+  const runs = measure.groups.find((g) => g.id === 'runs');
+  assert.equal(runs.menu, true, 'the runs group is marked to stay together');
+  assert.deepEqual(runs.items, ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']);
+  assert.deepEqual(measure.groups.filter((g) => g.menu).map((g) => g.id), ['runs'], 'no other group of the tab is');
+  assert.ok(wf.BUILTIN_WORKFLOWS.every((w) => w.id === 'measure' || w.groups.every((g) => !g.menu)), 'no other tab has one');
+  assert.equal(translate('en', runs.label), 'Runs');
+  assert.equal(typeof translate('nl', runs.label), 'string');
+
+  // The Measure & Takeoff row with the tablet's widths as drawn (48 px
+  // targets): icon 50, separator 13, More as planFit reckons it.
+  const sizes = { iconPx: 50, separatorPx: 13, morePx: 123 };
+  const MENU_PX = 60;
+  const GAP = 4;
+  const row = measure.groups.map((g) => ({ full: g.items.length * 110, count: g.items.length, ...(g.menu ? { menu: true, menuPx: MENU_PX } : {}) }));
+  const runsAt = measure.groups.indexOf(runs);
+  const total = row.reduce((n, g) => n + g.count, 0);
+  for (const [name, width] of [['1280 dp across', 1280], ['800 dp upright', 800]]) {
+    const available = width - 16;
+    const plan = planFitWithMenus({ available, groups: row, gapPx: GAP, ...sizes });
+    assert.deepEqual(plan.collapsed, [runsAt], `${name}: the runs are one button`);
+    const rest = row.filter((_, i) => i !== runsAt);
+    const restCount = rest.reduce((n, g) => n + g.count, 0);
+    const shown = plan.visibleCount === Infinity ? restCount : plan.visibleCount;
+    assert.ok(shown >= 1 && shown < restCount, `${name}: ${shown} of ${restCount} other tools on the row, the rest in More`);
+    // What shows, the separators between its groups, Runs and More fit the row.
+    let left = shown;
+    let groupsShown = 0;
+    for (const g of rest) { if (left <= 0) break; groupsShown++; left -= g.count; }
+    const used = shown * sizes.iconPx + (groupsShown - 1) * sizes.separatorPx + MENU_PX + GAP + sizes.morePx;
+    assert.ok(used <= available, `${name}: the row holds what it shows (${used} <= ${available})`);
+    // The runs are never in More: More lists only tools of the other groups.
+    assert.ok(total - 5 - shown >= 1);
+  }
+
+  // A row wide enough for every tool, with or without labels: no button,
+  // the five tools show as they do on the desktop.
+  const wide = planFitWithMenus({ available: total * 50 + 4 * 13, groups: row, gapPx: GAP, ...sizes });
+  assert.deepEqual(wide, { compactFrom: 0, visibleCount: Infinity, collapsed: [] }, 'labels drop first; nothing folds while every tool fits');
+  const roomy = planFitWithMenus({ available: total * 110 + 4 * 13, groups: row, gapPx: GAP, ...sizes });
+  assert.deepEqual(roomy, { compactFrom: Infinity, visibleCount: Infinity, collapsed: [] });
+
+  // The desktop (no group marked, as the row there is measured): planFit unchanged.
+  const desktopRow = row.map(({ full, count }) => ({ full, count }));
+  for (const available of [400, 800, 1264, 4000]) {
+    const { collapsed, ...plan } = planFitWithMenus({ available, groups: desktopRow, gapPx: GAP });
+    assert.deepEqual(collapsed, []);
+    assert.deepEqual(plan, planFit({ available, groups: desktopRow }), `desktop at ${available}`);
+  }
+  // A marked group with no registered tool (count 0) is never a button.
+  const empty = row.map((g, i) => (i === runsAt ? { ...g, count: 0, full: 0 } : g));
+  assert.deepEqual(planFitWithMenus({ available: 784, groups: empty, gapPx: GAP, ...sizes }).collapsed, []);
 });
 
 test('Quick Access: default set, pin, unpin, move, reset; kept in preferences', () => {

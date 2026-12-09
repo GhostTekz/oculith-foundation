@@ -713,6 +713,11 @@
       "notInSetFolder": "{{file}} is not open and not in a set folder. Add the set's folder under Open > Places."
     }
   },
+  "linkOpen": {
+    "refused": "This link is not a web, mail or phone address, so it is not opened: {{address}}",
+    "noApp": "No app on this device opens this link: {{address}}",
+    "failed": "The link could not be opened: {{address}}"
+  },
   "menu": {
     "markupActions": "Markup",
     "oculith": "Oculith",

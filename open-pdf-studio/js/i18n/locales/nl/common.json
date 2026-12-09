@@ -654,6 +654,11 @@
       "notInSetFolder": "{{file}} is niet geopend en staat niet in een setmap. Voeg de map van de set toe onder Openen > Locaties."
     }
   },
+  "linkOpen": {
+    "refused": "Deze link is geen web-, mail- of telefoonadres en wordt niet geopend: {{address}}",
+    "noApp": "Geen app op dit apparaat opent deze link: {{address}}",
+    "failed": "De link kon niet worden geopend: {{address}}"
+  },
   "menu": {
     "markupActions": "Markering",
     "oculith": "Oculith",

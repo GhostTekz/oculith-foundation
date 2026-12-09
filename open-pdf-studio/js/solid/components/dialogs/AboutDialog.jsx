@@ -1,7 +1,8 @@
 import { createSignal, For, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog, openDialog } from '../../stores/dialogStore.js';
-import { getAppVersion, openExternal } from '../../../core/platform.js';
+import { getAppVersion } from '../../../core/platform.js';
+import { followWebLink } from '../../../pdf/link-open.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { edition } from '../../../editions/active.js';
 import { readBundledFoundationSource } from '../../../core/foundation-source.js';
@@ -84,11 +85,13 @@ const CREDITS = [
 export default function AboutDialog() {
   const { t } = useTranslation('appMenu');
   const [version, setVersion] = createSignal(t('aboutPanel.version'));
+  // The app's own version (the source record holds the source's base version).
+  const [versionNumber, setVersionNumber] = createSignal('');
   const [foundationSource, setFoundationSource] = createSignal(null);
 
   onMount(async () => {
     const [v, source] = await Promise.all([getAppVersion(), readBundledFoundationSource()]);
-    if (v) setVersion(`${t('aboutPanel.version')} ${v}`);
+    if (v) { setVersion(`${t('aboutPanel.version')} ${v}`); setVersionNumber(v); }
     if (source) setFoundationSource(source);
   });
 
@@ -125,7 +128,7 @@ export default function AboutDialog() {
         </div>
 
         <div class="bs-about-links">
-          <a href="#" class="bs-about-link" onClick={(e) => { e.preventDefault(); openExternal('https://github.com/OpenAEC-Foundation/open-pdf-studio'); }}>
+          <a href="#" class="bs-about-link" onClick={(e) => { e.preventDefault(); followWebLink('https://github.com/OpenAEC-Foundation/open-pdf-studio'); }}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"/>
               <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
@@ -140,9 +143,9 @@ export default function AboutDialog() {
           {(source) => (
             <div class="bs-about-source-note">
               <strong>Oculith Draw Foundation source.</strong> This build records public revision <code>{source().commit}</code>
-              {' '}and Git tree <code>{source().tree}</code> for version {source().version}.
-              {' '}<a href={source().sourceArchive} onClick={(e) => { e.preventDefault(); openExternal(source().sourceArchive); }}>Download source</a>
-              {' '}or <a href={source().buildInstructions} onClick={(e) => { e.preventDefault(); openExternal(source().buildInstructions); }}>read build instructions</a>.
+              {' '}and Git tree <code>{source().tree}</code> for version {versionNumber() || source().version}.
+              {' '}<a href={source().sourceArchive} onClick={(e) => { e.preventDefault(); followWebLink(source().sourceArchive); }}>Download source</a>
+              {' '}or <a href={source().buildInstructions} onClick={(e) => { e.preventDefault(); followWebLink(source().buildInstructions); }}>read build instructions</a>.
             </div>
           )}
         </Show>
@@ -168,7 +171,7 @@ export default function AboutDialog() {
                   {item.href && (
                     <>
                       {' '}
-                      <a href={item.href} onClick={(e) => { e.preventDefault(); openExternal(item.href); }}>{item.link}</a>
+                      <a href={item.href} onClick={(e) => { e.preventDefault(); followWebLink(item.href); }}>{item.link}</a>
                     </>
                   )}
                 </li>

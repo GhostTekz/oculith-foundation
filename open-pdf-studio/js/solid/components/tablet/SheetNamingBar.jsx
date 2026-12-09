@@ -2,12 +2,15 @@
 // offer when an unnamed set opens, the two box steps with what the box reads
 // on the sheet shown, and the progress of reading every page, with Cancel.
 // Over the top of the page like the other tablet notices; every button is a
-// full touch target.
+// full touch target. It starts under the top of the page area, so a bar of
+// the sheet above the page (not editable, markups not read) stays readable
+// while the offer waits for its answer.
 
 import { Show, Switch, Match, createEffect, createSignal, on, onCleanup, onMount } from 'solid-js';
 import { state } from '../../../core/state.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { namingFlow, answerNamingFlow, offerNamingOnOpen, namingSession } from '../../../sets/sheet-naming-flow.js';
+import { noticeTop } from '../../../core/tablet-layout.js';
 
 export default function SheetNamingBar() {
   const { t } = useTranslation('common');
@@ -38,7 +41,16 @@ export default function SheetNamingBar() {
       ...(left ? { right: `${Math.round(window.innerWidth - r.right + 12)}px`, left: 'auto' } : { left: `${Math.round(r.left + 12)}px` }) });
   };
   const boxStep = () => flow()?.step === 'number' || flow()?.step === 'title';
-  createEffect(on(() => flow()?.step, () => { if (boxStep()) placeCorner(); }));
+  // The offer and the progress: in the middle, under the top of the page
+  // area. A sheet bar that comes or goes moves that top (the page area
+  // changes height with it), and the bar follows.
+  const [top, setTop] = createSignal(null);
+  const placeTop = () => {
+    const at = noticeTop(document.getElementById('pdf-container')?.getBoundingClientRect().top ?? null);
+    setTop(at === null ? null : { top: `${at}px` });
+  };
+  const place = () => { placeTop(); if (boxStep()) placeCorner(); };
+  createEffect(on(() => flow()?.step, place));
   // Esc cancels a step, as Cancel does (the offer waits for its own answer).
   const onKey = (e) => {
     if (e.key !== 'Escape' || !flow() || flow().step === 'offer') return;
@@ -47,8 +59,14 @@ export default function SheetNamingBar() {
     e.stopImmediatePropagation();
     answerNamingFlow('cancel');
   };
-  onMount(() => { window.addEventListener('resize', placeCorner); window.addEventListener('keydown', onKey, true); });
-  onCleanup(() => { window.removeEventListener('resize', placeCorner); window.removeEventListener('keydown', onKey, true); });
+  let pageArea = null;
+  onMount(() => {
+    window.addEventListener('resize', place);
+    window.addEventListener('keydown', onKey, true);
+    const area = document.getElementById('pdf-container');
+    if (area && typeof ResizeObserver === 'function') { pageArea = new ResizeObserver(place); pageArea.observe(area); }
+  });
+  onCleanup(() => { window.removeEventListener('resize', place); window.removeEventListener('keydown', onKey, true); pageArea?.disconnect(); });
 
   const read = () => flow()?.read || null;
   const doubt = () => (read()?.doubt === 'edge' ? t('sheetNames.readEdge') : read()?.doubt === 'mixed' ? t('sheetNames.readMixed') : '');
@@ -62,7 +80,7 @@ export default function SheetNamingBar() {
   return (
     <Show when={flow()}>
       <div class="tablet-notice sheet-naming-bar" id="sheet-naming-bar" data-step={flow().step} role="status" aria-live="polite"
-        style={boxStep() && corner() ? corner() : undefined}>
+        style={boxStep() && corner() ? corner() : (top() || undefined)}>
         <Switch>
           <Match when={flow().step === 'offer'}>
             <span class="tablet-notice-text" id="sheet-naming-text">
