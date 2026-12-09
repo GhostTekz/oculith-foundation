@@ -9,11 +9,23 @@ import { releaseRaster, showRaster } from './raster-release.js';
 
 export const PDFJS_MAX_BITMAP_AXIS_PX = 6144;
 
-/** Pixels per CSS px for a page of `width` x `height` CSS px: the dpr, capped. */
-export function pdfJsBitmapRatio(width, height, dpr, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX) {
+/**
+ * Pixels per CSS px for a page of `width` x `height` CSS px: the dpr, capped.
+ *
+ * `maxPixels`: the base bitmap's budget once the sheet is past the axis cap,
+ * where the single-page view draws the visible part sharp on top anyway
+ * (pdfjs-detail-layer.js). A large sheet zoomed in then costs what a sheet
+ * fitted to the screen costs, not a bitmap at the cap per turn. A sheet whose
+ * whole bitmap fits under the cap is drawn at the dpr as before (no budget):
+ * the budget never brings in a detail layer that was not needed.
+ */
+export function pdfJsBitmapRatio(width, height, dpr, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, maxPixels = Infinity) {
   const r = dpr > 0 ? dpr : 1;
   const longest = Math.max(width, height);
-  return longest > 0 ? Math.min(r, maxAxisPx / longest) : r;
+  if (!(longest > 0)) return r;
+  const k = Math.min(r, maxAxisPx / longest);
+  if (k >= r || !(maxPixels > 0) || !Number.isFinite(maxPixels)) return k;
+  return Math.min(k, Math.sqrt(maxPixels / (width * height)));
 }
 
 /**
@@ -40,6 +52,7 @@ export function createRasterCanvas(width, height) {
  * `renderKey`: when the visible canvas already holds this page, at this key
  * and bitmap size, only its CSS size changes. Past the bitmap cap every zoom
  * step has the same bitmap, so re-rasterising it would only cost time.
+ * `maxPixels`: the base bitmap's budget past the axis cap (pdfJsBitmapRatio).
  * `renderParams`: extra page.render() parameters.
  * `onOperatorList`: receives the operator list of a real PDF.js render (not on reuse).
  * `rasterizer`: optional other engine ({ renderPagina }) tried first; null
@@ -47,9 +60,9 @@ export function createRasterCanvas(width, height) {
  * Returns true when the canvas shows the page, false when superseded.
  */
 export async function renderPdfJsPageToCanvas({ page, viewport, canvas, dpr, optionalContentConfigPromise,
-  isCurrent = () => true, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, renderKey = null, renderParams = null,
+  isCurrent = () => true, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, maxPixels = Infinity, renderKey = null, renderParams = null,
   onOperatorList = null, rasterizer = null }) {
-  const k = pdfJsBitmapRatio(viewport.width, viewport.height, dpr, maxAxisPx);
+  const k = pdfJsBitmapRatio(viewport.width, viewport.height, dpr, maxAxisPx, maxPixels);
   const width = Math.floor(viewport.width * k);
   const height = Math.floor(viewport.height * k);
   const cssWidth = Math.floor(viewport.width) + 'px';

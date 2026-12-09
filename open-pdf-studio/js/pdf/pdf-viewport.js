@@ -20,6 +20,7 @@ import { wheelPanRange } from './wheel-page-turn.js';
 import { releaseUnshownBitmaps } from './bitmap-lifetime.js';
 import { pageCanvasContext } from './page-canvas-context.js';
 import { maakSchaalKopie } from './scaled-page-copy.js';
+import { carriedFit, sheetSizeKey, FIT_WIDTH, FIT_PAGE } from './fit-carry.js';
 import {
   choosePageFrame, continuationApplies, holdShownFrame, makeContinuation, releaseHeldFrame, viewportFrameKey,
 } from './page-frame.js';
@@ -233,7 +234,7 @@ function _resizeCanvas() {
     // refits). Once the user has anchored (zoom-to-cursor or pan), preserve
     // their zoom and just re-anchor the world center.
     if (!_anchorActive && viewport.pageW > 0) {
-      fitToViewport();
+      fitToViewport(viewport.fitMode === FIT_WIDTH ? FIT_WIDTH : FIT_PAGE);
     } else if (worldCenterX !== null) {
       viewport.offsetX = w / 2 - worldCenterX * viewport.zoom;
       viewport.offsetY = h / 2 - worldCenterY * viewport.zoom;
@@ -1260,6 +1261,10 @@ export function setPage(filePath, pageNum, pageW, pageH, originX, originY, rotat
     // well: keeping the old zoom/offset would leave the page sized/positioned
     // for the previous orientation, exposing an old-orientation gap.
     fitToViewport();
+  } else if (_fitCarries()) {
+    // Same document, a sheet of another size, and the view still at its last
+    // fit: the new sheet opens at its own fit in the same mode (fit-carry.js).
+    fitToViewport(viewport.fitMode === FIT_WIDTH ? FIT_WIDTH : FIT_PAGE);
   } else {
     // Same document, different page → keep the user's zoom and let
     // clampAndCenter() (in the next _render) center the new page if it
@@ -1296,6 +1301,20 @@ export function computeFitZoom(mode, pageW, pageH, canvasW, canvasH, padding = 0
   }
 }
 
+// While the zoom is still the one the last fit gave, a sheet of another size
+// fits in that mode (setPage). The fit's zoom, mode and sheet size are kept on
+// the viewport.
+function _fitCarries() {
+  if (!_canvas) return false;
+  const dpr = _getDpr();
+  const s = schermPaginaMaat();
+  return !!carriedFit(
+    { scale: viewport.zoom, fittedScale: viewport.fittedZoom, fitMode: viewport.fitMode, fittedFor: viewport.fittedFor },
+    { width: s.w, height: s.h },
+    { width: _canvas.width / dpr, height: _canvas.height / dpr },
+  );
+}
+
 export function fitToViewport(mode = 'page') {
   if (!_canvas || !viewport.pageW) return;
   // CSS-pixel viewport (backing store is dpr-scaled)
@@ -1310,6 +1329,9 @@ export function fitToViewport(mode = 'page') {
   const fitW = _scherm.w;
   const fitH = _scherm.h;
   const newZoom = computeFitZoom(mode, fitW, fitH, cssW, cssH, 0);
+  viewport.fitMode = mode === FIT_WIDTH ? FIT_WIDTH : FIT_PAGE;
+  viewport.fittedZoom = newZoom;
+  viewport.fittedFor = sheetSizeKey(fitW, fitH);
   const scaledW = fitW * newZoom;
   const scaledH = fitH * newZoom;
   const newOffsetX = (cssW - scaledW) / 2;
