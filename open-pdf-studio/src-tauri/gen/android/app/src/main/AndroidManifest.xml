@@ -55,11 +55,14 @@
         </activity>
 
         <!-- Starts the app again after the page's web process died
-             (MainActivity.kt): it runs in its own process, so the old one
-             can end first. -->
+             (RestartActivity.kt): it runs in its own process, so it can end
+             the old one, and in its own task (no affinity), so starting the
+             app with its task cleared and this process ending never touch
+             each other. -->
         <activity
             android:name=".RestartActivity"
             android:process=":restart"
+            android:taskAffinity=""
             android:exported="false"
             android:excludeFromRecents="true"
             android:noHistory="true"

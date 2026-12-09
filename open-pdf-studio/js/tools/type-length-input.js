@@ -130,6 +130,9 @@ function _reparse() {
  */
 export function consumeKey(key) {
   if (!_mode.active) return { handled: false };
+  // The typographic marks some keyboards commit, as the plain ones (feet-inch.js).
+  if (/^[\u2018\u2019\u2032]$/u.test(key)) key = "'";
+  else if (/^[\u201C\u201D\u2033]$/u.test(key)) key = '"';
 
   // Allow chars that participate in any of the four formats: digits, '.', ',',
   // '<', '=', '-' plus the editing keys.

@@ -178,6 +178,16 @@ export function installTestHooks() {
     // now on, also where Android would install without asking (it can only
     // make an install stricter). Nothing in the app turns this on.
     updateAskConfirmation: (on = true) => import('../mobile/self-update.js').then((m) => m.requireInstallConfirmation(on)),
+    // The file dialog as an import calls it (platform.js openFileDialog):
+    // the file that came back, its name and size; null when nothing came
+    // back (cancelled, or refused as another kind). Reads the file only.
+    pickFile: async (extensions) => {
+      const [{ openFileDialog, readBinaryFile }, { documentName }] = await Promise.all([import('./platform.js'), import('./document-name.js')]);
+      const uri = await openFileDialog(extensions);
+      if (!uri) return null;
+      const bytes = await readBinaryFile(uri);
+      return { uri, name: documentName(uri), size: bytes?.byteLength ?? bytes?.length ?? 0 };
+    },
     // Sheet navigation on a tablet: the sheet on screen with its name, the
     // jump history Back and Forward walk (each place: drawing, page, zoom),
     // whether the sheet index is open or pinned, and the recents.

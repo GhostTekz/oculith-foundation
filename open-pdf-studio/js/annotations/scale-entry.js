@@ -8,6 +8,7 @@
 import { $RAW } from 'solid-js/store';
 import { geldigeDocumentSchaal, schaalOpPunt, paginaSchaal } from './schaal-op-punt.js';
 import { INCHES_PER_UNIT, ratioPointsPerUnit } from './scale-string.js';
+import { readFeetInch } from './feet-inch.js';
 
 export const SCALE_UNITS = ['mm', 'cm', 'm', 'in', 'ft'];
 
@@ -48,27 +49,9 @@ export function formatRatio(denominator) {
 const NUM = String.raw`(\d+(?:[.,]\d+)?|[.,]\d+)`;
 const toNumber = (s) => parseFloat(String(s).replace(',', '.'));
 
-// Imperial lengths: 10'-6", 10' 6", 10', 6", 10'-6 1/2", 10 ft 6 in.
-const FEET_INCH = new RegExp(String.raw`^(?:${NUM}\s*(?:'|\u2032|ft|feet|foot))?\s*-?\s*`
-  + String.raw`(?:${NUM}?(?:\s*(\d+)\/(\d+))?\s*(?:"|\u2033|in|inch|inches))?$`, 'i');
-
-function parseFeetInch(text) {
-  const m = text.match(FEET_INCH);
-  if (!m) return null;
-  const [, feetRaw, inchRaw, fracNum, fracDen] = m;
-  const hasFeet = feetRaw != null;
-  const hasInch = inchRaw != null || fracNum != null;
-  if (!hasFeet && !hasInch) return null;
-  let inches = 0;
-  if (hasFeet) inches += toNumber(feetRaw) * 12;
-  if (inchRaw != null) inches += toNumber(inchRaw);
-  if (fracNum != null) {
-    const den = Number(fracDen);
-    if (!den) return null;
-    inches += Number(fracNum) / den;
-  }
-  return { inches, hasFeet, hasInch };
-}
+// Imperial lengths: 10'-6", 10' 6", 10'6, 10', 6", 10'-6 1/2", 10 ft 6 in,
+// with the typographic marks tablet keyboards commit (feet-inch.js).
+const parseFeetInch = (text) => readFeetInch(text);
 
 const UNIT_ALIASES = {
   mm: 'mm', millimeter: 'mm', millimeters: 'mm', millimetre: 'mm', millimetres: 'mm',
