@@ -28,6 +28,33 @@ import { pageCanvasContext } from './page-canvas-context.js';
  * snel en klein (2-3 s op een blad met 1,8 M lijnstukken).
  */
 export const PDFJS_DETAIL_BASE_MAX_AXIS_PX = 4096;
+/**
+ * Budget of the base bitmap (pixels) once a sheet is past the axis cap: the
+ * page area's own pixels, what a sheet fitted to the screen costs. Past the
+ * cap this layer draws the visible part sharp on top, so the base is only
+ * the background while panning and pinching. Without it a large sheet zoomed
+ * in was drawn at 4096 px on every page turn (45 MB, three copies on its
+ * way: the PDFium worker's heap, the transferred pixels, the canvas).
+ */
+export function basisPixelBudget(areaW, areaH, dpr) {
+  const r = dpr > 0 ? dpr : 1;
+  const area = (areaW > 0 ? areaW : 0) * (areaH > 0 ? areaH : 0) * r * r;
+  return Math.max(BASIS_MIN_PIXELS, area);
+}
+/** The budget's floor (a page area not laid out yet, a small window). */
+export const BASIS_MIN_PIXELS = 1024 * 1024;
+
+/**
+ * Budget of the cut-out (pixels): twice the page area's device pixels, so the
+ * view plus a margin of about a fifth of it on each side, at most
+ * DETAIL_MAX_PIXELS. The cut-out is drawn again on every turn of a zoomed
+ * set; a margin of half the view on each side (four times the view) cost as
+ * much as the base bitmap at the cap did.
+ */
+export function detailPixelBudget(areaW, areaH, dpr) {
+  return Math.min(DETAIL_MAX_PIXELS, 2 * basisPixelBudget(areaW, areaH, dpr));
+}
+
 /** Grootste uitsnede in schermpixels (breedte x hoogte). */
 export const DETAIL_MAX_PIXELS = 4096 * 4096;
 /** Rand rond het zichtbare deel, als fractie van de zichtbare maat per kant. */
@@ -297,7 +324,11 @@ export class PdfJsDetailLayer {
   /** Laag weg én het geheugen van het canvas vrij (pagina uit beeld). */
   vrijgeven() {
     this.wis();
-    if (this._canvas) { this._canvas.width = 0; this._canvas.height = 0; }
+    this._laatPixelsLos();
+  }
+
+  _laatPixelsLos() {
+    if (this._canvas && (this._canvas.width || this._canvas.height)) { this._canvas.width = 0; this._canvas.height = 0; }
   }
 
   /** Is de pagina van deze laag in beeld? */
@@ -331,7 +362,9 @@ export class PdfJsDetailLayer {
     // uitsnede blijft staan tot de nieuwe klaar is, zonder te knipperen.
     if (!zelfdeGeometrie) this.verberg();
     else if (!zelfde) { this._uitsnede = null; try { this._taak?.cancel(); } catch { /* al klaar */ } this._taak = null; }
-    if (!detailNodig(baseRatio, dpr)) { this.verberg(); return; }
+    // No cut-out needed (a fitted sheet): its pixels go too, not only the
+    // view of them (a zoomed sheet's cut-out held ~26 MB behind every turn).
+    if (!detailNodig(baseRatio, dpr)) { this.verberg(); this._laatPixelsLos(); return; }
     // De basisrender had dezelfde parameters: zijn operatorlijst geeft de
     // index al, zodat ook de eerste uitsnede gefilterd is.
     if (operatorList && !indexVoor(page, sleutel)) {
@@ -366,7 +399,11 @@ export class PdfJsDetailLayer {
     if (!zichtbaar) return;
     if (this._uitsnede && this._uitsnede.sleutel === bron.sleutel && this._uitsnede.vpSig === viewportSig(bron.viewport, bron.dpr)
         && dektZichtbaar(this._uitsnede, zichtbaar)) return;
-    this._teken(bron, planUitsnede(zichtbaar, bron.viewport, bron.dpr));
+    // The budget from the page area's box: never below twice the visible part,
+    // so the cut-out always covers it (and the next werkBij finds it covered).
+    const vak = container.getBoundingClientRect();
+    this._teken(bron, planUitsnede(zichtbaar, bron.viewport, bron.dpr,
+      { maxPixels: detailPixelBudget(vak.right - vak.left, vak.bottom - vak.top, bron.dpr) }));
   }
 
   async _teken(bron, uitsnede) {
