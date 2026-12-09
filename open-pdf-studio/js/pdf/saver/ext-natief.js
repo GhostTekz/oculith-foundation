@@ -132,9 +132,10 @@ export function lineaireEenheid(unit) {
 }
 
 /**
- * The scale of an OcuDraw measurement as units per PDF point, from its value
- * and its geometry (model points are page points). Null when it cannot be
- * known (no value, no geometry).
+ * The scale of an OcuDraw measurement as units per model point, from its
+ * value and its geometry. Model points include the page's /UserUnit
+ * (page-user-unit.js); measureVoorMeting turns this into units per PDF
+ * unit. Null when it cannot be known (no value, no geometry).
  */
 export function schaalVanMeting(ann) {
   const v = Number(ann?.measureValue);
@@ -159,11 +160,14 @@ function getalOpmaak(context, eenheid, c, decimalen) {
 
 /**
  * A /Measure /RL for an OcuDraw measurement, as the external editor writes one: /R label,
- * /X (units per point), /D distance and /A area formats. /OPS_RevuMeasure
+ * /X (units per PDF unit), /D distance and /A area formats. /OPS_RevuMeasure
  * marks it as derived from the model (the loader keeps the model's scale).
+ * On a page with /UserUnit u one PDF unit is u model points, so /X is u
+ * times the model scale, as for the page's own viewport (pagina-schaal-vp.js).
  */
-export function measureVoorMeting(context, ann) {
-  const f = schaalVanMeting(ann);
+export function measureVoorMeting(context, ann, userUnit = 1) {
+  const u = Number.isFinite(userUnit) && userUnit > 0 ? userUnit : 1;
+  const f = schaalVanMeting(ann) * u;
   if (!(f > 0)) return null;
   const unit = lineaireEenheid(ann.measureUnit) || 'pt';
   const p = Number.isInteger(ann.measurePrecision) && ann.measurePrecision >= 0 && ann.measurePrecision <= 6
@@ -254,7 +258,9 @@ export function extNatief(context, dict, ann, { paginaRef, gebruikteNm, behouden
     if (measure instanceof PDFDict) {
       if (measure.get(N('X')) && (!measure.get(N('D')) || !measure.get(N('A')))) vulMeasureAan(context, measure, ann);
     } else {
-      const nieuw = measureVoorMeting(context, ann);
+      const pagina = paginaRef instanceof PDFRef ? context.lookup(paginaRef) : null;
+      const uu = pagina instanceof PDFDict ? pagina.lookup(N('UserUnit')) : null;
+      const nieuw = measureVoorMeting(context, ann, uu instanceof PDFNumber ? uu.asNumber() : 1);
       if (nieuw) dict.set(N('Measure'), nieuw);
     }
     // the external editor shows the value of its measurement from /RC: the new value, in

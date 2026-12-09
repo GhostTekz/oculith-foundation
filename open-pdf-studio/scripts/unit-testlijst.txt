@@ -253,6 +253,7 @@ js/annotations/minimummaat.test.mjs
 js/annotations/transforms-minimummaat.test.mjs
 js/annotations/greep-keuze.test.mjs
 js/annotations/rendering/wolk-kleine-maat.test.mjs
+scripts/perf/perf-verdict.test.mjs
 js/pdf/print-plaatsing.test.mjs
 js/annotations/rendering/uitvoer-lagen.test.mjs
 js/pdf/print-vector.test.mjs

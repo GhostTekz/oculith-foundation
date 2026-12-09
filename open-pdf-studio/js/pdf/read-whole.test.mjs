@@ -513,10 +513,13 @@ for (const [key, how, malformed] of [
     const { ok, bytes: out, errors } = await save(doc);
     assert.equal(ok, true, `the save goes through ${errors.join(' | ')}`);
     const saved = await held(out);
-    const comparable = (a) => { const { ref, '/NM': nm, '/OPS_MarkupIdV1': id, '/OPS_ExactV1': exact, '/AP': ap, '/M': m, ...rest } = a; return rest; };
+    // The reference is a second drawing, built a moment apart: its creation
+    // dates can fall in the next second. Each neighbour keeps its own instead.
+    const comparable = (a) => { const { ref, '/NM': nm, '/OPS_MarkupIdV1': id, '/OPS_ExactV1': exact, '/AP': ap, '/M': m, '/CreationDate': created, ...rest } = a; return rest; };
     for (const i of [0, 2, 3]) {
       assert.deepEqual(comparable(saved.pages[0].annotations[i]), comparable(reference.pages[0].annotations[i]), `neighbour ${i + 1}: key by key as without the malformed value`);
       assert.deepEqual(saved.pages[0].annotations[i]['/NM'], filed.pages[0].annotations[i]['/NM'], `neighbour ${i + 1} keeps its name`);
+      assert.deepEqual(saved.pages[0].annotations[i]['/CreationDate'], filed.pages[0].annotations[i]['/CreationDate'], `neighbour ${i + 1} keeps its creation date`);
     }
     const mine = saved.pages[0].annotations[1];
     const was = filed.pages[0].annotations[1];

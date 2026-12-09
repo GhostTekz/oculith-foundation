@@ -14,6 +14,7 @@ import { createServer } from 'node:net';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { judgeRun } from './perf-verdict.mjs';
 
 const args = process.argv.slice(2);
 const positional = args.filter((a, i) => !a.startsWith('--') && !['--label', '--log'].includes(args[i - 1]));
@@ -26,18 +27,7 @@ const binary = resolve(binaryArg), workloads = resolve(workloadArg), results = r
 const logFile = args.includes('--log') ? resolve(args[args.indexOf('--log') + 1]) : null;
 const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
 
-// Budgets (ms unless noted). A run fails a measure over budget, or more
-// than 25 % worse than the previous run.
-const BUDGETS = {
-  'open.firstPaint': 3000,
-  'redraw.frame.p95': 16.7,
-  'redraw.full.p95': 50,
-  'list.build.p95': 300,
-  'save': 2000,
-  'stall.longest': 200,
-  'rss.totalMB': 1536,
-};
-const REGRESSION = 1.25;
+// Budgets and the verdict: perf-verdict.mjs.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -87,7 +77,9 @@ function rssByName(pid) {
 }
 
 // Resident memory (MB) of a process and its children (the web process).
+// Null where /proc cannot be read (not Linux): unsupported, never 0.
 function rssMB(pid) {
+  if (process.platform !== 'linux') return null;
   let total = 0;
   const visit = (p) => {
     try {
@@ -105,11 +97,14 @@ function rssMB(pid) {
 async function main() {
   await stat(binary);
   if (!args.includes('--force')) {
-    try {
-      execFileSync('pgrep', ['-x', 'open-pdf-studio']);
+    // A second launch would hand over to the open app. The kernel keeps 15
+    // characters of a process name.
+    const names = [...new Set([basename(binary), 'ocudraw-community', 'open-pdf-studio'].map((n) => n.slice(0, 15)))];
+    const running = names.some((n) => { try { execFileSync('pgrep', ['-x', n]); return true; } catch { return false; } });
+    if (running) {
       console.error('The app is open. Close it first (or pass --force).');
       process.exit(3);
-    } catch { /* not running */ }
+    }
   }
   const files = (await readdir(workloads)).filter((f) => f.toLowerCase().endsWith('.pdf')).sort();
   if (!files.length) throw new Error(`No PDF workloads in ${workloads}`);
@@ -171,8 +166,11 @@ async function main() {
         }
         opened = await call('app_get_page_count', {}).catch(() => ({}));
       }
-      r['open.firstPaint'] = Date.now() - t;
+      const openMs = Date.now() - t;
       r.pages = opened.page_count ?? opened.count ?? opened.pages;
+      // An open that returns without a document is a failed open, not a fast one.
+      if (!(r.pages > 0)) throw new Error(`the open returned without a document (${JSON.stringify(opened).slice(0, 120)})`);
+      r['open.firstPaint'] = openMs;
       await sleep(3000); // background loading after first paint
       // Zoom in and out around the middle of the view, then page through.
       // Spins of the wheel, one notch a frame, as the OS delivers them.
@@ -198,6 +196,7 @@ async function main() {
       r['stall.longest'] = Math.round(snap.stalls?.longest || 0);
       r['stall.count'] = snap.stalls?.count || 0;
       r['rss.totalMB'] = rssMB(app.pid);
+      if (r['rss.totalMB'] === null) r.unsupported = { 'rss.totalMB': `no /proc on ${process.platform}` };
       r.rssByProcess = rssByName(app.pid);
       } catch (error) {
         // A step that fails or times out is a result too: record it, keep
@@ -207,38 +206,43 @@ async function main() {
         for (const [name, s] of Object.entries(snap?.ops || {})) { r[`${name}.p95`] = s.p95; r[`${name}.count`] = s.count; }
         r['rss.totalMB'] = rssMB(app.pid);
       }
+      // Nothing in the Markups List to build: the measure does not apply.
+      if (r['list.build.p95'] === undefined && r.markups === 0) r.inapplicable = { ...r.inapplicable, 'list.build.p95': 'no markups' };
       // Each workload in its own tab, closed after it: memory is per workload.
       // A close that fails leaves the drawing open under the next ones, and
       // their memory figures would add up: stop then.
       const tc = Date.now();
-      await call('app_close_tab', { index: 0, force: true });
-      r.close = Date.now() - tc;
+      let closed = true;
+      try {
+        await call('app_close_tab', { index: 0, force: true });
+        r.close = Date.now() - tc;
+      } catch (error) {
+        r.error = [r.error, `close: ${String(error.message || error).slice(0, 200)}`].filter(Boolean).join('; ');
+        // No tab left (the open never made one): nothing adds up, go on.
+        const tabs = await call('app_list_tabs', {}).catch(() => null);
+        closed = Array.isArray(tabs?.tabs) && tabs.tabs.length === 0;
+      }
       await sleep(1000);
       run.workloads[file] = r;
-      console.log(`${file}: open ${r['open.firstPaint'] ?? '-'} ms, save ${r.save ?? '-'} ms, close ${r.close} ms, ${r.markups ?? '-'} markups, ${r['rss.totalMB']} MB${r.error ? ` (${r.error})` : ''}`);
+      console.log(`${file}: open ${r['open.firstPaint'] ?? '-'} ms, save ${r.save ?? '-'} ms, close ${r.close ?? '-'} ms, ${r.markups ?? '-'} markups, ${r['rss.totalMB'] ?? '-'} MB${r.error ? ` (${r.error})` : ''}`);
+      if (!closed) { console.error('A tab is still open; the next workloads are not measured.'); break; }
     }
     await call('app_perf_snapshot', { flush: true }).catch(() => {});
     // Compare with the previous run and the budgets.
     const earlier = (await readdir(results)).filter((f) => f.endsWith('.json')).sort();
     const previous = earlier.length ? JSON.parse(await readFile(join(results, earlier[earlier.length - 1]), 'utf8')) : null;
-    const rows = [];
-    let failed = 0;
-    for (const [file, r] of Object.entries(run.workloads)) {
-      for (const [measure, budget] of Object.entries(BUDGETS)) {
-        const value = r[measure];
-        if (value === undefined) continue;
-        const before = previous?.workloads?.[file]?.[measure];
-        const over = value > budget;
-        const worse = before !== undefined && before > 0 && value > before * REGRESSION;
-        if (over || worse) failed++;
-        rows.push({ workload: file, measure, value, budget, previous: before ?? '', result: over ? 'OVER BUDGET' : worse ? 'REGRESSED' : 'ok' });
-      }
+    const verdict = judgeRun(run, previous, files);
+    run.verdict = { status: verdict.status, workloads: verdict.workloads };
+    console.table(verdict.rows);
+    for (const [file, w] of Object.entries(verdict.workloads)) {
+      if (w.status !== 'pass') console.log(`${file}: ${w.status.toUpperCase()}: ${w.problems.join('; ')}`);
     }
-    console.table(rows);
     const out = join(results, `${run.at.replace(/[:.]/g, '-')}-${label}.json`);
     await writeFile(out, `${JSON.stringify(run, null, 2)}\n`);
+    const failed = verdict.failedMeasures;
     console.log(`Results: ${out}${failed ? ` (${failed} measures over budget or regressed)` : ''}`);
-    process.exitCode = failed ? 1 : 0;
+    console.log(`Verdict: ${verdict.status.toUpperCase()} (exit ${verdict.exitCode})`);
+    process.exitCode = verdict.exitCode;
   } catch (error) {
     if (app.exitCode !== null || app.signalCode) console.error(`The app ended (${app.exitCode ?? app.signalCode}).`);
     console.error('Last app output:\n' + tail.join('\n'));
