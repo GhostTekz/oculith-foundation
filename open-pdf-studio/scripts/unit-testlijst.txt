@@ -158,6 +158,7 @@ js/pdf/continuous-native-detail.test.mjs
 js/pdf/zoom-rek.test.mjs
 js/pdf/continuous-rerender-gate.test.mjs
 js/pdf/link-destination.test.mjs
+js/pdf/link-open.test.mjs
 js/quantities/engine.test.mjs
 js/quantities/staat-eenheden.test.mjs
 js/quantities/schedule-image.test.mjs
@@ -224,6 +225,7 @@ js/annotations/scale-region-boundary.test.mjs
 js/annotations/scale-crossing.test.mjs
 js/pdf/measurement-trust-roundtrip.test.mjs
 js/pdf/old-file-crossing-marker.test.mjs
+js/pdf/old-file-crossing-kept-value.test.mjs
 js/pdf/save-during-open.test.mjs
 js/pdf/read-whole.test.mjs
 js/pdf/layered-large.test.mjs
@@ -624,6 +626,7 @@ js/tools/dblclick-press.test.mjs
 js/input/touch-loupe.test.mjs
 js/core/tablet-layout.test.mjs
 js/core/tablet-options.test.mjs
+js/core/shown-version.test.mjs
 js/core/selection-bar.test.mjs
 js/solid/components/tablet/tablet-swatch.test.mjs
 js/ui/chrome/confirm-labels.test.mjs

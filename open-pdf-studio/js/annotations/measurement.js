@@ -13,7 +13,7 @@ import { displayDenominator, displayText, formatLengthWithPrecision, implicitPre
 import { nettoVlakOppervlak } from './vlak-ringen.js';
 import { computeMeasureExtras, hasMeasureExtras, MEASURE_EXTRA_OUTPUTS } from './measure-extras.js';
 import { scaleWithCheck } from './calibration-record.js';
-import { CROSSING_TYPES, centroidOf, choiceFor, crossingScale, hasAmbiguousMark, markAmbiguous, measurementSamplePoints, scaleNoteText } from './scale-crossing.js';
+import { CROSSING_TYPES, centroidOf, choiceFor, crossingScale, hasAmbiguousMark, markAmbiguous, measurementSamplePoints, pointsPerMetre, scaleNoteText, stripAmbiguousMark } from './scale-crossing.js';
 import { herrekenExtMaat } from './ext-measure.js';
 import {
   recordBulkModify,
@@ -494,12 +494,20 @@ export function recalculateAllMeasurements() {
 }
 
 function recalculateMeasurementsIn(doc) {
-  for (const ann of doc.annotations) recalculateMeasurement(ann, doc);
+  for (const ann of doc.annotations) {
+    // A value kept from the file stays until its own points or a scale
+    // under them change: a scale set on another page, a region drawn
+    // elsewhere, a display setting are not its business.
+    if (showsFiledValue(ann, doc)) continue;
+    recalculateMeasurement(ann, doc);
+  }
 }
 
 function recalculateMeasurement(ann, doc) {
   // A the external editor measurement keeps the scale the external editor stored on it.
   if (herrekenExtMaat(ann)) return;
+  // Recalculated: the value is no longer the file's own.
+  if (ann.measureFiled !== undefined) delete ann.measureFiled;
   const pt = getAnnotationPoint(ann);
   // A distance, area or perimeter reads its scale from all its points.
   const resolved = measurementScaleOf(ann, doc);
@@ -625,10 +633,15 @@ export function writeEngineArea(ann, pixels, doc = null) {
  * Bring stored labels in line with the scales under each measurement's
  * points (scale-crossing.js), for markups read from a file: one saved
  * before crossings were marked shows its value without the (?) although its
- * points lie under two scales. Only a measurement whose marker disagrees is
- * recalculated (its value at its reference point, or the chosen scale);
- * every other one keeps what the file says. No undo step: this is reading
- * the file, as the label would have been written. Returns the number
+ * points lie under two scales. Only the marker changes, and only on a
+ * measurement whose marker disagrees: it is added to the label, or taken
+ * off it. The value, the unit, the digits of the label and everything else
+ * stay as filed: reading a file never changes a number. A value filed by
+ * another rule than today's ("6350" for a line that today reads 1270)
+ * shows as "6350 (?)" and is saved so; it is recalculated when the person
+ * acts on the measurement or on a scale (a point moved, a scale set, the
+ * scale that applies picked in Properties), as an ordinary change with
+ * undo. No undo step here: this is reading the file. Returns the number
  * relabelled; the active document is redrawn when any were.
  * A marker is added as soon as two scales are found under the points. It is
  * taken away only once the file's scales have been read: a page's markups
@@ -654,10 +667,13 @@ export function syncCrossingLabels(doc, annotations = doc?.annotations) {
       // Marked: crossing with no scale chosen. Not crossing (any more), or
       // a scale chosen: a stray marker from an earlier save goes.
       const wanted = !!resolved?.crossing && resolved.ambiguous;
-      if (wanted === labelMarked(ann)) continue;
-      if (!wanted && !scalesRead) continue;
-      recalculateMeasurement(ann, doc);
-      changed += 1;
+      if (wanted !== labelMarked(ann) && (wanted || scalesRead) && typeof ann.measureText === 'string') {
+        ann.measureText = wanted ? markAmbiguous(ann.measureText) : stripAmbiguousMark(ann.measureText);
+        changed += 1;
+      }
+      // A marked value that today's rule would not give is the file's own
+      // (measureFiled, below); known again each time the file is read.
+      noteFiledValue(ann, doc, wanted ? resolved : null);
     }
   }));
   if (changed && doc === getActiveDocument()) {
@@ -665,6 +681,65 @@ export function syncCrossingLabels(doc, annotations = doc?.annotations) {
     else redrawAnnotations();
   }
   return changed;
+}
+
+// ── A value kept from the file ──────────────────────────────────────────────
+// A crossing measurement with no scale chosen whose stored value is not what
+// today's rule gives (a file from before the rule, or made by hand: "6350"
+// where today reads 1270) shows the file's own value, marked (?). The markup
+// then carries `measureFiled`: the state that value belongs to, its own
+// points and the scales under them. It lives in memory only (never written
+// to the file) and is found again at each open by comparing the stored
+// value with today's. While the state is the same the whole-drawing
+// recalculation passes the measurement by; once a point of it moved or a
+// scale under its points was set, changed or removed the state differs and
+// it is recalculated like any other. A recalculation of the measurement
+// itself (the scale picked in Properties) drops the note, and a value
+// written by an edit no longer matches it.
+
+// The state a kept value belongs to, as text: the value itself, the points,
+// and each scale under them with the number of points it covers. A value
+// written by any edit no longer matches it.
+function filedState(ann, resolved) {
+  const { page, points } = measurementSamplePoints(ann);
+  const scales = resolved.options.map((o) => [o.id, pointsPerMetre(o.scale), o.scale?.unit ?? null, o.count]);
+  return JSON.stringify([ann.type, page, ann.measureValue, ann.measureUnit ?? null,
+    points.map((p) => [p.x, p.y]), Number(ann.measurePixels) || 0, scales]);
+}
+
+// Note, or drop the note, that `ann` shows the file's own value. `resolved`:
+// its crossing with no scale chosen, or null when it is not one.
+function noteFiledValue(ann, doc, resolved) {
+  let filed = false;
+  if (resolved && Number.isFinite(ann.measureValue)) {
+    const today = cloneAnnotation(ann);
+    delete today.measureFiled;
+    recalculateMeasurement(today, doc);
+    filed = today.measureUnit !== ann.measureUnit || !sameNumber(today.measureValue, ann.measureValue);
+  }
+  if (filed) {
+    const state = filedState(ann, resolved);
+    if (ann.measureFiled !== state) ann.measureFiled = state;
+  } else if (ann.measureFiled !== undefined) delete ann.measureFiled;
+}
+
+// Two stored values that are the same number (a value read back from a PDF
+// number can differ in its last bits).
+function sameNumber(a, b) {
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+/**
+ * Whether a measurement shows the value its file gave it, by another rule
+ * than today's (see above): still marked, with its points and the scales
+ * under them as they were when the file was read.
+ */
+export function showsFiledValue(ann, doc = getActiveDocument()) {
+  if (!ann || typeof ann.measureFiled !== 'string' || !CROSSING_TYPES.includes(ann.type)) return false;
+  if (!hasAmbiguousMark(ann)) return false;
+  const resolved = measurementScaleOf(ann, doc);
+  return !!resolved?.crossing && resolved.ambiguous && filedState(ann, resolved) === ann.measureFiled;
 }
 
 // Whether the file's scales are in the model: its page scales and viewports

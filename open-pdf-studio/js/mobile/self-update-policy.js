@@ -35,6 +35,26 @@ export function releaseNotes(notes) {
   return BUILD_LINE.test(text) ? '' : text;
 }
 
+/**
+ * What "What's new" shows after an update: notes the update manifest
+ * carried, when someone wrote them; else the notes the installed version
+ * ships (whats-new-notes.js) in `lang`, or English when that language has
+ * none, one per line; else '' ("This update has no release notes.").
+ * The dialog is shown by the new version after its first start, so its own
+ * notes are the notes of what was installed. Pure, for tests.
+ * @param {*} manifestNotes
+ * @param {Record<string, readonly string[]>} ownNotes
+ * @param {string} [lang]
+ */
+export function notesToShow(manifestNotes, ownNotes, lang = 'en') {
+  const written = releaseNotes(manifestNotes);
+  if (written) return written;
+  const clean = (lines) => (Array.isArray(lines) ? lines.map((l) => String(l ?? '').trim()).filter(Boolean) : []);
+  const base = String(lang || 'en').toLowerCase().split('-')[0];
+  const own = clean(ownNotes?.[base]);
+  return (own.length ? own : clean(ownNotes?.en)).join('\n');
+}
+
 /** The banner's state for a downloaded update: install now, or wait for a save. */
 export function readyBanner(version, unsaved) {
   return { version, key: unsaved ? 'selfUpdate.readyAfterSave' : 'selfUpdate.ready' };

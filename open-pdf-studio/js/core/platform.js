@@ -739,6 +739,14 @@ export async function openExternal(url) {
     return;
   }
 
+  // Android: the shell's opener starts a program, which the app may not;
+  // open_url hands the address to the app the platform picks for it (an
+  // intent, DocumentPlugin.openLink). Rejects with why (link-open.js).
+  if (isMobile()) {
+    await invoke('open_url', { url });
+    return;
+  }
+
   // Try using the shell plugin
   if (window.__TAURI__.shell) {
     try {
@@ -883,13 +891,13 @@ export async function getAppDataDir() {
 }
 
 // Get app version for display.
-// Prefer the build-time version that Vite bakes in from package.json. In dev
-// this tracks the source and refreshes on a Vite (re)start, whereas the Tauri
-// runtime getVersion() reflects the COMPILED binary, which stays stale until a
-// full Rust rebuild — the reason the title kept showing the previous version
-// after a version bump. In a release build both values are identical (the bump
-// syncs package.json and tauri.conf.json), so there is no downside. Fall back
-// to the Tauri runtime value only if the build-time define is somehow absent.
+// The version the window title shows (core/app-version.js): the build's
+// version (the release's when the build is a release, else package.json's;
+// core/shown-version.js), and in a packaged app the native app's own version
+// where that differs. In dev it tracks the source and refreshes on a Vite
+// (re)start, whereas the Tauri runtime getVersion() reflects the COMPILED
+// binary, which stays stale until a full Rust rebuild. Fall back to the
+// Tauri runtime value only if no version is known yet.
 export async function getAppVersion() {
   // In dev kan de live gesynchroniseerde versie nieuwer zijn dan het
   // Vite-define (zie core/app-version.js).

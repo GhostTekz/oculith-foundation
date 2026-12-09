@@ -139,3 +139,58 @@ export function openSafeLink(url, open) {
   open(url);
   return true;
 }
+
+/**
+ * The schemes a tablet hands to another app: a web address to the browser,
+ * mail to the mail app, a phone number to the dialer (Android's intents,
+ * DocumentPlugin.openLink). The native side holds the same list
+ * (open_target.rs openable_on_android).
+ */
+export const TABLET_LINK_SCHEMES = Object.freeze(['http:', 'https:', 'mailto:', 'tel:']);
+
+/**
+ * Whether a link's address may leave the app: { ok: true } or
+ * { ok: false, scheme } (the scheme it has, '' when it is no address at
+ * all). On a tablet only TABLET_LINK_SCHEMES, elsewhere isSafeLinkUrl's.
+ * A web address needs a host. Pure, for tests.
+ * @param {*} url
+ * @param {{ tablet?: boolean }} [options]
+ */
+export function linkVerdict(url, { tablet = false } = {}) {
+  if (typeof url !== 'string' || !url.trim()) return { ok: false, scheme: '' };
+  let parsed;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return { ok: false, scheme: '' };
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  const allowed = tablet ? TABLET_LINK_SCHEMES.includes(scheme) : SAFE_LINK_SCHEMES.has(scheme);
+  if (!allowed) return { ok: false, scheme };
+  if ((scheme === 'http:' || scheme === 'https:') && !parsed.hostname) return { ok: false, scheme };
+  return { ok: true };
+}
+
+/**
+ * What a failed open was, from the native answer: 'noApp' when no app on
+ * the device takes the address (open_target.rs NO_APP_FOR_LINK starts with
+ * "no-app"), 'refused' when the native side refused it, else 'failed'.
+ * Pure, for tests.
+ * @param {*} error
+ */
+export function linkFailureKind(error) {
+  const text = String(error?.message ?? error ?? '');
+  if (/^no-app\b/.test(text)) return 'noApp';
+  if (/cannot be opened from/i.test(text)) return 'refused';
+  return 'failed';
+}
+
+/**
+ * A link's address as the status line names it: at most 80 characters,
+ * with an ellipsis. Pure, for tests.
+ * @param {*} url
+ */
+export function shortAddress(url) {
+  const text = String(url ?? '').trim().replace(/\s+/g, ' ');
+  return text.length > 80 ? `${text.slice(0, 79)}…` : text;
+}

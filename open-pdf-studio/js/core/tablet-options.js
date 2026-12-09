@@ -112,3 +112,35 @@ export function tabletFieldOrder(id) {
   const i = TABLET_FIELD_ORDER.indexOf(id);
   return i < 0 ? TABLET_FIELD_ORDER.length : i;
 }
+
+/** Room the row keeps at its right end for the More options button once it wraps: the button and 8 px (styles/tablet.css). */
+export const ROW_MORE_ROOM_DP = 56;
+
+/**
+ * Which fields of the tablet's properties row are on the row and which are
+ * on its further lines, behind the More options button. The row is a
+ * wrapping line (styles/tablet.css): it wraps when its fields, their
+ * margins and the gaps between them need more than the row has inside its
+ * padding; a wrapped row keeps `moreRoom` px at its right end for the
+ * button, and its first line takes the fields in order while they fit.
+ * `items`: [{ id?, width, marginLeft?, marginRight? }] in the row's order
+ * (TABLET_FIELD_ORDER); `width`: the row's inner width with its padding.
+ * Returns { wraps, row, more }: the items on the row and behind More.
+ * PropertiesToolbar.jsx takes `wraps` from here; the lines themselves are
+ * laid out by the stylesheet, which this follows (pure; tested).
+ */
+export function fitOptionsRow(items, { width, gap = 0, pad = 0, moreRoom = ROW_MORE_ROOM_DP } = {}) {
+  const size = (it) => it.width + (it.marginLeft || 0) + (it.marginRight || 0);
+  const need = items.reduce((sum, it) => sum + size(it), 0) + gap * Math.max(0, items.length - 1);
+  if (need <= width - 2 * pad) return { wraps: false, row: [...items], more: [] };
+  const room = width - pad - moreRoom;
+  let used = 0;
+  let count = 0;
+  for (const it of items) {
+    const next = used + (count ? gap : 0) + size(it);
+    if (next > room && count) break;
+    used = next;
+    count += 1;
+  }
+  return { wraps: true, row: items.slice(0, count), more: items.slice(count) };
+}

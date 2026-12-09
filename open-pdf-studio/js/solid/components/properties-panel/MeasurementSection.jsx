@@ -5,7 +5,7 @@ import MeasureExtrasFields from './MeasureExtrasFields.jsx';
 import RacewayFields from './RacewayFields.jsx';
 import PrefComboBox from '../preferences/PrefComboBox.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { getMeasureScale, measurementScaleOf, chooseMeasurementScale } from '../../../annotations/measurement.js';
+import { getMeasureScale, measurementScaleOf, chooseMeasurementScale, showsFiledValue } from '../../../annotations/measurement.js';
 import { crossingWarning, scaleOptionLabel } from '../../../annotations/scale-crossing.js';
 
 // Uitloop van de maatlijn en de hulplijnen, in millimeters op papier
@@ -43,7 +43,8 @@ export default function MeasurementSection() {
     if (annotProps.extScaleLabel || Number(annotProps.measureScale) > 0) return null;
     const ann = getCurrentAnnotation();
     const resolved = ann ? measurementScaleOf(ann) : null;
-    return resolved?.crossing ? resolved : null;
+    // A value kept from the file (not today's rule): the sentence says so.
+    return resolved?.crossing ? { ...resolved, filed: showsFiledValue(ann) } : null;
   });
   const tr = (key, fallback, vars = {}) => t(key, { defaultValue: fallback, ...vars });
   const choose = (id) => {
@@ -66,7 +67,7 @@ export default function MeasurementSection() {
               role={c().ambiguous ? 'alert' : 'status'} id="prop-scale-crossing">
               <div class="scale-crossing-text">
                 <Show when={c().ambiguous}><span class="scale-crossing-mark" aria-hidden="true">(?)</span> </Show>
-                {crossingWarning(c(), tr)}
+                {crossingWarning(c(), tr, { filed: c().filed })}
               </div>
               <div class="scale-crossing-choices" role="group" aria-label={tr('scaleCrossing.pick', 'Scale that applies')}>
                 <For each={c().options}>{(o) => (

@@ -14,9 +14,28 @@ const NETWORK_SCHEMES: &[&str] = &["http", "https", "ftp", "ftps"];
 /// Schemes that address a person, not a host.
 const CONTACT_SCHEMES: &[&str] = &["mailto", "tel"];
 
+/// Why an address is refused (the page recognises "cannot be opened from").
+const REFUSED: &str = "This address cannot be opened from Oculith Draw.";
+
+/// Schemes Android hands to another app (DocumentPlugin.openLink): a web
+/// address to the browser, mail to the mail app, a number to the dialer.
+/// The page holds the same list (link-destination.js TABLET_LINK_SCHEMES).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+const ANDROID_SCHEMES: &[&str] = &["http", "https", "mailto", "tel"];
+
+/// The answer when no app on the device takes the address. The page reads
+/// the "no-app" at its start (link-destination.js linkFailureKind).
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) const NO_APP_FOR_LINK: &str = "no-app: no app on this device opens this address";
+
+/// An address `openable_url` let through, narrowed to what Android hands on.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn openable_on_android(url: Url) -> Result<Url, String> {
+    if ANDROID_SCHEMES.contains(&url.scheme()) { Ok(url) } else { Err(REFUSED.into()) }
+}
+
 /// The address to open, or why it is refused.
 pub(crate) fn openable_url(raw: &str) -> Result<Url, String> {
-    const REFUSED: &str = "This address cannot be opened from Oculith Draw.";
     let text = raw.trim();
     if text.is_empty() || text.len() > 8192 || text.chars().any(char::is_control) {
         return Err(REFUSED.into());
@@ -80,5 +99,41 @@ mod tests {
     #[test]
     fn the_default_apps_settings_page_opens_on_windows_only() {
         assert_eq!(openable_url("ms-settings:defaultapps").is_ok(), cfg!(windows));
+    }
+
+    // Named mobile_ so the Android gate's `cargo test --lib mobile_` runs them.
+    #[test]
+    fn mobile_links_hand_on_web_mail_and_phone_only() {
+        let on_android = |raw: &str| openable_url(raw).and_then(openable_on_android);
+        for ok in [
+            "https://example.com/a?b=c#d",
+            "http://127.0.0.1:8080/",
+            "HTTPS://EXAMPLE.COM/",
+            "mailto:estimator@example.com?subject=Bid%20set",
+            "tel:+15551234567",
+        ] {
+            assert!(on_android(ok).is_ok(), "{ok}");
+        }
+        assert_eq!(on_android("HTTPS://EXAMPLE.COM/").unwrap().as_str(), "https://example.com/", "the scheme in lower case");
+        for bad in [
+            "ftp://files.example.com/sheet.pdf",
+            "ftps://files.example.com/sheet.pdf",
+            "file:///sdcard/Download/a.pdf",
+            "content://com.android.providers.downloads.documents/document/1",
+            "intent://scan/#Intent;scheme=zxing;package=com.example;end",
+            "javascript:alert(1)",
+            "market://details?id=com.example",
+            "sms:+15551234567",
+            "",
+        ] {
+            assert!(on_android(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(on_android("ftp://files.example.com/").unwrap_err(), REFUSED);
+    }
+
+    #[test]
+    fn mobile_no_app_answer_starts_with_no_app() {
+        assert!(NO_APP_FOR_LINK.starts_with("no-app"));
+        assert!(REFUSED.contains("cannot be opened from"));
     }
 }

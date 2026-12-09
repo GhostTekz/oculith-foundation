@@ -41,3 +41,27 @@ export function planFit({ available, groups, iconPx = ICON_BUTTON_PX, separatorP
   }
   return { compactFrom: 0, visibleCount: Infinity };
 }
+
+/**
+ * The fit of a row with groups that stay together (a group marked `menu`:
+ * the runs on a tablet). While every tool shows, with or without labels,
+ * nothing changes. When tools would move into More, a `menu` group leaves
+ * the row whole instead and one button with its name, `menuPx` wide,
+ * stands at the end of the row beside More: its tools are two taps away at
+ * any width, never at the end of More's list. The rest is fitted in the
+ * room that is left.
+ * groups: [{ full, count, menu?, menuPx? }]; gapPx: the space between a
+ * menu button and its neighbour. Returns planFit's { compactFrom,
+ * visibleCount }, counted over the groups that stay on the row, and
+ * `collapsed`: the indexes (in `groups`) of the groups shown as a button.
+ * Pure, for tests.
+ */
+export function planFitWithMenus({ available, groups, gapPx = 0, ...sizes }) {
+  const whole = planFit({ available, groups, ...sizes });
+  const collapsed = groups.map((g, i) => (g.menu && g.count > 0 ? i : -1)).filter((i) => i >= 0);
+  if (whole.visibleCount === Infinity || !collapsed.length) return { ...whole, collapsed: [] };
+  const more = sizes.morePx > 0 ? sizes.morePx : MORE_PX;
+  const taken = collapsed.reduce((sum, i) => sum + (groups[i].menuPx > 0 ? groups[i].menuPx : more) + gapPx, 0);
+  const rest = groups.filter((_, i) => !collapsed.includes(i));
+  return { ...planFit({ available: available - taken, groups: rest, ...sizes }), collapsed };
+}

@@ -1038,6 +1038,7 @@
     "pair": "{{a}} and {{b}}",
     "ambiguous": "Its points lie under {{count}} scales: {{list}}. The value uses {{used}} until you pick the scale that applies.",
     "chosen": "Its points lie under {{count}} scales: {{list}}. The value uses {{used}}, as chosen.",
+    "filed": "Its points lie under {{count}} scales: {{list}}. The value is the one stored in the file; it is recalculated when you pick the scale that applies.",
     "pick": "Scale that applies",
     "use": "Use {{name}}"
   }
