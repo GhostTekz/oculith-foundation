@@ -12,17 +12,13 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Web links in a drawing now open in the tablet\'s browser, mail app or phone dialer.',
-    'The run tools (conduit, cable tray, wireway, pipe and duct) are under the new Runs button on the Measure & Takeoff tab.',
-    'The font list is back on the Text Box options row.',
-    'A measurement that crosses two scales keeps the number saved in the file until you change it.',
-    'About shows the version you have installed, and the offer to name sheets no longer covers a sheet\'s notice.',
+    'In a set with sheets of different sizes, each sheet now opens fitted to the screen when you turn to it.',
+    'Fit Width stays Fit Width from sheet to sheet, and a zoom you set stays the same on the next sheet.',
+    'Large sheets you zoom into use less memory, so turning through a big set stays steady.',
   ]),
   nl: Object.freeze([
-    'Weblinks in een tekening openen nu in de browser, de mailapp of de telefoonapp van de tablet.',
-    'De leidingtools (buis, kabelgoot, kabelkanaal, leiding en kanaal) staan onder de nieuwe knop Leidingen op het tabblad Meten en opname.',
-    'De lettertypelijst staat weer op de optierij van het tekstvak.',
-    'Een meting over twee schalen houdt het getal dat in het bestand staat, tot u het wijzigt.',
-    'Over toont de geïnstalleerde versie, en het aanbod om bladen te benoemen bedekt de melding boven een blad niet meer.',
+    'In een set met bladen van verschillende formaten opent elk blad nu passend op het scherm als u ernaar bladert.',
+    'Breedte passend blijft Breedte passend van blad tot blad, en een zoom die u instelt blijft gelijk op het volgende blad.',
+    'Grote bladen waarop u inzoomt gebruiken minder geheugen, zodat bladeren door een grote set rustig blijft.',
   ]),
 });

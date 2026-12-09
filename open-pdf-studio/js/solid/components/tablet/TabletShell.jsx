@@ -206,7 +206,20 @@ export default function TabletShell() {
       // when the fingers lift): fitting now threw the page back mid-gesture.
       if (!rotated && pinchActief()) return;
       if (!shouldRefit({ rotated, scale: doc.scale, fittedScale: doc.fittedScale })) return;
-      import('../../../pdf/renderer.js').then((m) => m.fitPage()).catch(() => {});
+      import('../../../pdf/renderer.js').then((m) => m.refitView()).catch(() => {});
+    };
+    // The keyboard went away with nothing being typed: a sheet that opened
+    // fitted while it was up (picked through the sheet index's search) was
+    // fitted to the shortened area; it fits the whole area again. A fit made
+    // before the keyboard came is still right and is left alone.
+    const refitAfterKeyboard = () => {
+      timer = 0;
+      const doc = getActiveDocument();
+      if (!doc?.pdfDoc || typingNow() || pinchActief()) return;
+      if (!shouldRefit({ rotated: false, scale: doc.scale, fittedScale: doc.fittedScale })) return;
+      import('../../../pdf/renderer.js')
+        .then(async (m) => { if (await m.fitIsOff()) await m.refitView(); })
+        .catch(() => {});
     };
     let size = '';
     let last = null;
@@ -234,7 +247,9 @@ export default function TabletShell() {
       // editor no longer sat on its box.
       // (The scroll bars may come or go with it: the width moves a little.)
       if (dw <= 20 && (typingNow() || keyboardShown)) {
+        const gone = r.height > prev.height;
         keyboardShown = r.height < prev.height;
+        if (gone && !typingNow()) { clearTimeout(timer); timer = setTimeout(refitAfterKeyboard, 250); }
         return;
       }
       clearTimeout(timer);
