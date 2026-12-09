@@ -358,6 +358,8 @@
   "pickedDocumentLocation": "Opened from the device's file picker",
   "noAnnotationsToExport": "No annotations to export.",
   "invalidXfdfFile": "Invalid XFDF file.",
+  "pickWrongKind": "{{names}} was not used: pick a {{kinds}} file.",
+  "pickKindsOr": "or",
   "noAnnotationsInXfdf": "No annotations found in XFDF file.",
   "noRedactionsOnPage": "No redaction marks on the current page to apply.",
   "noRedactionsInDocument": "No redaction marks in the document to apply.",
