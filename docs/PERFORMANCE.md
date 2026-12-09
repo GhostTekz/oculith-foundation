@@ -52,4 +52,6 @@ It prints a table against these budgets, and against the previous run in the res
 | Longest stall | 200 ms |
 | Memory, app and web process | 1.5 GB |
 
-A measure fails when it is over budget or more than 25 % worse than last time. The run then exits with status 1.
+A measure fails when it is over budget or more than 25 % worse than last time. A workload also fails when a step of it failed (an open that returns without a document counts as one), or when a measure is not a finite number. A measure that is absent leaves the workload incomplete, unless the run records why it does not apply (the Markups List build of a drawing without markups); a counter the platform cannot read (memory without `/proc`) is recorded as unsupported and leaves it incomplete as well. Zero is a measurement.
+
+The exit status says which: 0 when every workload passed, 1 when one failed, 4 when none failed but one is incomplete or was never reached. 2 is a harness error and 3 means the app was already open. The results file keeps every measure as before and adds a `verdict` with each workload's status and problems.

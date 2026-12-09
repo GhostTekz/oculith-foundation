@@ -203,6 +203,26 @@ test('a new measurement gets an external editor /Measure whose scale gives its v
   assert.equal(b.lijst.filter(({ d }) => d.lookup(N('Measure'))?.get(N('OPS_RevuMeasure'))).length, 3, 'stays derived');
 });
 
+test('on a /UserUnit 2 page the derived /Measure gives the value back over the PDF length', async () => {
+  const d = await PDFDocument.create();
+  d.addPage([612, 396]).node.set(N('UserUnit'), PDFNumber.of(2));
+  const bron = await d.save();
+  const doc = await open(bron, 'meting-uu');
+  // 200 model points: 100 PDF units at UserUnit 2. 10 m over 100 units is 0.1 m per unit.
+  const meting = createAnnotation({ ...basis, type: 'measureDistance', startX: 50, startY: 100, endX: 250, endY: 100,
+    measureValue: 10, measureUnit: 'm', measureText: '10.00 m' });
+  doc.annotations.push(meting);
+  const bytes = await save(bron, doc);
+  const { lijst } = await annots(bytes);
+  assert.equal(lijst.length, 1);
+  const { d: dict } = lijst[0];
+  const [x1, y1, x2, y2] = dict.lookup(N('L')).asArray().map((n) => n.asNumber());
+  const c = dict.lookup(N('Measure')).lookup(N('X')).lookup(0).lookup(N('C')).asNumber();
+  assert.ok(Math.abs(Math.hypot(x2 - x1, y2 - y1) - 100) < 1e-6, '/L is in PDF units');
+  assert.ok(Math.abs(c - 0.1) < 1e-9, `C ${c}: units per PDF unit, not per model point`);
+  assert.ok(Math.abs(Math.hypot(x2 - x1, y2 - y1) * c - 10) < 1e-6, 'a reader of /L and /Measure gets 10 m');
+});
+
 test('the external editor number formats: feet-inches with fractions, carry, the external editor decimals, thousands', () => {
   const ftIn = [{ u: "'", c: 1, f: 'F', d: 8, ps: '', ss: '-' }, { u: '"', c: 12, f: 'F', d: 8, ps: '', ss: '' }];
   assert.equal(formatGetalOpmaak(123.541667, ftIn), "123'-6 1/2\"");
