@@ -63,6 +63,7 @@ js/pdf/ocr-document.test.mjs
 js/pdf/office-export.test.mjs
 js/pdf/save-document.test.mjs
 js/pdf/rotation-save-twice.test.mjs
+js/pdf/rotation-field-workflow.test.mjs
 js/pdf/save-target-sources.test.mjs
 js/core/undo-byte-budget.test.mjs
 js/pdf/continuous-residency.test.mjs
@@ -144,6 +145,8 @@ js/annotations/region-clipboard-logic.test.mjs
 js/pdf/render-route.test.mjs
 js/pdf/pdfjs-canvas-render.test.mjs
 js/pdf/pdfjs-detail-layer.test.mjs
+js/pdf/fit-carry.test.mjs
+js/pdf/render-budget.test.mjs
 js/pdf/pdfium-web/pdfium-web.test.mjs
 js/pdf/ap-render-state.test.mjs
 js/pdf/engine-router-ocg.test.mjs

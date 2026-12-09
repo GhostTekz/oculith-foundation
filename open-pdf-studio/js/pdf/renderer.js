@@ -7,7 +7,7 @@ import { doorlopendeRenderSchaal } from './device-pixel.js';
 import { pdfjsFallbackNodig, rasterViewportNeeded } from './render-route.js';
 import { bepaalOverlayMaat, pasOverlayMaatToe } from './overlay-canvas-size.js';
 import { paginaGetekend } from './pagina-getekend.js';
-import { PdfJsDetailLayer, PDFJS_DETAIL_BASE_MAX_AXIS_PX, zichtbaarDeel } from './pdfjs-detail-layer.js';
+import { PdfJsDetailLayer, PDFJS_DETAIL_BASE_MAX_AXIS_PX, zichtbaarDeel, basisPixelBudget } from './pdfjs-detail-layer.js';
 import { OPS as PDFJS_OPS } from 'pdfjs-dist';
 import { hideLoading } from '../ui/chrome/dialogs.js';
 import { noteViewBefore, noteViewAfter } from '../core/view-history.js';
@@ -44,6 +44,7 @@ import { continuousPagesToRelease } from './continuous-residency.js';
 import { registerBitmapCache, enforceBitmapBudget } from './bitmap-budget.js';
 import { createLowResPreviewCache } from './low-res-preview-cache.js';
 import { pinchActief } from './zoom-rek.js';
+import { carriedFit, sheetSizeKey, fitZoom, FIT_PAGE, FIT_WIDTH } from './fit-carry.js';
 // Hi-DPI support: render canvases at device pixel ratio for sharp text
 export function getCanvasDPR() { return window.devicePixelRatio || 1; }
 
@@ -273,6 +274,36 @@ function beeldRotatie(pageNum) {
   return normaliseerRotatie((getPageRotation(pageNum) || 0) + weergaveRotatie());
 }
 
+// The single page drawn by this file (PDF.js / PDFium-web; on the computer
+// the vector viewport keeps its own fit, pdf-viewport.js setPage): while the
+// view is at its last fit, a sheet of another size opens at its own fit in
+// the same mode. A zoom the person set is left as it is (same percentage).
+function _carryFitTo(doc, page, pageNum) {
+  if (doc.viewMode === 'continuous' || doc.facingSpread) return false;
+  if (doc.filePath && nativeRenderAvailable()) return false;
+  const container = document.getElementById('pdf-container');
+  if (!container) return false;
+  const sheet = page.getViewport({ scale: 1, rotation: (page.rotate + beeldRotatie(pageNum)) % 360 });
+  const next = carriedFit(
+    { scale: doc.scale, fittedScale: doc.fittedScale, fitMode: doc.fitMode, fittedFor: doc.fittedFor },
+    { width: sheet.width, height: sheet.height },
+    { width: container.clientWidth, height: container.clientHeight },
+  );
+  if (!next) return false;
+  doc.scale = next.scale;
+  doc.fittedScale = next.fittedScale;
+  doc.fittedFor = next.fittedFor;
+  return true;
+}
+
+// The fit the view now stands at: its mode and the sheet size it was made for.
+function _noteFit(doc, mode, zoom, pageW, pageH) {
+  if (!doc || !(zoom > 0)) return;
+  doc.fitMode = mode;
+  doc.fittedScale = zoom;
+  doc.fittedFor = pageW > 0 && pageH > 0 ? sheetSizeKey(pageW, pageH) : null;
+}
+
 // Foreground-render generation counter. Bumped on every renderPage() entry;
 // each in-flight invocation captures the value at start, then re-checks after
 // each await. If the captured gen differs from the current gen, a newer
@@ -390,7 +421,6 @@ async function _renderPageImpl(pageNum) {
   const doc = state.documents[state.activeDocumentIndex];
   if (!doc || !doc.pdfDoc) return;
   const pdfDoc = doc.pdfDoc;
-  const scale = doc.scale;
 
   // Validate page number against THIS document's page count
   if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > pdfDoc.numPages) return;
@@ -412,6 +442,9 @@ async function _renderPageImpl(pageNum) {
   // being drawn. ensureAnnotationsForPage below waits for this same load.
   if (_isStaleRender()) return; // user switched tabs while we awaited PDF.js page
   ensureAnnotationsForPage(pageNum, undefined, { mayDefer: true }).catch(() => {});
+  // A fitted view stays fitted on a sheet of another size (fit-carry.js).
+  _carryFitTo(doc, page, pageNum);
+  const scale = doc.scale;
   const extraRotation = getPageRotation(pageNum);
   const viewportOpts = { scale };
   if (extraRotation) {
@@ -764,6 +797,8 @@ async function _renderPageImpl(pageNum) {
       let _opLijst = null;
       if (!await tekenPaginaMetPdfJs(page, beeldViewport, pdfCanvas, doc, () => !_isStaleRender(),
         { maxAxisPx: PDFJS_DETAIL_BASE_MAX_AXIS_PX, rasterizer: _rasterizer,
+          // Past the cap the base gets the page area's pixels (the detail layer draws the view sharp).
+          maxPixels: basisPixelBudget(document.getElementById('pdf-container')?.clientWidth, document.getElementById('pdf-container')?.clientHeight, getCanvasDPR()),
           renderKey: () => (_detailSleutel = `${pageNum}|${beeldViewport.rotation || 0}|${nativeOcgSelectionForDocument(doc).revision}|${sourceRevision}|${apRenderKeyPart(doc)}|${_rasterizer ? _rasterizer.naam : 'pdfjs'}`),
           metRenderParams: (rp) => { _renderParams = rp; }, onOperatorList: (l) => { _opLijst = l; } })) return;
       if (_isStaleRender()) return;
@@ -2987,6 +3022,8 @@ async function _fitWidth() {
   // pagina's worden door de flex-layout gecentreerd.
   const fitW = fit.maxPageW || fit.pageW;
   const newZoom = m.computeFitZoom('width', fitW, fit.pageH, fit.canvasW, fit.canvasH, 0);
+  // Noted before the render: the page drawn next is at this fit already.
+  _noteFit(fit.doc, FIT_WIDTH, newZoom, fit.maxPageW ? 0 : fit.pageW, fit.pageH);
   await _applyZoom(fit, newZoom);
 }
 
@@ -3005,14 +3042,39 @@ export async function presetFitScale() {
   const zoom = m.computeFitZoom('page', fit.pageW, fit.pageH, fit.canvasW, fit.canvasH, 0);
   if (!(zoom > 0)) return false;
   fit.doc.scale = zoom;
-  fit.doc.fittedScale = zoom;
+  _noteFit(fit.doc, FIT_PAGE, zoom, fit.pageW, fit.pageH);
   return true;
 }
 
 async function _fitPage() {
-  await _fitPageNow();
+  // The single-page and continuous views note their fit before they draw
+  // (_noteFit); the vector viewport keeps its own (pdf-viewport.js), and the
+  // document gets the zoom it reports.
+  if ((await _fitPageNow()) !== 'vector') return;
   const doc = getActiveDocument();
-  if (doc) doc.fittedScale = doc.scale;
+  if (doc) { doc.fitMode = FIT_PAGE; doc.fittedScale = doc.scale; }
+}
+
+/**
+ * Is the view no longer at the fit of the shown sheet in the page area as it
+ * is now? (A sheet fitted while the on-screen keyboard shortened the area.)
+ * Single-page and continuous views only; the vector viewport keeps its own.
+ */
+export async function fitIsOff() {
+  const fit = await _getFitInputs();
+  if (!fit || fit.mode !== 'legacy' || !(fit.canvasW > 0) || !(fit.canvasH > 0)) return false;
+  const mode = fit.doc.fitMode === FIT_WIDTH ? FIT_WIDTH : FIT_PAGE;
+  const zoom = fitZoom(mode, mode === FIT_WIDTH ? (fit.maxPageW || fit.pageW) : fit.pageW, fit.pageH, fit.canvasW, fit.canvasH);
+  return zoom > 0 && Math.abs(zoom - fit.doc.scale) > zoom * 1e-3;
+}
+
+/**
+ * Fits again in the mode of the last fit (Fit Width stays Fit Width): the
+ * tablet calls it when the page area changed size while the view was fitted.
+ */
+export function refitView() {
+  const doc = getActiveDocument();
+  return doc?.fitMode === FIT_WIDTH ? fitWidth() : fitPage();
 }
 
 async function _fitPageNow() {
@@ -3028,10 +3090,13 @@ async function _fitPageNow() {
     // contract: "de gebruiker her-centreert met Fit Page". fitToViewport()
     // centreert expliciet en gebruikt bovendien de post-rotatie-afmetingen.
     m.fitToViewport();
-    return;
+    return fit.mode;
   }
   const newZoom = m.computeFitZoom('page', fit.pageW, fit.pageH, fit.canvasW, fit.canvasH, 0);
+  // Noted before the render: the page drawn next is at this fit already.
+  _noteFit(fit.doc, FIT_PAGE, newZoom, fit.pageW, fit.pageH);
   await _applyZoom(fit, newZoom);
+  return fit.mode;
 }
 
 async function _actualSize() {
