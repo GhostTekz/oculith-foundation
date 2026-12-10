@@ -195,6 +195,8 @@ export type Annotation = AnnotationBase & {
   measurePixels?: number;
   measureScale?: number;
   measurePrecision?: number;
+  // Another program's /X number format of a dimension line, as read (pdf/number-format.js).
+  measureXFormat?: Array<Record<string, number | boolean | { name: string } | { text: string }>>;
   measureName?: string;
   // Label position override (absolute coords; defaults to centroid if unset)
   labelX?: number;

@@ -2,6 +2,7 @@
 // strings and document models, never a mutable pdf-lib document or dictionary.
 // Full-edition v1 hooks remain the base and run exactly as before.
 import { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef, PDFString } from 'pdf-lib';
+import { annotationSourceUnreadableMessage } from '../pdf/saver/unmodeled-annotation-keys.js';
 
 const BASE = Symbol('base PDF hooks');
 const ADDONS = Symbol('PDF add-ons');
@@ -257,14 +258,14 @@ function verifiedAnnotationSource(model, target, tools) {
     ? refs.find((item) => item instanceof PDFRef && item.toString() === source.ref) : null;
   if (!context || !ref) throw new Error('PDF annotation source changed: the markup no longer matches the annotation it was read from.');
   const original = context.lookup(ref);
-  if (!(original instanceof PDFDict)) throw new Error('PDF annotation source is unreadable.');
+  if (!(original instanceof PDFDict)) throw new Error(annotationSourceUnreadableMessage());
   const name = original.get(PDFName.of('NM'));
   const decoded = name == null ? '' : context.lookup(name);
   if (decoded && (!(decoded instanceof PDFString || decoded instanceof PDFHexString)
-      || decoded.value.length > 4096)) throw new Error('PDF annotation source is unreadable.');
+      || decoded.value.length > 4096)) throw new Error(annotationSourceUnreadableMessage());
   let originalName;
   try { originalName = decoded ? decoded.decodeText() : ''; }
-  catch { throw new Error('PDF annotation source is unreadable.'); }
+  catch { throw new Error(annotationSourceUnreadableMessage()); }
   if ((source.nm ?? '') !== originalName
       || original.get(PDFName.of('Subtype'))?.toString() !== target.get(PDFName.of('Subtype'))?.toString()) {
     throw new Error('PDF annotation source changed: the markup no longer matches the annotation it was read from.');

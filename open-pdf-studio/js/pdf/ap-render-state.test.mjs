@@ -110,6 +110,46 @@ test('voorkeur uit: geen /AP-render, alles door OcuDraw', async () => {
   }
 });
 
+test('elke markering van de pagina uit /AP, dan de voorkeur uit: een nieuwe render zonder /AP, geen hergebruikte bitmap', async () => {
+  // De render-sleutel van de pagina (renderer.js: ...|apRenderKeyPart|motor)
+  // was in beide gevallen leeg: renderPdfJsPageToCanvas hield de bitmap mét
+  // /AP, de tekenlus tekende de markeringen weer zelf. Elke tekst stond er
+  // dubbel en een gesleepte markering liet haar /AP-kopie achter.
+  const { doc, transport } = maakDoc();
+  state.documents = [doc];
+  state.activeDocumentIndex = 0;
+  const d = state.documents[0];
+  const renders = [];
+  const p1 = Object.assign(pagina(transport, 1, ['10R', '11R']), {
+    render: (opties) => { renders.push(opties.annotationMode); return { promise: Promise.resolve() }; },
+  });
+  const { renderPdfJsPageToCanvas } = await import('./pdfjs-canvas-render.js');
+  const oudDocument = globalThis.document;
+  globalThis.document = { createElement: () => ({ getContext: () => ({ setTransform() {}, fillRect() {} }) }) };
+  const canvas = { width: 1, height: 1, style: {}, getContext: () => ({ drawImage() {} }) };
+  const teken = async () => {
+    const renderParams = await ap.apRenderOpties(p1);
+    const ok = await renderPdfJsPageToCanvas({ page: p1, viewport: { width: 100, height: 50 }, canvas, dpr: 1,
+      renderParams, renderKey: `1|0|0|0|${ap.apRenderKeyPart(d)}|pdfjs` });
+    ap.apRenderKlaar(p1, ok);
+  };
+  try {
+    await teken();
+    assert.deepEqual(renders, [1], 'a en b uit hun /AP');
+    assert.deepEqual([...ap.apInBitmap(d, 1)].sort(), ['a', 'b']);
+    state.preferences.originalMarkupAppearance = false;
+    await teken();
+    assert.deepEqual(renders, [1, 0], 'de pagina opnieuw, zonder annotaties');
+    assert.equal(ap.apInBitmap(d, 1).size, 0);
+    state.preferences.originalMarkupAppearance = true;
+    await teken();
+    assert.deepEqual(renders, [1, 0, 1], 'en weer met /AP');
+  } finally {
+    globalThis.document = oudDocument;
+    state.preferences.originalMarkupAppearance = true;
+  }
+});
+
 test('PDFium-weergave: /NM-lijst per pagina, miniaturen zonder, bewerkt valt eruit', async () => {
   const { doc, modellen } = maakDoc();
   doc.filePath = '/tmp/ext.pdf';

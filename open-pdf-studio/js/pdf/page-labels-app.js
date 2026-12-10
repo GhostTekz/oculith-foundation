@@ -47,7 +47,7 @@ async function applyDocumentLabelsNu(labels) {
   if (getActiveDocument() !== doc) return false;
   const currentBytes = await getPdfBytes(getCacheKey(doc));
   if (!currentBytes) return false;
-  const pdf = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+  const pdf = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
   writePageLabels(pdf, labels);
   const newBytes = new Uint8Array(await pdf.save());
   if (getActiveDocument() !== doc || !state.documents.includes(doc)) return false;

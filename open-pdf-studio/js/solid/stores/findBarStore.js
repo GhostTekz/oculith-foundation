@@ -1,6 +1,9 @@
 import { createSignal } from 'solid-js';
 
 const [visible, setVisible] = createSignal(false);
+// Counts requests to put the keyboard in the search field (Ctrl+F), also
+// while the bar is already open.
+const [focusRequest, setFocusRequest] = createSignal(0);
 const [resultsText, setResultsText] = createSignal('');
 const [messageText, setMessageText] = createSignal('');
 const [notFound, setNotFound] = createSignal(false);
@@ -21,6 +24,7 @@ const [sourcesOff, setSourcesOff] = createSignal(false);
 
 export {
   visible, setVisible,
+  focusRequest, setFocusRequest,
   resultsText, setResultsText,
   messageText, setMessageText,
   notFound, setNotFound,

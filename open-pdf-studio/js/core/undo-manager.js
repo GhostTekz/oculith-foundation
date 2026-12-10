@@ -7,6 +7,7 @@ import { trimUndoStack } from './undo-byte-budget.js';
 import { withHistoryLock, historyBusy } from './history-lock.js';
 import { paginaOfDocumentSchaal } from '../annotations/schaal-op-punt.js';
 import { unwrap } from 'solid-js/store';
+import { holdInDocumentState } from './markup-proxy.js';
 import {
   rawOf, undoStackOf, redoStackOf, clearRedoStack, historyChanged,
 } from './undo-stacks.js';
@@ -559,16 +560,19 @@ function applyUndo(cmd, lookup) {
     case 'deleteAnnotation': {
       const insertIdx = Math.min(cmd.index, doc.annotations.length);
       doc.annotations.splice(insertIdx, 0, cmd.annotation);
+      holdInDocumentState(cmd.annotation);
       lookup.reset();
       break;
     }
     case 'clearPage': {
       doc.annotations.push(...cmd.annotations);
+      holdInDocumentState(cmd.annotations);
       lookup.reset();
       break;
     }
     case 'clearAll': {
       doc.annotations.push(...cmd.annotations);
+      holdInDocumentState(cmd.annotations);
       lookup.reset();
       break;
     }
@@ -643,6 +647,7 @@ function applyUndo(cmd, lookup) {
         list.splice(insertIdx, 0, item.annotation);
       }
       doc.annotations.splice(0, doc.annotations.length, ...list);
+      holdInDocumentState(cmd.items.map(item => item.annotation));
       lookup.reset();
       break;
     }
@@ -782,7 +787,9 @@ function applyRedo(cmd, lookup) {
 
   switch (cmd.type) {
     case 'addAnnotation': {
-      doc.annotations.push(cloneAnnotation(cmd.annotation));
+      const restored = cloneAnnotation(cmd.annotation);
+      doc.annotations.push(restored);
+      holdInDocumentState(restored);
       lookup.reset();
       break;
     }
@@ -863,7 +870,9 @@ function applyRedo(cmd, lookup) {
     }
     case 'bulkAdd': {
       for (const item of cmd.items) {
-        doc.annotations.push(cloneAnnotation(item.annotation));
+        const restored = cloneAnnotation(item.annotation);
+        doc.annotations.push(restored);
+        holdInDocumentState(restored);
       }
       lookup.reset();
       break;
@@ -958,6 +967,7 @@ function scheduleStoredGeometry(annotations) {
 }
 
 export function recordAdd(annotation) {
+  holdInDocumentState(annotation);
   execute({
     type: 'addAnnotation',
     annotation: historyClone(annotation)
@@ -1047,6 +1057,7 @@ export function recordBulkDelete(annotations) {
 // Record bulk addition (multi-paste)
 export function recordBulkAdd(annotations) {
   if (!annotations || annotations.length === 0) return;
+  holdInDocumentState(annotations);
   const items = annotations.map(ann => ({
     annotation: historyClone(ann)
   }));

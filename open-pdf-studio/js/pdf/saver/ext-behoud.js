@@ -16,6 +16,23 @@ const N = (s) => PDFName.of(s);
 const BEELD_SOORTEN = new Set(['image', 'stamp']);
 
 /**
+ * A fingerprint without the text of a measurement on the file's own scale
+ * (extMeasure): that text follows from the geometry and the /Measure, and
+ * its recalculation after the open (ext-measure.js herrekenExtMaat) is no
+ * edit. The markup then keeps the file's /Contents and /RC.
+ */
+function zonderMaatTekst(sig, ann) {
+  if (!ann?.extMeasure || !sig) return sig;
+  try {
+    const model = JSON.parse(sig);
+    delete model.measureText;
+    return JSON.stringify(model);
+  } catch {
+    return sig;
+  }
+}
+
+/**
  * @param {import('pdf-lib').PDFContext} context
  * @param {object[]} pageAnnotations  models on this page
  * @param {PDFRef[]} annotRefs  the page's current /Annots references
@@ -44,7 +61,8 @@ export function extPaginaPlan(context, pageAnnotations, annotRefs, extBron) {
     // another model made from it (a copy) only takes its private keys.
     if (entry && entry.ref === tag && !geclaimd.has(tag)) {
       geclaimd.add(tag);
-      if (entry.sig && entry.sig === vingerafdruk(ann)) {
+      const sig = vingerafdruk(ann);
+      if (entry.sig && (entry.sig === sig || zonderMaatTekst(entry.sig, ann) === zonderMaatTekst(sig, ann))) {
         plan.houd.add(tag);
         plan.overslaan.add(ann.id);
       } else {

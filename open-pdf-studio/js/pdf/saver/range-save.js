@@ -164,8 +164,9 @@ export async function openRangeSave(source, { maxBytes } = {}) {
   if (trailer.get(PDFName.of('ID'))) context.trailerInfo.ID = trailer.get(PDFName.of('ID'));
   let pdfDoc;
   try {
-    // What PDFDocument.load does after parsing (it updates the info dictionary).
-    pdfDoc = new PDFDocument(context, false, true);
+    // What PDFDocument.load does after parsing, the info dictionary left as
+    // the file has it (saver.js).
+    pdfDoc = new PDFDocument(context, false, false);
   } catch (e) {
     return { reason: `unreadable: ${e?.message || e}` };
   }

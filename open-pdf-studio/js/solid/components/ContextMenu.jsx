@@ -72,7 +72,7 @@ import { openDialog } from '../stores/dialogStore.js';
 import { getSelectedPagesArray, formatPageRangeString, selectAllPages, clearPageSelection } from '../stores/panels/thumbnailStore.js';
 import { hiddenStatuses, toggleHiddenStatus } from '../stores/panels/annotationsStore.js';
 import { layersVersion, moveAnnotationsToAnnotationLayer, moveAnnotationsToNewAnnotationLayer } from '../stores/annotationLayersStore.js';
-import { layerRows, sharedLayerId } from '../../annotations/annotatie-lagen.js';
+import { layerChoices, sharedLayerId } from '../../annotations/annotatie-lagen.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import i18next from '../../i18n/config.js';
 import { gevelPreset } from '../../gevelelement/herkenning.js';
@@ -203,7 +203,7 @@ function LayerSubmenu(props) {
   const anns = () => (props.annotations() || []).filter(Boolean);
   const rijen = () => {
     layersVersion();
-    return layerRows(getActiveDocument(), tRibbon('annotationLayers.defaultName'));
+    return layerChoices(getActiveDocument(), tRibbon('annotationLayers.defaultName'));
   };
   // Dezelfde regel als de keuzelijst Laag in het eigenschappenpaneel.
   const gedeeldeLaag = () => sharedLayerId(getActiveDocument(), anns());

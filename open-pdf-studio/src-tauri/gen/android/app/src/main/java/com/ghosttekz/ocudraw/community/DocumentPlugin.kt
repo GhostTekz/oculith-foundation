@@ -143,6 +143,12 @@ class DocumentCommitArgs {
 /** The largest chunk handed out or taken in one call (bytes, before base64). */
 const val CHUNK_BYTES = 2 * 1024 * 1024
 
+// The words of a refused write: the page offers a copy (Save As) on them.
+const val READ_ONLY_HERE = "this document is read-only here: use Save As"
+// The provider of the picker's Documents, Images, Audio and Videos categories
+// (read-only up to Android 11).
+const val MEDIA_DOCUMENTS_AUTHORITY = "com.android.providers.media.documents"
+
 @TauriPlugin
 class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
   // Reads and writes run off the UI thread, one at a time (and run to their
@@ -745,10 +751,10 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.done("writeCommit", since, JSObject())
       } catch (e: SecurityException) {
         staged.delete()
-        invoke.failed("writeCommit", since, "this document is read-only here: use Save As (${e.message})")
+        invoke.failed("writeCommit", since, "$READ_ONLY_HERE (${e.message})")
       } catch (e: Exception) {
         Logger.error("document write failed: ${e.message}")
-        invoke.failed("writeCommit", since, e.message ?: "the document could not be written")
+        invoke.failed("writeCommit", since, readOnlyWords(e) ?: e.message ?: "the document could not be written")
       }
     }
   }
@@ -910,7 +916,7 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         record?.let { journal.remove(it.id) }
         putBack()
         out.delete()
-        invoke.failed("appendCommit", since, "this document is read-only here (${e.message})")
+        invoke.failed("appendCommit", since, "$READ_ONLY_HERE (${e.message})")
       } catch (e: Exception) {
         Logger.error("save by range failed: ${e.message}")
         // Before the journal the document is untouched: the new file goes.
@@ -921,7 +927,7 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
           putBack()
           out.delete()
         }
-        invoke.failed("appendCommit", since, e.message ?: "the document could not be saved")
+        invoke.failed("appendCommit", since, readOnlyWords(e) ?: e.message ?: "the document could not be saved")
       }
     }
   }
@@ -1241,10 +1247,10 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(JSObject())
       } catch (e: SecurityException) {
         staged?.delete()
-        invoke.reject("this document is read-only here: use Save As (${e.message})")
+        invoke.reject("$READ_ONLY_HERE (${e.message})")
       } catch (e: Exception) {
         Logger.error("document write failed: ${e.message}")
-        invoke.reject(e.message ?: "the document could not be written")
+        invoke.reject(readOnlyWords(e) ?: e.message ?: "the document could not be written")
       }
     }
   }
@@ -1289,18 +1295,32 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     null
   }
 
+  // A write the provider refused, in the words the page knows
+  // (read-only-document.js): the media store refuses every mode but "r"
+  // with IllegalArgumentException("Media is read-only"), other providers
+  // with a SecurityException or their own read-only words. Null for any
+  // other failure.
+  private fun readOnlyWords(e: Exception): String? =
+    if (e is IllegalArgumentException || e.message?.contains("read-only", ignoreCase = true) == true) {
+      "$READ_ONLY_HERE (${e.message})"
+    } else {
+      null
+    }
+
+  // Whether a save may write over the document. Read-only only where a write
+  // is known to fail: a media-store document up to Android 11, or no write
+  // grant. A provider's FLAG_SUPPORTS_WRITE is not consulted: the media store
+  // writes its documents from Android 12 on without setting it. Any other
+  // refusal is told at the write (READ_ONLY_HERE) and a copy offered.
   private fun writable(uri: Uri): Boolean {
-    val granted = activity.checkUriPermission(
+    // Up to Android 11 the media store's documents (the picker's Documents,
+    // Images, Audio and Videos categories) open for reading only ("Media is
+    // read-only"); later versions write them.
+    if (uri.authority == MEDIA_DOCUMENTS_AUTHORITY && android.os.Build.VERSION.SDK_INT <= android.os.Build.VERSION_CODES.R) return false
+    // The app's own copy of a drawing handed over (adopt): always its own to write.
+    if (uri.authority == "${activity.packageName}.fileprovider") return true
+    return activity.checkUriPermission(
       uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     ) == PackageManager.PERMISSION_GRANTED
-    if (!granted) return false
-    if (!DocumentsContract.isDocumentUri(activity, uri)) return true
-    return try {
-      activity.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use { c ->
-        c.moveToFirst() && (c.getInt(0) and DocumentsContract.Document.FLAG_SUPPORTS_WRITE) != 0
-      } ?: true
-    } catch (_: Exception) {
-      true
-    }
   }
 }
