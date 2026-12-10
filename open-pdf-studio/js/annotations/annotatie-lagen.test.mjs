@@ -32,6 +32,8 @@ import {
   isLayerPrintable,
   layerDisplayName,
   layerRows,
+  layerChoices,
+  sameLayerChoices,
   annotationsInDocument,
   updateAllLayers,
   sharedLayerId,
@@ -334,6 +336,21 @@ test('de regels van het paneel: naam, aantal, schakelaars en de huidige laag', (
   assert.equal(regels[1].color, '#ff0000');
   assert.equal(regels[1].id, a.id);
   assert.deepEqual(layerRows(null, 'Standaard').map((r) => r.name), ['Standaard']);
+});
+
+test('a picker\'s layers: id and name, reading no markup', () => {
+  const doc = leegDoc();
+  const a = addLayer(doc, { name: 'Constructie' }).layer;
+  doc.annotations = new Proxy([], { get() { throw new Error('read a markup'); } });
+  const keuzes = layerChoices(doc, 'Standaard');
+  assert.deepEqual(keuzes.map((r) => [r.id, r.name]), [[DEFAULT_LAYER_ID, 'Standaard'], [a.id, 'Constructie']]);
+  assert.ok(sameLayerChoices(keuzes, layerChoices(doc, 'Standaard')), 'the same layers again');
+  assert.ok(!sameLayerChoices(keuzes, layerChoices(doc, 'Default')), 'a renamed layer differs');
+  renameLayer(doc, a.id, 'Constructie 2');
+  assert.ok(!sameLayerChoices(keuzes, layerChoices(doc, 'Standaard')), 'a renamed layer differs');
+  addLayer(doc, { name: 'Ronde 2' });
+  assert.ok(!sameLayerChoices(keuzes, layerChoices(doc, 'Standaard')), 'an added layer differs');
+  assert.ok(!sameLayerChoices(keuzes, null));
 });
 
 // --- elke wijziging staat in het document, niet in een losse kopie ------------

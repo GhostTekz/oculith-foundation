@@ -12,13 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'In a set with sheets of different sizes, each sheet now opens fitted to the screen when you turn to it.',
-    'Fit Width stays Fit Width from sheet to sheet, and a zoom you set stays the same on the next sheet.',
-    'Large sheets you zoom into use less memory, so turning through a big set stays steady.',
+    'A drawing that can only be read here (such as from Documents on Android 11) says so, and Save makes a copy with your markups.',
+    'Snapping finds the grid crossing you aim at, also among dense hatching, and stores the same point from every side.',
+    'Measurements on very large sheets that use a page unit now give the right value in other PDF apps too.',
+    'With a keyboard, Ctrl+F puts the cursor back in the Find field when the Find bar is already open.',
+    'Measurements from another program keep their own scale when saved, and drawings an earlier save made unsaveable open and save again.',
   ]),
   nl: Object.freeze([
-    'In een set met bladen van verschillende formaten opent elk blad nu passend op het scherm als u ernaar bladert.',
-    'Breedte passend blijft Breedte passend van blad tot blad, en een zoom die u instelt blijft gelijk op het volgende blad.',
-    'Grote bladen waarop u inzoomt gebruiken minder geheugen, zodat bladeren door een grote set rustig blijft.',
+    'Een tekening die hier alleen leesbaar is (zoals uit Documenten op Android 11) meldt dat, en Opslaan maakt een kopie met uw markeringen.',
+    'Snappen vindt het rasterkruispunt waar u op mikt, ook tussen dichte arcering, en slaat vanaf elke kant hetzelfde punt op.',
+    'Metingen op zeer grote bladen met een pagina-eenheid geven nu ook in andere PDF-apps de juiste waarde.',
+    'Met een toetsenbord zet Ctrl+F de cursor terug in het zoekveld als de zoekbalk al open is.',
+    'Metingen uit een ander programma houden bij opslaan hun eigen schaal, en door eerder opslaan vastgelopen tekeningen bewaren weer.',
   ]),
 });

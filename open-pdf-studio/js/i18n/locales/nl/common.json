@@ -447,6 +447,8 @@
   "pickedDocumentLocation": "Geopend via de bestandskiezer van het apparaat",
   "noAnnotationsToExport": "Geen annotaties om te exporteren.",
   "invalidXfdfFile": "Ongeldig XFDF-bestand.",
+  "pickWrongKind": "{{names}} is niet gebruikt: kies een bestand met {{kinds}}.",
+  "pickKindsOr": "of",
   "noAnnotationsInXfdf": "Geen annotaties gevonden in XFDF-bestand.",
   "noRedactionsOnPage": "Geen redactiemarkeringen op de huidige pagina om toe te passen.",
   "noRedactionsInDocument": "Geen redactiemarkeringen in het document om toe te passen.",
@@ -455,6 +457,7 @@
   "noPagesSelected": "Geen pagina's geselecteerd om te extraheren.",
   "selectedPdfNoPages": "De geselecteerde PDF heeft geen pagina's.",
   "failedToSavePdf": "PDF opslaan mislukt: {{error}}",
+  "annotationSourceUnreadable": "Een markering in deze PDF is beschadigd en kon niet uit het bestand worden gelezen, dus de tekening is niet opgeslagen. Het bestand is ongewijzigd en je markeringen staan nog open.",
   "failedToLoadPdf": "PDF laden mislukt: {{error}}",
   "openNoReadAccess": "De app die deze tekening stuurde, gaf Oculith Draw geen toestemming om hem te lezen. Open hem vanuit de app Bestanden, of sla hem eerst op de tablet op en open hem daarvandaan.",
   "openNoSpace": "Deze set kan niet open: de tablet kopieert hem eerst naar de opslag van de app en heeft daarvoor {{needed}} MB vrije ruimte nodig, maar heeft {{free}} MB. Maak ruimte vrij op de tablet en open hem opnieuw. Er is niets veranderd.",
@@ -2208,6 +2211,16 @@
     "saveMessage": "Deze wijziging kan niet op de tablet worden opgeslagen. Je wijzigingen worden bewaard voor herstel op deze tablet. Exporteer je markeringen nu als XFDF-bestand en importeer dat bestand op een computer in de tekening, om ze veilig te bewaren.",
     "export": "Markeringen exporteren",
     "ok": "OK"
+  },
+  "readOnlyHere": {
+    "open": "Alleen-lezen hier: deze tekening kan worden gelezen maar niet overschreven. Opslaan maakt een kopie op een plek die je kiest.",
+    "openLarge": "Alleen-lezen hier: deze set kan worden gelezen maar niet overschreven. Exporteer je markeringen als XFDF om ze te bewaren.",
+    "savingCopy": "Deze tekening is hier alleen-lezen. Kies waar een kopie met je markeringen komt.",
+    "refusedTitle": "Alleen-lezen hier",
+    "refused": "Deze tekening kon niet worden overschreven: ze is hier alleen-lezen. Je markeringen staan nog open. Een kopie opslaan op een plek die je kiest?",
+    "saveCopy": "Kopie opslaan",
+    "cancel": "Nu niet",
+    "large": "Deze set is hier alleen-lezen en te groot om op de tablet als kopie op te slaan. Je wijzigingen worden op deze tablet bewaard voor herstel. Exporteer je markeringen nu als XFDF-bestand en importeer dat bestand op een computer in de tekening om ze veilig te bewaren."
   },
   "snapKinds": {
     "endpoint": "Eindpunt",

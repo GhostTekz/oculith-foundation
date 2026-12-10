@@ -95,6 +95,7 @@ async function cropMarginsNu(applyTo, rangeStr, paddingMm, threshold) {
     showLoading("Applying crop...");
     const pdfDoc = await PDFDocument.load(currentBytes, {
       ignoreEncryption: true,
+      updateMetadata: false,
     });
     const pages = pdfDoc.getPages();
 

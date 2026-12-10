@@ -9,6 +9,7 @@
 // alles één keer, na de laatste.
 
 import { batch } from 'solid-js';
+import { holdInDocumentState } from '../../core/markup-proxy.js';
 
 /**
  * @param {{annotations: object[]}} doc
@@ -22,4 +23,7 @@ export function voegAnnotatiesToe(doc, nieuw, bundel = batch) {
     // loopt tegen de grens van het aantal argumenten aan.
     for (const annotatie of nieuw) doc.annotations.push(annotatie);
   });
+  // Each markup's writable store proxy now, before any panel reads it
+  // (core/markup-proxy.js).
+  holdInDocumentState(nieuw);
 }

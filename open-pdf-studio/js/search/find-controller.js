@@ -4,6 +4,7 @@
  * and accurate text replacement via the text-edit-tool infrastructure.
  */
 
+import { unwrap } from 'solid-js/store';
 import { state, getActiveDocument } from '../core/state.js';
 import { BRON_TEKST, zoekInAnnotaties } from './search-sources.js';
 import { onDocumentClosed } from '../core/document-lifecycle.js';
@@ -206,7 +207,9 @@ function zoekPaginaAlleBronnen(pageData, pattern, query, doc, bronnen) {
   const uit = [];
   if (bronnen.tekst && pageData) uit.push(...searchPage(pageData, pattern, query));
   if (bronnen.annotaties) {
-    uit.push(...zoekInAnnotaties(doc?.annotations, pageData.pageNum, pattern, pageData.view));
+    // The raw array: through the store every element read makes a proxy,
+    // and this runs over all markups for every page.
+    uit.push(...zoekInAnnotaties(doc?.annotations ? unwrap(doc.annotations) : doc?.annotations, pageData.pageNum, pattern, pageData.view));
   }
   uit.sort(compareResultsVisually);
   return uit;
@@ -295,14 +298,27 @@ export function executeProgressiveSearch(onProgress) {
   (async () => {
     const pagesText = cachedText ? null : [];
 
-    for (const pageNum of pageOrder) {
+    // The next page's text is asked for while this page's markups load and
+    // are searched: the PDF.js worker reads it meanwhile, instead of waiting
+    // for the main thread between pages. One page ahead, in page order.
+    let ahead = null;
+    const textOf = (pageNum) => {
+      const promise = extractPageText(pdfDoc, pageNum, doc);
+      promise.catch(() => {}); // a failure surfaces where it is awaited
+      return { pageNum, promise };
+    };
+
+    for (let i = 0; i < pageOrder.length; i++) {
+      const pageNum = pageOrder[i];
       if (cancelled || generation !== _searchGeneration) return;
 
       let pageData;
       if (cachedText) {
         pageData = cachedText[pageNum - 1];
       } else {
-        pageData = await extractPageText(pdfDoc, pageNum, doc);
+        const current = ahead && ahead.pageNum === pageNum ? ahead : textOf(pageNum);
+        ahead = i + 1 < pageOrder.length ? textOf(pageOrder[i + 1]) : null;
+        pageData = await current.promise;
         if (pagesText) pagesText.push(pageData);
       }
 

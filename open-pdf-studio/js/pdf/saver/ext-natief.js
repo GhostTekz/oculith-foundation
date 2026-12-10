@@ -13,6 +13,7 @@
 import { PDFName, PDFDict, PDFString, PDFHexString, PDFArray, PDFNumber, PDFRef } from 'pdf-lib';
 import { pdfTextString, decodePdfTextObject } from './pdf-text.js';
 import { pdfDatum } from './ext-behoud.js';
+import { decimalDenominator, decimalsOfFormat, isDecimals, isFormatDenominator } from '../number-format.js';
 
 const N = (s) => PDFName.of(s);
 
@@ -151,10 +152,12 @@ export function schaalVanMeting(ann) {
   return geo > 0 ? v / geo : null;
 }
 
+// A decimal format with `decimalen` places (0 to 6; another value writes two):
+// /D is 10^n, never a value that is no valid PDF number.
 function getalOpmaak(context, eenheid, c, decimalen) {
   return context.obj({
     Type: N('NumberFormat'), U: PDFString.of(eenheid), C: PDFNumber.of(c),
-    F: N('D'), D: PDFNumber.of(10 ** decimalen), SS: PDFString.of(''),
+    F: N('D'), D: PDFNumber.of(decimalDenominator(decimalen)), SS: PDFString.of(''),
   });
 }
 
@@ -168,11 +171,10 @@ function getalOpmaak(context, eenheid, c, decimalen) {
 export function measureVoorMeting(context, ann, userUnit = 1) {
   const u = Number.isFinite(userUnit) && userUnit > 0 ? userUnit : 1;
   const f = schaalVanMeting(ann) * u;
-  if (!(f > 0)) return null;
-  const unit = lineaireEenheid(ann.measureUnit) || 'pt';
-  const p = Number.isInteger(ann.measurePrecision) && ann.measurePrecision >= 0 && ann.measurePrecision <= 6
-    ? ann.measurePrecision : 2;
   const rond = (x) => Math.round(x * 1e9) / 1e9;
+  if (!(f > 0) || !(rond(f) > 0) || !Number.isFinite(f)) return null;
+  const unit = lineaireEenheid(ann.measureUnit) || 'pt';
+  const p = isDecimals(ann.measurePrecision) ? ann.measurePrecision : 2;
   const m = context.obj({
     Type: N('Measure'),
     Subtype: N('RL'),
@@ -185,14 +187,30 @@ export function measureVoorMeting(context, ann, userUnit = 1) {
   return m;
 }
 
-/** Complete a /Measure that has /X but no /D or /A (OcuDraw's dimension line). */
+/**
+ * Complete a /Measure that has /X but no /D or /A (a dimension line, OcuDraw's
+ * or another program's). /D and /A show the line's precision, 0 to 6 decimals
+ * (two for any other model value). When the file's /X shows a fraction at
+ * that precision, /D shows the same fraction (/F /F /D 16 stays sixteenths).
+ */
 function vulMeasureAan(context, measure, ann) {
   const x = measure.lookup(N('X'));
   const x0 = x instanceof PDFArray ? x.lookup(0) : null;
   const unit = (x0 instanceof PDFDict ? tekst(context, x0.get(N('U'))) : '') || lineaireEenheid(ann.measureUnit) || 'pt';
-  const p = Number.isInteger(ann.measurePrecision) ? ann.measurePrecision : 2;
+  const p = isDecimals(ann.measurePrecision) ? ann.measurePrecision : 2;
   if (!measure.get(N('Type'))) measure.set(N('Type'), N('Measure'));
-  if (!measure.get(N('D'))) measure.set(N('D'), context.obj([getalOpmaak(context, unit, 1, p)]));
+  if (!measure.get(N('D'))) {
+    const afstand = getalOpmaak(context, unit, 1, p);
+    const xLaatste = x instanceof PDFArray && x.size() === 1 ? x0 : null;
+    const xF = xLaatste instanceof PDFDict ? xLaatste.lookup(N('F')) : null;
+    const xD = xLaatste instanceof PDFDict ? xLaatste.lookup(N('D')) : null;
+    const d = xD instanceof PDFNumber ? xD.asNumber() : undefined;
+    if (xF instanceof PDFName && xF.decodeText() === 'F' && isFormatDenominator(d) && decimalsOfFormat({ f: 'F', d }) === p) {
+      afstand.set(N('F'), N('F'));
+      afstand.set(N('D'), PDFNumber.of(d));
+    }
+    measure.set(N('D'), context.obj([afstand]));
+  }
   if (!measure.get(N('A'))) measure.set(N('A'), context.obj([getalOpmaak(context, `sq ${unit}`, 1, p)]));
 }
 
@@ -251,12 +269,19 @@ export function extNatief(context, dict, ann, { paginaRef, gebruikteNm, behouden
     }
   }
 
+  // A measurement on the file's own scale (ext-load.js extMeasure: its value
+  // is calculated from the markup's /Measure) keeps that /Measure exactly as
+  // the file has it, not one rebuilt from the model.
+  const bronMeasure = bronDict instanceof PDFDict && ann.extMeasure ? bronDict.get(N('Measure')) : undefined;
+  const eigenMeasure = bronMeasure !== undefined && context.lookup(bronMeasure) instanceof PDFDict;
+  if (eigenMeasure) dict.set(N('Measure'), bronMeasure);
+
   // A measurement: a full /Measure (the external editor needs /D or /A to show the value).
   const it = dict.get(N('IT'))?.toString() || '';
   if (/Dimension$/.test(it)) {
     const measure = dict.lookup(N('Measure'));
     if (measure instanceof PDFDict) {
-      if (measure.get(N('X')) && (!measure.get(N('D')) || !measure.get(N('A')))) vulMeasureAan(context, measure, ann);
+      if (!eigenMeasure && measure.get(N('X')) && (!measure.get(N('D')) || !measure.get(N('A')))) vulMeasureAan(context, measure, ann);
     } else {
       const pagina = paginaRef instanceof PDFRef ? context.lookup(paginaRef) : null;
       const uu = pagina instanceof PDFDict ? pagina.lookup(N('UserUnit')) : null;

@@ -402,6 +402,27 @@ export function onthoudExtBron(doc, modellen) {
 }
 
 /**
+ * After a save the document goes on from: a loaded markup that the save
+ * wrote again from its model is the editor's object in that file now (the
+ * editor's keys and appearance), as a reopen would read it. What it was when
+ * read becomes what was written, so an undo past the save counts as an edit
+ * again, and the page render no longer draws it from the /AP it had when the
+ * file was opened (which the file no longer holds). Call it after the save
+ * succeeded and the models still are what it wrote.
+ * @param {object} doc
+ * @param {object[]} modellen  the models the save wrote from the model
+ */
+export function volgExtBronNaOpslaan(doc, modellen) {
+  const bron = doc?._extBron;
+  if (!(bron instanceof Map) || !bron.size) return;
+  for (const m of modellen || []) {
+    const e = m?.id != null ? bron.get(m.id) : null;
+    if (!e) continue;
+    bron.set(m.id, { ...e, eigenAp: false, sig: vingerafdruk(m), beeld: beeldVingerafdruk(m) });
+  }
+}
+
+/**
  * Does the dictionary at `ref` still hold the markup the loader read?
  * Guards against reused object numbers after a structural rewrite.
  */

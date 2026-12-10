@@ -97,6 +97,23 @@ export function hydrateCollapsedSections() {
   if (saved && typeof saved === 'object') setCollapsedSections({ ...saved });
 }
 
+// The panel holds its own copy of a markup's objects (replies, params, run
+// settings), never the objects themselves. This store is read-only, and the
+// first store that reads an object makes the proxy every store hands out for
+// it: had the panel read a markup's replies first, adding a reply through the
+// document state was dropped ("Cannot mutate a Store directly").
+function panelCopy(value) {
+  if (Array.isArray(value)) return value.map(panelCopy);
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const copy = {};
+    for (const key of Object.keys(value)) copy[key] = panelCopy(value[key]);
+    return copy;
+  }
+  return value;
+}
+
 // Annotation properties store
 const [annotProps, setAnnotProps] = createStore({
   id: '',
@@ -437,7 +454,7 @@ export function storeShowProperties(annotation) {
     // plan-review extras (measure-extras.js): depth, slope, segments, centroid, caption.
     measureKindType: measureKindType(annotation) || '',
     // Conduit / tray run settings (annotations/raceway.js), edited as a patch.
-    raceway: annotation.measureKind === 'raceway' && annotation.raceway ? { ...annotation.raceway } : null,
+    raceway: annotation.measureKind === 'raceway' && annotation.raceway ? panelCopy(annotation.raceway) : null,
     measureFittingsText: annotation.measureKind === 'raceway' ? fittingsText(annotation.measureFittings) : '',
     measureBendText: annotation.measureKind === 'raceway' && annotation.raceway?.kind === 'conduit'
       && Number.isFinite(annotation.measureBendTotal) ? `Bends ${Math.round(annotation.measureBendTotal)}°` : '',
@@ -484,12 +501,12 @@ export function storeShowProperties(annotation) {
     symbolId: annotation.symbolId || '',
     // Een ruimtetag toont naam, nummer en oppervlakte van zijn ruimte.
     params: annotation.params
-      ? { ...(tagWeergaveParams(annotation, getActiveDocument()?.annotations) || annotation.params) }
+      ? panelCopy(tagWeergaveParams(annotation, getActiveDocument()?.annotations) || annotation.params)
       : {},
     // Gevelelement (vliesgevel/kozijn): het met Tab of een tweede klik
     // geselecteerde onderdeel — de GevelelementSection toont dat onderdeel.
     gevelSub: annotation.type === 'parametricSymbol' && annotation.selectedSub
-      ? { ...annotation.selectedSub } : null,
+      ? panelCopy(annotation.selectedSub) : null,
     // Ruimte uit de plattegrond: nummer en netto oppervlakte in het paneel.
     isRuimte: isRuimteVlak(annotation),
     opsRuimteNummer: annotation.opsRuimteNummer ?? '',
@@ -578,7 +595,7 @@ export function storeShowProperties(annotation) {
       ? `${annotation.ifcCategory || 'IfcCovering'}${annotation.ifcPredefinedType
         ? ` (${annotation.ifcPredefinedType})` : ''}`
       : '',
-    replies: annotation.replies || [],
+    replies: panelCopy(annotation.replies || []),
     multiCount: 0,
     subjectMixed: false,
     authorMixed: false,
@@ -1451,7 +1468,7 @@ function applyAnnotProp(key, value) {
       && key === 'params') {
     setPendingParams(value);
     currentAnnotation.params = pendingParams();
-    setAnnotProps('params', currentAnnotation.params);
+    setAnnotProps('params', panelCopy(currentAnnotation.params));
     return;
   }
 
@@ -1521,7 +1538,7 @@ function applyAnnotProp(key, value) {
       recordPropertyChange(ruimte);
       Object.assign(ruimte, ruimtePatch);
       ruimte.modifiedAt = new Date().toISOString();
-      setAnnotProps('params', { ...tagWeergaveParams(currentAnnotation, doc?.annotations) });
+      setAnnotProps('params', panelCopy(tagWeergaveParams(currentAnnotation, doc?.annotations)));
       redraw();
       return;
     }
@@ -2036,7 +2053,7 @@ export function addReply(text) {
   });
   currentAnnotation.modifiedAt = new Date().toISOString();
   recordModify(currentAnnotation.id, before, currentAnnotation);
-  setAnnotProps('replies', [...currentAnnotation.replies]);
+  setAnnotProps('replies', panelCopy(currentAnnotation.replies));
   setAnnotProps('modified', formatDate(currentAnnotation.modifiedAt));
 }
 
@@ -2047,7 +2064,7 @@ export function deleteReply(index) {
   currentAnnotation.replies.splice(index, 1);
   currentAnnotation.modifiedAt = new Date().toISOString();
   recordModify(currentAnnotation.id, before, currentAnnotation);
-  setAnnotProps('replies', [...currentAnnotation.replies]);
+  setAnnotProps('replies', panelCopy(currentAnnotation.replies));
   setAnnotProps('modified', formatDate(currentAnnotation.modifiedAt));
 }
 

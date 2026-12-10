@@ -203,15 +203,54 @@ class MainActivity : TauriActivity() {
       view.destroy()
     } catch (_: Exception) { /* the view is gone with its process */ }
     webView = null
-    // In front: open the app again from a helper process. In the background:
-    // just end; the next start offers the markups.
+    // Words instead of a blank page while this process ends.
+    val words = android.widget.TextView(this).apply {
+      gravity = android.view.Gravity.CENTER
+      textSize = 18f
+      setPadding(48, 48, 48, 48)
+    }
+    say(words, R.string.restart_starting_again)
+    try { setContentView(words) } catch (_: Exception) { /* no window any more */ }
+    // First the document work already queued runs to its end (a save, its
+    // swap and journal: NativeWork), so the end of this process never cuts
+    // it off; the words say so when it takes a moment.
+    Thread {
+      var done = NativeWork.drain(SAVE_WORDS_AFTER_MS)
+      if (!done) {
+        runOnUiThread { say(words, R.string.restart_finishing_save) }
+        done = NativeWork.drain(SAVE_WAIT_MS)
+      }
+      Logger.info("restart: the document work under way ${if (done) "ended" else "was still running after ${SAVE_WAIT_MS / 1000} s"}")
+      runOnUiThread { endForRestart() }
+    }.start()
+  }
+
+  // The restart's words on the screen, also in the system log (tag
+  // OcuDocument), since they may show for less than a second.
+  private fun say(words: android.widget.TextView, text: Int) {
+    words.setText(text)
+    android.util.Log.i("OcuDocument", "restart: the screen says: ${getString(text)}")
+  }
+
+  // In front: a helper process opens the app again (RestartActivity). This
+  // process finishes its activity and ends once that activity is destroyed,
+  // which the system does only after the helper is in front: no process
+  // dies while its activity is being paused or has just started another
+  // (Android 11 then sometimes dropped the start and left the home screen).
+  // In the background (the person left the app): nothing is started; the
+  // next start offers the markups. Should the destroy never come, this
+  // process ends after a grace period.
+  private fun endForRestart() {
     if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
       startActivity(Intent(this, RestartActivity::class.java)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         .putExtra(RestartActivity.EXTRA_PID, Process.myPid()))
     }
+    lifecycle.addObserver(androidx.lifecycle.LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_DESTROY) Process.killProcess(Process.myPid())
+    })
     finishAffinity()
-    Process.killProcess(Process.myPid())
+    Handler(Looper.getMainLooper()).postDelayed({ Process.killProcess(Process.myPid()) }, RestartActivity.OLD_PROCESS_GRACE_MS)
   }
 
   // A system dialog (the crash-recovery question, a picker) took the focus:
@@ -277,6 +316,10 @@ class MainActivity : TauriActivity() {
     // The shell's own small settings, and when the page's process last died.
     const val SHELL_PREFS = "ocudraw-shell"
     const val RENDERER_GONE_AT = "rendererGoneAt"
+    /** After the page's web process died: the save words show when the document work takes longer than this. */
+    const val SAVE_WORDS_AFTER_MS = 300L
+    /** At most this long for the document work under way before the process ends anyway (its journal then covers it). */
+    const val SAVE_WAIT_MS = 120_000L
 
     // The oldest Android System WebView on which a drawing is opened, marked
     // up and saved in the acceptance runs. The page is built for Chrome 107

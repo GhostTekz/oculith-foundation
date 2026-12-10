@@ -232,6 +232,8 @@ export function maatlijnUitBestand({ annot, extra = {}, convertPoint }) {
     if (extraColors.measurePrecision !== undefined) {
       mdProps.measurePrecision = extraColors.measurePrecision;
     }
+    // The file's /X number format, written back while the scale stays.
+    if (Array.isArray(extraColors.measureXFormat)) mdProps.measureXFormat = extraColors.measureXFormat;
   }
   if (extraColors.opsMeasureUnit) mdProps.measureUnit = extraColors.opsMeasureUnit;
   if (Number.isFinite(extraColors.opsMeasureValue)) mdProps.measureValue = extraColors.opsMeasureValue;

@@ -4,11 +4,24 @@
 import { PDFDict, PDFName, PDFRef, PDFString, PDFHexString } from 'pdf-lib';
 import { APP_OWNED_KEYS } from '../ext-interop.js';
 import { EDITOR_OWNED_ANNOTATION_KEYS } from './editor-owned-annotation-keys.js';
+// i18next straight from the package (the app's instance): this module is also
+// loaded where the locale set-up is not (the edition hooks, node tests).
+import i18next from 'i18next';
 
 const IDENTITY_KEYS = new Set(['NM', 'IRT', 'RT', 'Popup']);
 const STANDARD_KEYS = new Set(['Subj', 'IT', 'CreationDate', 'Measure', 'ExData',
   'StructParent', 'Lang', 'A', 'AA', 'Dest', 'H', 'PA', 'FS', 'AF']);
 const N = (name) => PDFName.of(name);
+
+/**
+ * Why a save stops when a markup's own dictionary cannot be read back from
+ * the file (a damaged object): in plain words, as the save message shows it.
+ */
+export function annotationSourceUnreadableMessage() {
+  const en = 'A markup in this PDF is damaged and could not be read back from the file, so the drawing was not saved. The file is unchanged and your markups are still open.';
+  if (!i18next.isInitialized) return en;
+  return i18next.t('annotationSourceUnreadable', { ns: 'common', defaultValue: en }) || en;
+}
 
 /** A field outside the editor's PDF vocabulary may belong to another producer. */
 export function hasUnmodeledAnnotationKeys(dict) {
@@ -51,7 +64,7 @@ export function carryUnmodeledAnnotationKeys(context, annotationRefs, model, tar
   const ref = annotationRefs.find((item) => item instanceof PDFRef && item.toString() === source.ref);
   if (!ref) return [];
   const original = context.lookup(ref);
-  if (!(original instanceof PDFDict)) throw new Error('PDF annotation source is unreadable.');
+  if (!(original instanceof PDFDict)) throw new Error(annotationSourceUnreadableMessage());
   if (source.nm != null && text(context, original.get(N('NM'))) !== source.nm) {
     throw new Error('PDF annotation source changed: the markup no longer matches the annotation it was read from.');
   }

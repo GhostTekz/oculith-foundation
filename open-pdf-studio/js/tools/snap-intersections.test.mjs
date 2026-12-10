@@ -88,6 +88,40 @@ test('candidates stay bounded on a dense sheet', () => {
   assert.ok(ms < 50, `${ms} ms`);
 });
 
+test('dense hatching near the pointer does not push out the crossing aimed at', () => {
+  // 60 short parallel hatch lines within 3 pt of the pointer, more than the
+  // cap, and two lines crossing 5 pt away. Parallel lines never cross, so
+  // they take none of the pairs tested.
+  const items = [];
+  for (let k = 0; k < 60; k++) items.push(seg(-20, -3 + k * 0.1, 2, -3 + k * 0.1));
+  items.push(seg(4, -10, 6, 10), seg(-5, 5, 15, -5));
+  const crossing = segmentCrossing(items[60], items[61]);
+  const found = crossingCandidates(0, 0, items, 12);
+  assert.ok(found.some((c) => Math.hypot(c.x - crossing.x, c.y - crossing.y) < 1e-9), JSON.stringify(found.slice(0, 4)));
+  // As the search with no bound finds it.
+  assert.ok(crossingCandidates(0, 0, items, 12, { cap: Infinity }).some((c) => c.x === crossing.x && c.y === crossing.y));
+});
+
+test('many crossing pairs stay within the pair budget', () => {
+  // A cross-hatch: 600 lines in two directions, every pair across crosses.
+  const items = [];
+  for (let k = -150; k < 150; k++) {
+    const o = k * 0.25;
+    items.push(seg(-30, o, 30, o + 30), seg(-30, o + 30, 30, o));
+  }
+  const out = crossingCandidates(0, 0, items, 12);
+  assert.equal(out.length, (INTERSECTION_SEGMENT_CAP * (INTERSECTION_SEGMENT_CAP - 1)) / 2);
+});
+
+test('the pieces of a broken line near the pointer are still reported', () => {
+  // A dashed line written out dash by dash, among parallel hatching.
+  const items = [seg(-10, 0, -1, 0), seg(1, 0, 10, 0)];
+  for (let k = 1; k < 80; k++) items.push(seg(-30, k * 0.3, 30, k * 0.3));
+  const breaks = [];
+  crossingCandidates(0, 0.2, items, 12, { gap: 4, breaks });
+  assert.ok(breaks.some((b) => b.x === -1 && b.y === 0) && breaks.some((b) => b.x === 1 && b.y === 0), JSON.stringify(breaks.slice(0, 4)));
+});
+
 test('a finger: a crossing wins over a nearer midpoint', () => {
   const candidates = [
     { x: 110, y: 100, type: 'midpoint' },

@@ -62,7 +62,7 @@ async function shiftPagesNu(dxMm, dyMm, applyTo, fromPage) {
 
   showLoading(i18next.t("shiftPage.shifting", { ns: "dialogs" }));
   try {
-    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     assertShiftable(pdfDoc);
     const pages = pdfDoc.getPages();
 

@@ -192,8 +192,11 @@ export async function invokeTileRegion(args) {
   const laneArgs = lane && Number.isSafeInteger(renderGeneration) ? { renderLane: lane, renderGeneration } : {};
   args = sceneArgs;
   const key = `${args.path}|${args.pageIndex}|${args.rotation || 0}`;
-  const sceneCandidate = !args.ocgVisibility.length && !annotAppearance
-    && (await pageContentBytes(args.path, args.pageIndex + 1)) > SCENE_CONTENT_BYTES;
+  // How heavy the page is decides the routing below, whatever the layer
+  // selection: a page with hidden layers or read-in markups skips the scene
+  // engine, but its content stream costs each worker as much to parse.
+  const extreme = (await pageContentBytes(args.path, args.pageIndex + 1)) > SCENE_CONTENT_BYTES;
+  const sceneCandidate = !args.ocgVisibility.length && !annotAppearance && extreme;
   // A page the scene engine refuses for its pictures goes to PDFium at once,
   // pinned to one worker as a refused scene is.
   const sceneWorthIt = sceneCandidate && !(await pageImagesRefuseScene(args.path, args.pageIndex + 1));
@@ -215,14 +218,16 @@ export async function invokeTileRegion(args) {
       return res;
     }
   }
-  // Gematigde bladen spreiden over de pool. Extreme bladen die door de
-  // scene-engine zijn afgewezen pinnen juist op één affinity-worker: anders
-  // parsen vier processen elk dezelfde enorme content-stream en groeit de
-  // worker-RSS tot meerdere gigabytes.
+  // Gematigde bladen spreiden over de pool. Extreme bladen pinnen juist op
+  // één affinity-worker: anders parsen vier processen elk dezelfde enorme
+  // content-stream en groeit de worker-RSS tot meerdere gigabytes. Dat geldt
+  // ook voor een blad met verborgen lagen: elke worker bouwt dan zijn eigen
+  // kopie. De affinity hangt alleen van pad en pagina af, dus de kopie komt
+  // op de worker die het blad al kent.
   const res = await invoke('render_pdf_page_region', {
     ...args,
     ...laneArgs,
-    spread: shouldSpreadPdfiumFallback(sceneCandidate),
+    spread: shouldSpreadPdfiumFallback(extreme),
   });
   try {
     const { reportActiveEngine } = await import('../solid/stores/engineStatusStore.js');

@@ -10,6 +10,8 @@ import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome
 import * as pdfjsLib from 'pdfjs-dist';
 import { isTauri, isMobile, nativeRenderAvailable, readBinaryFile, openFileDialog, lockFile, invoke, authorizePath } from '../core/platform.js';
 import { PDFDocument } from 'pdf-lib';
+// pdf-lib reads the non-number words an older save could write (pdf-lib-nonfinite.js).
+import './pdf-lib-nonfinite.js';
 import { resetAnnotationStorage } from './form-layer.js';
 import { addRecentFile, getRecentFiles } from '../mobile/recent-files.js';
 import { resumeReaderTracking } from './reader-mode-view.js';
@@ -844,6 +846,16 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       if (isMobile()) {
         import('./large-set-notice.js').then((m) => m.noticeIfTooLargeToSave(doc))
           .catch((error) => console.warn('[open] large-set notice failed:', error));
+        // A drawing the tablet may read but not save over: said now, and
+        // Save makes a copy (mobile/read-only-document.js).
+        Promise.all([import('../mobile/read-only-document.js'), import('../core/platform.js'), import('../ui/chrome/status-bar.js')])
+          .then(([ro, platform, bar]) => ro.checkAccessAtOpen(doc, {
+            info: platform.mobileDocumentInfo,
+            say: (text) => bar.updateStatusMessage(text, 15000),
+            large: async (d) => (await import('./saver.js')).tooLargeToSaveOnTablet(d),
+          }))
+          .then((readOnly) => { if (readOnly) console.info('[open] read-only here: Save makes a copy'); })
+          .catch((error) => console.warn('[open] read-only check failed:', error));
       }
       if (tabletFit && !fitPreset) {
         try { await fitPage(); } catch (e) { console.warn('[open] fit page failed:', e); }
@@ -2062,7 +2074,10 @@ export async function getSharedPdfLibDoc(doc, { keys = null } = {}) {
   if (doc._sharedPdfLibDocPromise) return doc._sharedPdfLibDocPromise;
   const _pll0 = performance.now();
   console.log(`[PERF] PDFDocument.load START (${(pdfBytes.length / 1024 / 1024).toFixed(1)} MB)`);
-  const promise = PDFDocument.load(pdfBytes, { ignoreEncryption: true }).then(pdfLibDoc => {
+  // The file's own info dictionary as it is: pdf-lib would replace /Producer
+  // on load, and the markup reader tells the external editor's markups by it
+  // (ext-interop.js producerIsExt).
+  const promise = PDFDocument.load(pdfBytes, { ignoreEncryption: true, updateMetadata: false }).then(pdfLibDoc => {
     console.log(`[PERF] PDFDocument.load DONE: ${(performance.now() - _pll0).toFixed(0)}ms`);
     perfRecord('load.pdfLibParse', performance.now() - _pll0);
     // A reset meanwhile: the caller gets this parse, the document does not keep it.
@@ -2382,17 +2397,27 @@ export async function ensureAnnotationsForPage(pageNum, doc, { mayDefer = false,
 // The page's markups are in the model now: the Markups List follows. The
 // redraw after a page load can be a light one that leaves the panels alone,
 // and a reopened document then drew its markups while the list still said
-// "0 annotations". One check per frame; it builds only when something the
-// list shows changed (updateAnnotationsListIfChanged).
-let markupsListRefresh = 0;
+// "0 annotations". One check per frame at most, and while pages of markups
+// keep arriving (a search or an open loads them page after page) at most
+// one every LIST_REFRESH_SPACING_MS: each build goes over every markup, so a
+// build per page made loading a large set quadratic. The first comes at
+// once; it builds only when something the list shows changed
+// (updateAnnotationsListIfChanged).
+const LIST_REFRESH_SPACING_MS = 250;
+let markupsListRefresh = false;
+let markupsListRefreshedAt = -Infinity;
 function scheduleMarkupsListRefresh() {
   if (markupsListRefresh || typeof requestAnimationFrame !== 'function') return;
-  markupsListRefresh = requestAnimationFrame(() => {
-    markupsListRefresh = 0;
+  markupsListRefresh = true;
+  const refresh = () => requestAnimationFrame(() => {
+    markupsListRefresh = false;
+    markupsListRefreshedAt = performance.now();
     import('../ui/panels/annotations-list.js')
       .then((m) => m.updateAnnotationsListIfChanged())
       .catch(() => { /* the list is not loaded */ });
   });
+  const wait = markupsListRefreshedAt + LIST_REFRESH_SPACING_MS - performance.now();
+  if (wait > 0) setTimeout(refresh, wait); else refresh();
 }
 
 // Running annotation loads per document and page (ensureAnnotationsForPage):

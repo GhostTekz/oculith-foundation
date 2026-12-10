@@ -67,7 +67,10 @@ export function judgeWorkload(r, before) {
       problems.push(`${measure}: not a finite number (${String(value)})`);
     } else {
       const over = value > budget;
-      const worse = typeof previous === 'number' && Number.isFinite(previous) && previous > 0 && value > previous * REGRESSION;
+      // Before open.command was recorded, open.firstPaint held the open
+      // command's return, not the first content on screen: not comparable.
+      const zelfdeMaat = measure !== 'open.firstPaint' || before?.['open.command'] !== undefined;
+      const worse = zelfdeMaat && typeof previous === 'number' && Number.isFinite(previous) && previous > 0 && value > previous * REGRESSION;
       if (over || worse) {
         failed = true;
         problems.push(`${measure}: ${over ? `over budget (${value} > ${budget})` : `regressed (${value} vs ${previous})`}`);

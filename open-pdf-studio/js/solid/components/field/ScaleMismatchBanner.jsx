@@ -4,6 +4,7 @@
 // measuring or when the page has measurements; Review opens Set Scale with
 // the printed scale filled in; Dismiss hides it for these scales.
 import { createMemo, createSignal, Show } from 'solid-js';
+import { $RAW } from 'solid-js/store';
 import { state, getActiveDocument } from '../../../core/state.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { pageScaleMismatch, mismatchText, mismatchKey } from '../../../annotations/scale-mismatch.js';
@@ -20,7 +21,11 @@ export default function ScaleMismatchBanner() {
     // Read the reactive sources the check depends on.
     void doc.pageScales; void doc.measureScale; void doc.scaleProposals; void doc.detectedScale;
     const tool = String(state.currentTool || '');
-    const measuring = tool.startsWith('measure') || (doc.annotations || []).some((a) => a?.page === page && MEASURE_TYPES.test(String(a.type)) && a.type !== 'count');
+    // The markups are scanned raw, following only the list's length: through
+    // the store every page of markups loading re-read each markup's fields.
+    const list = doc.annotations || [];
+    void list.length;
+    const measuring = tool.startsWith('measure') || (list[$RAW] || list).some((a) => a?.page === page && MEASURE_TYPES.test(String(a.type)) && a.type !== 'count');
     if (!measuring) return null;
     let m = null;
     try { m = pageScaleMismatch(doc, page); } catch { m = null; }

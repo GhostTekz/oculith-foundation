@@ -1,5 +1,6 @@
 import { For, Show, createMemo, createSignal } from 'solid-js';
 import { activeTab } from '../../../stores/leftPanelStore.js';
+import { panelOnScreen } from '../../panels/panelOnScreen.js';
 import { state, getActiveDocument } from '../../../../core/state.js';
 import { getScaleForPoint } from '../../../../annotations/scale-bar.js';
 import { paginaOfDocumentSchaal } from '../../../../annotations/schaal-op-punt.js';
@@ -73,9 +74,12 @@ export default function MeasurementsPanel() {
   // Named viewports (scaleRegion) of the current page, then the older
   // viewport annotations (MCP) of that page.
   const currentPage = () => getActiveDocument()?.currentPage || 1;
-  const namedViewports = createMemo(() => viewportsOpPagina(getActiveDocument(), currentPage()));
+  // The lists below read every markup: only while the panel is on screen
+  // (panelOnScreen.js), so markups loading page by page do not rerun them.
+  const listDoc = () => (panelOnScreen('measurements') ? getActiveDocument() : null);
+  const namedViewports = createMemo(() => viewportsOpPagina(listDoc(), currentPage()));
   const viewports = createMemo(() => {
-    const doc = getActiveDocument();
+    const doc = listDoc();
     if (!doc) return [];
     return (doc.annotations || []).filter(a => a.type === 'viewport' && a.page === currentPage());
   });
@@ -121,7 +125,7 @@ export default function MeasurementsPanel() {
 
   // ── Measurements ──
   const measurements = createMemo(() => {
-    const doc = getActiveDocument();
+    const doc = listDoc();
     if (!doc) return [];
     return (doc.annotations || []).filter(a => measureTypes.has(a.type));
   });
@@ -170,7 +174,7 @@ export default function MeasurementsPanel() {
     none: t('measurements.noValues', { defaultValue: 'No measured values' }),
   });
   const legendRows = createMemo(() => {
-    const doc = getActiveDocument();
+    const doc = listDoc();
     if (!doc) return [];
     // Read the list so the memo follows added and removed measurements.
     measurements();
@@ -213,14 +217,14 @@ export default function MeasurementsPanel() {
   const scopePage = () => (racewayScope() === 'page' ? currentPage() : null);
   const runTabs = createMemo(() => {
     measurements();
-    const doc = getActiveDocument();
+    const doc = listDoc();
     return doc ? runSchedulesPresent(doc.annotations, { page: scopePage() }) : [];
   });
   // A tab that has no runs (any more) falls back to All.
   const scheduleNow = () => (runTabs().includes(runSchedule()) ? runSchedule() : 'all');
   const racewayRows = createMemo(() => {
     measurements();
-    const doc = getActiveDocument();
+    const doc = listDoc();
     if (!doc) return [];
     return runTakeoff(doc.annotations, { page: scopePage(), schedule: scheduleNow(), groupBy: runGroup() });
   });
@@ -359,7 +363,7 @@ export default function MeasurementsPanel() {
             {t('viewports.add') || 'Add Viewport'}
           </button>
           <button type="button" class="measurements-viewport-btn" id="measurements-clear-viewports"
-            disabled={alleViewports(getActiveDocument()).length === 0}
+            disabled={alleViewports(listDoc()).length === 0}
             onClick={() => setClearScope(clearScope() ? null : (namedViewports().length ? 'page' : 'document'))}>
             {t('viewports.clearAll') || 'Clear All'}
           </button>

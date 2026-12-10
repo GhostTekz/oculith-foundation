@@ -1,4 +1,7 @@
 <resources>
-    <string name="app_name">Oculith Draw Foundation</string>
-    <string name="main_activity_title">Oculith Draw Foundation</string>
+    <string name="app_name" translatable="false">Oculith Draw Foundation</string>
+    <string name="main_activity_title" translatable="false">Oculith Draw Foundation</string>
+    <!-- Shown for a moment after the page's web process died (MainActivity.restartAfterRendererGone). -->
+    <string name="restart_starting_again">The app starts again…</string>
+    <string name="restart_finishing_save">Finishing the save, then the app starts again…</string>
 </resources>

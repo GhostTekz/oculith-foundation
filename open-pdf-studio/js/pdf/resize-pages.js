@@ -71,7 +71,7 @@ async function resizePagesNu(applyTo, rangeStr, widthMm, heightMm) {
 
   showLoading("Resizing pages...");
   try {
-    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const pages = pdfDoc.getPages();
 
     // Work on a copy of the annotations so we can shift the ones on resized pages.

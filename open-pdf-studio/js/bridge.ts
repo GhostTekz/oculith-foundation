@@ -93,6 +93,7 @@ export {
 export {
   visible as findBarVisible,
   setVisible as setFindBarVisible,
+  setFocusRequest as setFindBarFocusRequest,
   resultsText as findBarResultsText,
   setResultsText as setFindBarResultsText,
   messageText as findBarMessageText,

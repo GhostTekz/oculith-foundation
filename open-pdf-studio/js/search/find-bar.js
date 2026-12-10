@@ -17,7 +17,7 @@ import {
   setFindBarSearchInAnnotations as setSearchInAnnotations,
 } from '../bridge.js';
 import {
-  setFindBarVisible as setVisible, setFindBarResultsText as setResultsText,
+  setFindBarVisible as setVisible, setFindBarFocusRequest as setFocusRequest, setFindBarResultsText as setResultsText,
   setFindBarMessageText as setMessageText, setFindBarNotFound as setNotFound,
   setFindBarNavDisabled as setNavDisabled,
   setFindBarSearching as setSearching,
@@ -42,6 +42,8 @@ export function initFindBar() {
  */
 export function openFindBar() {
   setVisible(true);
+  // Ctrl+F on an open bar takes the keyboard back to the field as well.
+  setFocusRequest((n) => n + 1);
   state.search.isOpen = true;
 
   // If there's existing search text, re-run search
