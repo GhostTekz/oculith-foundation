@@ -2,6 +2,7 @@
 // (annotations/formula-captions.js). A toolbar button opens a movable dialog;
 // a bar under the list shows the column totals of the listed markups.
 import { For, Show, createEffect, createMemo, createSignal } from 'solid-js';
+import { $RAW } from 'solid-js/store';
 import { exportBaseName } from '../../../../core/document-name.js';
 import { Portal } from 'solid-js/web';
 import Dialog from '../../Dialog.jsx';
@@ -28,10 +29,13 @@ const refreshViews = () => {
 
 // The caption texts of a document, to notice a value change that alters a
 // caption on the drawing (a Number edit only refreshes the list).
+// Read raw: the effect below follows the list's items, and through the store
+// every page of markups loading re-read each markup's fields.
 function captionSignature(doc) {
-  if (!doc?.annotations?.length) return '';
+  const list = doc?.annotations;
+  if (!list?.length) return '';
   const parts = [];
-  for (const ann of doc.annotations) {
+  for (const ann of list[$RAW] || list) {
     const template = captionTemplateFor(ann, doc);
     if (template) parts.push(`${ann.id}\u0000${captionText(template, ann, doc)}`);
   }

@@ -1,13 +1,14 @@
 //! The compressed content-stream bytes of one page, read without loading the
-//! whole document.
+//! whole document: the page's own streams plus the form XObjects they draw
+//! (`drawn_form_bytes`), so a sheet placed in a form weighs what it draws.
 //!
 //! `lopdf::Document::load` parses every object of the file and copies every
 //! stream into memory: on a set of a gigabyte of scanned sheets that is
 //! seconds and several gigabytes, for one number per page. Here only the
 //! cross-reference tables, the trailer, the page tree nodes on the way to the
-//! page and the page's own content streams are read, through lopdf's own
-//! object parser over the file bytes (a memory map pages in only what is
-//! touched). The sum is the one a whole-document load gives: the streams are
+//! page, the page's own content streams and the forms they draw are read,
+//! through lopdf's own object parser over the file bytes (a memory map pages
+//! in only what is touched). The sum is the one a whole-document load gives: the streams are
 //! parsed by the same parser.
 //!
 //! Only files with classic cross-reference tables are read this way (any
@@ -16,10 +17,11 @@
 //! that does not parse gives `None`, and the caller loads the whole document
 //! as before.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use lopdf::xref::{Xref, XrefEntry, XrefType};
-use lopdf::{Document, Object, ObjectId, Reader};
+use lopdf::{Dictionary, Document, Object, ObjectId, Reader, Stream};
 
 /// Nesting of page tree nodes followed at most (as lopdf's page iterator).
 const PAGE_TREE_DEPTH_LIMIT: usize = 256;
@@ -57,17 +59,167 @@ pub fn page_content_size(bytes: &[u8], page_index: usize) -> Option<u64> {
         Ok(Object::Array(items)) => items.iter().filter_map(|o| o.as_reference().ok()).collect(),
         Ok(_) => Vec::new(),
     };
-    let mut total = 0u64;
+    let mut streams = Vec::new();
     for id in ids {
         match get(id)? {
             // A stream whose /Length could not be read here has no content
             // yet: a whole-document load finds its end another way.
             Object::Stream(s) if s.start_position.is_some() => return None,
-            Object::Stream(s) => total += s.content.len() as u64,
+            Object::Stream(s) => streams.push(s),
             _ => {}
         }
     }
+    let own: u64 = streams.iter().map(|s| s.content.len() as u64).sum();
+    let get_form = |id| get(id).map(Cow::Owned);
+    let refs: Vec<&Stream> = streams.iter().collect();
+    Some(own + drawn_form_bytes(&get_form, page, &refs)?)
+}
+
+/// Page contents at most this long (compressed) are read for the forms they
+/// draw. A sheet whose drawing sits in forms (a page placed on another, a
+/// stamped or imposed sheet) has a few bytes of its own: `/Fx0 Do`. A page
+/// with more content of its own is weighed by its own streams.
+const FORM_SCAN_BYTES: usize = 64 * 1024;
+/// Forms followed for one page at most, and their nesting.
+const MAX_FORMS: usize = 4096;
+const FORM_DEPTH_LIMIT: usize = 12;
+
+/// The compressed bytes of the form XObjects a page's content streams draw
+/// (`/Name Do` with `Name` a form in the page's resources), and of the forms
+/// those draw in turn. Each form counts once, however often it is drawn. A
+/// form that is only listed in the resources does not count: some files
+/// share one resource dictionary between all their pages. Used by both the
+/// reader above and the whole-document load (`page_content_sizes`), so the
+/// two give the same number; `None` when a drawn form's /Length could not be
+/// read (the reader above then leaves the page to the whole load).
+pub(crate) fn drawn_form_bytes<'a>(get: &dyn Fn(ObjectId) -> Option<Cow<'a, Object>>, page: &Dictionary, contents: &[&Stream]) -> Option<u64> {
+    if contents.iter().map(|s| s.content.len()).sum::<usize>() > FORM_SCAN_BYTES {
+        return Some(0);
+    }
+    let Some(resources) = page_resources(get, page) else { return Some(0) };
+    let mut seen = HashSet::new();
+    let mut total = 0u64;
+    for s in contents {
+        if let Some(content) = decoded(s) {
+            total += forms_drawn(get, &content, &resources, &mut seen, 0)?;
+        }
+    }
     Some(total)
+}
+
+fn forms_drawn<'a>(get: &dyn Fn(ObjectId) -> Option<Cow<'a, Object>>, content: &[u8], resources: &Dictionary, seen: &mut HashSet<ObjectId>, depth: usize) -> Option<u64> {
+    if depth >= FORM_DEPTH_LIMIT {
+        return Some(0);
+    }
+    let Some(xobjects) = resources.get(b"XObject").ok().and_then(|o| resolved(get, o)) else { return Some(0) };
+    let Ok(xobjects) = xobjects.as_dict() else { return Some(0) };
+    let mut total = 0u64;
+    for name in drawn_names(content) {
+        if seen.len() >= MAX_FORMS {
+            break;
+        }
+        let Ok(id) = xobjects.get(&name).and_then(Object::as_reference) else { continue };
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(object) = get(id) else { continue };
+        let Object::Stream(form) = object.as_ref() else { continue };
+        if form.start_position.is_some() {
+            return None;
+        }
+        if form.dict.get(b"Subtype").and_then(Object::as_name).ok() != Some(b"Form".as_slice()) {
+            continue;
+        }
+        total += form.content.len() as u64;
+        if form.content.len() > FORM_SCAN_BYTES {
+            continue;
+        }
+        // A form without resources of its own uses those it is drawn with.
+        let own = form.dict.get(b"Resources").ok().and_then(|o| resolved(get, o)).and_then(|o| o.as_dict().ok().cloned());
+        if let Some(inner) = decoded(form) {
+            total += forms_drawn(get, &inner, own.as_ref().unwrap_or(resources), seen, depth + 1)?;
+        }
+    }
+    Some(total)
+}
+
+/// The page's resources, inherited from a page tree node when it has none.
+fn page_resources<'a>(get: &dyn Fn(ObjectId) -> Option<Cow<'a, Object>>, page: &Dictionary) -> Option<Dictionary> {
+    let mut node = page.clone();
+    for _ in 0..PAGE_TREE_DEPTH_LIMIT {
+        if let Ok(r) = node.get(b"Resources") {
+            return resolved(get, r)?.as_dict().ok().cloned();
+        }
+        node = get(node.get(b"Parent").ok()?.as_reference().ok()?)?.as_dict().ok()?.clone();
+    }
+    None
+}
+
+fn resolved<'a>(get: &dyn Fn(ObjectId) -> Option<Cow<'a, Object>>, o: &Object) -> Option<Object> {
+    match o {
+        Object::Reference(id) => get(*id).map(Cow::into_owned),
+        other => Some(other.clone()),
+    }
+}
+
+/// A content stream's operators: unfiltered as stored, or decoded.
+fn decoded(s: &Stream) -> Option<Vec<u8>> {
+    match s.filters() {
+        Ok(filters) if !filters.is_empty() => s.decompressed_content().ok(),
+        _ => Some(s.content.clone()),
+    }
+}
+
+/// The end of the literal string that opens at `i`: parentheses nest, a
+/// backslash escapes the next byte.
+fn past_string(bytes: &[u8], mut i: usize) -> usize {
+    let mut depth = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => i += 1,
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+
+/// The names a content stream paints with `Do`, in order. Text in a string
+/// or a comment is not an operator.
+fn drawn_names(content: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < content.len() {
+        match content[i] {
+            b'(' => {
+                i = past_string(content, i);
+                continue;
+            }
+            b'%' => {
+                i = skip_space(content, i);
+                continue;
+            }
+            b'/' => {}
+            _ => {
+                i += 1;
+                continue;
+            }
+        }
+        let (name, end) = read_name(content, i);
+        let k = skip_space(content, end);
+        if content[k..].starts_with(b"Do") && content.get(k + 2).map_or(true, |&b| is_space(b) || is_delimiter(b)) {
+            out.push(name.to_vec());
+        }
+        i = end.max(i + 1);
+    }
+    out
 }
 
 /// The page tree walked as lopdf's page iterator walks it: kids in order, a
@@ -386,14 +538,101 @@ mod tests {
                     Ok(Object::Array(a)) => a.iter().filter_map(|o| o.as_reference().ok()).collect(),
                     _ => Vec::new(),
                 };
-                ids.into_iter()
+                let streams: Vec<&Stream> = ids.into_iter()
                     .filter_map(|id| match doc.get_object(id) {
-                        Ok(Object::Stream(s)) => Some(s.content.len() as u64),
+                        Ok(Object::Stream(s)) => Some(s),
                         _ => None,
                     })
-                    .sum()
+                    .collect();
+                // As page_content_sizes in lib.rs.
+                let get = |id| doc.get_object(id).ok().map(Cow::Borrowed);
+                streams.iter().map(|s| s.content.len() as u64).sum::<u64>() + drawn_form_bytes(&get, page, &streams).unwrap()
             })
             .collect()
+    }
+
+    fn raw_stream(dict: lopdf::Dictionary, body: Vec<u8>) -> Stream {
+        let mut s = Stream::new(dict, body);
+        s.allows_compression = false;
+        s
+    }
+
+    fn form(doc: &mut Document, body: &[u8], resources: Option<lopdf::Dictionary>) -> ObjectId {
+        let mut dict = dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 10.into(), 10.into()] };
+        if let Some(r) = resources {
+            dict.set("Resources", r);
+        }
+        doc.add_object(raw_stream(dict, body.to_vec()))
+    }
+
+    /// One page drawing `content`, with `resources` on the page or, when
+    /// `inherited`, on its page tree node.
+    fn form_page(doc: &mut Document, content: &[u8], resources: lopdf::Dictionary, inherited: bool) -> Vec<u8> {
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
+        let pages_id = doc.new_object_id();
+        let contents = doc.add_object(raw_stream(dictionary! {}, content.to_vec()));
+        let mut page = dictionary! { "Type" => "Page", "Parent" => pages_id, "Contents" => contents, "MediaBox" => vec![0.into(), 0.into(), 200.into(), 100.into()] };
+        let mut pages = dictionary! { "Type" => "Pages", "Count" => 1 };
+        if inherited { pages.set("Resources", resources) } else { page.set("Resources", resources) }
+        let page_id = doc.add_object(page);
+        pages.set("Kids", vec![page_id.into()]);
+        doc.objects.insert(pages_id, Object::Dictionary(pages));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        save(doc)
+    }
+
+    #[test]
+    fn a_page_weighs_the_forms_it_draws_once_each() {
+        let mut doc = Document::with_version("1.5");
+        let inner = form(&mut doc, &[b'i'; 300], None);
+        let outer = form(&mut doc, b"q /In Do Q q /In Do Q", Some(dictionary! { "XObject" => dictionary! { "In" => inner } }));
+        let listed = form(&mut doc, &[b'u'; 5000], None);
+        let image = doc.add_object(raw_stream(dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => 1, "Height" => 1 }, vec![0; 777]));
+        let content = b"q 1 0 0 1 0 0 cm /Fx0 Do Q /Fx0 Do\n/Im0 Do /Missing Do (a /Fx9 Do in a string is not an operator)";
+        let resources = dictionary! { "XObject" => dictionary! { "Fx0" => outer, "Fx9" => listed, "Im0" => image } };
+        let bytes = form_page(&mut doc, content, resources, false);
+        // The page's own bytes, the outer form and the inner form drawn
+        // twice; not the form only listed, not the image.
+        let want = content.len() as u64 + 21 + 300;
+        assert_eq!(whole(&bytes), vec![want]);
+        assert_eq!(page_content_size(&bytes, 0), Some(want));
+    }
+
+    #[test]
+    fn inherited_resources_compressed_streams_and_a_form_that_draws_itself() {
+        let mut doc = Document::with_version("1.5");
+        let looped = doc.new_object_id();
+        let mut body = Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form",
+            "Resources" => dictionary! { "XObject" => dictionary! { "Self" => looped } } }, b"q /Self Do Q 0 0 m 10 10 l S".repeat(40));
+        body.compress().unwrap();
+        let looped_len = body.content.len() as u64;
+        doc.objects.insert(looped, Object::Stream(body));
+        let mut contents = Stream::new(dictionary! {}, b"/Fx Do".to_vec());
+        contents.compress().unwrap();
+        let resources = dictionary! { "XObject" => dictionary! { "Fx" => looped } };
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
+        let pages_id = doc.new_object_id();
+        let contents_len = contents.content.len() as u64;
+        let contents = doc.add_object(contents);
+        let page_id = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "Contents" => contents });
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Count" => 1, "Kids" => vec![page_id.into()], "Resources" => resources }));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let bytes = save(&mut doc);
+        assert_eq!(whole(&bytes), vec![contents_len + looped_len]);
+        assert_eq!(page_content_size(&bytes, 0), Some(contents_len + looped_len));
+    }
+
+    #[test]
+    fn a_page_with_its_own_drawing_is_not_read_for_forms() {
+        let mut doc = Document::with_version("1.5");
+        let fx = form(&mut doc, &[b'f'; 1000], None);
+        let mut content = b"/Fx Do ".to_vec();
+        content.resize(FORM_SCAN_BYTES + 1, b' ');
+        let bytes = form_page(&mut doc, &content, dictionary! { "XObject" => dictionary! { "Fx" => fx } }, true);
+        assert_eq!(page_content_size(&bytes, 0), Some(content.len() as u64));
+        assert_eq!(whole(&bytes), vec![content.len() as u64]);
     }
 
     fn lazy(bytes: &[u8], pages: usize) -> Vec<Option<u64>> {

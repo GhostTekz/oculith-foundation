@@ -75,3 +75,13 @@ test('the helper waits for the old process, starts the app once, and ends only w
   const destroy = body(helper, 'override fun onDestroy');
   assert.match(destroy, /if \(isFinishing\) Process\.killProcess\(Process\.myPid\(\)\)/);
 });
+
+test('the words on the screen during a restart also go to the system log', () => {
+  const say = body(main, 'private fun say(');
+  assert.match(say, /words\.setText\(text\)/);
+  assert.match(say, /android\.util\.Log\.i\("OcuDocument", "restart: the screen says: \$\{getString\(text\)\}"\)/);
+  const fn = body(main, 'private fun restartAfterRendererGone');
+  assert.match(fn, /say\(words, R\.string\.restart_starting_again\)/);
+  assert.match(fn, /say\(words, R\.string\.restart_finishing_save\)/);
+  assert.doesNotMatch(fn, /setText\(R\.string\./, 'every word shown is logged');
+});

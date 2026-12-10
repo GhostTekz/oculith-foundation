@@ -12,15 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Markup files (XFDF), XML, JSON and tool set files are no longer greyed out in the file picker on some Android versions.',
-    'If you pick a file of the wrong kind, the status line says so and your drawing is left as it was.',
-    'If the drawing page stops unexpectedly, the app now always opens again by itself, also on Android 11.',
-    'Set Scale now takes feet and inches typed with curly marks (16’-8″) or without the inch mark (16\'-8).',
+    'A drawing that can only be read here (such as from Documents on Android 11) says so, and Save makes a copy with your markups.',
+    'Snapping finds the grid crossing you aim at, also among dense hatching, and stores the same point from every side.',
+    'Measurements on very large sheets that use a page unit now give the right value in other PDF apps too.',
+    'With a keyboard, Ctrl+F puts the cursor back in the Find field when the Find bar is already open.',
+    'Measurements from another program keep their own scale when saved, and drawings an earlier save made unsaveable open and save again.',
   ]),
   nl: Object.freeze([
-    'Markeringsbestanden (XFDF), XML-, JSON- en gereedschapssets zijn op sommige Android-versies niet langer grijs in de bestandskiezer.',
-    'Kiest u een bestand van de verkeerde soort, dan meldt de statusregel dat en blijft uw tekening zoals hij was.',
-    'Stopt de tekenpagina onverwacht, dan opent de app nu altijd vanzelf opnieuw, ook op Android 11.',
-    'Schaal instellen neemt nu voet en inch aan met gekrulde tekens (16’-8″) of zonder inchteken (16\'-8).',
+    'Een tekening die hier alleen leesbaar is (zoals uit Documenten op Android 11) meldt dat, en Opslaan maakt een kopie met uw markeringen.',
+    'Snappen vindt het rasterkruispunt waar u op mikt, ook tussen dichte arcering, en slaat vanaf elke kant hetzelfde punt op.',
+    'Metingen op zeer grote bladen met een pagina-eenheid geven nu ook in andere PDF-apps de juiste waarde.',
+    'Met een toetsenbord zet Ctrl+F de cursor terug in het zoekveld als de zoekbalk al open is.',
+    'Metingen uit een ander programma houden bij opslaan hun eigen schaal, en door eerder opslaan vastgelopen tekeningen bewaren weer.',
   ]),
 });

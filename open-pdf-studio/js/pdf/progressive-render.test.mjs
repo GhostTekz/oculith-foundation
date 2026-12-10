@@ -212,5 +212,5 @@ test('a page the scene engine would refuse for its pictures goes to PDFium at on
   assert.match(native, new RegExp(`scene\\.image_bytes > ${SCENE_IMAGE_BYTES.toLocaleString('en-US').replace(/,/g, '_')}`));
   const src = readFileSync(new URL('./progressive-render.js', import.meta.url), 'utf8');
   assert.match(src, /const sceneWorthIt = sceneCandidate && !\(await pageImagesRefuseScene\(/);
-  assert.match(src, /spread: shouldSpreadPdfiumFallback\(sceneCandidate\)/);
+  assert.match(src, /spread: shouldSpreadPdfiumFallback\(extreme\)/);
 });

@@ -205,11 +205,11 @@ class MainActivity : TauriActivity() {
     webView = null
     // Words instead of a blank page while this process ends.
     val words = android.widget.TextView(this).apply {
-      setText(R.string.restart_starting_again)
       gravity = android.view.Gravity.CENTER
       textSize = 18f
       setPadding(48, 48, 48, 48)
     }
+    say(words, R.string.restart_starting_again)
     try { setContentView(words) } catch (_: Exception) { /* no window any more */ }
     // First the document work already queued runs to its end (a save, its
     // swap and journal: NativeWork), so the end of this process never cuts
@@ -217,12 +217,19 @@ class MainActivity : TauriActivity() {
     Thread {
       var done = NativeWork.drain(SAVE_WORDS_AFTER_MS)
       if (!done) {
-        runOnUiThread { words.setText(R.string.restart_finishing_save) }
+        runOnUiThread { say(words, R.string.restart_finishing_save) }
         done = NativeWork.drain(SAVE_WAIT_MS)
       }
       Logger.info("restart: the document work under way ${if (done) "ended" else "was still running after ${SAVE_WAIT_MS / 1000} s"}")
       runOnUiThread { endForRestart() }
     }.start()
+  }
+
+  // The restart's words on the screen, also in the system log (tag
+  // OcuDocument), since they may show for less than a second.
+  private fun say(words: android.widget.TextView, text: Int) {
+    words.setText(text)
+    android.util.Log.i("OcuDocument", "restart: the screen says: ${getString(text)}")
   }
 
   // In front: a helper process opens the app again (RestartActivity). This

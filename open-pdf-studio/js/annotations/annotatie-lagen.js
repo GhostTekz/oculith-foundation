@@ -443,6 +443,23 @@ export function layerDisplayName(laag, defaultName) {
 }
 
 /**
+ * The layers a picker offers (the properties panel's Layer field, the
+ * context menu): id and display name only. Without the counts it reads no
+ * markup, so a picker does not follow every markup added while a drawing
+ * loads.
+ */
+export function layerChoices(doc, defaultName) {
+  return getLayers(doc).map((l) => ({ id: l.id, name: layerDisplayName(l, defaultName) }));
+}
+
+/** Whether two layerChoices lists offer the same layers in the same order. */
+export function sameLayerChoices(a, b) {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((r, i) => r.id === b[i].id && r.name === b[i].name);
+}
+
+/**
  * De regels van het lagenpaneel: per laag de weergavenaam, het aantal
  * markeringen, de schakelaars en of het de huidige laag is.
  */

@@ -133,6 +133,7 @@ js/symbols/templates/staalprofiel-hoeklijn.test.mjs
 js/search/match-rect.test.mjs
 js/search/search-sources.test.mjs
 js/search/find-controller-cache.test.mjs
+js/search/find-ordered-results.test.mjs
 js/solid/stores/panels/annotationsStore.test.mjs
 js/solid/stores/print-instellingen.test.mjs
 js/pdf/vector-embed.test.mjs
@@ -153,6 +154,7 @@ js/pdf/engine-router-ocg.test.mjs
 js/pdf/template-paths.test.mjs
 js/pdf/untitled-backing.test.mjs
 js/pdf/progressive-render.test.mjs
+js/pdf/layer-selection-routing.test.mjs
 js/pdf/progressive-surface.test.mjs
 js/pdf/low-res-preview-cache.test.mjs
 js/pdf/tile-coverage.test.mjs
@@ -254,6 +256,7 @@ js/annotations/minimummaat.test.mjs
 js/annotations/transforms-minimummaat.test.mjs
 js/annotations/greep-keuze.test.mjs
 js/annotations/rendering/wolk-kleine-maat.test.mjs
+scripts/perf/perf-verdict.test.mjs
 js/pdf/print-plaatsing.test.mjs
 js/annotations/rendering/uitvoer-lagen.test.mjs
 js/pdf/print-vector.test.mjs
@@ -418,6 +421,7 @@ scripts/unit-test-list-coverage.test.mjs
 js/tools/snap-toggles.test.mjs
 js/tools/snap-nabij.test.mjs
 js/tools/snap-intersections.test.mjs
+js/tools/snap-intersections-v53.test.mjs
 js/tools/snap-grid-sheet.test.mjs
 js/annotations/measured-points.test.mjs
 js/tools/measure-readout.test.mjs
@@ -456,6 +460,7 @@ js/solid/stores/workspaceLayout.test.mjs
 js/solid/stores/workspaceProfileRevision.test.mjs
 js/solid/stores/workspaceRightPanels.test.mjs
 js/solid/components/panels/panelHosts.test.mjs
+js/solid/components/panels/panelOnScreen.test.mjs
 js/core/view-history.test.mjs
 js/ui/chrome/navigation-format.test.mjs
 js/ui/chrome/update-check-policy.test.mjs
@@ -522,6 +527,7 @@ js/pdf/save-growth-features.test.mjs
 js/tools/line-tool-drag.test.mjs
 js/pdf/ext-interop.test.mjs
 js/pdf/ext-natief.test.mjs
+js/pdf/measure-precision-roundtrip.test.mjs
 js/pdf/markup-layers-ext.test.mjs
 js/pdf/markup-layers-tool-chest.test.mjs
 js/tools/tool-set-share.test.mjs
@@ -654,6 +660,7 @@ scripts/android-version-code.test.mjs
 js/mobile/keep-awake.test.mjs
 js/mobile/field-bridge.test.mjs
 js/mobile/pick-types.test.mjs
+js/mobile/read-only-document.test.mjs
 js/mobile/renderer-restart.test.mjs
 js/mobile/camera-actions.test.mjs
 js/annotations/photo-pin.test.mjs
@@ -676,6 +683,8 @@ js/sets/set-folder-restore.test.mjs
 js/tools/lift-position.test.mjs
 js/mobile/soft-keyboard.test.mjs
 js/solid/components/sticky-note-open.test.mjs
+js/solid/stores/sticky-note-text.test.mjs
+js/solid/stores/markup-store-writes.test.mjs
 styles/tablet-spacing.test.mjs
 js/core/native-watchdog.test.mjs
 js/mobile/set-folder-hint.test.mjs
@@ -690,3 +699,4 @@ js/tools/box-pick-gesture.test.mjs
 js/pdf/link-tap.test.mjs
 js/core/standard-additions.test.mjs
 scripts/webview-floor.test.mjs
+js/pdf/external-producer-markups.test.mjs

@@ -10,10 +10,12 @@
 // bestaat en geeft anders undefined terug.
 
 const STUBS = {
-  'js/core/state.js': ['getActiveDocument', 'getNextUntitledName'],
+  'js/core/state.js': ['getActiveDocument', 'getNextUntitledName', 'getPageRotation'],
   'js/core/platform.js': ['saveFileDialog', 'writeBinaryFile', 'readBinaryFile', 'isTauri', 'invoke', 'openFileDialog', 'openFolderDialog', 'lockFile', 'unlockFile', 'authorizePath'],
   'js/core/undo-manager.js': ['recordPageStructure'],
   'js/pdf/loader.js': ['getCachedPdfBytes', 'getPdfBytes', 'forgetPdfRangeSource', 'setCachedPdfBytes', 'clearCachedPdfBytes', 'cancelAnnotationLoading', 'markAnnotationPagesLoaded', 'loadPDF',
+    // What page-labels-app.js reads every page's markups with.
+    'ensureAnnotationsForPage',
     // What a listener of page changes may read the document's catalog with.
     'getSharedPdfLibDoc', 'pdfLibCatalog'],
   // Wat document-release.js per pad vrijgeeft voordat een werkbestand weg mag.

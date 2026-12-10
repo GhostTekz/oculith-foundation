@@ -14,11 +14,14 @@ import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBi
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration } from './loader.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
+// pdf-lib reads the non-number words an older save could write (pdf-lib-nonfinite.js).
+import './pdf-lib-nonfinite.js';
 import { kopNaarLE, koppenSleutel } from './lijnkoppen.js';
 import { ruimOnbereikbaarOp } from './saver/vervangen-opruimen.js';
 import { inspectSource, snapshotObjects, reserveObjectNumbers, buildIncrement, prepareForWrite,
   appendBytes, compactionDue, MAX_REVISIONS } from './saver/incremental.js';
 import { extPaginaPlan, extHoudtPlek, extVoorRegistratie } from './saver/ext-behoud.js';
+import { volgExtBronNaOpslaan } from './ext-interop.js';
 import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, RANGE_SAVE_REASONS } from './saver/range-save.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
@@ -487,6 +490,13 @@ function rangeSaveMessage(reason) {
 }
 
 export async function savePDF(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
+  // A drawing its provider lets the tablet read but not write (picked from
+  // the picker's "Documents" category): Save makes a copy the person chooses
+  // (mobile/read-only-document.js).
+  if (!saveAsPath && isMobilePlatform()) {
+    const ro = await import('../mobile/read-only-document.js');
+    if (ro.readOnlyHere(activeDoc)) return ro.saveReadOnly(activeDoc, await readOnlySaveDeps(activeDoc));
+  }
   // A set over the tablet's whole-file limit cannot be parsed whole in the
   // page's process. Its markups save by range (saver/range-save.js); any
   // other change keeps that limit: say which, and keep the changes in the
@@ -505,6 +515,16 @@ export async function savePDF(saveAsPath = null, opties = {}, activeDoc = getAct
   }
   const perfT0 = performance.now();
   try { return await savePDFNow(saveAsPath, opties, activeDoc); } finally { perfRecord('save', performance.now() - perfT0); }
+}
+
+// What a read-only drawing's Save needs (mobile/read-only-document.js).
+async function readOnlySaveDeps(doc) {
+  return {
+    large: await tooLargeToSaveOnTablet(doc),
+    saveAs: (d) => savePDFAs(d),
+    largeNotice: async (d, message) => (await import('./large-set-notice.js')).showLargeSetNotice(d, 'save', { message }),
+    say: (text) => import('../ui/chrome/status-bar.js').then((m) => m.updateStatusMessage(text, 8000)).catch(() => {}),
+  };
 }
 
 async function savePDFNow(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
@@ -671,7 +691,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
 
       perfRecord('save.bytes', performance.now() - _svBytes);
       const _svParse = performance.now();
-      pdfDocLib = await PDFDocument.load(existingPdfBytes);
+      // The file's own info dictionary as it is: pdf-lib would replace
+      // /Producer on load, and the next open tells the external editor's
+      // markups by it (ext-interop.js producerIsExt).
+      pdfDocLib = await PDFDocument.load(existingPdfBytes, { updateMetadata: false });
       perfRecord('save.parse', performance.now() - _svParse);
     }
     // Incremental save: check the file's cross-reference chain and remember
@@ -4184,6 +4207,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // still hold.
     const bronnenVolgen = () => {
       for (const { model, ref, nm } of rewrittenSources) model.pdfSource = { ref, modelId: model.id, nm };
+      volgExtBronNaOpslaan(activeDoc, rewrittenSources.map((r) => r.model));
     };
     if (outputPath === currentPath || becomesFile) bronnenVolgen();
     if (herladen) {
@@ -4257,6 +4281,18 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       refreshVisibleSource(rendererForRefresh, activeDoc);
     }
     console.error('Error saving PDF:', error);
+    // The provider refused to write the drawing (read-only here): a copy is
+    // offered instead of the raw words, once this save has ended.
+    if (isMobilePlatform() && !saveAsPath) {
+      const ro = await import('../mobile/read-only-document.js');
+      if (ro.isReadOnlyRefusal(error)) {
+        ro.markReadOnly(activeDoc);
+        readOnlySaveDeps(activeDoc)
+          .then(async (deps) => ro.offerCopyAfterRefusal(activeDoc, { ...deps, ask: (await import('../mobile/ask-choice.js')).askChoice }))
+          .catch((e) => console.warn('[saver] read-only copy offer failed:', e));
+        return false;
+      }
+    }
     showMessage(i18next.t('failedToSavePdf', { error: error?.message || String(error) }));
     return false;
   } finally {

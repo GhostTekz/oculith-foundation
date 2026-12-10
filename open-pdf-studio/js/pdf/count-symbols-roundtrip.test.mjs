@@ -30,12 +30,16 @@ const { drawCountSymbolMarker } = await import('../annotations/count-marker.js')
 const require = createRequire(import.meta.url);
 let napiCanvas = null;
 try { napiCanvas = require('@napi-rs/canvas'); } catch { /* optional (pdfjs-dist dependency) */ }
-// Draw the canvas side with a Helvetica-metric font when the machine has one
-// (Chromium in the app resolves "Helvetica, Arial" the same way).
+// Draw the canvas side with the Helvetica substitute PDF.js itself uses
+// (its bundled Liberation Sans), so both sides set the same glyphs on every
+// system; a machine font is the fallback. A real Helvetica on the canvas
+// (macOS) is a different typeface than the one PDF.js draws.
 let helveticaOnCanvas = false;
 if (napiCanvas) {
   const { existsSync } = await import('node:fs');
+  const bundled = fileURLToPath(new URL('../../node_modules/pdfjs-dist/standard_fonts/', import.meta.url));
   for (const [regular, bold] of [
+    [`${bundled}LiberationSans-Regular.ttf`, `${bundled}LiberationSans-Bold.ttf`],
     ['/usr/share/fonts/liberation/LiberationSans-Regular.ttf', '/usr/share/fonts/liberation/LiberationSans-Bold.ttf'],
     ['/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'],
     ['/usr/share/fonts/gsfonts/NimbusSans-Regular.otf', '/usr/share/fonts/gsfonts/NimbusSans-Bold.otf'],

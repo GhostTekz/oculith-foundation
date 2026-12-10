@@ -33,6 +33,8 @@
 // The standard functions an older web view lacks, before anything else runs here.
 import '../core/standard-additions.js';
 import { PDFDocument } from 'pdf-lib';
+// pdf-lib reads the non-number words an older save could write (pdf-lib-nonfinite.js).
+import './pdf-lib-nonfinite.js';
 import { PARSE_OBJECTS_PER_TICK } from './pdf-lib-tempo.js';
 import { extractAnnotationColors } from './loader/color-extraction.js';
 import { findImageAnnotationSources } from './loader/annotation-image-sources.mjs';
@@ -56,7 +58,9 @@ async function open(bytes, reduced) {
   const data = bytes ? new Uint8Array(bytes) : incoming;
   incoming = null;
   if (!data) throw new Error('No file bytes');
-  parsed = PDFDocument.load(data, { ignoreEncryption: true, parseSpeed: PARSE_OBJECTS_PER_TICK });
+  // The file's own info dictionary (its /Producer tells the external editor's
+  // markups apart, ext-interop.js), not pdf-lib's load-time stamp.
+  parsed = PDFDocument.load(data, { ignoreEncryption: true, parseSpeed: PARSE_OBJECTS_PER_TICK, updateMetadata: false });
   const pdf = await parsed;
   // Before any read: the layer reader does not look for page resources then.
   if (reduced) zonderPaginaInhoud(pdf.context);

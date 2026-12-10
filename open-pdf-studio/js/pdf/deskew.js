@@ -189,7 +189,7 @@ async function straightenPagesNu(x1, y1, x2, y2, applyTo, rangeStr) {
 
   showLoading("Straightening page...");
   try {
-    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const pages = pdfDoc.getPages();
 
     // Pivot for annotation rotation = each target page's own center, in APP

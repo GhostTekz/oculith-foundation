@@ -14,6 +14,7 @@ import {
   documentSpaces, spaceMarkupCounts, selectedSpaceId, selectSpace, outlinesShown, setOutlinesShown,
   pageFilter, setPageFilter,
 } from '../../stores/spacesStore.js';
+import { panelOnScreen } from './panelOnScreen.js';
 
 const actions = () => import('../../../spaces/actions.js');
 
@@ -23,8 +24,9 @@ export default function SpacesPanel() {
   const doc = () => state.documents[state.activeDocumentIndex] || null;
   const currentPage = () => doc()?.currentPage || 1;
   const rows = createMemo(() => spaceTree(documentSpaces(), pageFilter() === 'current' ? currentPage() : null));
+  // Reads every markup: only while the panel is on screen (panelOnScreen.js).
   const bid = createMemo(() => {
-    const d = doc();
+    const d = panelOnScreen('spaces') ? doc() : null;
     if (!d) return null;
     void d.annotations?.length;
     void d.spaces?.length;

@@ -1,10 +1,14 @@
-import { createStore, produce } from 'solid-js/store';
+import { createMutable } from 'solid-js/store';
 import { recordModify } from '../../core/undo-manager.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
 
 // Store: array of open popup entries
 // Each entry: { annotationId, annotation, textSnapshot }
-const [popups, setPopups] = createStore([]);
+// Mutable, like the document state: the first store that reads a markup
+// wraps it for every store. A read-only store would wrap a new note's markup
+// before the document state does (the panels read the markups raw), and
+// every write to it after that, the note's text included, was dropped.
+const popups = createMutable([]);
 
 export function openStickyPopup(annotation) {
   if (!annotation) return;
@@ -15,13 +19,11 @@ export function openStickyPopup(annotation) {
 
   annotation.popupOpen = true;
 
-  setPopups(produce(list => {
-    list.push({
-      annotationId: annotation.id,
-      annotation,
-      textSnapshot: annotation.text || ''
-    });
-  }));
+  popups.push({
+    annotationId: annotation.id,
+    annotation,
+    textSnapshot: annotation.text || ''
+  });
 }
 
 export function closeStickyPopup(annotationId) {
@@ -38,10 +40,8 @@ export function closeStickyPopup(annotationId) {
     recordModify(ann.id, oldClone, ann);
   }
 
-  setPopups(produce(list => {
-    const idx = list.findIndex(p => p.annotationId === annotationId);
-    if (idx !== -1) list.splice(idx, 1);
-  }));
+  const idx = popups.findIndex(p => p.annotationId === annotationId);
+  if (idx !== -1) popups.splice(idx, 1);
 }
 
 export function updatePopupText(annotationId, text) {

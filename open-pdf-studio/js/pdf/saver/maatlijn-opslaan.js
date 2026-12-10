@@ -23,11 +23,26 @@ import { pdfTextString } from './pdf-text.js';
 import { schrijfPlattegrondMeta } from './plattegrond-meta.js';
 import { buildMeasureDistanceAP, buildInlineMaatAP } from './appearance-vectors.js';
 import { attachVectorAP } from './vector-ap.js';
+import { formatArrayFactor, formatArrayUnit, writeFormatArray } from '../number-format.js';
 import { maatlijnTekst, maatLabelRuimte } from '../../annotations/maat-label.js';
 import { maatlijnGeometrie, maatlijnVelden, papierMmNaarPt } from '../../annotations/maatlijn-geometrie.js';
 import { inlineMaatlijn, helveticaBreedte } from '../../annotations/maatlijn-inline.js';
 
 /** Een maat met opmaak uit een ander programma (zie de kop van dit bestand). */
+/**
+ * The /X number format the line was read with (another program's: its /F,
+ * /D, separators and labels), while it still gives the line's scale and
+ * unit; null once either changed. Values that cannot be written validly are
+ * left out (number-format.js writeFormatArray).
+ */
+function eigenX(context, ann) {
+  const x = ann.measureXFormat;
+  if (!Array.isArray(x) || !x.length || !x.every((e) => Number.isFinite(e?.C) && e.C > 0)) return null;
+  if (!Object.is(formatArrayFactor(x), ann.measureScale)) return null;
+  if (formatArrayUnit(x) !== (ann.measureUnit || 'mm')) return null;
+  return writeFormatArray(context, x);
+}
+
 export function heeftOvergenomenOpmaak(ann) {
   return ann?.dimTextPosition === 'inline' || ann?.headFill === false || !!ann?.labelColor;
 }
@@ -202,15 +217,14 @@ export function maatlijnAnnotatie({ ann, context, convertX, convertY, opacity, b
   annotDict = context.obj(mdDict);
 
   if (ann.measureScale) {
-    const numFmt = context.obj({
-      C: ann.measureScale,
-      D: 1,
-      U: pdfTextString(ann.measureUnit || 'mm'),
-    });
     const measureDict = context.obj({
       Subtype: PDFName.of('RL'),
       R: pdfTextString(`1 pt = ${ann.measureScale} ${ann.measureUnit || 'mm'}`),
-      X: context.obj([numFmt]),
+      X: eigenX(context, ann) || context.obj([context.obj({
+        C: ann.measureScale,
+        D: 1,
+        U: pdfTextString(ann.measureUnit || 'mm'),
+      })]),
     });
     annotDict.set(PDFName.of('Measure'), measureDict);
   }
