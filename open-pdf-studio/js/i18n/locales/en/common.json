@@ -358,6 +358,8 @@
   "pickedDocumentLocation": "Opened from the device's file picker",
   "noAnnotationsToExport": "No annotations to export.",
   "invalidXfdfFile": "Invalid XFDF file.",
+  "pickWrongKind": "{{names}} was not used: pick a {{kinds}} file.",
+  "pickKindsOr": "or",
   "noAnnotationsInXfdf": "No annotations found in XFDF file.",
   "noRedactionsOnPage": "No redaction marks on the current page to apply.",
   "noRedactionsInDocument": "No redaction marks in the document to apply.",
@@ -366,6 +368,7 @@
   "noPagesSelected": "No pages selected for extraction.",
   "selectedPdfNoPages": "The selected PDF has no pages.",
   "failedToSavePdf": "Failed to save PDF: {{error}}",
+  "annotationSourceUnreadable": "A markup in this PDF is damaged and could not be read back from the file, so the drawing was not saved. The file is unchanged and your markups are still open.",
   "tabletSaveTooLarge": "This set is too large to save on the tablet yet. Your markups are kept in recovery.",
   "tabletSetTooLargeToSave": "Large set: markups save on the tablet; page, text and form changes need a computer.",
   "tabletLargeSaveSaveAs": "This set is too large to save as a copy on a tablet. Save it on a computer. Your markups are kept in recovery.",
@@ -2197,6 +2200,16 @@
     "saveMessage": "This change cannot be saved on the tablet. Your changes are kept in recovery on this tablet. To keep your markups safely, export them now as an XFDF file and import that file into the drawing on a computer.",
     "export": "Export markups",
     "ok": "OK"
+  },
+  "readOnlyHere": {
+    "open": "Read-only here: this drawing can be read but not saved over. Save makes a copy you choose.",
+    "openLarge": "Read-only here: this set can be read but not saved over. Export your markups as XFDF to keep them.",
+    "savingCopy": "This drawing is read-only here. Choose where to save a copy with your markups.",
+    "refusedTitle": "Read-only here",
+    "refused": "This drawing could not be saved over: it is read-only here. Your markups are still open. Save a copy you choose?",
+    "saveCopy": "Save a copy",
+    "cancel": "Not now",
+    "large": "This set is read-only here and too large to save as a copy on the tablet. Your changes are kept in recovery on this tablet. To keep your markups safely, export them now as an XFDF file and import that file into the drawing on a computer."
   },
   "snapKinds": {
     "endpoint": "Endpoint",

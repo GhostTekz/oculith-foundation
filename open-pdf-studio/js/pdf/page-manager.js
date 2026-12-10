@@ -11,7 +11,7 @@ import { saveFileDialog, writeBinaryFile, readBinaryFile, isTauri, unlockFile, a
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { recordPageStructure } from '../core/undo-manager.js';
 import { withHistoryLock } from '../core/history-lock.js';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, PDFDict, PDFObjectCopier } from 'pdf-lib';
 import {
   herschikViewports, leesPdfViewports, viewportsVanPaginas,
   beginViewportLezing, rondViewportLezingAf, viewportLezingLoopt,
@@ -50,7 +50,7 @@ export async function copyPage(pageNum, doc = getActiveDocument()) {
   const currentBytes = getCachedPdfBytes(cacheKey) || await getPdfBytes(cacheKey);
   if (!currentBytes) return;
 
-  const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+  const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
   const newDoc = await PDFDocument.create();
   const [copiedPage] = await newDoc.copyPages(srcDoc, [pageNum - 1]);
   newDoc.addPage(copiedPage);
@@ -72,7 +72,7 @@ export async function copyPages(pageNumbers, doc = getActiveDocument()) {
   const currentBytes = getCachedPdfBytes(cacheKey) || await getPdfBytes(cacheKey);
   if (!currentBytes) return;
 
-  const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+  const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
   const newDoc = await PDFDocument.create();
   const indices = pageNumbers.map(p => p - 1);
   const copiedPages = await newDoc.copyPages(srcDoc, indices);
@@ -137,9 +137,9 @@ async function pastePageNu(afterPageNum) {
 
   showLoading('Pasting page...');
   try {
-    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const oldNumPages = destDoc.getPageCount();
-    const srcDoc = await PDFDocument.load(pageClipboard.bytes, { ignoreEncryption: true });
+    const srcDoc = await PDFDocument.load(pageClipboard.bytes, { ignoreEncryption: true, updateMetadata: false });
     const srcPageCount = srcDoc.getPageCount();
 
     const indices = [];
@@ -477,7 +477,7 @@ async function insertBlankPagesNu(position, refPage, count, widthPt, heightPt) {
 
   showLoading('Inserting pages...');
   try {
-    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const oldNumPages = pdfDoc.getPageCount();
 
     // Determine insertion index (0-based)
@@ -589,7 +589,7 @@ async function insertPagesFromFileNu(refPage, position, sourcePath = null, { sti
     await authorizePath(filePath);
     const fileData = await readBinaryFile(filePath);
     const srcBytes = new Uint8Array(fileData);
-    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true, updateMetadata: false });
     const srcPageCount = srcDoc.getPageCount();
 
     if (srcPageCount === 0) {
@@ -606,7 +606,7 @@ async function insertPagesFromFileNu(refPage, position, sourcePath = null, { sti
       }
     }
 
-    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const oldNumPages = destDoc.getPageCount();
 
     // 0-based insertion index
@@ -702,7 +702,7 @@ async function deletePagesNu(pageNumbers, doc) {
 
   showLoading('Deleting pages...');
   try {
-    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const pdfDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
 
     // Sort descending so indices don't shift during removal
     const sorted = [...pageNumbers].sort((a, b) => b - a);
@@ -798,7 +798,7 @@ export async function extractPages(pageNumbers, deleteFromOriginal) {
   showLoading('Extracting pages...');
   try {
     // Create new document with extracted pages
-    const srcDoc = await PDFDocument.load(nowBytes, { ignoreEncryption: true });
+    const srcDoc = await PDFDocument.load(nowBytes, { ignoreEncryption: true, updateMetadata: false });
     const { extractPdfLibPages } = await import('./extract-pages-core.js');
     const extractDoc = await extractPdfLibPages(srcDoc, pageNumbers);
 
@@ -817,6 +817,18 @@ export async function extractPages(pageNumbers, deleteFromOriginal) {
   } finally {
     hideLoading();
   }
+}
+
+/**
+ * The file's info dictionary on the new document that replaces it, not
+ * pdf-lib's: its /Producer tells the external editor's markups apart
+ * (ext-interop.js producerIsExt).
+ */
+function keepInfo(srcDoc, newDoc) {
+  const src = srcDoc.context;
+  const info = src.trailerInfo.Info ? src.lookup(src.trailerInfo.Info) : null;
+  if (!(info instanceof PDFDict)) return;
+  newDoc.context.trailerInfo.Info = newDoc.context.register(PDFObjectCopier.for(src, newDoc.context).copy(info));
 }
 
 /**
@@ -851,8 +863,9 @@ async function reorderPagesNu(newPageOrder) {
 
   showLoading('Reordering pages...');
   try {
-    const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
-    const newDoc = await PDFDocument.create();
+    const srcDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
+    const newDoc = await PDFDocument.create({ updateMetadata: false });
+    keepInfo(srcDoc, newDoc);
 
     // Copy pages in new order
     const indices = newPageOrder.map(p => p - 1);
@@ -971,7 +984,7 @@ async function replacePagesNu(pageNumber) {
     // Read replacement file
     const fileData = await readBinaryFile(filePath);
     const srcBytes = new Uint8Array(fileData);
-    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+    const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true, updateMetadata: false });
     const srcPageCount = srcDoc.getPageCount();
 
     if (srcPageCount === 0) {
@@ -979,7 +992,7 @@ async function replacePagesNu(pageNumber) {
       return;
     }
 
-    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const oldNumPages = destDoc.getPageCount();
 
     // Copy all pages from source
@@ -1077,7 +1090,7 @@ async function mergeFilesNu(filePaths, position) {
 
   showLoading('Merging PDFs...');
   try {
-    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true });
+    const destDoc = await PDFDocument.load(currentBytes, { ignoreEncryption: true, updateMetadata: false });
     const oldNumPages = destDoc.getPageCount();
 
     // Determine insertion index (0-based)
@@ -1097,7 +1110,7 @@ async function mergeFilesNu(filePaths, position) {
         await authorizePath(filePath);
         const fileData = await readBinaryFile(filePath);
         const srcBytes = new Uint8Array(fileData);
-        const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true });
+        const srcDoc = await PDFDocument.load(srcBytes, { ignoreEncryption: true, updateMetadata: false });
         const srcPageCount = srcDoc.getPageCount();
 
         if (srcPageCount === 0) {

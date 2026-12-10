@@ -4313,9 +4313,14 @@ fn page_content_sizes(path: &str) -> Result<std::sync::Arc<Vec<u64>>, String> {
                 Object::Array(arr) => arr.iter().filter_map(|o| if let Object::Reference(id) = o { Some(*id) } else { None }).collect(),
                 _ => Vec::new(),
             };
-            ids.into_iter()
-                .filter_map(|id| if let Ok(Object::Stream(s)) = doc.get_object(id) { Some(s.content.len() as u64) } else { None })
-                .sum()
+            let streams: Vec<&lopdf::Stream> = ids.into_iter()
+                .filter_map(|id| if let Ok(Object::Stream(s)) = doc.get_object(id) { Some(s) } else { None })
+                .collect();
+            let own: u64 = streams.iter().map(|s| s.content.len() as u64).sum();
+            // Plus the forms the page draws: a sheet placed in a form has a
+            // few bytes of its own (content_sizes.rs).
+            let get = |id| doc.get_object(id).ok().map(std::borrow::Cow::Borrowed);
+            own + crate::content_sizes::drawn_form_bytes(&get, page, &streams).unwrap_or(0)
         })
         .collect();
     let sizes = std::sync::Arc::new(sizes);

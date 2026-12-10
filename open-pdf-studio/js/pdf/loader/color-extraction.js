@@ -25,6 +25,7 @@ import { validDurableMarkupId } from '../../annotations/durable-markup-id.js';
 import { parseCarriedFrom, CARRIED_FROM_MAX } from '../../annotations/carried-from.js';
 import { assemblyIdText, ASSEMBLY_ID_MAX } from '../../annotations/assemblies.js';
 import { isExtAnnotDict, leesExtExtra, producerIsExt } from '../ext-interop.js';
+import { decimalsOfFormat, isDecimals, readFormatArray } from '../number-format.js';
 import { readGroupKeys } from '../markup-group-pdf.js';
 import { timeSlicer } from '../../core/yield-to-main.js';
 
@@ -596,7 +597,7 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       const opsPrecRaw = annotDict.get(PDFName.of('OPS_Precision'));
       if (opsPrecRaw) {
         const prec = pdfNum(context.lookup(opsPrecRaw) || opsPrecRaw);
-        if (prec !== null) colors.opsPrecision = prec;
+        if (isDecimals(prec)) colors.opsPrecision = prec;
       }
 
       // Read /OPS_TextOffsetX/Y (user-dragged dimension-text offset from the
@@ -1248,7 +1249,8 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         const afgeleid = measureDict?.get?.(PDFName.of('OPS_RevuMeasure')) !== undefined;
         // A /Measure that is not a dictionary holds no scale to read.
         if (measureDict instanceof PDFDict && !afgeleid) {
-          // Helper: read a single NumberFormat dict, extract C (scale), U (unit), D (precision)
+          // Helper: read a single NumberFormat dict, extract C (scale), U (unit),
+          // F and D (how it shows: number-format.js)
           const readOneNF = (dict) => {
             if (!dict || typeof dict.get !== 'function') return null;
             const result = {};
@@ -1267,6 +1269,8 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
               const dVal = pdfNum(context.lookup(dRaw) || dRaw);
               if (dVal !== null && dVal >= 0) result.precision = dVal;
             }
+            const fRaw = context.lookup(dict.get(PDFName.of('F')));
+            if (fRaw instanceof PDFName) result.f = fRaw.decodeText();
             return Object.keys(result).length > 0 ? result : null;
           };
 
@@ -1284,18 +1288,21 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
             let cumulativeScale = 1;
             let unit = null;
             let precision = undefined;
+            let f = undefined;
             for (let ei = 0; ei < count; ei++) {
               const nf = readOneNF(context.lookup(arr.get(ei)));
               if (nf) {
                 if (nf.scale) cumulativeScale *= nf.scale;
                 if (nf.unit) unit = nf.unit;
                 if (nf.precision !== undefined) precision = nf.precision;
+                f = nf.f;
               }
             }
 const result = {};
             if (cumulativeScale > 0) result.scale = cumulativeScale;
             if (unit) result.unit = unit;
             if (precision !== undefined) result.precision = precision;
+            if (f) result.f = f;
             return Object.keys(result).length > 0 ? result : null;
           };
 
@@ -1304,23 +1311,35 @@ const result = {};
           if (xFmt && xFmt.scale) {
             colors.measureScale = xFmt.scale;
             if (xFmt.unit) colors.measureUnit = xFmt.unit;
+            // The file's own /X, written back as it is while the scale stays (saver/maatlijn-opslaan.js).
+            const xEntries = readFormatArray(context, measureDict.get(PDFName.of('X')));
+            if (xEntries) colors.measureXFormat = xEntries;
           }
-          // /D = distance display format — its D value is a denominator (e.g. 100000 = 5 decimals)
-          // Fallback to /X precision for annotations without /D (e.g. simple Line dimensions)
+          // /D = distance display format: its /D is a denominator, not decimals
+          // (/D 10000 = 4 decimals, /F /F /D 16 = sixteenths; number-format.js).
+          // Without one, the /X format of another program's line says how it shows.
+          // OcuDraw's own markup (OPS_Subtype) keeps the reading it always had: a
+          // /D above 1, else its /X /D as decimals (the /D 1 its lines carry shows
+          // one decimal), now only within 0 to 6.
+          const eigenLijn = annotDict.get(PDFName.of('OPS_Subtype')) !== undefined;
           const dFmt = readNumberFormat(measureDict.get(PDFName.of('D')));
-          if (dFmt && dFmt.precision !== undefined && dFmt.precision > 1) {
-            colors.measurePrecision = Math.round(Math.log10(dFmt.precision));
-          } else if (xFmt && xFmt.precision !== undefined) {
-            colors.measurePrecision = xFmt.precision;
+          const dDecimals = dFmt && (!eigenLijn || dFmt.precision > 1)
+            ? decimalsOfFormat({ f: dFmt.f, d: dFmt.precision }) : undefined;
+          if (dDecimals !== undefined) colors.measurePrecision = dDecimals;
+          else if (eigenLijn) {
+            if (isDecimals(xFmt?.precision)) colors.measurePrecision = xFmt.precision;
+          } else {
+            const xDecimals = xFmt ? decimalsOfFormat({ f: xFmt.f, d: xFmt.precision }) : undefined;
+            if (xDecimals !== undefined) colors.measurePrecision = xDecimals;
           }
           // /A = area display format — D value is also a denominator
           const aFmt = readNumberFormat(measureDict.get(PDFName.of('A')));
           if (aFmt && aFmt.unit) {
             colors.measureAreaUnit = aFmt.unit;
           }
-          if (aFmt && aFmt.precision !== undefined && aFmt.precision > 1) {
-            colors.measureAreaPrecision = Math.round(Math.log10(aFmt.precision));
-          }
+          const aDecimals = aFmt && (!eigenLijn || aFmt.precision > 1)
+            ? decimalsOfFormat({ f: aFmt.f, d: aFmt.precision }) : undefined;
+          if (aDecimals !== undefined) colors.measureAreaPrecision = aDecimals;
         }
       }
 

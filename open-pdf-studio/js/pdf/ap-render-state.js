@@ -316,10 +316,16 @@ export function apRenderKlaar(page, ok) {
 /**
  * Stukje voor een bitmap-cachesleutel: verandert zodra de set /AP-markeringen
  * verandert die een PDF.js-render van het document tekent.
+ *
+ * Leeg alleen zonder /AP-weergave. Met /AP-weergave en niets over te slaan
+ * (elke annotatie die we kennen staat met haar /AP in de bitmap) is het 'ap':
+ * met dezelfde lege sleutel hergebruikte een render zonder /AP (voorkeur
+ * uit) de bitmap mét /AP, terwijl de tekenlus de markeringen weer zelf
+ * tekende: elke tekst dubbel, en na slepen bleef de oude kopie staan.
  */
 export function apRenderKeyPart(doc) {
   if (!doc || !apWeergaveAan() || !(doc._extBron instanceof Map) || !doc._extBron.size) return '';
-  return overTeSlaan(doc).hash;
+  return overTeSlaan(doc).hash || 'ap';
 }
 
 /** Is een id-verzameling gelijk aan een andere? */

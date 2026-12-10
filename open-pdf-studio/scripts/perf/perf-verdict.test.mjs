@@ -5,7 +5,7 @@ import test from 'node:test';
 import { BUDGETS, EXIT, judgeRun, judgeWorkload } from './perf-verdict.mjs';
 
 const complete = () => ({
-  'open.firstPaint': 318, 'redraw.frame.p95': 1, 'redraw.full.p95': 5, 'list.build.p95': 2,
+  'open.command': 120, 'open.firstPaint': 318, 'redraw.frame.p95': 1, 'redraw.full.p95': 5, 'list.build.p95': 2,
   save: 107, 'stall.longest': 0, 'rss.totalMB': 971,
 });
 const run = (workloads) => ({ workloads });
@@ -111,4 +111,17 @@ test('a failure outweighs an incomplete workload', () => {
   const v = judgeRun(run({ 'a.pdf': r, 'b.pdf': { ...complete(), 'rss.totalMB': 2000 } }), null);
   assert.equal(v.status, 'failed');
   assert.equal(v.workloads['a.pdf'].status, 'incomplete');
+});
+
+test('first paint is not compared with a run that timed the open command as first paint', () => {
+  // An older run: open.firstPaint held the command's return (no open.command).
+  const older = { ...complete(), 'open.firstPaint': 540, save: 100 };
+  delete older['open.command'];
+  const now = { ...complete(), 'open.firstPaint': 2900, save: 200 };
+  const v = judgeWorkload(now, older);
+  assert.equal(v.rows.find((x) => x.measure === 'open.firstPaint').result, 'ok');
+  assert.equal(v.rows.find((x) => x.measure === 'save').result, 'REGRESSED', 'the other measures are still compared');
+  // Against a run with open.command, first paint is compared again.
+  const same = judgeWorkload(now, { ...complete(), 'open.firstPaint': 540 });
+  assert.equal(same.rows.find((x) => x.measure === 'open.firstPaint').result, 'REGRESSED');
 });

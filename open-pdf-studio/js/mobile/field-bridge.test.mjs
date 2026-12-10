@@ -71,9 +71,9 @@ test('a camera photo arrives as bytes with its EXIF date', async () => {
   assert.equal(photo.mime, 'image/jpeg');
 });
 
-test('the general picker gets media types for the extensions; an unknown one opens it to any type', async () => {
+test('the general picker gets media types for the extensions; an unknown or loosely typed one opens it to any type', async () => {
   assert.deepEqual(bridge.mimesFor(['png', 'jpg', 'jpeg']), ['image/png', 'image/jpeg']);
-  assert.ok(bridge.mimesFor(['xfdf']).includes('application/octet-stream'), 'providers rarely know .xfdf');
+  assert.deepEqual(bridge.mimesFor(['xfdf']), ['*/*'], '.xfdf has no fixed media type (pick-types.js)');
   assert.deepEqual(bridge.mimesFor(['dwg']), ['*/*']);
   assert.deepEqual(bridge.mimesFor([]), ['*/*']);
   calls.length = 0;
@@ -81,6 +81,32 @@ test('the general picker gets media types for the extensions; an unknown one ope
   const files = await bridge.pickDeviceFiles(['xfdf'], { multiple: true });
   assert.deepEqual(files.map((f) => f.uri), ['content://p/1'], 'only content URIs come back');
   assert.equal(calls[0].args.multiple, true);
+  assert.deepEqual(calls[0].args.mimes, ['*/*']);
+});
+
+test('Import XFDF: a picked file of another kind is refused and left out; no extension or another case goes on', async () => {
+  calls.length = 0;
+  window.__TAURI__.core.invoke = async (cmd, { op, args }) => {
+    calls.push({ op, args });
+    return { files: [{ uri: 'content://p/1', name: 'notes.txt', size: 9 }, { uri: 'content://p/2', name: 'MARKUPS.XFDF', size: 9 }, { uri: 'content://p/3', name: 'markups', size: 9 }] };
+  };
+  const said = [];
+  const files = await bridge.pickDeviceFiles(['xfdf', 'xml'], { multiple: true, onRefused: async (refused, exts) => { said.push([refused.map((f) => f.name), exts]); } });
+  assert.deepEqual(files.map((f) => f.uri), ['content://p/2', 'content://p/3']);
+  assert.deepEqual(said, [[['notes.txt'], ['xfdf', 'xml']]]);
+  // Only a wrong file: nothing comes back (the caller treats it as a cancel).
+  window.__TAURI__.core.invoke = async () => ({ files: [{ uri: 'content://p/1', name: 'notes.txt', size: 9 }] });
+  said.length = 0;
+  assert.deepEqual(await bridge.pickDeviceFiles(['xfdf', 'xml'], { onRefused: async (r) => { said.push(r.length); } }), []);
+  assert.deepEqual(said, [1]);
+});
+
+test('an image pick is filtered by media type as before and its names are not checked', async () => {
+  calls.length = 0;
+  window.__TAURI__.core.invoke = async (cmd, { op, args }) => { calls.push({ op, args }); return { files: [{ uri: 'content://p/9', name: 'IMG_0001', size: 9 }] }; };
+  const files = await bridge.pickDeviceFiles(['jpg', 'jpeg', 'png'], { multiple: true, onRefused: async () => assert.fail('refused') });
+  assert.deepEqual(files.map((f) => f.uri), ['content://p/9']);
+  assert.deepEqual(calls[0].args.mimes, ['image/jpeg', 'image/png']);
 });
 
 test('a picker answer lost on its way back comes by the kept answer once the page is visible', async () => {
@@ -101,4 +127,12 @@ test('the call\'s own answer wins when it comes', async () => {
   const doc = { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} };
   const res = await withLostAnswerFallback(async () => ({ files: [] }), async () => assert.fail('asked'), { doc });
   assert.deepEqual(res, { files: [] });
+});
+
+test('the refusal is said on the status line in words, naming the file and the kinds wanted', async () => {
+  window.__TAURI__.core.invoke = async () => ({ files: [{ uri: 'content://p/1', name: 'notes.txt', size: 9 }] });
+  assert.deepEqual(await bridge.pickDeviceFiles(['xfdf', 'xml']), []);
+  const { state } = await import('../core/state.js');
+  assert.equal(state.statusMessage, '“notes.txt” was not used: pick a .xfdf or .xml file.');
+  assert.equal(state.statusMessageVisible, true);
 });

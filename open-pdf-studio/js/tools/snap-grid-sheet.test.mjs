@@ -99,9 +99,36 @@ const task = pdfjs.getDocument({ data: sheet.bytes.slice(), isEvalSupported: fal
 const pdfDoc = await task.promise;
 test.after(async () => { clearPdfVectorCache(); state.documents = []; await task.destroy(); });
 
-function openDoc(page) {
-  state.documents = [{ id: 'grid-sheet', filePath: null, pdfDoc, currentPage: page, annotations: [], pageRotations: {}, textEdits: [] }];
+function openDoc(page, reader = pdfDoc) {
+  state.documents = [{ id: 'grid-sheet', filePath: null, pdfDoc: reader, currentPage: page, annotations: [], pageRotations: {}, textEdits: [] }];
   state.activeDocumentIndex = 0;
+}
+
+// The test document, with its first operator-list read (the whole-sheet read
+// a tap starts) held until release(): on a fast machine the whole read could
+// otherwise finish before the read of the surroundings it should not wait for.
+function heldWholeRead() {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let held = false;
+  const bound = (target, key) => {
+    const value = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const page = (real) => new Proxy(real, {
+    get(target, key) {
+      if (key !== 'getOperatorList' || held) return bound(target, key);
+      held = true;
+      return async (...args) => { await gate; return target.getOperatorList(...args); };
+    },
+  });
+  const reader = new Proxy(pdfDoc, {
+    get(target, key) {
+      if (key !== 'getPage') return bound(target, key);
+      return async (pageNum) => page(await target.getPage(pageNum));
+    },
+  });
+  return { reader, release };
 }
 
 const percentile = (list, p) => [...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * p))];
@@ -168,11 +195,12 @@ test('in the dense detail, a pointer move stays bounded', async () => {
   assert.ok(percentile(times, 0.95) < 8);
 });
 
-test('a tap right after the sheet is shown waits for the geometry around it, then lands on the crossing', async () => {
+test('a tap right after the sheet is shown waits for the geometry around it, then lands on the crossing', { timeout: 60000 }, async () => {
   prefs();
   for (const [page, budgetMs] of [[1, 0], [2, 0], [1, 10000]]) {
     clearPdfVectorCache();
-    openDoc(page);
+    const held = budgetMs === 0 ? heldWholeRead() : null;
+    openDoc(page, held?.reader);
     setSnapPointer('touch');
     const scale = 1;
     const gx = gridX[3];
@@ -184,7 +212,12 @@ test('a tap right after the sheet is shown waits for the geometry around it, the
     assert.equal(hasSnapGeometryAt(page, cx, cy, 2 * r), false);
     assert.equal(performSnap(cx, cy, [], page, scale, null, null).snapped, false);
     const t0 = performance.now();
-    const how = await ensureSnapGeometryNear(page, cx, cy, 4 * r, { budgetMs });
+    let how;
+    try {
+      how = await ensureSnapGeometryNear(page, cx, cy, 4 * r, { budgetMs });
+    } finally {
+      held?.release();
+    }
     const waitMs = performance.now() - t0;
     assert.ok(how === 'region' || how === 'page', how);
     if (budgetMs === 0) assert.equal(how, 'region', 'the surroundings come first when the whole read may not wait');

@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import {
-  visible, resultsText, messageText, notFound, navDisabled, searching,
+  visible, focusRequest, resultsText, messageText, notFound, navDisabled, searching,
   searchInText, searchInAnnotations, resultGroups, resultsOpen, setResultsOpen,
   currentResultPage, sourcesOff,
 } from '../stores/findBarStore.js';
@@ -26,8 +26,10 @@ export default function FindBar() {
   const [wholeWord, setWholeWord] = createSignal(false);
   const [highlightAll, setHighlightAll] = createSignal(true);
 
-  // Focus input when find bar becomes visible
+  // Focus and select the field when the bar opens, and on every Ctrl+F while
+  // it is open (the keyboard may be on the drawing by then).
   createEffect(() => {
+    focusRequest();
     if (visible()) {
       setTimeout(() => {
         inputRef?.focus();

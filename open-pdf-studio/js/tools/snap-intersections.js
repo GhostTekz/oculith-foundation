@@ -10,8 +10,13 @@
 // Pure (no DOM, no app state) so the node tests cover the geometry.
 //
 // - Bounded: only segments that come within reach of the pointer take
-//   part, the nearest INTERSECTION_SEGMENT_CAP of them; the pairwise test
-//   is then at most cap*(cap-1)/2 small computations per pointer move.
+//   part, nearest first, and at most cap*(cap-1)/2 pairs (cap =
+//   INTERSECTION_SEGMENT_CAP) are tested per pointer move. Pairs that
+//   cannot cross do not count: segments are sorted by direction, and two
+//   within MIN_CROSSING_ANGLE_DEG of each other are never tested for a
+//   crossing. Dense hatching near the pointer used to fill a cap on
+//   segments with parallel lines and push out the two lines whose
+//   crossing the user aimed at.
 // - Parallel and collinear segments have no crossing (no single point).
 // - An apparent crossing: two lines that would cross if one of them went
 //   on a little (a dashed grid line whose gap falls on the crossing, a line
@@ -22,11 +27,34 @@
 //   and the next goes on are no corner anybody aims at; for a finger they
 //   count no more than a midpoint, so the crossing in the gap wins.
 
-/** The most segments near the pointer that are tested against each other. */
+/**
+ * Sets the work per pointer move: at most cap*(cap-1)/2 pairs that can
+ * cross are tested, and the nearest `cap` segments are also compared for
+ * broken lines (brokenLineJoin).
+ */
 export const INTERSECTION_SEGMENT_CAP = 48;
 /** Lines crossing at less than this angle (degrees) have no reliable crossing point. */
 export const MIN_CROSSING_ANGLE_DEG = 0.5;
 const MIN_SIN = Math.sin((MIN_CROSSING_ANGLE_DEG * Math.PI) / 180);
+// Direction bins a little narrower than MIN_CROSSING_ANGLE_DEG: two
+// segments in one bin are closer in direction than that, so
+// segmentCrossing would give null for them.
+const DIRECTION_BIN_RAD = 0.999 * ((MIN_CROSSING_ANGLE_DEG * Math.PI) / 180);
+const ELLIPSE_BIN = 'ellipse';
+// Inner steps per call at most, pairs skipped for their group included.
+const STEPS_PER_PAIR = 8;
+
+/** The direction bin of an item, ELLIPSE_BIN, or null for a point. */
+function directionBin(it) {
+  if (it.kind === 'ellipse') return ELLIPSE_BIN;
+  const dx = it.x2 - it.x1;
+  const dy = it.y2 - it.y1;
+  if (!(Math.hypot(dx, dy) > 0)) return null;
+  let a = Math.atan2(dy, dx);
+  if (a < 0) a += Math.PI;
+  if (a >= Math.PI) a -= Math.PI;
+  return Math.floor(a / DIRECTION_BIN_RAD);
+}
 /** Two snap points closer than this (page points) are the same point. */
 export const COINCIDENT_PT = 1e-3;
 // A crossing this close (page points) past a segment's end is on it:
@@ -157,13 +185,11 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
     } else {
       d = distanceToSegment(px, py, it.x1, it.y1, it.x2, it.y2);
     }
-    if (d <= reach) near.push({ it, d });
+    // k: the item's place in the order the items came.
+    if (d <= reach) near.push({ it, d, k: near.length });
   }
   if (near.length < 2) return [];
-  if (near.length > cap) {
-    near.sort((p, q) => p.d - q.d);
-    near.length = cap;
-  }
+  near.sort((p, q) => p.d - q.d);
   const out = [];
   const r2 = radius * radius;
   const keep = (x, y, apparent) => {
@@ -172,25 +198,58 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
     if (dx * dx + dy * dy > r2) return;
     out.push(apparent ? { x, y, type: 'intersection', apparent: true } : { x, y, type: 'intersection' });
   };
-  for (let i = 0; i < near.length; i++) {
+  // Each segment, nearest first, against the nearer ones in other
+  // direction bins: a pair is tested when its farther segment comes up, so
+  // the pairs of the nearest `cap` segments all come before the budget
+  // runs out, as with a cap on segments. Within one bin only broken lines
+  // are looked for, among the nearest `cap` segments.
+  const budget = (cap * (cap - 1)) / 2;
+  const maxSteps = STEPS_PER_PAIR * budget;
+  const bins = new Map();
+  let tests = 0;
+  let steps = 0;
+  outer: for (let i = 0; i < near.length; i++) {
     const a = near[i].it;
-    for (let j = i + 1; j < near.length; j++) {
-      const b = near[j].it;
-      if (a.group != null && a.group === b.group) continue;
-      const ae = a.kind === 'ellipse';
-      const be = b.kind === 'ellipse';
-      if (ae && be) continue; // ellipse with ellipse: not worth it here
-      if (ae || be) {
-        for (const p of segmentEllipseCrossings(ae ? b : a, ae ? a : b)) keep(p.x, p.y, false);
-        continue;
-      }
-      const c = segmentCrossing(a, b, gap);
-      if (c) keep(c.x, c.y, c.apparent);
-      else if (breaks && a.group == null && b.group == null) {
-        const join = brokenLineJoin(a, b, gap);
-        if (join) breaks.push(join[0], join[1]);
+    const ka = near[i].k;
+    const ab = directionBin(a);
+    if (ab === null) continue;
+    for (const [bb, list] of bins) {
+      const sameDirection = bb === ab;
+      if (sameDirection && (ab === ELLIPSE_BIN || !breaks || i >= cap)) continue;
+      if (ab === ELLIPSE_BIN && bb === ELLIPSE_BIN) continue; // ellipse with ellipse: not worth it here
+      for (const { it: b, k: kb } of list) {
+        if (++steps > maxSteps) break outer;
+        if (a.group != null && a.group === b.group) continue;
+        if (sameDirection) {
+          if (a.group == null && b.group == null) {
+            const join = brokenLineJoin(b, a, gap);
+            if (join) breaks.push(join[0], join[1]);
+          }
+          continue;
+        }
+        if (tests >= budget) break outer;
+        tests++;
+        const ae = a.kind === 'ellipse';
+        const be = b.kind === 'ellipse';
+        if (ae || be) {
+          for (const p of segmentEllipseCrossings(ae ? b : a, ae ? a : b)) keep(p.x, p.y, false);
+          continue;
+        }
+        // Crossed in the order the items came, not nearest first: the
+        // arithmetic is not symmetric to the last bit, and the nearer of
+        // two lines depends on where the pointer is. So one crossing gives
+        // one stored point from whichever side it is aimed at.
+        const c = kb < ka ? segmentCrossing(b, a, gap) : segmentCrossing(a, b, gap);
+        if (c) keep(c.x, c.y, c.apparent);
+        else if (breaks && a.group == null && b.group == null) {
+          const join = brokenLineJoin(b, a, gap);
+          if (join) breaks.push(join[0], join[1]);
+        }
       }
     }
+    let list = bins.get(ab);
+    if (!list) bins.set(ab, (list = []));
+    list.push(near[i]);
   }
   return out;
 }

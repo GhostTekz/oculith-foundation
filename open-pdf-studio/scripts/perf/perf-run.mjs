@@ -30,6 +30,8 @@ const label = args.includes('--label') ? args[args.indexOf('--label') + 1] : new
 // Budgets and the verdict: perf-verdict.mjs.
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// How long after the open command returns the sheet may take to show.
+const CONTENT_LIMIT_MS = 60_000;
 
 async function unusedPort() {
   const server = createServer();
@@ -58,6 +60,28 @@ async function call(name, params = {}, timeoutMs = 120_000) {
   const result = text ? JSON.parse(text) : {};
   if (result.ok === false) throw new Error(`${name}: ${JSON.stringify(result)}`);
   return result;
+}
+
+// Watch the app's own timings while an open runs: page.preview (the cold-open
+// preview painted) or page.bitmap (the sheet's bitmap drawn) is the first
+// content on screen, page.bitmap the settled sheet. Times are from `t0`, to
+// within the 50 ms polling. `until(ms)` waits at most ms after it is called.
+function watchContent(t0) {
+  const seen = {};
+  let stopAt = Infinity;
+  const loop = (async () => {
+    while (seen.settled === undefined && Date.now() < stopAt) {
+      try {
+        const ops = (await call('app_perf_snapshot', {}, 2000)).ops || {};
+        const now = Date.now() - t0;
+        if (seen.firstContent === undefined && (ops['page.preview']?.count || ops['page.bitmap']?.count)) seen.firstContent = now;
+        if (ops['page.bitmap']?.count) seen.settled = now;
+      } catch { /* busy opening */ }
+      await sleep(50);
+    }
+    return seen;
+  })();
+  return { until: (ms) => { stopAt = Date.now() + ms; return loop; } };
 }
 
 // Resident memory (MB) of a process and its descendants, by process name.
@@ -151,6 +175,7 @@ async function main() {
       try {
       await call('app_perf_snapshot', { reset: true });
       let t = Date.now();
+      const content = watchContent(t);
       let opened;
       try {
         opened = await call('app_open_pdf', { path }, 300_000);
@@ -170,7 +195,15 @@ async function main() {
       r.pages = opened.page_count ?? opened.count ?? opened.pages;
       // An open that returns without a document is a failed open, not a fast one.
       if (!(r.pages > 0)) throw new Error(`the open returned without a document (${JSON.stringify(opened).slice(0, 120)})`);
-      r['open.firstPaint'] = openMs;
+      r['open.command'] = openMs;
+      // The command can return seconds before the sheet shows anything (a
+      // dense sheet: 0.5 s, white until 3.4 s). First paint is the first
+      // content on screen; settled is the sheet's full bitmap drawn.
+      const seen = await content.until(CONTENT_LIMIT_MS);
+      if (seen.firstContent === undefined) throw new Error(`no page content on screen within ${CONTENT_LIMIT_MS / 1000} s of the open`);
+      if (seen.settled === undefined) throw new Error(`the sheet's bitmap was not drawn within ${CONTENT_LIMIT_MS / 1000} s of the open`);
+      r['open.firstPaint'] = seen.firstContent;
+      r['open.settled'] = seen.settled;
       await sleep(3000); // background loading after first paint
       // Zoom in and out around the middle of the view, then page through.
       // Spins of the wheel, one notch a frame, as the OS delivers them.
@@ -224,7 +257,7 @@ async function main() {
       }
       await sleep(1000);
       run.workloads[file] = r;
-      console.log(`${file}: open ${r['open.firstPaint'] ?? '-'} ms, save ${r.save ?? '-'} ms, close ${r.close ?? '-'} ms, ${r.markups ?? '-'} markups, ${r['rss.totalMB'] ?? '-'} MB${r.error ? ` (${r.error})` : ''}`);
+      console.log(`${file}: open ${r['open.command'] ?? '-'} ms, first paint ${r['open.firstPaint'] ?? '-'} ms, settled ${r['open.settled'] ?? '-'} ms, save ${r.save ?? '-'} ms, close ${r.close ?? '-'} ms, ${r.markups ?? '-'} markups, ${r['rss.totalMB'] ?? '-'} MB${r.error ? ` (${r.error})` : ''}`);
       if (!closed) { console.error('A tab is still open; the next workloads are not measured.'); break; }
     }
     await call('app_perf_snapshot', { flush: true }).catch(() => {});

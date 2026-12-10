@@ -1,0 +1,4 @@
+<resources>
+    <string name="restart_starting_again">De app start opnieuw…</string>
+    <string name="restart_finishing_save">De opslag wordt afgemaakt, daarna start de app opnieuw…</string>
+</resources>

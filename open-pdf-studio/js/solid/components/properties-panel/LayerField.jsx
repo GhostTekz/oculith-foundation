@@ -1,7 +1,7 @@
 import { For, Show, createMemo } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { getActiveDocument } from '../../../core/state.js';
-import { layerRows } from '../../../annotations/annotatie-lagen.js';
+import { layerChoices, sameLayerChoices } from '../../../annotations/annotatie-lagen.js';
 import { layersVersion } from '../../stores/annotationLayersStore.js';
 import {
   annotProps, panelLayerId, panelTargets, setPanelLayer, selectionRev, NEW_LAYER_VALUE,
@@ -20,10 +20,12 @@ export default function LayerField(props) {
   const { t: tContext } = useTranslation('context');
   const { t: tRibbon } = useTranslation('ribbon');
 
-  const rijen = () => {
+  // The layers' ids and names only: layersVersion moves with every markup
+  // list update, and the options are rebuilt only when a layer changes.
+  const rijen = createMemo(() => {
     layersVersion();
-    return layerRows(getActiveDocument(), tRibbon('annotationLayers.defaultName'));
-  };
+    return layerChoices(getActiveDocument(), tRibbon('annotationLayers.defaultName'));
+  }, undefined, { equals: sameLayerChoices });
   // Memos: every <option> asks for the value, and working it out looks up
   // the selection in the document (once per change, not per layer).
   const waarde = createMemo(() => {

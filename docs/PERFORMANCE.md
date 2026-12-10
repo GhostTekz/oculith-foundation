@@ -44,7 +44,7 @@ It prints a table against these budgets, and against the previous run in the res
 
 | Measure | Budget |
 | --- | --- |
-| Open to first paint | 3 s |
+| Open to first paint (first content on screen) | 3 s |
 | Pan/zoom frame, p95 | 16.7 ms |
 | Full redraw, p95 | 50 ms |
 | Markups List build, p95 | 300 ms |
@@ -53,5 +53,7 @@ It prints a table against these budgets, and against the previous run in the res
 | Memory, app and web process | 1.5 GB |
 
 A measure fails when it is over budget or more than 25 % worse than last time. A workload also fails when a step of it failed (an open that returns without a document counts as one), or when a measure is not a finite number. A measure that is absent leaves the workload incomplete, unless the run records why it does not apply (the Markups List build of a drawing without markups); a counter the platform cannot read (memory without `/proc`) is recorded as unsupported and leaves it incomplete as well. Zero is a measurement.
+
+The open is timed three ways: `open.command` when the open command returns, `open.firstPaint` when the sheet first shows content (its preview or bitmap on screen) and `open.settled` when its full bitmap is drawn, from the app's own timings. Only first paint has a budget; a sheet that shows nothing within 60 s of the open is a failed step. A previous run that has no `open.command` measured the command's return as first paint, so first paint is not compared with it.
 
 The exit status says which: 0 when every workload passed, 1 when one failed, 4 when none failed but one is incomplete or was never reached. 2 is a harness error and 3 means the app was already open. The results file keeps every measure as before and adds a `verdict` with each workload's status and problems.

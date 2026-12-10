@@ -5,6 +5,7 @@
 
 import { hasCapability } from '../core/capabilities.js';
 import { watchNative } from '../core/native-watch.js';
+import { pickFilter, acceptPicked, kindsText } from './pick-types.js';
 
 const core = () => (typeof window !== 'undefined' ? window.__TAURI__?.core : null);
 
@@ -115,22 +116,11 @@ export async function printPdf(name, bytes) {
 }
 
 // ── Any file from the system picker ─────────────────────────────────────────
-const MIME_OF = {
-  xfdf: ['application/vnd.adobe.xfdf', 'application/xml', 'text/xml', 'application/octet-stream'],
-  xml: ['application/xml', 'text/xml'], json: ['application/json', 'text/plain', 'application/octet-stream'],
-  svg: ['image/svg+xml'], png: ['image/png'], jpg: ['image/jpeg'], jpeg: ['image/jpeg'], heic: ['image/heic'], heif: ['image/heif'],
-  pdf: ['application/pdf'], csv: ['text/csv', 'text/comma-separated-values'], btx: ['application/octet-stream', 'application/xml'],
-};
+// The filter and the check after the pick: mobile/pick-types.js.
 
-/** Media types for file extensions ('*' when any is unknown). */
+/** Media types for file extensions ('*\/*' unless every kind has one fixed type). */
 export function mimesFor(extensions) {
-  const out = new Set();
-  for (const ext of extensions || []) {
-    const m = MIME_OF[String(ext).toLowerCase()];
-    if (!m) return ['*/*'];
-    m.forEach((x) => out.add(x));
-  }
-  return out.size ? [...out] : ['*/*'];
+  return pickFilter(extensions).mimes;
 }
 
 /**
@@ -164,15 +154,44 @@ export function withLostAnswerFallback(call, askKept, { doc = globalThis.documen
   });
 }
 
-/** The system picker for files of these extensions: [{ uri, name, size }] (empty on cancel). */
-export async function pickDeviceFiles(extensions, { multiple = false } = {}) {
+/** Says on the status line that picked files were not used (wrong kind by name). */
+async function sayRefused(refused, extensions) {
+  const names = refused.map((f) => `“${f.name}”`).join(', ');
+  try {
+    const { default: i18next } = await import('../i18n/config.js');
+    const t = (key, opts) => i18next.t(`common:${key}`, opts);
+    const kinds = kindsText(extensions, t('pickKindsOr', { defaultValue: 'or' }));
+    // Filled here too: before the translations are loaded t() gives the
+    // default text as it stands.
+    const text = t('pickWrongKind', { names, kinds, defaultValue: '{{names}} was not used: pick a {{kinds}} file.' })
+      .replace('{{names}}', names).replace('{{kinds}}', kinds);
+    const { updateStatusMessage } = await import('../ui/chrome/status-bar.js');
+    updateStatusMessage(text, 6000);
+  } catch (e) {
+    console.warn('[field] wrong kind picked', names, e);
+  }
+}
+
+/**
+ * The system picker for files of these extensions: [{ uri, name, size }]
+ * (empty on cancel). Kinds without one fixed media type are picked from all
+ * files; a picked file whose name carries another extension is then refused
+ * on the status line and left out (pick-types.js).
+ */
+export async function pickDeviceFiles(extensions, { multiple = false, onRefused = sayRefused } = {}) {
   if (!fieldAvailable()) return [];
+  const filter = pickFilter(extensions);
   const res = await withLostAnswerFallback(
-    () => fieldOp('pickFile', { mimes: mimesFor(extensions), multiple }),
+    () => fieldOp('pickFile', { mimes: filter.mimes, multiple }),
     () => fieldOp('lastPickedFiles', {}),
   );
   const { rememberDocumentName } = await import('../core/document-name.js');
-  const files = Array.isArray(res?.files) ? res.files.filter((f) => f?.uri?.startsWith('content://')) : [];
+  let files = Array.isArray(res?.files) ? res.files.filter((f) => f?.uri?.startsWith('content://')) : [];
+  if (filter.checkNames) {
+    const { accepted, refused } = acceptPicked(files, extensions);
+    if (refused.length) await onRefused(refused, extensions);
+    files = accepted;
+  }
   for (const f of files) if (f.name) rememberDocumentName(f.uri, f.name);
   return files;
 }
