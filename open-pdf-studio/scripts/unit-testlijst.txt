@@ -210,6 +210,7 @@ js/annotations/document-scale.test.mjs
 js/annotations/measurement-calibration.test.mjs
 js/annotations/accuracy-oracle.test.mjs
 js/annotations/scale-entry.test.mjs
+js/annotations/feet-inch.test.mjs
 js/annotations/scale-entry-app.test.mjs
 js/annotations/scale-presets.test.mjs
 js/annotations/page-range.test.mjs
@@ -652,6 +653,8 @@ scripts/android-update-manifest.test.mjs
 scripts/android-version-code.test.mjs
 js/mobile/keep-awake.test.mjs
 js/mobile/field-bridge.test.mjs
+js/mobile/pick-types.test.mjs
+js/mobile/renderer-restart.test.mjs
 js/mobile/camera-actions.test.mjs
 js/annotations/photo-pin.test.mjs
 js/annotations/photo-callout.test.mjs

@@ -15,6 +15,7 @@
  */
 
 import { INCHES_PER_UNIT } from '../annotations/scale-entry.js';
+import { plainLengthMarks, readFeetInch } from '../annotations/feet-inch.js';
 
 /**
  * Parse a buffer string into a structured form.
@@ -74,33 +75,21 @@ export function parseCoordBuffer(s) {
   return { kind: 'length', a: v, b: null };
 }
 
-// 10'  10'6  10'-6"  10' 6 1/2"  6"  6 1/2"  1/2"  10.5'
-const FEET_INCH_BUFFER = /^(?:(\d+(?:\.\d+)?|\.\d+)\s*')?\s*-?\s*(?:(\d+(?:\.\d+)?|\.\d+)?(?:\s*(\d+)\/(\d+))?\s*("?))?$/u;
-
+// 10'  10'6  10'-6"  10' 6 1/2"  6"  6 1/2"  1/2"  10.5'  (and 10’-6″: feet-inch.js)
 /**
  * Inches of a typed feet-inch length, or null. A feet mark (') or an inch
- * mark (") is required, so a bare number keeps meaning the scale unit.
+ * mark (") is required, so a bare number keeps meaning the scale unit. The
+ * one reading every length field shares (annotations/feet-inch.js), with
+ * the marks only (no ft / in words) and a decimal point only (a comma
+ * separates coordinates here).
  * @param {string} s
  * @returns {number|null}
  */
 export function parseFeetInchBuffer(s) {
-  const t = String(s ?? '').trim();
+  const t = plainLengthMarks(s).trim();
   if (!t.includes("'") && !t.includes('"')) return null;
-  const m = t.match(FEET_INCH_BUFFER);
-  if (!m) return null;
-  const [, feet, inch, num, den, mark] = m;
-  const hasInch = inch != null || num != null;
-  if (feet == null && !hasInch) return null;
-  // Inches without feet need their mark: `6 1/2"`, not `6 1/2`.
-  if (feet == null && !mark) return null;
-  let inches = feet != null ? parseFloat(feet) * 12 : 0;
-  if (inch != null) inches += parseFloat(inch);
-  if (num != null) {
-    const d = Number(den);
-    if (!d) return null;
-    inches += Number(num) / d;
-  }
-  return Number.isFinite(inches) && inches > 0 ? inches : null;
+  const r = readFeetInch(t, { words: false, comma: false });
+  return r && r.inches > 0 ? r.inches : null;
 }
 
 /**

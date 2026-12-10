@@ -12,13 +12,15 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'In a set with sheets of different sizes, each sheet now opens fitted to the screen when you turn to it.',
-    'Fit Width stays Fit Width from sheet to sheet, and a zoom you set stays the same on the next sheet.',
-    'Large sheets you zoom into use less memory, so turning through a big set stays steady.',
+    'Markup files (XFDF), XML, JSON and tool set files are no longer greyed out in the file picker on some Android versions.',
+    'If you pick a file of the wrong kind, the status line says so and your drawing is left as it was.',
+    'If the drawing page stops unexpectedly, the app now always opens again by itself, also on Android 11.',
+    'Set Scale now takes feet and inches typed with curly marks (16’-8″) or without the inch mark (16\'-8).',
   ]),
   nl: Object.freeze([
-    'In een set met bladen van verschillende formaten opent elk blad nu passend op het scherm als u ernaar bladert.',
-    'Breedte passend blijft Breedte passend van blad tot blad, en een zoom die u instelt blijft gelijk op het volgende blad.',
-    'Grote bladen waarop u inzoomt gebruiken minder geheugen, zodat bladeren door een grote set rustig blijft.',
+    'Markeringsbestanden (XFDF), XML-, JSON- en gereedschapssets zijn op sommige Android-versies niet langer grijs in de bestandskiezer.',
+    'Kiest u een bestand van de verkeerde soort, dan meldt de statusregel dat en blijft uw tekening zoals hij was.',
+    'Stopt de tekenpagina onverwacht, dan opent de app nu altijd vanzelf opnieuw, ook op Android 11.',
+    'Schaal instellen neemt nu voet en inch aan met gekrulde tekens (16’-8″) of zonder inchteken (16\'-8).',
   ]),
 });

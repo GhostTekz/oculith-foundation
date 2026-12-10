@@ -447,6 +447,8 @@
   "pickedDocumentLocation": "Geopend via de bestandskiezer van het apparaat",
   "noAnnotationsToExport": "Geen annotaties om te exporteren.",
   "invalidXfdfFile": "Ongeldig XFDF-bestand.",
+  "pickWrongKind": "{{names}} is niet gebruikt: kies een bestand met {{kinds}}.",
+  "pickKindsOr": "of",
   "noAnnotationsInXfdf": "Geen annotaties gevonden in XFDF-bestand.",
   "noRedactionsOnPage": "Geen redactiemarkeringen op de huidige pagina om toe te passen.",
   "noRedactionsInDocument": "Geen redactiemarkeringen in het document om toe te passen.",

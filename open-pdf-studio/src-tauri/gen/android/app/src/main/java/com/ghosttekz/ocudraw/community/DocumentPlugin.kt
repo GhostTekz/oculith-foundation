@@ -145,8 +145,9 @@ const val CHUNK_BYTES = 2 * 1024 * 1024
 
 @TauriPlugin
 class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
-  // Reads and writes run off the UI thread, one at a time.
-  private val io = Executors.newSingleThreadExecutor()
+  // Reads and writes run off the UI thread, one at a time (and run to their
+  // end before the process ends for a restart: NativeWork).
+  private val io = NativeWork.register(Executors.newSingleThreadExecutor())
 
   private val grantFlags =
     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
