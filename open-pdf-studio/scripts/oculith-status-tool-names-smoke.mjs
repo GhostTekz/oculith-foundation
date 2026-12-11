@@ -3,6 +3,7 @@
 //
 //   node scripts/oculith-status-tool-names-smoke.mjs      (from open-pdf-studio/)
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +34,7 @@ try {
   await page.waitForSelector('#status-hint');
   // A passing message ("Ready" after loading) shows in place of the tool name
   // for a few seconds; wait until it has gone.
-  await page.waitForFunction(async () => !(await import('/js/core/state.ts')).state.statusMessageVisible, null, { timeout: 15000 });
+  await waitUntil(page, async () => !(await import('/js/core/state.ts')).state.statusMessageVisible, null, { timeout: 15000 });
 
   // Every command that only selects a tool, with its translated label.
   const tools = await page.evaluate(async () => {
@@ -48,7 +49,7 @@ try {
 
   const hint = async tool => {
     await page.evaluate(async name => { (await import('/js/tools/manager.js')).setTool(name); }, tool);
-    await page.waitForFunction(async name => (await import('/js/core/state.ts')).state.currentTool === name, tool);
+    await waitUntil(page, async name => (await import('/js/core/state.ts')).state.currentTool === name, tool);
     await page.waitForTimeout(40);
     return (await page.locator('#status-hint').textContent()).trim();
   };

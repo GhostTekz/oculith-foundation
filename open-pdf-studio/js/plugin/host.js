@@ -53,6 +53,7 @@ const MODULES = {
   'js/mcp/ai-connections.js': () => import('../mcp/ai-connections.js'),
   'js/mcp/ai-connections-sections.js': () => import('../mcp/ai-connections-sections.js'),
   'js/pdf/brand-mark-pdf.js': () => import('../pdf/brand-mark-pdf.js'),
+  'js/pdf/derived-updates.js': () => import('../pdf/derived-updates.js'),
   'js/pdf/exporter.js': () => import('../pdf/exporter.js'),
   'js/pdf/file-pages.js': () => import('../pdf/file-pages.js'),
   'js/pdf/loader.js': () => import('../pdf/loader.js'),

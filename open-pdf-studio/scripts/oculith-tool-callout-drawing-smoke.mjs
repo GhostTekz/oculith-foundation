@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,7 +96,7 @@ try {
     await loadPDF('callout-target.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, input);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   const bounds = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(bounds && bounds.width > bounds.height && bounds.height > 300,
     'rotated nonzero-CropBox page is visible');
@@ -103,14 +104,14 @@ try {
   await page.getByRole('button', { name: /Draw callout with Review callout style \(Drawing Mode\)/u }).click();
   const arrow = at(0.28, 0.59);
   await page.mouse.click(arrow.x, arrow.y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'callout').length === 1);
   await page.locator('.inline-text-editor').waitFor();
   assert.equal((await page.locator('.inline-text-editor').innerText()).trim(), '',
     'a new callout opens a blank editor');
   await page.locator('.inline-text-editor').fill('FIELD NOTE 42');
   await page.keyboard.press('Tab');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(annotation => annotation.page === 2 && annotation.type === 'callout')?.text === 'FIELD NOTE 42');
   const placed = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(annotation => annotation.page === 2 && annotation.type === 'callout'));
@@ -162,7 +163,7 @@ try {
     await loadPDF('callout-reopened.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, Array.from(savedBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const reopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'callout'));
@@ -216,7 +217,7 @@ try {
     await loadPDF('callout-second-reopen.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, Array.from(secondBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const secondReopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'callout'));

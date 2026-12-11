@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,10 +64,10 @@ try {
     .filter({ hasText: 'Phase α' }).waitFor();
   await page.getByRole('textbox', { name: 'Inspector note · selected markup' }).fill('Inspected A');
   await page.locator('form:has(#annotations-second-text-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupTextValue === 'Phase α');
   await page.locator('.annotation-list-item[data-annotation-id="phase-b"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'phase-b');
   await page.getByRole('textbox', { name: 'Review phase · selected markup' }).fill('Phase B');
   await page.locator('form:has(#annotations-custom-value) button[type="submit"]').click();
@@ -74,7 +75,7 @@ try {
     .filter({ hasText: 'Phase B' }).waitFor();
   await page.getByRole('textbox', { name: 'Inspector note · selected markup' }).fill('Inspect B');
   await page.locator('form:has(#annotations-second-text-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-b')?.markupTextValue === 'Phase B');
   assert.deepEqual(await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(ann => ann.page === 2).map(ann => ann.markupTextValue2).sort()),
@@ -105,7 +106,7 @@ try {
   const first = await save();
   await inspect(first);
   await load(first, 'custom-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Review phase' && doc?.markupTextColumn2Name === 'Inspector note'
       && doc?._annotationPagesReady?.has(2)
@@ -122,7 +123,7 @@ try {
   const second = await save();
   await inspect(second);
   await load(second, 'custom-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Review phase' && doc?.markupTextColumn2Name === 'Inspector note'
       && doc?._annotationPagesReady?.has(2)
@@ -187,7 +188,7 @@ try {
       subject: 'Source comment C', author: 'Source author C' }));
   });
   const assertSecondOnly = async () => {
-    await page.waitForFunction(async () => {
+    await waitUntil(page, async () => {
       const doc = (await import('/js/core/state.ts')).getActiveDocument();
       return doc?.markupTextColumn2Name === 'Inspector note' && doc?._annotationPagesReady?.has(2)
         && doc.annotations.filter(ann => ann.page === 2).length === 3;

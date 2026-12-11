@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,20 +65,20 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('textbox', { name: 'Reviewer note · selected markup' }).fill('Door α');
   await page.locator('.annotations-custom-value-form:has(#annotations-custom-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupTextValue === 'Door α');
   await page.getByRole('combobox', { name: 'Disposition · selected markup' }).selectOption('Review');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupChoiceValue === 'Review');
   await page.getByRole('textbox', { name: 'Quantity · selected markup' }).fill('-7.25');
   await page.locator('.annotations-custom-value-form:has(#annotations-number-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupNumberValue === -7.25);
   await page.locator('.annotation-list-item[data-annotation-id="phase-b"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'phase-b');
   await page.getByRole('combobox', { name: 'Disposition · selected markup' }).selectOption('Approved');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-b')?.markupChoiceValue === 'Approved');
   await page.getByRole('textbox', { name: 'Quantity · selected markup' }).fill('1e3');
   await page.locator('.annotations-custom-value-form:has(#annotations-number-value) button[type="submit"]').click();
@@ -86,7 +87,7 @@ try {
     .annotations.find(ann => ann.id === 'phase-b')?.markupNumberValue), undefined);
   await page.getByRole('textbox', { name: 'Quantity · selected markup' }).fill('-0');
   await page.locator('.annotations-custom-value-form:has(#annotations-number-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-b')?.markupNumberValue === 0);
   assert.equal(await page.getByRole('textbox', { name: 'Quantity · selected markup' }).inputValue(), '0');
 
@@ -117,7 +118,7 @@ try {
   const first = await save();
   await inspect(first, '0');
   await load(first, 'custom-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Reviewer note' && doc?.markupChoiceColumn?.name === 'Disposition'
       && doc?.markupNumberColumn?.name === 'Quantity'
@@ -134,7 +135,7 @@ try {
   });
   await page.getByRole('textbox', { name: 'Quantity · selected markup' }).fill('12.5');
   await page.locator('.annotations-custom-value-form:has(#annotations-number-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.some(ann => ann.markupNumberValue === 12.5));
   // Simulate a save while the asynchronous catalog callback has not yet
   // populated the document field. The saver must recover it from source PDF.
@@ -147,7 +148,7 @@ try {
   const second = await save();
   await inspect(second, '12.5');
   await load(second, 'custom-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Reviewer note' && doc?.markupChoiceColumn?.name === 'Disposition'
       && doc?.markupNumberColumn?.name === 'Quantity'

@@ -130,6 +130,7 @@ import { systeemrasterBuildOpts } from '../annotations/systeemraster-scale.js';
 import { computeWallShape, resolveWallMaterial } from '../annotations/rendering/walls.js';
 import { syncTwoPointGeometry } from '../symbols/two-point.js';
 import { holdMarkupReads } from './markup-read-hold.js';
+import { settleDerivedUpdates } from './derived-updates.js';
 import { documentPathChanged } from '../core/document-lifecycle.js';
 import { clearRenderCachesForPath } from './render-cache-invalidation.js';
 
@@ -749,6 +750,17 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       const { isVoorbeeldPdf } = await import('./cad-import-logica.js');
       if (isVoorbeeldPdf(pdfDocLib, { PDFName })) throw new Error(i18next.t('previewPdfRefused'));
     }
+    // Content that follows the markups on its own (a placed table that
+    // lists them) is brought up to date now, so the snapshot below holds the
+    // markups and what follows from them together; from the snapshot on,
+    // such updates wait until the save is done (derived-updates.js). Nothing
+    // below awaits before the snapshot.
+    {
+      const _svSettle = performance.now();
+      await settleDerivedUpdates(activeDoc);
+      perfRecord('save.derivedSettle', performance.now() - _svSettle);
+      if (!stillCurrent()) throw changedDuringSave();
+    }
     // Alles met een hoger objectnummer maakt deze save zelf aan — zie het
     // knipsel-opruimen vlak voor pdfDocLib.save().
     const eersteNieuwObject = pdfDocLib.context.largestObjectNumber;
@@ -841,7 +853,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (!doc.markupNumberColumn2 && savedMarkupSecondNumberColumn) doc.markupNumberColumn2 = savedMarkupSecondNumberColumn;
     // From here the save writes the markups and read pages of this moment:
     // markups read from the file meanwhile wait until it is done
-    // (markup-read-hold.js), instead of failing it as an edit.
+    // (markup-read-hold.js), instead of failing it as an edit, and so do
+    // automatic updates of derived content (derived-updates.js).
     releaseMarkupReads = holdMarkupReads(activeDoc);
     const docAnnotations = [...(doc?.annotations || [])];
     // A missing template cannot reproduce its existing /AP appearance. Check

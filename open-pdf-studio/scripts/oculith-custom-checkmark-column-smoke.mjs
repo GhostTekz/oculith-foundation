@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -105,16 +106,16 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   const valueSelect = page.getByRole('combobox', { name: 'Verified · selected markup' });
   await valueSelect.selectOption('checked');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupCheckmarkValue === 'checked');
   await page.locator('.annotation-list-item[data-annotation-id="phase-b"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'phase-b');
   await valueSelect.selectOption('unchecked');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-b')?.markupCheckmarkValue === 'unchecked');
   await page.locator('.annotation-list-item[data-annotation-id="phase-c"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'phase-c');
   assert.equal(await valueSelect.inputValue(), '');
   assert.deepEqual(await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
@@ -123,7 +124,7 @@ try {
   const first = await save();
   await inspect(first);
   await load(first, 'custom-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupCheckmarkColumn?.name === 'Verified' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2).length === 3;
@@ -138,7 +139,7 @@ try {
   const second = await save();
   await inspect(second);
   await load(second, 'custom-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupCheckmarkColumn?.name === 'Verified' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2).length === 3;

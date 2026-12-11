@@ -1,5 +1,5 @@
 import { state, getActiveDocument } from '../core/state.js';
-import { OPS } from 'pdfjs-dist';
+import { AnnotationMode, OPS } from 'pdfjs-dist';
 import { getPageRotation } from '../core/state.js';
 import { slaSnapExtractieOver } from './snap-extractie-beleid.js';
 import RBush from '../vendor/rbush.js';
@@ -23,6 +23,14 @@ import { nativeOcgPdfJsConfig, nativeOcgSelectionForDocument } from '../pdf/nati
  *   3=quadraticCurveTo(4 args), 4=closePath(0 args)
  *
  * Results are cached per page and cleared on document switch.
+ *
+ * The cached snap geometry (Snap to Content, and Dynamic Fill) is the page's
+ * own content alone, without the appearances of the annotations saved in
+ * the PDF. Every annotation the sheet shows is a markup model, drawn by the
+ * markup canvas and snapped to through Snap to Markup; the page render draws
+ * no other annotation. Read here as well, a markup would be offered twice,
+ * at its saved place after it was moved, or after it was deleted or hidden,
+ * and an annotation that is not drawn at all would still snap.
  */
 
 // DrawOPS constants (used inside constructPath interleaved data)
@@ -85,7 +93,7 @@ export async function ensureSnapGeometryNear(pageNum, x, y, radius, { budgetMs =
   if (getActiveDocument() !== doc) return 'none';
   const box = { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius };
   try {
-    const part = await extractPageGeometry(pageNum, { region: box });
+    const part = await extractPageGeometry(pageNum, { region: box, withoutAnnotations: true });
     if (pageCache.has(pageNum)) return 'page';
     if (getActiveDocument() !== doc) return 'none';
     regionCache.set(pageNum, { box, index: part.index || pdfSnapIndex(part.points, part.edges) });
@@ -147,7 +155,7 @@ export function prefetchPdfVectorGeometry(pageNum) {
   // result read under the previous layer view is not kept.
   const doc = getActiveDocument();
   const layerRevision = nativeOcgSelectionForDocument(doc).revision;
-  const promise = extractPageGeometry(pageNum)
+  const promise = extractPageGeometry(pageNum, { withoutAnnotations: true })
     .then(result => {
       if (pendingExtractions.get(pageNum) !== promise) return;
       if (getActiveDocument() !== doc || nativeOcgSelectionForDocument(doc).revision !== layerRevision) return;
@@ -400,6 +408,10 @@ export function clearPdfVectorCache() {
  * cleaned up after; the document still gives the layers and rotation.
  * `options.region` ({ minX, minY, maxX, maxY } in page space) keeps only the
  * geometry that comes into that box.
+ * `options.withoutAnnotations` reads the page's own content alone, not the
+ * appearances of the annotations saved in the PDF (the snap geometry reads
+ * it so; see the top of this file). Without it each appearance is read
+ * where the annotation is drawn: on its /Rect, through its /Matrix.
  */
 export async function extractPageGeometry(pageNum, options = {}) {
   const doc = options.document || getActiveDocument();
@@ -450,7 +462,7 @@ export async function extractPageGeometry(pageNum, options = {}) {
   const viewport = page.getViewport(vpOpts);
   const viewportTransform = viewport.transform;
 
-  const opList = await page.getOperatorList();
+  const opList = await page.getOperatorList(options.withoutAnnotations ? { annotationMode: AnnotationMode.DISABLE } : undefined);
   // A reader's page is not drawn: its operator list and fonts are freed (the list in hand stays).
   if (options.reader) page.cleanup();
   checkActive();
@@ -468,6 +480,8 @@ export async function extractPageGeometry(pageNum, options = {}) {
   let strokeColor = '#000000';
   let fillColor = '#000000';
   let dash = null;
+  // matrixStack depth at each open beginAnnotation
+  const annotationDepths = [];
 
   // Final results
   const points = [];
@@ -543,6 +557,49 @@ export async function extractPageGeometry(pageNum, options = {}) {
         ctm = multiplyMatrices(ctm, [ta, tb, tc, td, te, tf]);
         break;
       }
+
+      // A form XObject: drawn through its /Matrix, its graphics state scoped
+      // to the form (PDF.js paints it between a save and a restore).
+      case OPS.paintFormXObjectBegin:
+        matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
+        if (a?.[0]?.length === 6) ctm = multiplyMatrices(ctm, Array.from(a[0]));
+        break;
+
+      case OPS.paintFormXObjectEnd:
+        if (matrixStack.length > 0) {
+          [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
+        }
+        break;
+
+      // An annotation's appearance stream ([id, rect, transform, matrix, ...]).
+      // Its content is in the appearance's form space; PDF.js draws it from
+      // the page's base transform through `transform` (the appearance's BBox
+      // fitted onto the annotation's /Rect) and then its /Matrix, in a fresh
+      // graphics state. Without them the appearance would land at the page
+      // origin instead of on the markup.
+      case OPS.beginAnnotation: {
+        annotationDepths.push(matrixStack.length);
+        matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
+        const t = a?.[2]?.length === 6 ? Array.from(a[2]) : [1, 0, 0, 1, 0, 0];
+        const m = a?.[3]?.length === 6 ? Array.from(a[3]) : [1, 0, 0, 1, 0, 0];
+        ctm = multiplyMatrices(t, m);
+        lineWidth = 1;
+        strokeColor = '#000000';
+        fillColor = '#000000';
+        dash = null;
+        break;
+      }
+
+      case OPS.endAnnotation:
+        // Back to the state before the appearance, whatever it left unrestored.
+        if (annotationDepths.length > 0) {
+          const depth = annotationDepths.pop();
+          if (matrixStack.length > depth) {
+            matrixStack.length = depth + 1;
+            [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
+          }
+        }
+        break;
 
       case OPS.constructPath: {
         // pdf.js v5.x format:

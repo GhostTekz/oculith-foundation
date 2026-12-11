@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,16 +61,16 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('textbox', { name: 'Reviewer note · selected markup' }).fill('Door α');
   await page.locator('.annotations-custom-value-form button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupTextValue === 'Door α');
   await page.getByRole('combobox', { name: 'Disposition · selected markup' }).selectOption('Review');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-a')?.markupChoiceValue === 'Review');
   await page.locator('.annotation-list-item[data-annotation-id="phase-b"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'phase-b');
   await page.getByRole('combobox', { name: 'Disposition · selected markup' }).selectOption('Approved');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.find(ann => ann.id === 'phase-b')?.markupChoiceValue === 'Approved');
 
   const save = async () => {
@@ -95,7 +96,7 @@ try {
   const first = await save();
   await inspect(first);
   await load(first, 'custom-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Reviewer note' && doc?.markupChoiceColumn?.name === 'Disposition'
       && doc?._annotationPagesReady?.has(2)
@@ -112,7 +113,7 @@ try {
   const second = await save();
   await inspect(second);
   await load(second, 'custom-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupTextColumnName === 'Reviewer note' && doc?.markupChoiceColumn?.name === 'Disposition'
       && doc?._annotationPagesReady?.has(2)

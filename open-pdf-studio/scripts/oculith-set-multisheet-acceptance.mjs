@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { createHash } from 'node:crypto';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -69,7 +70,7 @@ try {
   }
   async function expectSource(path, pageNumber, source, pageText) {
     await page.locator('#sheets-panel .sheets-navigation[aria-busy="false"]').waitFor();
-    await page.waitForFunction(async ({ path, pageNumber }) => {
+    await waitUntil(page, async ({ path, pageNumber }) => {
       const { state } = await import('/js/core/state.ts');
       const doc = state.documents[state.activeDocumentIndex];
       return doc?.filePath === path && doc.currentPage === pageNumber && !!doc.pdfDoc;

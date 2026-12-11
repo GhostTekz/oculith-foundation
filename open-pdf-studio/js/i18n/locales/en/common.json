@@ -1755,7 +1755,35 @@
       "arrange": "Arrange",
       "group": "Group",
       "image": "Image",
-      "issues": "Issues"
+      "issues": "Issues",
+      "measure": "Measure",
+      "geometry": "Arcs, Angles and Volume",
+      "symbols": "Symbols",
+      "regions": "Spaces and Viewports",
+      "capture": "Capture",
+      "curves": "Curves",
+      "exchange": "Exchange"
+    },
+    "short": {
+      "conduit": "Conduit",
+      "cableTray": "Cable Tray",
+      "wireway": "Wireway",
+      "pipe": "Pipe",
+      "duct": "Duct",
+      "symbolLibrary": "Symbols",
+      "quantitySchedule": "Schedule",
+      "issues": "Issues",
+      "compare": "Compare"
+    },
+    "tips": {
+      "setScale": "Type the scale of this sheet or of the set",
+      "calibrate": "Click two points a known distance apart",
+      "detectScales": "Read the scales printed on the sheets, then confirm them",
+      "polylength": "One length along several segments",
+      "dynamicFill": "Click inside a room to take its area",
+      "visualSearch": "Pick a symbol on the sheet and find the others like it",
+      "cloudPolyline": "Revision cloud, drawn point by point",
+      "reuse": "Keep the tool after each markup to draw several"
     },
     "bar": "Workflow toolbar",
     "tabs": "Workflows",

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { readFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { chromium } from 'playwright';
@@ -37,7 +38,7 @@ try {
     await page.locator('.ws-vtoolbar-more').click();
     await page.locator('.ws-menu-label', { hasText: /^Length$/ }).click();
   }
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).state.currentTool === 'measureDistance');
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).state.currentTool === 'measureDistance');
   const sheet = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(sheet && sheet.width > 300);
   for (const [x, y] of [[180, 180], [300, 180], [240, 210]]) {
@@ -68,7 +69,7 @@ try {
   await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
   await page.locator('.thumbnail-item[data-page="4"] img').waitFor();
   await page.locator('.thumbnail-item[data-page="4"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 4);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 4);
   await page.evaluate(async () => {
     const { createFullPageScaleRegion, invalidateScaleRegionCache } = await import('/js/annotations/scale-region.js');
     const { openDialog } = await import('/js/bridge.ts');

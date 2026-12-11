@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { readFile } from 'node:fs/promises';
 import { PDFDocument, PDFName, PDFArray } from 'pdf-lib';
 import { chromium } from 'playwright';
@@ -125,7 +126,7 @@ try {
   await page.getByRole('button', { name: 'Delete Orange review line' }).click();
   assert.equal(await page.getByRole('button', { name: /Draw line with Orange review line style/ }).count(), 0);
   await page.reload({ waitUntil: 'networkidle' });
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     try { return (await import('/js/tools/tool-chest-presets.js')).getRecentTools().length === 0; }
     catch { return false; }
   });
