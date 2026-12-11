@@ -8,7 +8,7 @@
 
 import { getActiveDocument } from '../core/state.js';
 import { cloneAnnotation } from './factory.js';
-import { recalculateAllMeasurements } from './measurement.js';
+import { followsScale, recalculateAllMeasurements } from './measurement.js';
 import { invalidateScaleRegionCache } from './scale-region.js';
 import { recordBulkModify, beginUndoTransaction, endUndoTransaction } from '../core/undo-manager.js';
 
@@ -16,7 +16,9 @@ export const SCALE_SOURCE_TYPES = Object.freeze(['viewport', 'scaleBar', 'scaleR
 export const MEASUREMENT_TYPES = Object.freeze(['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle']);
 
 export const isScaleSource = (annotation) => SCALE_SOURCE_TYPES.includes(annotation?.type);
-export const isMeasurement = (annotation) => MEASUREMENT_TYPES.includes(annotation?.type);
+// A measurement, or another markup whose stored value follows the scale
+// where it lies (measurement.js registerScaleFollower).
+export const isMeasurement = (annotation) => followsScale(annotation);
 
 /** The measurements of a document with a copy of each, taken before a change. */
 export function snapshotMeasurements(doc) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,7 +61,7 @@ try {
   await page.locator('.annotation-list-item[data-annotation-id="number-A"] .annotation-cell-customNumber2')
     .filter({ hasText: '-7.25' }).waitFor();
   await page.locator('.annotation-list-item[data-annotation-id="number-B"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'number-B');
   await page.getByRole('textbox', { name: 'Unit cost · selected markup' }).fill('0');
   await page.locator('form:has(#annotations-second-number-value) button[type="submit"]').click();
@@ -111,7 +112,7 @@ try {
     ['-7.25', '0']);
   };
   const assertLoaded = async () => {
-    await page.waitForFunction(async () => {
+    await waitUntil(page, async () => {
       const doc = (await import('/js/core/state.ts')).getActiveDocument();
       return doc?.markupNumberColumn2?.name === 'Unit cost'
         && doc?.markupFormulaColumn?.source === 'customNumber2' && doc?._annotationPagesReady?.has(2)

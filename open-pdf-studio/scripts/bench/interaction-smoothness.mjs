@@ -10,6 +10,7 @@
 // after opening before measuring (default 8000; heavy sheets need ~25000 so
 // the first page render does not overlap the pan phase).
 import fs from 'node:fs';
+import { waitUntil } from '../wait-until.mjs';
 import { chromium } from 'playwright';
 const [,, url, file, out] = process.argv;
 if (!url || !file) { console.error('usage: interaction-smoothness.mjs <url> <pdf> [out.json]'); process.exit(2); }
@@ -31,7 +32,7 @@ await p.evaluate(() => {
 });
 const t0 = Date.now();
 const ch = p.waitForEvent('filechooser'); await p.keyboard.press('Control+o'); await (await ch).setFiles(file);
-await p.waitForFunction(async () => { const st = await import('/js/core/state.ts'); const d = st.state.documents[st.state.activeDocumentIndex]; return !!d?.pdfDoc && d.annotations?.length > 0; }, null, { timeout: 180000, polling: 200 });
+await waitUntil(p, async () => { const st = await import('/js/core/state.ts'); const d = st.state.documents[st.state.activeDocumentIndex]; return !!d?.pdfDoc && d.annotations?.length > 0; }, null, { timeout: 180000, polling: 200 });
 const openMs = Date.now() - t0;
 await p.waitForTimeout(Number(process.env.SETTLE || 8000));
 // Wrap redrawAnnotations to time it.

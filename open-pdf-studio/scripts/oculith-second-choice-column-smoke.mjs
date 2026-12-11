@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,7 +62,7 @@ try {
   await page.locator('.annotation-list-item[data-annotation-id="choice-A"] .annotation-cell-customChoice2')
     .filter({ hasText: 'Review' }).waitFor();
   await page.locator('.annotation-list-item[data-annotation-id="choice-B"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'choice-B');
   await page.getByRole('combobox', { name: 'Disposition · selected markup' }).selectOption('Approved');
   await page.locator('.annotation-list-item[data-annotation-id="choice-B"] .annotation-cell-customChoice2')
@@ -90,7 +91,7 @@ try {
     ['Approved', 'Review']);
   };
   const assertLoaded = async () => {
-    await page.waitForFunction(async () => {
+    await waitUntil(page, async () => {
       const doc = (await import('/js/core/state.ts')).getActiveDocument();
       return doc?.markupChoiceColumn2?.version === 2 && doc?._annotationPagesReady?.has(2)
         && doc.annotations.filter(ann => ann.page === 2).length === 3;

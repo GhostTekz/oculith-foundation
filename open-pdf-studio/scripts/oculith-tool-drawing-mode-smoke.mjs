@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -88,7 +89,7 @@ try {
     await loadPDF('drawing-mode-output.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, input);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   const sheet = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(sheet && sheet.width > sheet.height && sheet.height > 300,
     'target sheet renders landscape after its native 90-degree rotation');
@@ -97,7 +98,7 @@ try {
 
   await page.getByRole('button', { name: /Draw line with Revision line style \(Drawing Mode\)/ }).click();
   await page.mouse.click(at(0.25, 0.2).x, at(0.25, 0.2).y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'line').length === 1);
   const line = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(annotation => annotation.page === 2 && annotation.type === 'line'));
@@ -109,7 +110,7 @@ try {
 
   await page.getByRole('button', { name: /Draw box with Revision box style \(Drawing Mode\)/ }).click();
   await page.mouse.click(at(0.51, 0.31).x, at(0.51, 0.31).y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').length === 1);
   await page.waitForTimeout(350);
   assert.equal(await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
@@ -134,7 +135,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(dragEnd.x, dragEnd.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').length === 2);
   const propertiesBox = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').at(-1));
@@ -149,7 +150,7 @@ try {
     'drawing', 'cloud preset is in Drawing Mode before placing');
   const cloudAnchor = at(0.48, 0.19);
   await page.mouse.click(cloudAnchor.x, cloudAnchor.y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'cloud').length === 1);
   const cloud = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(annotation => annotation.page === 2 && annotation.type === 'cloud'));
@@ -170,7 +171,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(cloudDragEnd.x, cloudDragEnd.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'cloud').length === 2);
   const propertiesCloud = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'cloud').at(-1));
@@ -232,7 +233,7 @@ try {
     await loadPDF('drawing-mode-reopened.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, Array.from(savedBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const appReopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2));

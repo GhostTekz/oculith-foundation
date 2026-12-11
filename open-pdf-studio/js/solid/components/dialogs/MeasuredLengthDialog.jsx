@@ -4,7 +4,7 @@ import PrefSelect from '../preferences/PrefSelect.jsx';
 import { closeDialog, openDialog } from '../../stores/dialogStore.js';
 import { getActiveDocument, clearSelection, addToSelection } from '../../../core/state.js';
 import { invalidateScaleRegionCache } from '../../../annotations/scale-region.js';
-import { recalculateAllMeasurements } from '../../../annotations/measurement.js';
+import { followsScale, recalculateAllMeasurements } from '../../../annotations/measurement.js';
 import { redrawAnnotations, redrawContinuous } from '../../../annotations/rendering.js';
 import { pointsToPaperMm, scaleStringFromMeasurement } from '../../../annotations/scale-from-measurement.js';
 import { showProperties } from '../../../ui/panels/properties-panel.js';
@@ -77,7 +77,7 @@ export default function MeasuredLengthDialog(props) {
       const ann = doc?.annotations.find(a => a.id === target.annotationId);
       if (!ann) return;
       const affected = [ann, ...doc.annotations.filter(annotation =>
-        annotation !== ann && ['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle'].includes(annotation.type)
+        annotation !== ann && followsScale(annotation)
       )];
       const originals = affected.map(annotation => cloneAnnotation(annotation));
       ann.scaleString = scaleStr;

@@ -10,8 +10,10 @@
 // The page field, zoom, page size and scale have fixed widths, so the page
 // buttons stay put while their text changes from page to page
 // (navigation-bar.css).
-// Right: zoom (our addition), page size, page scale (click: Set Scale),
-// document properties, dimmer, workspace profile (Oculith ▸ Profiles).
+// Right: zoom (our addition), document properties, dimmer, workspace
+// profile (Oculith ▸ Profiles). The page size and the page scale (click:
+// Set Scale) are the status bar's; on a tablet, whose status bar is folded
+// away, they are here too.
 // Visibility: workspaceLayout.toolbars.navigation (F4). The component stays
 // mounted while hidden so the content filter, keys and cursor tracking
 // keep working.
@@ -422,9 +424,13 @@ export default function NavigationBar() {
             <Btn id="nav-zoom-in" icon={ICON.zoomIn} title={t('zoomIn')} onClick={() => renderer().then((m) => m.zoomIn())} />
           </div>
           <span class="nav-sep nav-sep-zoom" />
-          <span class="nav-readout" id="nav-page-size" title={`${t('pageSizeTitle')}: ${pageSizeText()}`}>{pageSizeText()}</span>
-          <button type="button" class="nav-scale" id="nav-scale" classList={{ 'nav-scale--unset': scaleUnset() }}
-            data-scale-tone={chip()?.tone} title={chip()?.title} onClick={openSetScale}>{scaleText()}</button>
+          {/* The page size and the scale are the status bar's on a desktop (shown once); a tablet folds
+              the status bar away, so its navigation bar carries them. */}
+          <Show when={tabletLayout}>
+            <span class="nav-readout" id="nav-page-size" title={`${t('pageSizeTitle')}: ${pageSizeText()}`}>{pageSizeText()}</span>
+            <button type="button" class="nav-scale" id="nav-scale" classList={{ 'nav-scale--unset': scaleUnset() }}
+              data-scale-tone={chip()?.tone} title={chip()?.title} onClick={openSetScale}>{scaleText()}</button>
+          </Show>
           <Btn id="nav-doc-properties" icon={ICON.info} title={t('navbar.documentProperties')} onClick={openDocProperties} />
           <div class="nav-split-btn" ref={dimmerWrap}>
             <Btn id="nav-dimmer" icon={ICON.sun} title={t('navbar.dimmerTitle')} active={isDimmerOn()} onClick={() => toggleDimmer()} />

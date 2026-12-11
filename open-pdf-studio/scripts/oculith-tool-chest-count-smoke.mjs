@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,7 +73,7 @@ try {
   const canvas = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(canvas && canvas.width > canvas.height, 'rotated CropBox page is visible');
   await page.mouse.click(canvas.x + canvas.width * 0.3, canvas.y + canvas.height * 0.54);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(a => a.type === 'count' && a.page === 2).length === 2);
   const placed = await page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
@@ -123,7 +124,7 @@ try {
       await loadPDF(name, index, Uint8Array.from(bytes));
       await goToPage(2);
     }, { bytes: Array.from(bytes), name });
-    await page.waitForFunction(async () => {
+    await waitUntil(page, async () => {
       const doc = (await import('/js/core/state.ts')).getActiveDocument();
       return doc?._annotationPagesReady?.has(2) && doc.annotations.filter(a => a.type === 'count' && a.page === 2).length === 2;
     });

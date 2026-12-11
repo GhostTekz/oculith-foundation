@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -94,7 +95,7 @@ try {
     await loadPDF('tool-update-output.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, input);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   const sheet = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(sheet && sheet.width > sheet.height, 'the target CropBox page renders rotated');
   const at = (horizontal, vertical) => ({ x: sheet.x + sheet.width * horizontal,
@@ -102,7 +103,7 @@ try {
   await page.getByRole('button', { name: /Updated outline · Rectangle · Drawing Mode/ }).click();
   const anchor = at(0.48, 0.24);
   await page.mouse.click(anchor.x, anchor.y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').length === 1);
   const drawing = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(annotation => annotation.page === 2 && annotation.type === 'box'));
@@ -117,7 +118,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').length === 2);
   const properties = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').at(-1));
@@ -162,7 +163,7 @@ try {
     await loadPDF('tool-update-reopened.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, Array.from(savedBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const appReopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box'));

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,7 +77,7 @@ try {
       await page.locator('.ws-menu-label', { hasText: new RegExp(`^${label}$`) }).click();
     }
     if (toolName) {
-      await page.waitForFunction(async (name) => (await import('/js/core/state.ts')).state.currentTool === name, toolName);
+      await waitUntil(page, async (name) => (await import('/js/core/state.ts')).state.currentTool === name, toolName);
     }
   }
 
@@ -88,7 +89,7 @@ try {
   await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
   await page.locator('.thumbnail-item[data-page="2"] img').waitFor({ timeout: 20000 });
   await page.locator('.thumbnail-item[data-page="2"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   assert.match(await page.locator('#nav-page-input').inputValue(), /(^|\()2 of \d+\)?$/);
   const sheet = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(sheet && sheet.width > 300 && sheet.height > 300);
@@ -153,7 +154,7 @@ try {
   await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
   await page.locator('.thumbnail-item[data-page="4"] img').waitFor();
   await page.locator('.thumbnail-item[data-page="4"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 4);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 4);
   await page.waitForFunction(() => {
     const box = document.getElementById('pdf-canvas')?.getBoundingClientRect();
     return !!box && box.width > box.height && box.height > 300;
@@ -167,7 +168,7 @@ try {
     .annotations.filter(a => a.page === 4 && a.type === 'count'));
   assert.equal(rotatedCount.length, 1);
   await page.locator('.thumbnail-item[data-page="2"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
 
   // Browser save emits the actual PDF bytes through the app's web fallback.
   const savedDownload = page.waitForEvent('download');
@@ -208,7 +209,7 @@ try {
     const { index } = createTab('reviewed-four-sheets.pdf');
     await loadPDF('reviewed-four-sheets.pdf', index, Uint8Array.from(bytes));
   }, Array.from(savedBytes));
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const { getActiveDocument } = await import('/js/core/state.ts');
     const doc = getActiveDocument();
     return doc?._annotationPagesReady?.size === 4 && doc._pagesNeedingColorUpdate?.size === 0
@@ -274,7 +275,7 @@ try {
     const { index } = createTab('reviewed-twice.pdf');
     await loadPDF('reviewed-twice.pdf', index, Uint8Array.from(bytes));
   }, Array.from(secondBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?._annotationPagesReady?.size === 4);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?._annotationPagesReady?.size === 4);
   const twice = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument().annotations
     .map(a => ({ page: a.page, type: a.type, symbolId: a.symbolId, text: a.text,
       status: a.status, measureUnit: a.measureUnit, measureValue: a.measureValue })));
@@ -316,7 +317,7 @@ try {
   await page.getByRole('button', { name: 'Show pair' }).click();
   // The compare view first renders both pages, then debounces the pixel pass.
   await page.waitForTimeout(2500);
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const compare = await import('/js/compare/compare-store.js');
     if (compare.compareDetecting() || !compare.compareChanges().length) {
       window.__integrationCompareStableSince = 0;

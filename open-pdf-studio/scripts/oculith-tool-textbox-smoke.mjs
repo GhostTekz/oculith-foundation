@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -63,7 +64,7 @@ try {
     await loadPDF('textbox-output.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
   }, input);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   const bounds = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(bounds && bounds.width > bounds.height && bounds.height > 300,
     'the rotated nonzero-CropBox page is visible');
@@ -72,7 +73,7 @@ try {
   await page.getByRole('button', { name: /Draw textbox with Review label style \(Drawing Mode\)/u }).click();
   const anchor = at(0.40, 0.28);
   await page.mouse.click(anchor.x, anchor.y);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(ann => ann.page === 2 && ann.type === 'textbox').length === 1);
   assert.equal(await page.locator('.inline-text-editor').count(), 0,
     'Drawing Mode places retained text without opening the editor');
@@ -92,14 +93,14 @@ try {
   await page.mouse.down();
   await page.mouse.move(end.x, end.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(ann => ann.page === 2 && ann.type === 'textbox').length === 2);
   await page.locator('.inline-text-editor').waitFor();
   assert.equal((await page.locator('.inline-text-editor').innerText()).trim(), '',
     'Properties Mode opens a blank editor for newly entered text');
   await page.locator('.inline-text-editor').fill('FIELD NOTE 42');
   await page.keyboard.press('Tab');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(ann => ann.page === 2 && ann.type === 'textbox').at(-1)?.text === 'FIELD NOTE 42');
   const properties = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(ann => ann.page === 2 && ann.type === 'textbox').at(-1));
@@ -131,7 +132,7 @@ try {
     await loadPDF('textbox-reopened.pdf', index, Uint8Array.from(pdfBytes));
     await goToPage(2);
   }, Array.from(bytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const reopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.filter(ann => ann.page === 2 && ann.type === 'textbox'));
@@ -188,13 +189,13 @@ try {
     await loadPDF('portable-textbox-output.pdf', index, Uint8Array.from(pdfBytes));
     await goToPage(2);
   }, input);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   await page.getByRole('button', { name: /Draw textbox with Review label style \(Drawing Mode\)/u }).click();
   const portableBounds = await page.locator('#pdf-canvas').boundingBox();
   await page.mouse.click(portableBounds.x + portableBounds.width * 0.38,
     portableBounds.y + portableBounds.height * 0.28);
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.some(ann => ann.page === 2 && ann.text === 'ISSUED FOR REVIEW'));
   const importedPlacement = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(ann => ann.page === 2 && ann.text === 'ISSUED FOR REVIEW'));
@@ -219,7 +220,7 @@ try {
     await loadPDF('portable-textbox-reopened.pdf', index, Uint8Array.from(pdfBytes));
     await goToPage(2);
   }, Array.from(portablePdfBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const portableReopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(ann => ann.page === 2 && ann.text === 'ISSUED FOR REVIEW'));
@@ -258,7 +259,7 @@ try {
     await loadPDF('portable-textbox-richtext-reopened.pdf', index, Uint8Array.from(pdfBytes));
     await goToPage(2);
   }, Array.from(unsafeBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
   const richReopened = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
     .annotations.find(ann => ann.page === 2 && ann.text === 'SAFE MIXED'));

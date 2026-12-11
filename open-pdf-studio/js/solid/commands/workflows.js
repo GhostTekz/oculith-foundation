@@ -14,70 +14,90 @@ import { edition } from '../../editions/active.js';
 import { lucide } from '../data/lucideIcons.js';
 
 const g = (id, items) => ({ id, label: `common:workflow.groups.${id}`, items });
+// A group of rarely used tools: not on the tool row but listed, under its
+// name, in the tab's More menu (progressive disclosure, one level deep).
+const more = (id, items) => ({ ...g(id, items), more: true });
+// A `more` group that a tablet keeps on its row: there the tools are field
+// work used all day (photos of the site), not rarely used ones.
+const moreOnDesktop = (id, items) => ({ ...more(id, items), tabletRow: true });
 const w = (id, icon, groups, extra = {}) => ({ id, label: `common:workflow.${id}`, icon: lucide(icon), groups, ...extra });
 
-// Seven tabs or fewer, each command on one tab (Microsoft's ribbon rules:
-// "a maximum of seven core tabs", "Present each command on only one tab").
-// Measure and Takeoff are one tab (they shared five tools), and Compare's
-// tools went to Sheets (compare, slip sheet) and View (split views, layers).
+// The layout (docs/developer/ui-tool-layout.md):
+// - Seven tabs or fewer, each command on one tab (Microsoft's ribbon rules:
+//   "a maximum of seven core tabs", "Present each command on only one tab").
+// - Tabs in the order of the job: open the set, measure and count, review
+//   and mark up, send the result out; View last.
+// - On a tab, at most five groups on the row, the most used group first and
+//   the most used tool first in its group: the row is read from the left and
+//   loses its labels from the right when it is narrow (workflow-fit.js).
+// - Rarely used tools are in `more` groups: the tab's More menu, by name.
 export const BUILTIN_WORKFLOWS = Object.freeze([
-  // Tab order follows the job: open the set, review and mark it up, measure
-  // and count, then send the result out.
   w('sheets', 'files', [
-    // The set and its revisions: compare and slip sheet came from Compare.
-    g('set', ['file.open', 'file.openRecent', 'batch.combine', 'file.import', 'view.goToSheet', 'document.compare', 'batch.slipSheet']),
-    g('navigate', ['window.panel.thumbnails', 'window.panel.sheets', 'window.panel.bookmarks', 'document.nameSheets']),
+    g('set', ['file.open', 'file.openRecent', 'view.goToSheet', 'batch.combine', 'file.import']),
+    // Revisions: a new issue of the set against the old one.
+    g('compare', ['document.compare', 'batch.slipSheet']),
     g('pages', ['document.insertPages', 'document.extractPages', 'document.deletePages', 'document.reorderPages',
       'document.rotatePagesLeft', 'document.rotatePagesRight']),
-    g('prepare', ['document.pageLabels', 'document.crop', 'document.pageSetup', 'document.shiftPage',
+    // The page panels are on the access bar too; here for the tab's name.
+    more('navigate', ['window.panel.thumbnails', 'window.panel.sheets', 'window.panel.bookmarks', 'document.nameSheets']),
+    more('prepare', ['document.pageLabels', 'document.crop', 'document.pageSetup', 'document.shiftPage',
       'document.straighten', 'document.ocr']),
-    g('links', ['batch.link', 'batch.setLink', 'document.bookmarksFromLabels']),
+    more('links', ['batch.link', 'batch.setLink', 'document.bookmarksFromLabels']),
   ]),
-  w('review', 'message-square-text', [
-    g('select', ['edit.select', 'edit.pan', 'edit.lasso']),
-    g('comment', ['tools.markup.note', 'tools.markup.highlight', 'tools.markup.cloud', 'tools.stamp', 'tools.markup.flag']),
-    g('attach', ['edit.snapshot', 'tools.markup.hyperlink', 'tools.markup.attachPhoto', 'tools.markup.takePhoto', 'tools.markup.fileAttachment']),
-    g('find', ['edit.find', 'window.panel.markupsList']),
-    g('issues', ['tools.markup.issuePin', 'tools.markup.issues', 'tools.markup.editIssue']),
-  ]),
-  // Text Box and Callout live here with the typewriter (Review keeps the notes).
-  w('markup', 'pen-tool', [
-    g('shapes', ['tools.markup.line', 'tools.markup.arrow', 'tools.markup.polyline', 'tools.markup.rectangle',
-      'tools.markup.ellipse', 'tools.markup.polygon', 'tools.markup.arc', 'tools.markup.cloudPolyline']),
-    g('freehand', ['tools.markup.pen', 'tools.markup.eraser', 'tools.markup.spline', 'tools.markup.curvedArrow']),
-    g('text', ['tools.markup.typewriter', 'tools.markup.textBox', 'tools.markup.callout']),
-    g('style', ['edit.formatPainter', 'tools.lineStyles', 'tools.reuse', 'window.panel.toolChest']),
-    g('sketch', ['tools.trim', 'tools.extend', 'tools.split', 'tools.break', 'tools.lengthen',
-      'tools.array', 'tools.join', 'tools.explode']),
-  ]),
-  // Measure & Takeoff: scale, the measure tools, counting and runs, results.
+  // Measure & Takeoff: the scale first (nothing measures without it), the
+  // everyday measure and count tools, the runs, then the results.
   w('measure', 'ruler', [
-    g('scale', ['tools.measure.calibrate', 'tools.measure.setScale', 'tools.measure.detectScales', 'tools.measure.addViewport']),
-    g('lengths', ['tools.measure.length', 'tools.measure.polylength', 'tools.measure.perimeter', 'tools.measure.arcLength',
-      'tools.measure.angle', 'tools.measure.radius', 'tools.measure.radius3', 'tools.measure.diameter']),
-    g('area', ['tools.measure.area', 'tools.measure.volume', 'tools.measure.dynamicFill', 'window.panel.spaces']),
-    // Counting (with the symbol library) and the results; the runs on their own.
-    g('count', ['tools.measure.count', 'tools.measure.tally', 'tools.symbols.library', 'tools.parametricSymbol', 'tools.visualSearch',
-      'window.panel.measurements', 'window.panel.quantities', 'tools.quantities']),
+    g('scale', ['tools.measure.setScale', 'tools.measure.calibrate', 'tools.measure.detectScales']),
+    g('measure', ['tools.measure.length', 'tools.measure.polylength', 'tools.measure.area', 'tools.measure.perimeter',
+      'tools.measure.dynamicFill']),
+    g('count', ['tools.measure.count', 'tools.symbols.library', 'tools.visualSearch']),
     // `menu`: where the row is too short for all its tools (a tablet), the
     // runs stay together as one "Runs" button with a menu beside More,
     // instead of ending More's list (components/workflow-fit.js).
     { ...g('runs', ['tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct']), menu: true },
+    g('results', ['window.panel.measurements', 'window.panel.quantities', 'tools.quantities']),
+    more('geometry', ['tools.measure.angle', 'tools.measure.arcLength', 'tools.measure.radius', 'tools.measure.radius3',
+      'tools.measure.diameter', 'tools.measure.volume']),
+    more('symbols', ['tools.measure.tally', 'tools.parametricSymbol']),
+    more('regions', ['window.panel.spaces', 'tools.measure.addViewport']),
   ], { keywords: ['takeoff', 'quantities'] }),
   // (An edition's workflows go here: after: 'measure'.)
+  w('review', 'message-square-text', [
+    g('select', ['edit.select', 'edit.pan', 'edit.lasso']),
+    g('comment', ['tools.markup.note', 'tools.markup.highlight', 'tools.markup.cloud', 'tools.stamp', 'tools.markup.flag']),
+    // In More on a desktop; on a tablet on the row after Comment, Take Photo
+    // with the caret that says where the photo goes.
+    moreOnDesktop('attach', ['tools.markup.attachPhoto', 'tools.markup.takePhoto', 'tools.markup.fileAttachment']),
+    g('issues', ['tools.markup.issuePin', 'tools.markup.issues', 'tools.markup.editIssue']),
+    g('find', ['edit.find', 'window.panel.markupsList']),
+    g('capture', ['edit.snapshot', 'tools.markup.hyperlink']),
+  ]),
+  // Cloud+ first: the revision cloud is the markup a drawing review uses most.
+  w('markup', 'pen-tool', [
+    g('shapes', ['tools.markup.cloudPolyline', 'tools.markup.arrow', 'tools.markup.line', 'tools.markup.rectangle',
+      'tools.markup.ellipse', 'tools.markup.polygon', 'tools.markup.polyline']),
+    g('text', ['tools.markup.textBox', 'tools.markup.callout', 'tools.markup.typewriter']),
+    g('freehand', ['tools.markup.pen', 'tools.markup.eraser']),
+    g('style', ['edit.formatPainter', 'window.panel.toolChest', 'tools.lineStyles', 'tools.reuse']),
+    more('curves', ['tools.markup.arc', 'tools.markup.spline', 'tools.markup.curvedArrow']),
+    more('sketch', ['tools.trim', 'tools.extend', 'tools.split', 'tools.break', 'tools.lengthen',
+      'tools.array', 'tools.join', 'tools.explode']),
+  ]),
   w('output', 'file-output', [
     g('file', ['file.save', 'file.saveAs', 'file.print', 'file.printSystem', 'batch.print']),
-    g('export', ['file.export', 'file.exportRaster', 'file.exportCad', 'file.exportIfcReport', 'batch.summary', 'file.exportXfdf', 'file.share', 'file.email']),
+    g('export', ['file.export', 'batch.summary', 'file.exportRaster', 'file.exportCad', 'file.share', 'file.email']),
     g('finish', ['document.flatten', 'document.reduceFileSize', 'document.addWatermark', 'document.headerFooter']),
-    g('redact', ['edit.redact', 'edit.applyRedactions']),
+    more('exchange', ['file.exportXfdf', 'file.exportIfcReport']),
+    more('redact', ['edit.redact', 'edit.applyRedactions']),
   ]),
+  // Snapping beside zoom: a measurement is only as exact as its snap.
   w('view', 'eye', [
     g('zoom', ['view.fitPage', 'view.fitWidth', 'view.actualSize', 'view.zoomIn', 'view.zoomOut']),
+    g('snap', ['view.showGrid', 'view.snapToGrid', 'view.snapToContent', 'view.snapToMarkup']),
     g('layout', ['view.singlePage', 'view.continuous', 'view.sideBySide', 'view.rotateLeft', 'view.rotateRight']),
     g('split', ['view.splitVertical', 'view.splitHorizontal', 'view.syncDocument', 'view.syncPage', 'view.unsplit']),
-    g('display', ['view.darkMode', 'view.dimmer', 'view.thinLines', 'view.readerMode', 'view.showLinks', 'window.panel.layers',
-      'window.hidePanels', 'window.fullScreen']),
-    g('snap', ['view.showGrid', 'view.snapToGrid', 'view.snapToContent', 'view.snapToMarkup']),
+    g('window', ['window.panel.layers', 'window.hidePanels', 'window.fullScreen']),
+    more('display', ['view.darkMode', 'view.dimmer', 'view.thinLines', 'view.readerMode', 'view.showLinks']),
   ]),
   // Contextual: only while markups are selected (properties stay inline in
   // the Properties toolbar below).
@@ -92,6 +112,46 @@ export const BUILTIN_WORKFLOWS = Object.freeze([
     g('image', ['format.imageCrop', 'format.imageGrayscale', 'format.imageReset']),
   ], { contextual: 'image' }),
 ]);
+
+/**
+ * Shorter names for the tool row, where a group's name already says what
+ * the tools are (Runs: Conduit, Cable Tray…) or the full name is long. The
+ * tooltip, the More menu, the menus and the command palette keep the full
+ * name. A command's own `shortLabel` goes first.
+ */
+export const ROW_LABELS = Object.freeze({
+  'tools.raceway.conduit': 'common:workflow.short.conduit',
+  'tools.raceway.cableTray': 'common:workflow.short.cableTray',
+  'tools.raceway.wireway': 'common:workflow.short.wireway',
+  'tools.raceway.pipe': 'common:workflow.short.pipe',
+  'tools.raceway.duct': 'common:workflow.short.duct',
+  'tools.symbols.library': 'common:workflow.short.symbolLibrary',
+  'tools.quantities': 'common:workflow.short.quantitySchedule',
+  'tools.markup.issues': 'common:workflow.short.issues',
+  'document.compare': 'common:workflow.short.compare',
+});
+
+/**
+ * A line of help under the tooltip of a tool whose name alone leaves the
+ * user guessing which of its neighbours to pick (the three ways to set the
+ * scale) or what it does (Reuse, Dynamic Fill).
+ */
+export const ROW_TIPS = Object.freeze({
+  'tools.measure.setScale': 'common:workflow.tips.setScale',
+  'tools.measure.calibrate': 'common:workflow.tips.calibrate',
+  'tools.measure.detectScales': 'common:workflow.tips.detectScales',
+  'tools.measure.polylength': 'common:workflow.tips.polylength',
+  'tools.measure.dynamicFill': 'common:workflow.tips.dynamicFill',
+  'tools.visualSearch': 'common:workflow.tips.visualSearch',
+  'tools.markup.cloudPolyline': 'common:workflow.tips.cloudPolyline',
+  'tools.reuse': 'common:workflow.tips.reuse',
+});
+
+const inMore = (group, tablet) => !!group.more && !(tablet && group.tabletRow);
+/** The groups of a workflow on its tool row (not in its More menu); `tablet`: the tablet's row. */
+export const rowGroups = (workflow, { tablet = false } = {}) => (workflow?.groups || []).filter((group) => !inMore(group, tablet));
+/** The groups of a workflow listed only in its More menu; `tablet`: the tablet's More. */
+export const moreGroups = (workflow, { tablet = false } = {}) => (workflow?.groups || []).filter((group) => inMore(group, tablet));
 
 /**
  * Tabs that were merged into another: a saved layout, a profile or an
@@ -144,7 +204,7 @@ export function withWorkflowGroups(workflows, additions = []) {
     const group = add?.group;
     if (!wf || !group?.id || wf.groups.some((g) => g.id === group.id)) continue;
     const at = Number.isInteger(add.at) ? Math.max(0, Math.min(add.at, wf.groups.length)) : wf.groups.length;
-    wf.groups.splice(at, 0, { id: group.id, label: group.label, items: [...group.items] });
+    wf.groups.splice(at, 0, { id: group.id, label: group.label, items: [...group.items], ...(group.more ? { more: true } : {}), ...(group.tabletRow ? { tabletRow: true } : {}) });
   }
   return out;
 }

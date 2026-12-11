@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,7 +80,7 @@ try {
   assert.deepEqual(await activeDocument(), { filePath: 'two.pdf', page: 2, viewMode: 'single' });
   assert.match(await page.locator('#sheets-panel .sheets-row.selected').innerText(), /A-3/);
   await next.click();
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const { state } = await import('/js/core/state.ts');
     return state.documents[state.activeDocumentIndex]?.filePath === 'ten.pdf';
   });

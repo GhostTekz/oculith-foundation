@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { PDFDocument, rgb } from 'pdf-lib';
@@ -70,10 +71,10 @@ try {
   assert.ok(full < 30, `100% shows the earlier black ink (red channel ${full})`);
 
   await page.locator('.compare-toolbar input[type="number"]').first().fill('80');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const compare = await import('/js/compare/compare-store.js');
     return compare.compareOffset().dx === 80 && !compare.compareDetecting();
-  });
+  }, null, { timeout: 15000 });
   assert.ok(await sample(160, 200) > 245, 'alignment clears the former ink position');
   assert.ok(await sample(260, 200) < 30, 'alignment moves earlier ink onto the new page');
   const before = await page.locator('.compare-old-layer').evaluate(el =>

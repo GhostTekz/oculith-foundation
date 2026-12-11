@@ -874,5 +874,5 @@ export function installPenTouchInput() {
   window.addEventListener('click', onLinkClick, capture);
   window.addEventListener('pointermove', onPenMoveBubble);
   window.addEventListener('pointermove', onLoupeMoveBubble);
-  window.addEventListener('ocudraw:pen-button', (e) => penButton.button(!!e.detail?.down));
+  window.addEventListener('ocudraw:pen-button', (e) => penButton.button(!!e.detail?.down, e.detail));
 }

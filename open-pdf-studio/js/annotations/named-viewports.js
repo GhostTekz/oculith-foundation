@@ -13,7 +13,7 @@ import { getActiveDocument } from '../core/state.js';
 import { cloneAnnotation } from './factory.js';
 import { createScaleRegion, invalidateScaleRegionCache, pixelsPerUnitFor } from './scale-region.js';
 import { normalizeRatioInput, SCALE_UNITS } from './scale-entry.js';
-import { recalculateAllMeasurements, syncCrossingLabels } from './measurement.js';
+import { followsScale, recalculateAllMeasurements, syncCrossingLabels } from './measurement.js';
 import { validPrecision } from './measure-precision.js';
 import { equationPixelsPerUnit, validEquation } from './scale-presets.js';
 import {
@@ -90,7 +90,7 @@ const meetSleutel = (a) => JSON.stringify([a.measureValue, a.measureText, a.meas
  * metingen opnieuw uit en maakt van alles één ongedaan-stap.
  */
 function metMetingen(doc, wijzig) {
-  const metingen = doc.annotations.filter(a => MEASUREMENT_TYPES.has(a.type));
+  const metingen = doc.annotations.filter(followsScale);
   const voor = metingen.map(a => cloneAnnotation(a));
   const voorSleutels = metingen.map(meetSleutel);
   beginUndoTransaction();
@@ -101,7 +101,10 @@ function metMetingen(doc, wijzig) {
     const gewijzigd = [];
     const origineel = [];
     metingen.forEach((a, i) => {
-      if (meetSleutel(a) !== voorSleutels[i]) { gewijzigd.push(a); origineel.push(voor[i]); }
+      // Another markup that follows the scale: changed anywhere in its record.
+      const anders = MEASUREMENT_TYPES.has(a.type) ? meetSleutel(a) !== voorSleutels[i]
+        : JSON.stringify(cloneAnnotation(a)) !== JSON.stringify(voor[i]);
+      if (anders) { gewijzigd.push(a); origineel.push(voor[i]); }
     });
     recordBulkModify(gewijzigd, origineel);
   } finally {

@@ -383,6 +383,38 @@ export function showSetScaleDialog(pageNum) {
 
 const MEASUREMENT_TYPES = ['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle'];
 
+// Other markups that keep a value measured at the scale where they lie (an
+// edition's own measured markups). Each follower is
+// `{ follows(annotation), recalculate(annotation, doc) }`: `follows` says
+// whether a markup keeps such a value, `recalculate` writes it again at the
+// scale there now. They are recalculated with the measurements, in the same
+// undo step as the scale change that moved them.
+const scaleFollowers = new Set();
+
+/** Add a follower (see above). Returns a function that removes it. */
+export function registerScaleFollower(follower) {
+  if (typeof follower?.follows !== 'function' || typeof follower?.recalculate !== 'function') return () => {};
+  scaleFollowers.add(follower);
+  return () => scaleFollowers.delete(follower);
+}
+
+function followerOf(annotation) {
+  for (const follower of scaleFollowers) {
+    try { if (follower.follows(annotation)) return follower; }
+    catch (error) { console.warn('[measurement] scale follower failed:', error); }
+  }
+  return null;
+}
+
+/**
+ * Whether a markup's stored value follows the scale where it lies: a
+ * measurement, or a markup a follower keeps (registerScaleFollower). A scale
+ * change snapshots these for its undo step.
+ */
+export function followsScale(annotation) {
+  return MEASUREMENT_TYPES.includes(annotation?.type) || !!followerOf(annotation);
+}
+
 // Set the scale of some pages (or clear it with null), recalculate every
 // measurement and record both as one undo step. `pages` is 'all', 'current'
 // (the default) or a list of page numbers. Every scale entry point
@@ -404,7 +436,7 @@ export function applyPageScale(scaleData, pages = 'current') {
     if (oldPageScales && Object.prototype.hasOwnProperty.call(oldPageScales, page)) continue;
     followed[page] = paginaOfDocumentSchaal(doc, page);
   }
-  const measurements = doc.annotations.filter(annotation => MEASUREMENT_TYPES.includes(annotation.type));
+  const measurements = doc.annotations.filter(followsScale);
   const originals = measurements.map(annotation => cloneAnnotation(annotation));
   doc.pageScales = metPaginaSchaal(doc.pageScales, scaleData || null, targets);
   recalculateAllMeasurements();
@@ -495,6 +527,12 @@ export function recalculateAllMeasurements() {
 
 function recalculateMeasurementsIn(doc) {
   for (const ann of doc.annotations) {
+    // A markup a follower keeps (registerScaleFollower): its value at the scale there now.
+    const follower = scaleFollowers.size && !MEASUREMENT_TYPES.includes(ann?.type) ? followerOf(ann) : null;
+    if (follower) {
+      try { follower.recalculate(ann, doc); }
+      catch (error) { console.warn('[measurement] scale follower failed:', error); }
+    }
     // A value kept from the file stays until its own points or a scale
     // under them change: a scale set on another page, a region drawn
     // elsewhere, a display setting are not its business.

@@ -12,17 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'A drawing that can only be read here (such as from Documents on Android 11) says so, and Save makes a copy with your markups.',
-    'Snapping finds the grid crossing you aim at, also among dense hatching, and stores the same point from every side.',
-    'Measurements on very large sheets that use a page unit now give the right value in other PDF apps too.',
-    'With a keyboard, Ctrl+F puts the cursor back in the Find field when the Find bar is already open.',
-    'Measurements from another program keep their own scale when saved, and drawings an earlier save made unsaveable open and save again.',
+    'The drawing stays sharp while you zoom, and tapping a markup highlights its row in the Markups list.',
+    'Large drawing sets save reliably and show all their markups again after a save.',
+    'A length\'s value reads upright on a turned sheet, and stays visible in other PDF apps after you move it.',
+    'Markups made in another program show once, as that program drew them, after every save.',
+    'The pen\'s side button picks the eraser reliably, and a single polygon or cloud shows its outline colour in Properties.',
   ]),
   nl: Object.freeze([
-    'Een tekening die hier alleen leesbaar is (zoals uit Documenten op Android 11) meldt dat, en Opslaan maakt een kopie met uw markeringen.',
-    'Snappen vindt het rasterkruispunt waar u op mikt, ook tussen dichte arcering, en slaat vanaf elke kant hetzelfde punt op.',
-    'Metingen op zeer grote bladen met een pagina-eenheid geven nu ook in andere PDF-apps de juiste waarde.',
-    'Met een toetsenbord zet Ctrl+F de cursor terug in het zoekveld als de zoekbalk al open is.',
-    'Metingen uit een ander programma houden bij opslaan hun eigen schaal, en door eerder opslaan vastgelopen tekeningen bewaren weer.',
+    'De tekening blijft scherp tijdens het zoomen, en een tik op een markering licht de regel in de lijst Markeringen op.',
+    'Grote tekeningensets worden betrouwbaar opgeslagen en tonen na opslaan weer al hun markeringen.',
+    'De waarde van een lengte staat rechtop op een gedraaid blad en blijft na verplaatsen zichtbaar in andere PDF-apps.',
+    'Markeringen uit een ander programma verschijnen na elke opslag één keer, zoals dat programma ze tekende.',
+    'De zijknop van de pen kiest betrouwbaar de gum, en één veelhoek of wolk toont in Eigenschappen zijn lijnkleur.',
   ]),
 });
