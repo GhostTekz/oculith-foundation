@@ -11,7 +11,7 @@ import {
 } from '../../../core/undo-manager.js';
 import { cloneAnnotation } from '../../../annotations/factory.js';
 import { redrawAnnotations, redrawContinuous } from '../../../annotations/rendering.js';
-import { recalculateAllMeasurements } from '../../../annotations/measurement.js';
+import { followsScale, recalculateAllMeasurements } from '../../../annotations/measurement.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 
 const PRESET_SCALES = [
@@ -67,7 +67,7 @@ export default function ViewportScaleDialog(props) {
     const ann = findAnnotation(data.annotationId);
     if (!doc || !ann) return;
     const existingAnnotations = doc.annotations.filter(annotation =>
-      annotation !== ann && ['measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle'].includes(annotation.type)
+      annotation !== ann && followsScale(annotation)
     );
     const existingOriginals = existingAnnotations.map(annotation => cloneAnnotation(annotation));
 

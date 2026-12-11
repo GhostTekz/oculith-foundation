@@ -28,9 +28,11 @@ test('default layout is the Oculith profile', () => {
   assert.equal(l.version, 1);
   assert.equal(l.profile, 'oculith');
   assert.deepEqual(l.hosts.left.tabs, [
-    'thumbnails', 'sheets', 'bookmarks', 'layers', 'toolChest', 'links', 'measurements',
-    'properties', 'formFields', 'signatures', 'attachments', 'search', 'tags', 'spaces',
+    'thumbnails', 'sheets', 'bookmarks', 'search', 'toolChest', 'properties', 'layers',
+    'measurements', 'spaces', 'links', 'attachments', 'formFields', 'signatures', 'tags',
   ]);
+  // No side toolbar: the workflow toolbar holds the same tools (View shows it).
+  assert.deepEqual([l.toolbars.markup.visible, l.toolbars.measure.visible, l.toolbars.standard.visible], [false, false, true]);
   assert.deepEqual([l.hosts.left.active, l.hosts.left.size, l.hosts.left.collapsed], ['toolChest', 300, false]);
   assert.deepEqual(l.hosts.right, { tabs: [], active: null, size: 300, collapsed: true });
   // Folded to its tab strip: the drawing gets the height until a list is opened.
@@ -39,8 +41,9 @@ test('default layout is the Oculith profile', () => {
   // The workflow toolbar ('standard') shows by default, on the Markup tab.
   assert.equal(l.toolbars.standard.visible, true);
   assert.deepEqual([l.workflow, l.workflows, l.workflowBar], ['markup', null, 1]);
-  assert.deepEqual(l.toolbars.markup, { visible: true, dock: 'right', order: 0 });
-  assert.deepEqual(l.toolbars.measure, { visible: true, dock: 'right', order: 1 });
+  // The side toolbar is off: it repeated the workflow toolbar's tools.
+  assert.deepEqual(l.toolbars.markup, { visible: false, dock: 'right', order: 0 });
+  assert.deepEqual(l.toolbars.measure, { visible: false, dock: 'right', order: 1 });
   for (const id of ['properties', 'navigation', 'status', 'menu']) assert.equal(l.toolbars[id].visible, true, id);
   assert.equal(l.toolbars.locked, true);
   assert.equal(l.autoHidePanelAccess, false);
@@ -121,7 +124,7 @@ test('movePanel between hosts, show/hide, active neighbour', () => {
   l = wl.workspaceLayout();
   assert.deepEqual(l.hosts.bottom.tabs, ['toolChest', 'markupsList', 'quantities']);
   assert.equal(l.hosts.bottom.active, 'toolChest');
-  assert.equal(l.hosts.left.active, 'links', 'left host takes the next tab');
+  assert.equal(l.hosts.left.active, 'layers', 'left host takes the next tab');
 
   wl.movePanel('properties', 'left', { index: 1 });
   assert.deepEqual(wl.getHost('left').tabs.slice(0, 2), ['thumbnails', 'properties']);
@@ -235,7 +238,7 @@ test('stored layout is sanitised: unknown panels, duplicates, bad sizes, bad act
   assert.deepEqual(l.hosts.right, { tabs: ['properties'], active: 'properties', size: 200, collapsed: false });
   assert.deepEqual(l.hosts.bottom, wl.createProfileLayout().hosts.bottom, 'missing host → profile default');
   assert.deepEqual(l.toolbars.markup, { visible: false, dock: 'right', order: 0 });
-  assert.deepEqual(l.toolbars.measure, { visible: true, dock: 'left', order: 3 });
+  assert.deepEqual(l.toolbars.measure, { visible: false, dock: 'left', order: 3 }, 'missing visible → profile default');
   assert.equal(l.toolbars.locked, false);
   assert.ok(!('nope' in l.toolbars));
   assert.equal(l.autoHidePanelAccess, false);

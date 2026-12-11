@@ -63,6 +63,7 @@ open-pdf-studio/src-tauri/community-icons/64x64.png
 !open-pdf-studio/assets/nen1414/**
 !snap/gui/open-pdf-studio.png
 !docs/screenshots/**
+!docs/developer/ui-tool-layout/**
 
 # Temporary files
 temp/

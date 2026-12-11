@@ -2,7 +2,8 @@
 // (Show ▸ / Hide / Attach ▸) and the header "Title ▾" panel menu.
 // Items: { label, icon?, checked?, disabled?, run?, items? (submenu), command?
 // (the registry command it runs, as data-command) } or
-// { separator: true }. One menu at a time; Esc or a click outside closes it.
+// { separator: true }, or { heading: 'text' } (a small caption over the items
+// that follow it, not a command). One menu at a time; Esc or a click outside closes it.
 // (WP4 restyles the app context menus; this one already uses the same
 // 26 px rows with an icon column and ▸ submenus.)
 
@@ -30,7 +31,9 @@ function MenuList(props) {
       classList={{ 'ws-menu-flat': !!props.root && !props.items.some((item) => item.items) }}
       onContextMenu={(e) => e.preventDefault()}>
       <For each={props.items}>{(item, i) => (
-        <Show when={!item.separator} fallback={<div class="ws-menu-sep" role="separator" />}>
+        <Show when={!item.separator && !item.heading} fallback={item.heading
+          ? <div class="ws-menu-heading" role="presentation">{item.heading}</div>
+          : <div class="ws-menu-sep" role="separator" />}>
           <div class={`ws-menu-item${item.disabled ? ' disabled' : ''}${item.items ? ' has-sub' : ''}`}
             role="menuitem" tabindex="-1" aria-disabled={item.disabled ? 'true' : undefined}
             data-command={item.command || undefined}

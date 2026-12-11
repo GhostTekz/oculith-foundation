@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -58,12 +59,12 @@ try {
   await page.locator('form:has(#annotations-formula-column-name) button[type="submit"]').click();
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('combobox', { name: 'Rate · selected markup' }).selectOption('Standard');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.some(ann => ann.markupChoiceValue === 'Standard'));
   await page.locator('.annotation-list-item[data-annotation-id="choice-b"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.selectedAnnotation?.id === 'choice-b');
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.selectedAnnotation?.id === 'choice-b');
   await page.getByRole('combobox', { name: 'Rate · selected markup' }).selectOption('Unpriced');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.some(ann => ann.markupChoiceValue === 'Unpriced'));
   const save = async () => {
     const pending = page.waitForEvent('download', { timeout: 60000 });
@@ -84,7 +85,7 @@ try {
   const first = await save();
   await inspect(first, '12.5');
   await load(first, 'choice-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupFormulaColumn?.source === 'customChoice' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2 && ann.markupChoiceValue).length === 2;
@@ -99,7 +100,7 @@ try {
   const second = await save();
   await inspect(second, '13.25');
   await load(second, 'choice-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupFormulaColumn?.source === 'customChoice' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2 && ann.markupChoiceValue).length === 2;

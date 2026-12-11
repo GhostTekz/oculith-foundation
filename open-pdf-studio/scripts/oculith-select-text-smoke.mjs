@@ -8,6 +8,7 @@
 // and a heading. Page 2 is turned a quarter with a CropBox that does not start
 // at the origin.
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -88,7 +89,7 @@ try {
 
   // The I-beam button is its own tool now.
   await page.click('#nav-tool-select-text');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).state.currentTool === 'selectText');
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).state.currentTool === 'selectText');
   await page.waitForFunction(() => document.querySelectorAll('.textLayer span:not(.markedContent)').length >= 14);
 
   // 1. Up the right column, from the middle of row 4 to the middle of row 2:
@@ -150,7 +151,7 @@ try {
   assert.equal((await selected()).text, 'Conduit runs are shown\ndiagrammatically; verify');
   // Right-click on the selection opens the text menu (copy, highlight, ...).
   await page.mouse.click(middle.l + 20, middle.cy, { button: 'right' });
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const menu = await import('/js/solid/stores/contextMenuStore.js');
     return menu.visible() && menu.menuType() === 'textSelection';
   });
@@ -249,7 +250,7 @@ try {
 
   // 8. The turned page with an offset CropBox.
   await page.evaluate(async () => { await (await import('/js/pdf/renderer.js')).goToPage(2); });
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.currentPage === 2);
   await page.waitForFunction(() => [...document.querySelectorAll('.textLayer span')].some(s => s.textContent.trim() === 'ROTATED NOTE TWO'));
   await page.waitForTimeout(500);
   await run('ROTATED NOTE ONE', true);
@@ -279,7 +280,7 @@ try {
   await page.keyboard.press('Escape');
   assert.equal((await selected()).text, null);
   await page.click('#nav-tool-select');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).state.currentTool === 'select');
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).state.currentTool === 'select');
   await page.waitForFunction(() => document.querySelectorAll('.ocu-text-selection').length === 0);
 
   assert.deepEqual(errors, [], 'no page errors');

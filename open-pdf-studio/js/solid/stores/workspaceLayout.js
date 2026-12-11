@@ -42,6 +42,7 @@
 import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { savePreferences } from '../../core/preferences.js';
+import { preferencesAreFresh } from '../../core/first-run.js';
 import { edition } from '../../editions/active.js';
 import { workflowId, workflowIds } from '../commands/workflows.js';
 
@@ -63,6 +64,12 @@ export function profileLabelKey(id) {
   return EDITION_PROFILES.find((p) => p.id === id)?.label || `common:panelHost.profile.${id}`;
 }
 export const DEFAULT_PROFILE = 'oculith';
+// The profile a first start opens with: the edition's `defaultProfile` when
+// it names a profile, else the editor's own. Only a start without stored
+// preferences uses it; a stored layout, an older layout's migration and a
+// reset keep the editor's default (DEFAULT_PROFILE).
+export const FIRST_START_PROFILE = PROFILE_IDS.includes(edition.defaultProfile) ? edition.defaultProfile : DEFAULT_PROFILE;
+
 export const SIZE_LIMITS = Object.freeze({ side: Object.freeze([200, 520]), bottom: Object.freeze([140, 520]) });
 // Old WORKSPACE_PROFILES (workspaceProfiles.js) → new profile ids (spec R12).
 export const LEGACY_PROFILE_MAP = Object.freeze({
@@ -75,11 +82,14 @@ export const LEGACY_PROFILE_MAP = Object.freeze({
 const RIGHT_EDITION = (edition.panels || []).filter((p) => p?.host === 'right').map((p) => p.id);
 const BOTTOM_EDITION = (edition.panels || []).filter((p) => p?.host === 'bottom').map((p) => p.id);
 
-// Access-bar order of the left host (spec R5).
+// Access-bar order of the left host, related panels together: finding a
+// sheet (thumbnails, the drawing set, bookmarks, search), marking up (tool
+// chest, properties, layers), measuring (measurements, spaces), then the
+// document's own parts (links, attachments, form fields, signatures, tags).
+// A saved layout keeps its own order.
 const LEFT_ORDER = [
-  'thumbnails', 'sheets', 'bookmarks', 'layers', 'toolChest', 'links',
-  'measurements', 'properties', 'formFields', 'signatures', 'attachments',
-  'search', 'tags', 'spaces', ...edition.panelIds.filter((id) => !RIGHT_EDITION.includes(id) && !BOTTOM_EDITION.includes(id)),
+  'thumbnails', 'sheets', 'bookmarks', 'search', 'toolChest', 'properties', 'layers',
+  'measurements', 'spaces', 'links', 'attachments', 'formFields', 'signatures', 'tags', ...edition.panelIds.filter((id) => !RIGHT_EDITION.includes(id) && !BOTTOM_EDITION.includes(id)),
 ];
 const BOTTOM_TABS = ['markupsList', 'quantities', ...BOTTOM_EDITION];
 
@@ -108,13 +118,15 @@ function toolbars({ standard = true, markup = true, measure = true } = {}) {
 const PROFILES = {
   // The bottom area starts folded to its tab strip: the drawing gets the
   // height, and a list opens it when it is asked for.
+  // No side toolbar: it repeated the workflow toolbar's tools (View ▸
+  // Markup Toolbar and Measure Toolbar show it; Advanced keeps it).
   oculith: () => ({
     hosts: {
       left: host(LEFT_ORDER, 'toolChest', 300, false),
       right: host([], null, 300, true),
       bottom: host(BOTTOM_TABS, 'markupsList', 230, true),
     },
-    toolbars: toolbars(),
+    toolbars: toolbars({ markup: false, measure: false }),
     workflow: 'markup',
     workflows: null,
   }),
@@ -489,14 +501,17 @@ export function migrateLegacyPreferences(prefs = {}) {
 }
 
 /**
- * The layout to start with: a valid stored workspaceLayout; else, when none
- * is stored yet, a migration of the old keys; else (unknown/old version or
- * garbage) the default Oculith layout.
+ * The layout to start with: a valid stored workspaceLayout; else, on a
+ * first start (`fresh`: no preferences stored), the edition's default
+ * profile; else, when no layout is stored yet, a migration of the old keys;
+ * else (unknown/old version or garbage) the default Oculith layout.
  */
-export function layoutFromPreferences(prefs = {}) {
+export function layoutFromPreferences(prefs = {}, { fresh = false } = {}) {
   const stored = prefs.workspaceLayout;
   const valid = normalizeLayout(stored);
   if (valid) return valid;
+  // A first start (no preferences stored at all): the edition's default profile.
+  if (fresh && (stored === undefined || stored === null)) return createProfileLayout(FIRST_START_PROFILE);
   if (stored === undefined || stored === null) return migrateLegacyPreferences(prefs);
   return createProfileLayout(DEFAULT_PROFILE);
 }
@@ -530,7 +545,11 @@ export function saveWorkspaceLayout() {
 
 /** Load from state.preferences (call once after loadPreferences()). */
 export function restoreWorkspaceLayout() {
-  setLayoutSignal(layoutFromPreferences(state.preferences || {}));
+  const prefs = state.preferences || {};
+  const fresh = preferencesAreFresh() && !prefs.workspaceLayout;
+  setLayoutSignal(layoutFromPreferences(prefs, { fresh }));
+  // Kept, so the next start opens the same layout (and not the older keys' migration).
+  if (fresh) saveWorkspaceLayout();
   return workspaceLayout();
 }
 

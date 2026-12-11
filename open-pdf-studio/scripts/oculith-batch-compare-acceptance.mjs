@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -202,7 +203,7 @@ try {
   assert.doesNotMatch(failedSections[3], /No changes detected|COMPLETED DETECTION/u);
 
   await page.locator('.compare-batch-results tbody tr').first().getByRole('button', { name: 'Go to pair' }).click();
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const compare = await import('/js/compare/compare-store.js');
     return compare.compareOldPage() === 1 && compare.compareNewPage() === 3
       && !compare.compareDetecting() && compare.compareChanges().length === 1;
@@ -232,7 +233,7 @@ try {
     const { index } = createTab('revision-marked.pdf');
     await loadPDF('revision-marked.pdf', index, Uint8Array.from(bytes));
   }, Array.from(markedBytes));
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()?._annotationPagesReady?.size === 3);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?._annotationPagesReady?.size === 3);
   const resavedDownload = page.waitForEvent('download');
   assert.equal(await page.evaluate(async () => {
     const { savePDF } = await import('/js/pdf/saver.js');

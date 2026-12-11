@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,7 +50,7 @@ try {
         }
       }
     }, { bytes: Array.from(bytes), name, add });
-    await page.waitForFunction(async () => (await import('/js/core/state.ts'))
+    await waitUntil(page, async () => (await import('/js/core/state.ts'))
       .getActiveDocument()?._annotationPagesReady?.has(2));
   };
 
@@ -158,7 +159,7 @@ try {
     concurrentPdf.context.register(pageCopy),
   ]));
   await load(new Uint8Array(await concurrentPdf.save()), 'line-parallel.pdf');
-  await page.waitForFunction(async () => (await import('/js/core/state.ts'))
+  await waitUntil(page, async () => (await import('/js/core/state.ts'))
     .getActiveDocument()?._annotationPagesReady?.has(3));
   const concurrent = await page.evaluate(async () => {
     const { getActiveDocument } = await import('/js/core/state.ts');

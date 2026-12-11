@@ -61,6 +61,12 @@ export function assertEditionContract(edition) {
   // Optional: commands, workflow toolbar tabs and workspace profiles
   // (js/solid/commands/workflows.js; docs/foundation/GUIDE.md, Workflow toolbar).
   validateWorkspaceContributions(edition, 'Edition');
+  // Optional: the profile a first start opens with (a built-in or the
+  // edition's own profile id; workspaceLayout.js FIRST_START_PROFILE). An id
+  // no profile has leaves the editor's default.
+  if (edition.defaultProfile != null && (typeof edition.defaultProfile !== 'string' || !edition.defaultProfile)) {
+    throw new Error('Edition defaultProfile must be a profile id.');
+  }
   // Optional: guided tours the edition brings (js/tour/tour-model.js).
   if (edition.tours != null) validateTours(edition.tours, 'Edition tours');
   if (edition.home != null) {

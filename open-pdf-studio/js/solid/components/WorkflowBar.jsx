@@ -8,7 +8,9 @@
 //      fold toggle.
 //   2. The active workflow's tools, grouped, each an icon with its label.
 //      When the row is too narrow the labels go first, then the last tools
-//      move into a "More" menu. On a tablet a group marked `menu` (the
+//      move into a "More" menu. A tab's rarely used tools (its `more`
+//      groups) are always in More, each group under its name, except a group marked `tabletRow`
+//      (the photos), which a tablet keeps on its row. On a tablet a group marked `menu` (the
 //      runs) then stays together as one named menu button beside More.
 // Every button runs a registry command; right-click pins or unpins it in
 // Quick Access. Tooltips show the label and the shortcut (TooltipLayer).
@@ -17,7 +19,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from
 import {
   getCommand, commandLabel, isCommandEnabled, isCommandChecked, runCommand, commandsVersion,
 } from '../commands/registry.js';
-import { getWorkflow } from '../commands/workflows.js';
+import { getWorkflow, rowGroups, moreGroups, ROW_LABELS, ROW_TIPS } from '../commands/workflows.js';
 import { shortcutParts } from '../commands/shortcut-display.js';
 import { activeProfile, isToolbarVisible, profileHiddenWorkflowItems } from '../stores/workspaceLayout.js';
 import {
@@ -33,10 +35,16 @@ import { createRowFit, planFitWithMenus, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { tabletLayout, ribbonOpen, setRibbonOpen, uiTextScale, gloveMode } from '../stores/tabletStore.js';
 
-/** Flat list of the tools of a workflow: { id, group, first } (registered ids only). */
-export function workflowItems(workflow, known = (id) => !!getCommand(id)) {
+/** The tools of a workflow's More menu: [{ id, label, items: [id…] }] (registered ids only, empty groups left out). */
+export function workflowMoreGroups(workflow, known = (id) => !!getCommand(id), tablet = tabletLayout) {
+  return moreGroups(workflow, { tablet }).map((group) => ({ id: group.id, label: group.label, items: group.items.filter(known) }))
+    .filter((group) => group.items.length);
+}
+
+/** Flat list of the tools on a workflow's row: { id, group, first } (registered ids only). */
+export function workflowItems(workflow, known = (id) => !!getCommand(id), tablet = tabletLayout) {
   const out = [];
-  for (const group of workflow?.groups || []) {
+  for (const group of rowGroups(workflow, { tablet })) {
     const ids = group.items.filter(known);
     ids.forEach((id, i) => out.push({ id, group: group.id, groupLabel: group.label, first: i === 0, ...(group.menu ? { menu: true } : {}) }));
   }
@@ -96,6 +104,12 @@ export default function WorkflowBar() {
     commandsVersion();
     const hidden = new Set(profileHiddenWorkflowItems(activeProfile()));
     return workflowItems(workflow(), (id) => !!getCommand(id) && !hidden.has(id));
+  });
+  // The tab's own More groups (rarely used tools), less the hidden ones.
+  const extra = createMemo(() => {
+    commandsVersion();
+    const hidden = new Set(profileHiddenWorkflowItems(activeProfile()));
+    return workflowMoreGroups(workflow(), (id) => !!getCommand(id) && !hidden.has(id));
   });
   // Tablet: the groups that stay together (workflows.js `menu`) and, when
   // the row cannot show every tool, show as one menu button each.
@@ -163,6 +177,7 @@ export default function WorkflowBar() {
         available: row.clientWidth - 2 * ROW_PADDING_PX,
         groups: measured,
         gapPx: MENU_BUTTON_GAP_PX,
+        moreShown: extra().length > 0,
         ...measuredSizes(row),
       });
       setCollapsed(plan.collapsed.map((i) => measured[i].id));
@@ -226,6 +241,15 @@ export default function WorkflowBar() {
     const own = getCommand(id)?.menu?.() || [];
     openPanelMenu(e.clientX, e.clientY, own.length ? [...own, { separator: true }, ...pinMenuItems(id, t)] : pinMenuItems(id, t));
   };
+  const moreEntry = (id) => {
+    const cmd = getCommand(id);
+    return {
+      label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd), command: id,
+      disabled: !isCommandEnabled(cmd), run: () => { afterTool(); runCommand(id); },
+    };
+  };
+  // More: the row's tools that did not fit, then the tab's rarely used
+  // tools, each group under its name.
   const openMore = (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     const list = [];
@@ -233,11 +257,12 @@ export default function WorkflowBar() {
     for (const item of overflow()) {
       if (lastGroup && item.group !== lastGroup) list.push({ separator: true });
       lastGroup = item.group;
-      const cmd = getCommand(item.id);
-      list.push({
-        label: commandLabel(cmd, t), icon: cmd.icon, checked: isCommandChecked(cmd), command: item.id,
-        disabled: !isCommandEnabled(cmd), run: () => { afterTool(); runCommand(item.id); },
-      });
+      list.push(moreEntry(item.id));
+    }
+    for (const group of extra()) {
+      if (list.length) list.push({ separator: true });
+      list.push({ heading: t(group.label) });
+      for (const id of group.items) list.push(moreEntry(id));
     }
     openPanelMenu(Math.max(4, r.right - 220), r.bottom + 2, list);
   };
@@ -281,7 +306,11 @@ export default function WorkflowBar() {
     const label = () => commandLabel(cmd(), t);
     // A command may carry a shorter label for the tool row (shortLabel); the
     // tooltip and the accessible name keep the full one.
-    const rowLabel = () => (cmd().shortLabel ? t(cmd().shortLabel) : label());
+    // A shorter name for the row: the command's own, or the row's (ROW_LABELS).
+    const rowLabel = () => {
+      const short = cmd().shortLabel || ROW_LABELS[props.item.id];
+      return short ? t(short) : label();
+    };
     const checked = () => isCommandChecked(cmd());
     return (
       <button
@@ -292,6 +321,7 @@ export default function WorkflowBar() {
         data-wf-index={props.index}
         data-tip={label()}
         data-tip-key={cmd().shortcut || ''}
+        data-tip-desc={ROW_TIPS[props.item.id] ? t(ROW_TIPS[props.item.id]) : undefined}
         aria-label={label()}
         aria-pressed={checked() === undefined ? undefined : String(!!checked())}
         disabled={!isCommandEnabled(cmd())}
@@ -426,8 +456,9 @@ export default function WorkflowBar() {
                 <span class="wf-more-icon" innerHTML={lucide('chevron-down')} />
               </button>
             )}</For>
-            <Show when={overflow().length}>
+            <Show when={overflow().length || extra().length}>
               <button type="button" class="wf-more" aria-haspopup="menu" data-tip={t('workflow.more')}
+                data-more={[...overflow().map((item) => item.id), ...extra().flatMap((group) => group.items)].join(' ')}
                 onClick={openMore}>
                 <span>{t('workflow.moreShort')}</span>
                 <span class="wf-more-icon" innerHTML={lucide('chevron-down')} />

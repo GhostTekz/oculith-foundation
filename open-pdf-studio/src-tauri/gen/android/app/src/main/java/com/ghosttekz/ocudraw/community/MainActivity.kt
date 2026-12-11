@@ -274,11 +274,13 @@ class MainActivity : TauriActivity() {
   // The S Pen's side button (BUTTON_STYLUS_PRIMARY on its motion events), the
   // OnePlus Stylo's (KEYCODE_F21) and Android 14's stylus button keys do not
   // reach the page as a pointer button. Tell the page; a key is consumed, so
-  // nothing is typed.
+  // nothing is typed. The event's own times (uptime ms) go along, so the page
+  // tells a click from a hold by when the button moved, not by when the
+  // message reached it: a busy main thread can deliver key-up late.
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
     if (event.keyCode in PEN_BUTTON_KEYS) {
       if (event.repeatCount == 0 && (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)) {
-        penButton(event.action == KeyEvent.ACTION_DOWN, "key-${event.keyCode}")
+        penButton(event.action == KeyEvent.ACTION_DOWN, "key-${event.keyCode}", event.eventTime, event.downTime)
       }
       return true
     }
@@ -300,12 +302,15 @@ class MainActivity : TauriActivity() {
     val down = (event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY) != 0
     if (down != stylusButtonDown) {
       stylusButtonDown = down
-      penButton(down, "stylus-primary")
+      penButton(down, "stylus-primary", event.eventTime, null)
     }
   }
 
-  private fun penButton(down: Boolean, source: String) {
-    sendToPage("window.dispatchEvent(new CustomEvent('ocudraw:pen-button',{detail:{down:$down,source:'$source'}}))")
+  // at: when the button moved; downTime: when a key went down (a key's own,
+  // not a motion gesture's). Both on the uptime clock.
+  private fun penButton(down: Boolean, source: String, at: Long, downTime: Long?) {
+    val downPart = if (downTime != null) ",downTime:$downTime" else ""
+    sendToPage("window.dispatchEvent(new CustomEvent('ocudraw:pen-button',{detail:{down:$down,source:'$source',at:$at$downPart}}))")
   }
 
   private fun sendToPage(script: String) {

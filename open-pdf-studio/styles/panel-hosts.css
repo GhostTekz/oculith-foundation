@@ -302,6 +302,16 @@
 .ws-menu-label { flex: 1; }
 .ws-menu-arrow { margin-left: 12px; color: var(--theme-text-secondary); }
 .ws-menu-sep { height: 1px; margin: 4px 0; background: var(--theme-border); }
+/* A caption over a run of items (the workflow toolbar's More: a group's name). */
+.ws-menu-heading {
+  padding: 6px 10px 2px;
+  font-size: var(--ox-fs-xs);
+  font-weight: 600;
+  color: var(--theme-text-muted);
+  letter-spacing: 0.02em;
+  cursor: default;
+  user-select: none;
+}
 
 /* --- Right vertical toolbar (Markup | Draw | Measure) ---------------------- */
 .ws-vtoolbar {
