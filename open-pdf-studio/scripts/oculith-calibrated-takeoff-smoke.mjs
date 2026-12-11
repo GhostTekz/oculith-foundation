@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { readFile } from 'node:fs/promises';
 import { createServer as createNetServer } from 'node:net';
 import { chromium } from 'playwright';
@@ -50,7 +51,7 @@ try {
       const { index } = createTab(name);
       await loadPDF(name, index, Uint8Array.from(data));
     }, { data: Array.from(bytes), name: filename });
-    await page.waitForFunction(async () => {
+    await waitUntil(page, async () => {
       const { getActiveDocument } = await import('/js/core/state.ts');
       const doc = getActiveDocument();
       return doc?.pdfViewports?.[1]?.length === 2 && doc?._annotationPagesReady?.size === 2;

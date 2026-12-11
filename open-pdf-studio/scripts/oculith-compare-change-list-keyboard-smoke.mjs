@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { PDFDocument } from 'pdf-lib';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -31,7 +32,7 @@ try {
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
   }, bytes);
-  await page.waitForFunction(async () => !(await import('/js/compare/compare-store.js')).compareDetecting(),
+  await waitUntil(page, async () => !(await import('/js/compare/compare-store.js')).compareDetecting(),
     undefined, { timeout: 15000 });
   await page.evaluate(async () => {
     const compare = await import('/js/compare/compare-store.js');
@@ -78,7 +79,7 @@ try {
     'pointer click still toggles the selected visual region');
 
   await page.locator('.compare-panel-tab').last().click();
-  await page.waitForFunction(async () => !(await import('/js/compare/compare-store.js')).compareTextComparing());
+  await waitUntil(page, async () => !(await import('/js/compare/compare-store.js')).compareTextComparing(), null, { timeout: 15000 });
   await page.evaluate(async () => {
     const compare = await import('/js/compare/compare-store.js');
     compare.setCompareTextChanges([

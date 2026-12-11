@@ -1740,7 +1740,35 @@
       "arrange": "Schikken",
       "group": "Groeperen",
       "image": "Afbeelding",
-      "issues": "Issues"
+      "issues": "Issues",
+      "measure": "Meten",
+      "geometry": "Bogen, hoeken en volume",
+      "symbols": "Symbolen",
+      "regions": "Ruimten en viewports",
+      "capture": "Vastleggen",
+      "curves": "Bogen",
+      "exchange": "Uitwisselen"
+    },
+    "short": {
+      "conduit": "Buis",
+      "cableTray": "Kabelgoot",
+      "wireway": "Kabelkanaal",
+      "pipe": "Leiding",
+      "duct": "Kanaal",
+      "symbolLibrary": "Symbolen",
+      "quantitySchedule": "Staat",
+      "issues": "Issues",
+      "compare": "Vergelijken"
+    },
+    "tips": {
+      "setScale": "Typ de schaal van dit blad of van de set",
+      "calibrate": "Klik twee punten op een bekende afstand",
+      "detectScales": "Lees de schalen die op de bladen staan en bevestig ze",
+      "polylength": "Eén lengte over meerdere segmenten",
+      "dynamicFill": "Klik in een ruimte om het oppervlak te nemen",
+      "visualSearch": "Kies een symbool op het blad en vind de gelijke",
+      "cloudPolyline": "Revisiewolk, punt voor punt getekend",
+      "reuse": "Houd het gereedschap na elke markering om er meer te tekenen"
     },
     "bar": "Werkstroomwerkbalk",
     "tabs": "Werkstromen",

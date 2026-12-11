@@ -61,8 +61,10 @@ test('no command is lost: every command from before the workflow toolbar still e
 });
 
 test('every workflow tool is a registered command with an icon and en/nl labels', () => {
-  // Seven tabs at most (Microsoft's ribbon guidance); Takeoff and Compare were merged in.
-  assert.deepEqual(wf.WORKFLOW_IDS, ['sheets', 'review', 'markup', 'measure', 'output', 'view']);
+  // Seven tabs at most (Microsoft's ribbon guidance); Takeoff and Compare
+  // were merged in. In the order of the job: the set, measuring, review and
+  // markup, output; View last.
+  assert.deepEqual(wf.WORKFLOW_IDS, ['sheets', 'measure', 'review', 'markup', 'output', 'view']);
   for (const workflow of wf.WORKFLOWS) {
     for (const lang of ['en', 'nl']) {
       assert.equal(typeof translate(lang, workflow.label), 'string', `${lang} ${workflow.label}`);
@@ -100,15 +102,16 @@ test('the workflows group the jobs: scale, measuring and counting in Measure & T
   assert.equal(wf.getWorkflow('compare').id, 'sheets');
   assert.ok(has('output', 'file.print') && has('output', 'file.export'));
   assert.ok(has('selection', 'arrange.bringToFront') && wf.getWorkflow('selection').contextual === 'selection');
-  // Opening the set is the first step: Sheets ▸ Set.
+  // Opening the set is the first step: Sheets ▸ Set; a new issue is compared beside it.
   const set = wf.getWorkflow('sheets').groups[0];
   assert.equal(set.id, 'set');
-  assert.deepEqual(set.items, ['file.open', 'file.openRecent', 'batch.combine', 'file.import', 'view.goToSheet', 'document.compare', 'batch.slipSheet']);
-  // Page preparation, not page setup, holds OCR; Spaces and Area are areas, not runs or finds.
+  assert.deepEqual(set.items, ['file.open', 'file.openRecent', 'view.goToSheet', 'batch.combine', 'file.import']);
+  assert.deepEqual(wf.getWorkflow('sheets').groups[1].items, ['document.compare', 'batch.slipSheet']);
+  // Page preparation, not page setup, holds OCR; Spaces are regions of a sheet, Area a measure tool.
   const groupOf = (workflowId, id) => wf.getWorkflow(workflowId).groups.find((g) => g.items.includes(id))?.id;
   assert.equal(groupOf('sheets', 'document.ocr'), 'prepare');
-  assert.equal(groupOf('measure', 'window.panel.spaces'), 'area');
-  assert.equal(groupOf('measure', 'tools.measure.area'), 'area');
+  assert.equal(groupOf('measure', 'window.panel.spaces'), 'regions');
+  assert.equal(groupOf('measure', 'tools.measure.area'), 'measure');
   assert.equal(groupOf('measure', 'tools.visualSearch'), 'count');
   assert.equal(groupOf('measure', 'tools.symbols.library'), 'count');
   assert.equal(groupOf('measure', 'tools.raceway.conduit'), 'runs');
@@ -133,9 +136,91 @@ test('every command is on one tab only (Microsoft: "Present each command on only
   assert.ok(composed.find((w) => w.id === 'measure').groups.some((g) => g.id === 'scale'), 'the rest of the group stays');
 });
 
-test('workflow groups hold 2 to 8 tools, a tab at most 5 groups, and a tool once per tab', () => {
+test('each tab leads with its everyday tools; the rarely used ones are in its More menu, by name', () => {
+  const row = (id) => wf.rowGroups(wf.getWorkflow(id)).flatMap((g) => g.items);
+  const inMore = (id) => wf.moreGroups(wf.getWorkflow(id)).flatMap((g) => g.items);
+  // Measure & Takeoff: the scale first, then the measure tools, Length first.
+  const measure = wf.rowGroups(wf.getWorkflow('measure'));
+  assert.deepEqual(measure.map((g) => g.id), ['scale', 'measure', 'count', 'runs', 'results']);
+  assert.deepEqual(measure[0].items, ['tools.measure.setScale', 'tools.measure.calibrate', 'tools.measure.detectScales']);
+  assert.equal(measure[1].items[0], 'tools.measure.length');
+  for (const id of ['tools.measure.area', 'tools.measure.count', 'tools.raceway.cableTray', 'window.panel.quantities']) assert.ok(row('measure').includes(id), id);
+  for (const id of ['tools.measure.radius', 'tools.measure.radius3', 'tools.measure.diameter', 'tools.measure.arcLength',
+    'tools.measure.addViewport', 'tools.parametricSymbol']) assert.ok(inMore('measure').includes(id), id);
+  // Markup: the revision cloud first; the drafting edits in More.
+  assert.equal(row('markup')[0], 'tools.markup.cloudPolyline');
+  assert.ok(inMore('markup').includes('tools.trim') && inMore('markup').includes('tools.explode'));
+  // The page panels are on the access bar; on Sheets they are in More.
+  assert.ok(inMore('sheets').includes('window.panel.thumbnails') && !row('sheets').includes('window.panel.thumbnails'));
+  // Snapping beside zoom on View; the display options in More.
+  assert.deepEqual(wf.rowGroups(wf.getWorkflow('view')).slice(0, 2).map((g) => g.id), ['zoom', 'snap']);
+  // Every More group has a name in en and nl (More lists the groups under it).
   for (const workflow of wf.BUILTIN_WORKFLOWS) {
-    if (!workflow.contextual) assert.ok(workflow.groups.length <= 5, `${workflow.id}: ${workflow.groups.length} groups`);
+    for (const group of wf.moreGroups(workflow)) {
+      for (const lang of ['en', 'nl']) assert.equal(typeof translate(lang, group.label), 'string', `${lang} ${group.label}`);
+    }
+  }
+  // An edition's group on a tab can be a More group too.
+  const added = wf.withWorkflowGroups(wf.BUILTIN_WORKFLOWS, [{ workflow: 'view', group: { id: 'x', label: 'x', items: ['a.b'], more: true } }]);
+  assert.ok(wf.moreGroups(added.find((w) => w.id === 'view')).some((g) => g.id === 'x'));
+});
+
+test('a tablet keeps the photos on the Review row, after Comment; a desktop has them in More', () => {
+  const ids = (groups) => groups.map((g) => g.id);
+  const review = wf.getWorkflow('review');
+  const photos = ['tools.markup.attachPhoto', 'tools.markup.takePhoto'];
+  // Desktop: in More, the row as the layout rules have it.
+  assert.deepEqual(ids(wf.rowGroups(review)), ['select', 'comment', 'issues', 'find', 'capture']);
+  for (const id of photos) assert.ok(wf.moreGroups(review).some((g) => g.items.includes(id)), id);
+  // Tablet: on the row with their caret (where the photo goes), not in More.
+  const row = wf.rowGroups(review, { tablet: true });
+  assert.deepEqual(ids(row), ['select', 'comment', 'attach', 'issues', 'find', 'capture']);
+  for (const id of photos) assert.ok(!wf.moreGroups(review, { tablet: true }).some((g) => g.items.includes(id)), id);
+  // Only the photos: every other More group stays in More on a tablet.
+  for (const workflow of wf.BUILTIN_WORKFLOWS) {
+    const moved = wf.moreGroups(workflow).filter((g) => !wf.moreGroups(workflow, { tablet: true }).includes(g));
+    assert.deepEqual(ids(moved), workflow.id === 'review' ? ['attach'] : [], workflow.id);
+  }
+  // An edition's group keeps the mark.
+  const added = wf.withWorkflowGroups(wf.BUILTIN_WORKFLOWS, [{ workflow: 'view', group: { id: 'x', label: 'x', items: ['a.b'], more: true, tabletRow: true } }]);
+  const view = added.find((w) => w.id === 'view');
+  assert.ok(wf.moreGroups(view).some((g) => g.id === 'x') && wf.rowGroups(view, { tablet: true }).some((g) => g.id === 'x'));
+});
+
+test('the tool row names: a shorter name where the group says the rest, in en and nl', () => {
+  const onRow = new Set(wf.BUILTIN_WORKFLOWS.flatMap((w) => wf.rowGroups(w).flatMap((g) => g.items)));
+  for (const [id, key] of Object.entries(wf.ROW_LABELS)) {
+    assert.ok(onRow.has(id), `${id} is on a tool row`);
+    const full = tEn(reg.getCommand(id).label);
+    for (const lang of ['en', 'nl']) assert.equal(typeof translate(lang, key), 'string', `${lang} ${key}`);
+    assert.ok(tEn(key).length < full.length, `${id}: "${tEn(key)}" is shorter than "${full}"`);
+  }
+  assert.equal(tEn(wf.ROW_LABELS['tools.raceway.cableTray']), 'Cable Tray');
+  // A line of help where the name leaves a choice open: the three ways to set the scale.
+  for (const [id, key] of Object.entries(wf.ROW_TIPS)) {
+    assert.ok(onRow.has(id), `${id} is on a tool row`);
+    for (const lang of ['en', 'nl']) assert.equal(typeof translate(lang, key), 'string', `${lang} ${key}`);
+  }
+  for (const id of ['tools.measure.setScale', 'tools.measure.calibrate', 'tools.measure.detectScales']) assert.ok(wf.ROW_TIPS[id], id);
+  assert.match(read('../components/WorkflowBar.jsx'), /data-tip-desc=\{ROW_TIPS\[props\.item\.id\]/);
+});
+
+test('a tab with a More menu keeps room for it: the row fits beside More', () => {
+  const groups = [{ full: 300, count: 4 }, { full: 200, count: 3 }];
+  const seps = SEPARATOR_PX;
+  assert.deepEqual(planFit({ available: 500 + seps, groups }), { compactFrom: Infinity, visibleCount: Infinity });
+  assert.deepEqual(planFit({ available: 500 + seps, groups, moreShown: true }), { compactFrom: 1, visibleCount: Infinity }, 'More takes its width first');
+  assert.deepEqual(planFit({ available: 500 + seps + MORE_PX, groups, moreShown: true }), { compactFrom: Infinity, visibleCount: Infinity });
+  // Too narrow for icons: the tools that do not fit join More, counted once.
+  const narrow = planFit({ available: 4 * ICON_BUTTON_PX + MORE_PX, groups, moreShown: true });
+  assert.deepEqual(narrow, { compactFrom: 0, visibleCount: 4 });
+});
+
+test('workflow groups hold 2 to 8 tools, a tab at most 5 groups on its row and 3 in More, and a tool once per tab', () => {
+  for (const workflow of wf.BUILTIN_WORKFLOWS) {
+    if (!workflow.contextual) assert.ok(wf.rowGroups(workflow).length <= 5, `${workflow.id}: ${wf.rowGroups(workflow).length} groups`);
+    assert.ok(wf.moreGroups(workflow).length <= 3, `${workflow.id}: ${wf.moreGroups(workflow).length} groups in More`);
+    if (workflow.contextual) assert.equal(wf.moreGroups(workflow).length, 0, 'a contextual tab has no More groups');
     const seen = new Set();
     for (const group of workflow.groups) {
       if (!workflow.contextual) assert.ok(group.items.length >= 2 && group.items.length <= 8, `${workflow.id}.${group.id}: ${group.items.length}`);
@@ -152,7 +237,7 @@ test('an edition workflow goes after the tab it names, a taken id is ignored, To
   const extra = { id: 'trade', label: 'common:workflow.takeoff', icon: '<svg/>', after: 'takeoff', groups: [{ id: 'g', label: 'x', items: ['file.open'] }] };
   const composed = wf.composeWorkflows(wf.BUILTIN_WORKFLOWS, [extra, { ...extra, id: 'review' }]);
   assert.deepEqual(composed.filter((w) => !w.contextual).map((w) => w.id),
-    ['sheets', 'review', 'markup', 'measure', 'trade', 'output', 'view']);
+    ['sheets', 'measure', 'trade', 'review', 'markup', 'output', 'view']);
   const noAfter = wf.composeWorkflows(wf.BUILTIN_WORKFLOWS, [{ ...extra, after: 'nope' }]);
   assert.equal(noAfter.findIndex((w) => w.id === 'trade'), noAfter.findIndex((w) => w.contextual) - 1, 'before the contextual tabs');
   // Profiles limit the tabs; an edition's tab shows unless the list names its own.
@@ -205,12 +290,15 @@ test('a tablet: the runs stay together as one "Runs" button beside More, two tap
   const sizes = { iconPx: 50, separatorPx: 13, morePx: 123 };
   const MENU_PX = 60;
   const GAP = 4;
-  const row = measure.groups.map((g) => ({ full: g.items.length * 110, count: g.items.length, ...(g.menu ? { menu: true, menuPx: MENU_PX } : {}) }));
-  const runsAt = measure.groups.indexOf(runs);
+  const row = wf.rowGroups(measure).map((g) => ({ full: g.items.length * 110, count: g.items.length, ...(g.menu ? { menu: true, menuPx: MENU_PX } : {}) }));
+  const runsAt = wf.rowGroups(measure).indexOf(runs);
   const total = row.reduce((n, g) => n + g.count, 0);
-  for (const [name, width] of [['1280 dp across', 1280], ['800 dp upright', 800]]) {
+  // The tab has a More menu of its own, so More is always on the row.
+  const across = planFitWithMenus({ available: 1280 - 16, groups: row, gapPx: GAP, moreShown: true, ...sizes });
+  assert.deepEqual([across.visibleCount, across.collapsed], [Infinity, []], '1280 dp across: every tool on the row, nothing folded');
+  for (const [name, width] of [['800 dp upright', 800], ['600 dp', 600]]) {
     const available = width - 16;
-    const plan = planFitWithMenus({ available, groups: row, gapPx: GAP, ...sizes });
+    const plan = planFitWithMenus({ available, groups: row, gapPx: GAP, moreShown: true, ...sizes });
     assert.deepEqual(plan.collapsed, [runsAt], `${name}: the runs are one button`);
     const rest = row.filter((_, i) => i !== runsAt);
     const restCount = rest.reduce((n, g) => n + g.count, 0);
@@ -278,7 +366,7 @@ test('the workflow tab follows the profile; a picked tab is remembered until the
   state.preferences.activeWorkflow = 'takeoff';
   assert.equal(store.activeWorkflow(), 'measure');
   profiles.applyWorkspaceProfile('basic', false);
-  assert.deepEqual(store.shownWorkflowIds(), ['sheets', 'review', 'markup', 'measure', 'output', 'view']);
+  assert.deepEqual(store.shownWorkflowIds(), ['sheets', 'measure', 'review', 'markup', 'output', 'view']);
   assert.equal(store.activeWorkflow(), 'review');
   // A tab the profile does not show falls back to the profile's own.
   state.preferences.activeWorkflow = 'nope';

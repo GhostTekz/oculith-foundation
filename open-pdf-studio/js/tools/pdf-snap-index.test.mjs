@@ -108,3 +108,33 @@ test('the line work read through a reader of the file: its edges, with the docum
     await reader.loadingTask.destroy();
   }
 });
+
+test('a saved annotation\'s appearance is in the line work read directly; withoutAnnotations reads the page\'s own content alone', async () => {
+  const { PDFDocument, PDFName, rgb } = await import('pdf-lib');
+  const { state } = await import('../core/state.js');
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([200, 200]);
+  page.drawLine({ start: { x: 10, y: 150 }, end: { x: 190, y: 150 }, thickness: 1, color: rgb(0, 0, 0) });
+  // A square annotation with its appearance drawn in red, at its rectangle.
+  const rect = [40, 40, 120, 80];
+  const ap = pdf.context.stream('1 0 0 RG 1 w 40 40 80 40 re S', { Type: 'XObject', Subtype: 'Form', BBox: rect });
+  const annot = pdf.context.obj({ Type: 'Annot', Subtype: 'Square', Rect: rect, C: [1, 0, 0], F: 4, AP: { N: pdf.context.register(ap) } });
+  page.node.set(PDFName.of('Annots'), pdf.context.obj([pdf.context.register(annot)]));
+  const task = pdfjs.getDocument({ data: (await pdf.save()).slice(), isEvalSupported: false, verbosity: 0 });
+  const pdfDoc = await task.promise;
+  try {
+    state.documents = [{ id: 'annot-test', filePath: null, pdfDoc, currentPage: 1, annotations: [], pageRotations: {}, textEdits: [] }];
+    state.activeDocumentIndex = 0;
+    const doc = state.documents[0];
+    const red = (edges) => edges.filter((e) => e.c === '#ff0000').length;
+    const all = await extractPageGeometry(1, { document: doc, edgesOnly: true });
+    assert.equal(red(all.edges), 4);
+    const own = await extractPageGeometry(1, { document: doc, edgesOnly: true, withoutAnnotations: true });
+    assert.equal(red(own.edges), 0);
+    assert.equal(own.edges.length, all.edges.length - 4);
+  } finally {
+    state.documents = [];
+    await task.destroy();
+  }
+});

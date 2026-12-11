@@ -150,8 +150,23 @@
 /* A tablet row before its first fit: laid out to be measured, not painted
    (WorkflowBar.jsx, createRowFit in workflow-fit.js). */
 .wf-tools.wf-fitting { visibility: hidden; }
-.wf-group { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
-.wf-sep { flex-shrink: 0; width: 1px; height: 20px; margin: 0 6px; background: var(--ox-line-2); }
+/* Each group of tools sits on one faint common region (a shade lighter
+   than the row, a hairline edge): the tools read as a group at a glance,
+   which bare separator lines did not do, and no height is added. Captions
+   under the groups would cost about 12 px of drawing height; the group
+   names are the groups' accessible names and the tablet's group menus. */
+.wf-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+  padding: 1px;
+  border-radius: var(--ox-r-sm);
+  background: var(--ox-surface-2);
+  box-shadow: inset 0 0 0 1px var(--ox-line);
+}
+/* The gap between two regions (still measured by the row fit). */
+.wf-sep { flex-shrink: 0; width: 1px; height: 20px; margin: 0 3px; background: transparent; }
 
 .wf-tool {
   display: inline-flex;

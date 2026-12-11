@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { PDFDocument, rgb } from 'pdf-lib';
@@ -49,7 +50,7 @@ try {
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
     compare.confirmCurrentPagePair();
   }, { oldBytes, newBytes });
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const compare = await import('/js/compare/compare-store.js');
     if (compare.compareDetecting() || compare.compareChanges().length < 2) {
       window.__compareStableSince = 0;
@@ -113,7 +114,7 @@ try {
     const { index } = createTab('review-copy.pdf');
     await loadPDF('review-copy.pdf', index, Uint8Array.from(bytes));
   }, Array.from(allOutput));
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const { state } = await import('/js/core/state.ts');
     const doc = state.documents.find(item => item?.filePath === 'review-copy.pdf');
     return doc?.annotations?.filter(item => item.type === 'box').length >= 2;

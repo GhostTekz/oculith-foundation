@@ -86,7 +86,7 @@ test('host rendering: access bars, open hosts and active tabs per profile', () =
   assert.deepEqual(['left', 'right', 'bottom'].map((h) => logic.isHostOpen(l, h)), [true, false, false]);
   const items = logic.accessBarItems(l, 'left');
   assert.equal(items.length, 14);
-  assert.equal(items.at(-1).id, 'spaces', 'Spaces is the last Community left tab');
+  assert.equal(items.at(-1).id, 'tags', 'Tags is the last Community left tab');
   assert.deepEqual(items.filter((i) => i.active).map((i) => i.id), ['toolChest']);
   assert.deepEqual(logic.accessBarItems(l, 'bottom'), [{ id: 'markupsList', active: false }, { id: 'quantities', active: false }]);
   assert.equal(logic.isPanelShown(l, 'toolChest'), true);
@@ -309,8 +309,8 @@ test('access bar: an edition group is one hub entry; More holds what does not fi
   const entries = logic.accessBarEntries(l, 'left', groups);
   assert.equal(entries.length, 13, '14 tabs, two gathered under one hub');
   const hub = entries.find((e) => e.kind === 'group');
-  assert.deepEqual([hub.id, hub.panels, hub.active], ['g', ['links', 'measurements'], false]);
-  assert.equal(entries.indexOf(hub), 5, 'the hub stands where its first member was');
+  assert.deepEqual([hub.id, hub.panels, hub.active], ['g', ['measurements', 'links'], false]);
+  assert.equal(entries.indexOf(hub), 7, 'the hub stands where its first member was');
   assert.ok(entries.some((e) => e.kind === 'panel' && e.id === 'tags'), 'a group of one is the panel itself');
   l = wl.withActivePanel(l, 'left', 'measurements');
   const lit = logic.accessBarEntries(l, 'left', groups).find((e) => e.kind === 'group');

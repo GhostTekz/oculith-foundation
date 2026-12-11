@@ -66,10 +66,22 @@ test('status bar: hint, scale, page size, cursor; page navigation and zoom moved
     assert.ok(!statusBar.includes(gone), `${gone} left the status bar`);
   }
   for (const id of ['nav-page-input', 'nav-zoom-input', 'nav-first', 'nav-last', 'nav-previous-view', 'nav-next-view',
-    'nav-page-size', 'nav-scale', 'nav-doc-properties', 'nav-dimmer', 'nav-profile', 'nav-layout-single', 'nav-layout-continuous']) {
+    'nav-doc-properties', 'nav-dimmer', 'nav-profile', 'nav-layout-single', 'nav-layout-continuous']) {
     assert.match(navBar, new RegExp(`id="${id}"`), id);
   }
   assert.match(navBar, /openScaleChip\(chip\(\), page\(\)\)/, 'the scale text opens Set Scale, or the review of a detected scale');
+});
+
+test('the scale and the page size are shown once on a desktop: on the status bar; the navigation bar has them on a tablet only', () => {
+  const visible = navBar.replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
+  const tabletOnly = visible.match(/<Show when=\{tabletLayout\}>\s*<span class="nav-readout" id="nav-page-size"[\s\S]*?<\/Show>/);
+  assert.ok(tabletOnly, 'the page size and the scale sit in one tablet-only block');
+  assert.match(tabletOnly[0], /id="nav-scale"/);
+  assert.equal(visible.split('id="nav-scale"').length, 2, 'one scale button');
+  assert.equal(visible.split('id="nav-page-size"').length, 2, 'one page size');
+  assert.equal(visible.replace(tabletOnly[0], '').match(/id="nav-(scale|page-size)"/), null, 'none outside it');
+  assert.match(statusBar, /id="status-scale"[\s\S]*onClick=\{\(\) => openScaleChip\(chip\(\), doc\(\)\?\.currentPage \|\| 1\)\}/, 'the status bar chip opens Set Scale');
+  assert.match(statusBar, /id="status-page-size"/);
 });
 
 test('F4 / F8 toggle the bars through workspaceLayout.toolbars', () => {

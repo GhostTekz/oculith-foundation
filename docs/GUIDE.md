@@ -86,39 +86,41 @@ A profile restores a full workspace: which panels are open and where, their size
 
 | Profile | Layout | Workflow tabs |
 |---|---|---|
-| Oculith (default) | Tool Chest open on the left, markup and measure toolbars on the right, bottom panel folded to its tabs (Markups List) | All; opens on Markup |
-| Basic | Thumbnails on the left, no side toolbars, bottom panel collapsed | Sheets, Review, Markup, Measure, Output, View |
+| Oculith (default) | Tool Chest open on the left, no side toolbars, bottom panel folded to its tabs (Markups List) | All; opens on Markup |
+| Basic | Thumbnails on the left, no side toolbars, bottom panel collapsed | Sheets, Measure, Review, Markup, Output, View |
 | Reviewer | Thumbnails on the left, Properties panel on the right, Markups List at the bottom | Sheets, Review, Markup, Output, View |
-| Oculith Advanced | Thumbnails on the left, Properties panel on the right, bottom panel folded to its tabs (Markups List) | All; opens on Review |
+| Oculith Advanced | Thumbnails on the left, Properties panel on the right, markup and measure toolbars on the right, bottom panel folded to its tabs (Markups List) | All; opens on Review |
 | Quantity Takeoff | Measurements on the left, Measure toolbar on the right, Markups List and Quantities at the bottom | All; opens on Measure & Takeoff |
 | Document | Thumbnails on the left, bottom panel collapsed | Sheets, Review, Output, View (no add-on tabs) |
+
+A first start (no saved settings yet) opens on the Oculith profile, or on the profile an add-on names as its default (`defaultProfile` in its edition description). After that the app opens on the profile and layout you last used.
 
 Panel sizes are remembered per profile. A folded bottom panel keeps its tab strip: click a tab, or use the panel's command, to open it. A layout saved while the bottom panel was open on the Markups List under the Oculith or Oculith Advanced profile opens with it folded once; open it again and it stays open.
 
 ### Toolbars
 
 - **Properties toolbar**: directly under the menu bar. Its contents follow what is selected; see [Properties bar](#properties-bar-and-properties-panel).
-- **Markup, Draw and Measure toolbars**: vertical, on the right edge. Markup has Text Box, Callout, Note, Highlight, Pen, Eraser, Cloud, Stamp, Snapshot, Hyperlink and Count. Draw has Line, Arrow, Polyline, Rectangle, Ellipse, Polygon, Arc, Conduit Run, Cable Tray Run, Wireway Run, Pipe Run and Duct Run. Measure has Length, Polylength, Area, Perimeter, Angle, Volume and Dynamic Fill. An overflow button holds the tools that do not fit.
+- **Markup, Draw and Measure toolbars**: vertical, on the right edge, for large targets beside the sheet (they repeat workflow toolbar tools, so most profiles leave them off; **View ▸ Markup Toolbar** and **Measure Toolbar** show them). Markup has Text Box, Callout, Note, Highlight, Pen, Eraser, Cloud, Stamp, Snapshot and Hyperlink. Draw has Line, Arrow, Polyline, Rectangle, Ellipse, Polygon and Arc. Measure has Length, Polylength, Area, Perimeter, Angle, Volume, Dynamic Fill, Count, and the Conduit, Cable Tray, Wireway, Pipe and Duct runs. An overflow button holds the tools that do not fit.
 - **Workflow toolbar**: directly under the menu bar. See [Workflow toolbar](#workflow-toolbar).
 
 Show or hide each one in **Tools ▸ Toolbars**.
 
 ### Workflow toolbar
 
-The workflow toolbar groups the tools by the job at hand. Its top row holds the workflow tabs; the row below holds the tools of the selected tab in named groups, each tool with its icon and label.
+The workflow toolbar groups the tools by the job at hand. Its top row holds the workflow tabs; the row below holds the tools of the selected tab in groups, each tool with its icon and label. Each tab leads with the tools used most; the tools used now and then are in the tab's **More** menu, under their group's name.
 
-| Tab | Groups |
-|---|---|
-| Sheets | Set (Open, Open Recent, Combine, Import, Go to Sheet, Compare Documents, Slip Sheet), Navigate (Thumbnails, Drawing Set, Bookmarks), Pages, Prepare (Page Labels, Crop, Page Setup, Shift, Deskew, OCR), Links |
-| Review | Select, Comment (Note, Highlight, Cloud, Stamp, Flag), Attach, Find |
-| Markup | Shapes, Freehand, Text (Typewriter, Text Box, Callout), Style (Format Painter, Line Styles, Reuse, Tool Chest), Sketch to Scale |
-| Measure & Takeoff | Scale (Calibrate, Set Scale, Detect Scales, Viewport), Length and Angle, Area (Area, Volume, Dynamic Fill, Spaces), Count and Runs (Count, Parametric Symbol, Visual Search, Conduit, Cable Tray, Wireway, Pipe, Duct), Results (Measurements, Quantities, Quantity Schedule) |
-| Output | File (Save, Save As, Print, Print Set), Export (incl. Markup Summary), Finish (Flatten, Reduce, Watermark, Headers & Footers), Redact |
-| View | Zoom, Page Layout, Split View and Sync, Display (Dark Drawing, Dimmer, Thin Lines, Reader Mode, Layers, Hide Panels, Full Screen), Grid and Snap |
+| Tab | On the row | In More |
+|---|---|---|
+| Sheets | Set (Open, Open Recent, Go to Sheet, Combine, Import), Compare (Compare Documents, Slip Sheet), Pages (Insert, Extract, Delete, Reorder, Rotate) | Navigate (Thumbnails, Drawing Set, Bookmarks), Prepare (Page Labels, Crop, Page Setup, Shift, Deskew, OCR), Links |
+| Measure & Takeoff | Scale (Set Scale, Calibrate, Detect Scales), Measure (Length, Polylength, Area, Perimeter, Dynamic Fill), Count (Count, Symbol Library, Visual Search), Runs (Conduit, Cable Tray, Wireway, Pipe, Duct), Results (Measurements, Quantities, Quantity Schedule) | Arcs, Angles and Volume (Angle, Arc Length, Radius, 3-Point Radius, Diameter, Volume), Symbols (Count Tally, Parametric Symbol), Spaces and Viewports |
+| Review | Select (Select, Pan, Lasso), Comment (Note, Highlight, Cloud, Stamp, Flag), Issues, Find (Find, Markups List), Capture (Snapshot, Hyperlink) | Attach (Attach Photo, Take Photo, File Attachment) |
+| Markup | Shapes (Cloud+, Arrow, Line, Rectangle, Ellipse, Polygon, Polyline), Text (Text Box, Callout, Typewriter), Freehand (Pen, Eraser), Style (Format Painter, Tool Chest, Line Styles, Reuse) | Curves (Arc, Spline, Curved Arrow), Sketch to Scale |
+| Output | File (Save, Save As, Print, Print Set), Export (Export, Markup Summary, Raster PDF, To CAD, Email), Finish (Flatten, Reduce, Watermark, Headers & Footers) | Exchange (Markups to XFDF, IFC Report), Redact |
+| View | Zoom, Grid and Snap, Page Layout, Split View and Sync, Window (Layers, Hide Panels, Full Screen) | Display (Dark Drawing, Dimmer, Thin Lines, Reader Mode, Show Links) |
 
-The tabs follow the job from left to right: open the set and compare its revisions, review and mark it up, measure and count, then send the result out. Each command is on one tab. (Measure and Takeoff were one tab's worth of tools and are now one tab; Compare's tools went to Sheets and View. A layout or a Quick Access pin saved with the old tabs opens the tab they went to.)
+The tabs follow the job from left to right: open the set and compare its revisions, measure and count, review and mark it up, then send the result out; View is last. Each command is on one tab. (Measure and Takeoff were one tab's worth of tools and are now one tab; Compare's tools went to Sheets and View. A layout or a Quick Access pin saved with the old tabs opens the tab they went to.)
 
-While markups are selected, a **Selection** tab appears in the accent colour with Edit, Style, Arrange and Group; while an image is selected, an **Image** tab. Their properties stay in the properties bar below. When the row is too narrow, the last groups show their icons only, and then the last tools move into **More**. Hover a tool for its name and shortcut. The fold button at the right hides the tool row and keeps the tabs.
+While markups are selected, a **Selection** tab appears in the accent colour with Edit, Style, Arrange and Group; while an image is selected, an **Image** tab. Their properties stay in the properties bar below. Each group of tools on the row sits on its own faint panel. When the row is too narrow, the last groups show their icons only, and then the last tools move into **More**, above the tab's own groups there. Hover a tool for its name and shortcut. The fold button at the right hides the tool row and keeps the tabs.
 
 **Quick Access**, at the right end of the tab row, holds the commands you pin: right-click any tool on the workflow toolbar or the vertical toolbars and choose **Add to Quick Access**, or press Alt+Enter in the command palette. Right-click a Quick Access button to remove it or move it; the ▾ menu lists them and resets the default set (Open, Save, Undo, Redo, Print). Next to it, the search box opens the command palette.
 

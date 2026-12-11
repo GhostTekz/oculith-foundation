@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -56,7 +57,7 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('textbox', { name: 'Quantity · selected markup' }).fill('-7.25');
   await page.locator('form:has(#annotations-number-value) button[type="submit"]').click();
-  await page.waitForFunction(async () => (await import('/js/core/state.ts')).getActiveDocument()
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.some(ann => ann.markupNumberValue === -7.25));
   assert.match(await page.locator('.annotation-cell-customFormula').allTextContents().then(v => v.join(' ')), /-88\.625/u);
   const save = async () => {
@@ -74,7 +75,7 @@ try {
   const first = await save();
   await inspect(first);
   await load(first, 'formula-first.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupFormulaColumn?.name === 'Estimate' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.some(ann => ann.markupNumberValue === -7.25);
@@ -88,7 +89,7 @@ try {
   const second = await save();
   await inspect(second);
   await load(second, 'formula-second.pdf');
-  await page.waitForFunction(async () => {
+  await waitUntil(page, async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     return doc?.markupFormulaColumn?.name === 'Estimate' && doc?._annotationPagesReady?.has(2)
       && doc.annotations.some(ann => ann.markupNumberValue === -7.25);

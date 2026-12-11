@@ -10,7 +10,7 @@ register('../core/app-test-hooks.mjs', import.meta.url);
 const { installeerBrowserStubs } = await import('../core/app-test-hooks.mjs');
 installeerBrowserStubs();
 const { state } = await import('../core/state.js');
-const { applyPageScale } = await import('./measurement.js');
+const { applyPageScale, getMeasureScale, registerScaleFollower } = await import('./measurement.js');
 const { invalidateScaleRegionCache } = await import('./scale-region.js');
 const { deleteAnnotationsWithUndo } = await import('./mutations.js');
 const { copyAnnotations, pasteAnnotationsInPlace } = await import('./clipboard.js');
@@ -86,4 +86,58 @@ test('a measurement pasted onto a page with another scale takes that scale', asy
   assert.equal(doc.annotations.length, 1);
   await undoManager.redo();
   assert.equal(doc.annotations[1].measureValue, 18, 'redo brings back the recomputed value');
+});
+
+// Another markup that keeps a value measured at the scale where it lies (an
+// edition's): `kept` is its stored length in the scale's unit, from `pt`.
+const kept = (id, page, pt) => ({ id, type: 'box', page, x: 0, y: 0, width: pt, height: 4, follows: { pt } });
+function follower() {
+  return registerScaleFollower({
+    follows: (a) => !!a?.follows,
+    recalculate: (a) => {
+      const scale = getMeasureScale(a.page, a.x + a.width / 2, a.y + a.height / 2);
+      const value = scale.calibrated ? a.follows.pt / scale.pixelsPerUnit : null;
+      if (value === a.kept) return;
+      if (value === null) delete a.kept; else a.kept = value;
+    },
+  });
+}
+
+test('a markup a follower keeps is written again at a page scale set or changed, undone with it in one step', async () => {
+  const stop = follower();
+  try {
+    const doc = openDocument([kept('k', 1, 72), line('m', 1, 72)]);
+    applyPageScale({ pixelsPerUnit: 2, unit: 'in' }, [1]);
+    const k = doc.annotations.find(a => a.id === 'k');
+    assert.equal(k.kept, 36);
+    const depth = undoStackOf(doc).length;
+    applyPageScale({ pixelsPerUnit: 1, unit: 'in' }, [1]);
+    assert.equal(doc.annotations.find(a => a.id === 'k').kept, 72, 'the corrected scale writes it again');
+    assert.equal(undoStackOf(doc).length, depth + 1, 'scale and kept value are one undo step');
+    await undoManager.undo();
+    assert.equal(doc.annotations.find(a => a.id === 'k').kept, 36, 'Undo restores the value with the scale');
+    assert.equal(doc.annotations.find(a => a.id === 'm').measureValue, 36);
+  } finally { stop(); }
+});
+
+test('a markup a follower keeps follows a scale region deleted over it, in the delete\'s undo step', async () => {
+  const stop = follower();
+  try {
+    const doc = openDocument([region('r', -10), kept('k', 1, 72)]);
+    applyPageScale({ pixelsPerUnit: 1, unit: 'in' }, [1]);
+    const k = doc.annotations.find(a => a.id === 'k');
+    assert.equal(Math.round(k.kept * 10) / 10, 25.4, 'the region\'s 1:1 mm');
+    const depth = undoStackOf(doc).length;
+    deleteAnnotationsWithUndo(doc, [doc.annotations.find(a => a.id === 'r')]);
+    assert.equal(k.kept, 72, 'the page scale under it now');
+    assert.equal(undoStackOf(doc).length, depth + 1);
+    await undoManager.undo();
+    assert.equal(Math.round(doc.annotations.find(a => a.id === 'k').kept * 10) / 10, 25.4);
+  } finally { stop(); }
+});
+
+test('without a follower other markups are not touched by a scale change', () => {
+  const doc = openDocument([kept('k', 1, 72)]);
+  applyPageScale({ pixelsPerUnit: 2, unit: 'in' }, [1]);
+  assert.equal(doc.annotations[0].kept, undefined);
 });

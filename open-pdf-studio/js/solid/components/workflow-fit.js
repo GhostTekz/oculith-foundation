@@ -13,14 +13,17 @@ export const ROW_PADDING_PX = 8;
  * groups: [{ full: width with labels, count: tools }] in order; iconPx,
  * separatorPx and morePx: the widths on screen (default: the desktop's). Groups from
  * compactFrom on show icons only (Infinity = none); tools from visibleCount
- * on move into More (Infinity = none). Pure, for tests.
+ * on move into More (Infinity = none). moreShown: the tab has a More menu
+ * of its own (rarely used tools), so More stands at the end of the row
+ * whatever fits; its width is kept free from the start. Pure, for tests.
  */
-export function planFit({ available, groups, iconPx = ICON_BUTTON_PX, separatorPx = SEPARATOR_PX, morePx = MORE_PX }) {
+export function planFit({ available, groups, iconPx = ICON_BUTTON_PX, separatorPx = SEPARATOR_PX, morePx = MORE_PX, moreShown = false }) {
   // The tablet's buttons are touch targets (48 px, not 31): the caller
   // passes the widths it measured, else these are the desktop's.
   const ICON = iconPx > 0 ? iconPx : ICON_BUTTON_PX;
   const SEP = separatorPx > 0 ? separatorPx : SEPARATOR_PX;
   const MORE = morePx > 0 ? morePx : MORE_PX;
+  if (moreShown) available -= MORE;
   const icons = (g) => g.count * ICON;
   const seps = Math.max(0, groups.length - 1) * SEP;
   for (let from = groups.length; from >= 0; from--) {
@@ -28,7 +31,7 @@ export function planFit({ available, groups, iconPx = ICON_BUTTON_PX, separatorP
     if (width <= available) return { compactFrom: from === groups.length ? Infinity : from, visibleCount: Infinity };
   }
   // Icons only and still too wide: cut tools off the end, room for More.
-  const room = available - MORE;
+  const room = moreShown ? available : available - MORE;
   let used = 0;
   let index = 0;
   for (let gi = 0; gi < groups.length; gi++) {

@@ -5,20 +5,22 @@
 // measure toolbar (toolbars.measure) the Measure group. Labels, icons,
 // enabled and checked state come from the commands.
 
+// Markup holds the comment and drawing tools; Measure the measure, count
+// and run tools (the takeoff), as the workflow toolbar groups them.
 export const TOOLBAR_GROUPS = Object.freeze([
   { id: 'markup', toolbar: 'markup', items: [
     'tools.markup.textBox', 'tools.markup.callout', 'tools.markup.note', 'tools.markup.highlight',
     'tools.markup.pen', 'tools.markup.eraser', 'tools.markup.cloud', 'tools.stamp', 'edit.snapshot',
-    'tools.markup.hyperlink', 'tools.measure.count',
+    'tools.markup.hyperlink',
   ] },
   { id: 'draw', toolbar: 'markup', items: [
     'tools.markup.line', 'tools.markup.arrow', 'tools.markup.polyline', 'tools.markup.rectangle',
     'tools.markup.ellipse', 'tools.markup.polygon', 'tools.markup.arc',
-    'tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct',
   ] },
   { id: 'measure', toolbar: 'measure', items: [
     'tools.measure.length', 'tools.measure.polylength', 'tools.measure.area', 'tools.measure.perimeter',
-    'tools.measure.angle', 'tools.measure.volume', 'tools.measure.dynamicFill',
+    'tools.measure.angle', 'tools.measure.volume', 'tools.measure.dynamicFill', 'tools.measure.count',
+    'tools.raceway.conduit', 'tools.raceway.cableTray', 'tools.raceway.wireway', 'tools.raceway.pipe', 'tools.raceway.duct',
   ] },
 ]);
 

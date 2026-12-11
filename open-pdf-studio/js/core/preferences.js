@@ -12,6 +12,7 @@ import { refreshDefaultAuthor } from './default-author.js';
 import { enforceManaged } from './managed-config.js';
 import { applyTabletTextDefault, migrateOldTextboxSize } from './tablet-text-default.js';
 import { isTabletLayout } from './tablet-layout.js';
+import { markFreshPreferences } from './first-run.js';
 
 // Load preferences from Rust file storage, with localStorage migration fallback
 export async function loadPreferences() {
@@ -27,6 +28,8 @@ export async function loadPreferences() {
       }
     }
 
+    // Nothing stored: a first start (workspaceLayout.js gives it the edition's default profile).
+    markFreshPreferences(!loaded);
     if (loaded) {
       // Migrate renamed themes
       if (loaded.theme === 'deep-forge') loaded.theme = 'warm-ember';
