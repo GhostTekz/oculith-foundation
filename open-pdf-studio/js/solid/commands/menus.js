@@ -108,7 +108,7 @@ const ALL_MENUS = [
       SEP,
       'edit.delete', 'edit.clearPage', 'edit.clearAll',
       SEP,
-      'edit.pan', 'edit.select', 'edit.selectArea', 'edit.lasso', 'edit.selectAll', 'edit.deselect',
+      'edit.pan', 'edit.select', 'edit.selectArea', 'edit.lasso', 'edit.selectAll', 'edit.deselect', 'edit.deselectLast',
       'edit.cycleSelection', 'edit.selectionCycle',
       SEP,
       'edit.snapshot',

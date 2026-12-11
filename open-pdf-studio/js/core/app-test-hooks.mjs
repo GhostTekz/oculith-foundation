@@ -53,12 +53,22 @@ const STUBS = [
   '/js/annotations/stamp-line-width.js',
 ];
 
+
 const pad = (url) => fileURLToPath(url).split('\\').join('/');
+
+// A test that needs one of these modules for real names it:
+// register('<pad>/app-test-hooks.mjs', import.meta.url, { data: { real: ['/js/ui/panels/left-panel.js'] } }).
+const REAL = new Set();
+// A test can also replace additional UI boundaries without changing other tests.
+export function initialize(data) {
+  for (const p of data?.real || []) REAL.add(p);
+  for (const path of data?.stubs || []) if (!STUBS.includes(path)) STUBS.push(path);
+}
 
 function isStub(url) {
   if (!url.startsWith('file:')) return false;
   const p = pad(url);
-  return STUBS.some((s) => p.endsWith(s));
+  return STUBS.some((s) => !REAL.has(s) && p.endsWith(s));
 }
 
 function exportNamen(bron) {

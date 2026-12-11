@@ -86,6 +86,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   snapToTangent: false,
   snapToNearest: false,
   showSnapTypeLabel: true,
+  showBoxSizeOverlay: false,
   objectSnapRadius: 12,
   snapToPdfContent: true,
   // Snap to existing markups (annotation endpoints, vertices, edges). Off

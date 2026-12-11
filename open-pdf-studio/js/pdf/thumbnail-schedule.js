@@ -47,6 +47,20 @@ export function thumbnailResultKeepsQueue(imageData) {
 }
 
 /**
+ * The result of a worker thumbnail that failed. The worker pool drops a
+ * render of a PDF layer view the document has since left ('render
+ * superseded'); that layer change already bumped the page generation and
+ * queued the row again, so this is handled like a stale picture: no
+ * picture, and no cool-down before the current view's render. Any other
+ * failure keeps the row queued (`cancelled`).
+ */
+export function workerThumbnailFailure(error) {
+  return String(error?.message ?? error) === 'render superseded'
+    ? { superseded: true }
+    : { deferred: 'cancelled' };
+}
+
+/**
  * Race one thumbnail render against `timeoutMs`.
  * `onTimeout` runs synchronously when the deadline wins, before the race
  * resolves, so the caller can mark the row in flight first.

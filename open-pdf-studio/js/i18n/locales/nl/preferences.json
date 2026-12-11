@@ -36,6 +36,7 @@
     "aiLinkError": "Niet gestart: {{fout}}"
   },
   "annotations": {
+    "showBoxSizeOverlay": "Breedte-/hoogtevak naast geselecteerde rechthoeken tonen",
     "generalDefaults": "Algemene standaardwaarden",
     "defaultAnnotationColor": "Standaard annotatiekleur",
     "defaultLineWidth": "Standaard lijnbreedte",

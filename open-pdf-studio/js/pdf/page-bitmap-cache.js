@@ -14,7 +14,7 @@
  */
 
 import { nativeRenderAvailable, invoke } from '../core/platform.js';
-import { nativeOcgSelectionForPath } from './native-ocg-selection.js';
+import { nativeOcgRenderTicket, nativeOcgSelectionForPath } from './native-ocg-selection.js';
 import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
 import { closeBitmap } from './bitmap-lifetime.js';
 import { registerBitmapCache, enforceBitmapBudget } from './bitmap-budget.js';
@@ -317,6 +317,8 @@ function _ensureBitmapAtScale(filePath, pageNum, rotation, cacheBucket, renderSc
         scale: renderScale,
         rotation: rotation || 0,
         ocgVisibility: selection.ocgVisibility,
+        // A layer change bumps the epoch below and drops this result.
+        layerTicket: nativeOcgRenderTicket(selection),
       });
       if (!sourceRenderCurrent(filePath, sourceRevision)) return null;
       console.log(`[pbc] whole-page KLAAR p${pageNum} scale=${renderScale.toFixed(3)} @${Math.round(performance.now() - _t0)}ms`);
@@ -345,7 +347,7 @@ function _ensureBitmapAtScale(filePath, pageNum, rotation, cacheBucket, renderSc
       _evictIfNeeded();
       return entry;
     } catch (e) {
-      console.warn('[page-bitmap-cache] render failed', e);
+      if (String(e?.message ?? e) !== 'render superseded') console.warn('[page-bitmap-cache] render failed', e);
       return null;
     } finally {
       if (_pending.get(key) === p) _pending.delete(key);

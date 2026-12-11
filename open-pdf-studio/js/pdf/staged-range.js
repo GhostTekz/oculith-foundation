@@ -18,6 +18,14 @@ export function stagedUrl(file) {
   return `${STAGED_ORIGIN}${encodeURIComponent(file)}`;
 }
 
+// The most one read of the staged copy answers (mobile_document.rs
+// read_range): a longer range is read in parts (file-range.js readInCalls).
+export const STAGED_READ_MAX_BYTES = 64 * 1024 * 1024;
+// The longest range PDF.js may have at once on a tablet. PDF.js asks for a
+// stream whole when it reads it (a sheet's text, a picture the sheet draws)
+// and keeps it; a longer one is refused in words instead (createRangeTransport).
+export const PDFJS_REQUEST_MAX_BYTES = 256 * 1024 * 1024;
+
 /** The mark, in an error's message, of a staged copy that is gone for good. */
 export const STAGED_COPY_GONE = 'staged-copy-gone';
 
@@ -50,6 +58,9 @@ export class StagedRangeSource {
     this.token = token;
     this.url = stagedUrl(file);
     this.length = size;
+    /** What one read answers at most; the longest range PDF.js may ask for. */
+    this.largestRead = STAGED_READ_MAX_BYTES;
+    this.largestRequest = PDFJS_REQUEST_MAX_BYTES;
     this.memory = null;
     this.failed = null;
     /** How often the copy was made again (the acceptance runs read it). */

@@ -28,12 +28,21 @@
 //
 // PDFium (bureaublad): de weergave-renders (engine-router renderPdfPage en
 // progressive-render invokeTileRegion) geven de gedelegeerde markeringen mee:
-// op /NM (annotAppearance) als die uniek is, anders op hun plek in de
+// op /NM (annotAppearance) als die uniek is op haar pagina, onder alle
+// annotaties daar (nmUniekOpPagina), anders op hun plek in de
 // /Annots-rij (annotAppearanceIndex). De worker (en de in-proc-terugval)
 // rastert alleen die uit hun /AP en verbergt de rest. Een plek telt alleen
-// zolang het bestand op schijf de versie is waaruit de markeringen gelezen
-// zijn (na opslaan kan de rij anders liggen); zo'n markering zonder unieke
-// /NM tekent OcuDraw dan weer zelf.
+// zolang het bestand de versie is waaruit die markering gelezen is (per
+// markering vastgelegd, ext-interop.js onthoudExtBron; na opslaan kan de rij
+// anders liggen); zo'n markering zonder unieke /NM tekent OcuDraw dan weer
+// zelf.
+//
+// PDFium als WebAssembly (webversie, tablet; pdfium-web/) wijst markeringen
+// net zo aan, op /NM of plek. Tekent die de pagina, dan gaat een markering
+// die PDFium niet kan aanwijzen helemaal niet naar de pagina-render: ook
+// PDF.js laat haar dan weg (als het een render overneemt) en OcuDraw tekent
+// haar. Anders telde de tekenlus haar als 'in de bitmap' terwijl PDFium haar
+// verborg: na een save op de tablet stond ze nergens.
 //
 // PDF.js (browser en MultiView) herkent een markering aan haar object
 // ('12R'); dat is altijd uniek, /NM is daar niet nodig. Miniaturen, schermafdruk
@@ -58,7 +67,7 @@ const getterGeinstalleerd = new WeakSet();
 function st(doc) {
   let s = staat.get(doc);
   if (!s) {
-    s = { idsPerPagina: new Map(), gerenderd: new Map(), lopend: new Map(), wacht: null, cache: null, native: false };
+    s = { idsPerPagina: new Map(), gerenderd: new Map(), lopend: new Map(), wacht: null, cache: null, native: false, pdfiumWeb: false };
     staat.set(doc, s);
   }
   return s;
@@ -89,7 +98,7 @@ export function gedelegeerd(doc) {
   // Eén berekening per tik is genoeg (de vingerafdruk is JSON van het model).
   const nu = typeof performance !== 'undefined' ? performance.now() : Date.now();
   if (s.cache && s.cache.annotations === doc.annotations && s.cache.lengte === doc.annotations?.length
-      && nu - s.cache.tijd < 30) return s.cache.uit;
+      && s.cache.pdfiumWeb === s.pdfiumWeb && nu - s.cache.tijd < 30) return s.cache.uit;
   // De ruwe objecten, niet via de reactieve store: elke eigenschap lezen via
   // de proxy kostte per hertekening ~800 × enkele lookups.
   const perId = new Map();
@@ -104,11 +113,14 @@ export function gedelegeerd(doc) {
     if (!pdfId) continue;
     if (isAnnotationHiddenInView(model)) continue;
     if (bewerkt(doc, s, modelId, model, bron, volledig)) continue;
-    const nm = bron.nm && nmTelling(doc).get(bron.nm) === 1 ? bron.nm : null;
-    const index = !nm && Number.isInteger(bron.annotsIndex) && plekkenGeldig(doc) ? bron.annotsIndex : null;
-    uit.set(modelId, { pdfId, page: model.page, nm, index, native: !!nm || index !== null });
+    const nm = nmUniekOpPagina(bron) ? bron.nm : null;
+    const index = !nm && Number.isInteger(bron.annotsIndex) && plekGeldig(doc, bron) ? bron.annotsIndex : null;
+    const native = !!nm || index !== null;
+    // PDFium als WebAssembly tekent de pagina: wat het niet kan aanwijzen tekent OcuDraw.
+    if (s.pdfiumWeb && !native) continue;
+    uit.set(modelId, { pdfId, page: model.page, nm, index, native });
   } });
-  s.cache = { annotations: doc.annotations, lengte: doc.annotations?.length, tijd: nu, uit };
+  s.cache = { annotations: doc.annotations, lengte: doc.annotations?.length, pdfiumWeb: s.pdfiumWeb, tijd: nu, uit };
   return uit;
 }
 
@@ -160,24 +172,27 @@ function bewerkt(doc, s, modelId, model, bron, volledig) {
   return ja;
 }
 
-// Kloppen de /Annots-plekken nog met het bestand op schijf?
-function plekkenGeldig(doc) {
+// Klopt de /Annots-plek van deze markering nog met het bestand? Alleen voor
+// de versie waaruit ze gelezen is (bron.plek: pad en revisie van die
+// pdf-lib-lezing). Niet die van het document: een lezing die na een save
+// begint (een ander blad, een herlaad) beschrijft de nieuwe versie, de
+// plekken van eerder gelezen bladen niet.
+function plekGeldig(doc, bron) {
   const pad = doc.filePath;
-  if (!pad || !Number.isInteger(doc._pdfLibBronRevisie) || doc._pdfLibBronRevisie < 0) return false;
-  return !sourceWriteActive(pad) && sourceRenderRevision(pad) === doc._pdfLibBronRevisie;
+  const plek = bron.plek;
+  if (!pad || !plek || plek.pad !== pad || !Number.isInteger(plek.revisie) || plek.revisie < 0) return false;
+  return !sourceWriteActive(pad) && sourceRenderRevision(pad) === plek.revisie;
 }
 
-const nmTellingen = new WeakMap();
-function nmTelling(doc) {
-  const bron = doc._extBron;
-  let t = nmTellingen.get(bron);
-  if (!t || t.grootte !== bron.size) {
-    const m = new Map();
-    for (const b of bron.values()) if (b?.nm) m.set(b.nm, (m.get(b.nm) || 0) + 1);
-    t = { grootte: bron.size, m };
-    nmTellingen.set(bron, t);
-  }
-  return t.m;
+// Vindt PDFium deze markering aan haar /NM? PDFium zoekt een /NM per pagina
+// tussen álle annotaties van die pagina (widgets niet), van elk programma:
+// OcuDraw's eigen markeringen en die van een derde programma tellen mee
+// (pdfium-worker render.rs apply_annotation_appearance, pdfium-web-worker.js
+// zetAnnotatieZichtbaarheid). Dezelfde /NM op een andere pagina stoort niet.
+// De lezing telt ze (loader/color-extraction.js nmOpPagina); zonder telling
+// geldt de /NM niet en wijst de plek in /Annots haar aan.
+function nmUniekOpPagina(bron) {
+  return !!bron.nm && bron.nmOpPagina === 1;
 }
 
 function gedelegeerdePdfIds(doc, pagina = null) {
@@ -267,6 +282,14 @@ export async function apRenderParams(page) {
   // tweede render zodra blijkt dat er externe markeringen op de pagina staan.
   await wachtOpMarkeringen(doc, pagina);
   if (!(doc._extBron instanceof Map) || !doc._extBron.size) return leeg;
+  // De id's horen bij het PDF.js-document dat ze las. Na een save op de
+  // tablet (saved-generation.js) of een herlaad is dat een ander, waarin een
+  // herschreven markering een nieuw object is: met de oude lijst sloeg
+  // PDF.js haar niet over en stond ze er twee keer (render en tekenlus).
+  if (s.idsTransport !== page._transport) {
+    s.idsPerPagina = new Map();
+    s.idsTransport = page._transport;
+  }
   if (!s.idsPerPagina.has(pagina)) {
     try {
       const annots = await pageAnnotations(page);
@@ -429,6 +452,19 @@ async function wisNativeBitmaps(doc) {
   orchestrator.cancelBitmapRendersForFile(doc.filePath);
   renderer.clearBitmapJSCacheForFile(doc.filePath);
   renderer.clearLowResCache();
+}
+
+/**
+ * Tekent PDFium als WebAssembly (pdfium-web/) de pagina's van `doc`? De
+ * renderer zegt het bij elke keuze van de rasteraar (renderer.js
+ * _webRasterizer), vóór de /AP-opties van die render.
+ */
+export function apPdfiumWeb(doc, ja) {
+  if (!doc) return;
+  const s = st(doc);
+  if (s.pdfiumWeb === !!ja) return;
+  s.pdfiumWeb = !!ja;
+  s.cache = null;
 }
 
 /** Na het omzetten van de voorkeur: alles opnieuw. */

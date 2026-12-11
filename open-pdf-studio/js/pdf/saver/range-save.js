@@ -24,6 +24,11 @@
 //   this save made. Anything else it found unreachable stays in the file,
 //   unreferenced, exactly as the incremental save leaves it.
 // Removed objects get a free entry in the new cross-reference section.
+//
+// A stream too long to read in one piece on a tablet (an attached file, a
+// scan in a markup's appearance) is left out of the small document unread
+// (range-document.js). The native side copies it with the rest of the file;
+// a save that looks it up is refused by the first guard, in its own words.
 
 import { PDFParser, PDFDocument, PDFObjectParser, PDFDict, PDFRef, PDFName, PDFNumber } from 'pdf-lib';
 import { readRangeSaveDocument } from '../range-document.js';
@@ -39,6 +44,7 @@ export const RANGE_SAVE_REASONS = Object.freeze({
   rotation: ['tabletLargeSaveRotation', 'This set is too large to save rotated pages on a tablet. Markups save; rotate pages on a computer. Your changes are kept in recovery.'],
   snippets: ['tabletLargeSaveSnippets', 'This set is too large to save vector snippets on a tablet. Other markups save; place snippets on a computer. Your changes are kept in recovery.'],
   forms: ['tabletLargeSaveForms', 'This set is too large to save filled-in form fields on a tablet. Markups save; fill the form on a computer. Your changes are kept in recovery.'],
+  'large-part': ['tabletLargeSaveLargePart', 'This change needs a part of the set that is too large to read on a tablet. Save it on a computer. Your markups are kept in recovery.'],
   structure: ['tabletLargeSaveStructure', 'This set is too large for this change on a tablet: only markups save here. Save it on a computer. Your changes are kept in recovery.'],
 });
 
@@ -94,6 +100,17 @@ export function rangeSaveBlocker(doc, { saveAsPath = null, formValues = false } 
 }
 
 /**
+ * The reason a save by range that looked past its small document is refused:
+ * 'large-part' when it looked up a stream left out for its length, else
+ * 'structure'.
+ * @param {Set<number>} missed  object numbers looked up (trackMisses)
+ * @param {Map<number, number>} [leftOut]  streams left out (openRangeSave)
+ */
+export function missReason(missed, leftOut) {
+  return [...missed].some((n) => leftOut?.has(n)) ? 'large-part' : 'structure';
+}
+
+/**
  * Records every lookup of an object the file has but `context` does not
  * hold. pdf-lib resolves every reference through context.indirectObjects.
  * @param {import('pdf-lib').PDFContext} context
@@ -132,6 +149,7 @@ export async function openRangeSave(source, { maxBytes } = {}) {
   const read = await readRangeSaveDocument(source, { maxBytes });
   if (read.reason) return { reason: read.reason };
   const { xref } = read;
+  const leftOut = read.leftOut || new Map();
   let context;
   try {
     context = await PDFParser.forBytesWithOptions(read.bytes).parseDocument();
@@ -142,8 +160,10 @@ export async function openRangeSave(source, { maxBytes } = {}) {
   // writer does not look for them, and leaves a group it cannot place alone.
   zonderPaginaInhoud(context);
   // Nothing the save makes may take a number the file already uses, the
-  // info dictionary pdf-lib adds below included.
-  reserveObjectNumbers(context, xref.size);
+  // info dictionary pdf-lib adds below included: past the largest /Size of
+  // the cross-reference chain, and past every stream left out (the small
+  // document does not show their numbers to pdf-lib).
+  reserveObjectNumbers(context, Math.max(xref.size, ...[...leftOut.keys()].map((n) => n + 1)));
   // Which objects the file has, compactly (the entries themselves can go).
   const inUse = new Uint8Array(xref.size + 1);
   const otherGeneration = new Map();
@@ -152,7 +172,8 @@ export async function openRangeSave(source, { maxBytes } = {}) {
     if ((e.g ?? 0) === 0) inUse[n] = 1;
     else otherGeneration.set(n, e.g);
   }
-  const inFile = (n, g) => (g === 0 ? inUse[n] === 1 : otherGeneration.get(n) === g);
+  const inFile = (n, g) => (g === 0 ? inUse[n] === 1 : otherGeneration.get(n) === g)
+    || (leftOut.has(n) && xref.entries.get(n)?.g === g);
   const tracker = trackMisses(context, inFile);
   let trailer;
   try {
@@ -175,13 +196,14 @@ export async function openRangeSave(source, { maxBytes } = {}) {
   return {
     pdfDoc,
     tracker,
+    leftOut,
     length: read.length,
     lastByte: xref.lastByte,
     source: {
       ok: true, startxref: xref.startxref, kind: xref.kind, trailer, size: xref.size,
       revisions: xref.revisions, base: base !== null && base > 0 && base <= read.length ? base : read.length,
     },
-    stats: { objects: read.objects, bytes: read.bytes.length, bytesRead: read.bytesRead, reads: read.reads },
+    stats: { objects: read.objects, bytes: read.bytes.length, bytesRead: read.bytesRead, reads: read.reads, leftOut: leftOut.size },
   };
 }
 

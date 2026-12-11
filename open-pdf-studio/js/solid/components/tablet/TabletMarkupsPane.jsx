@@ -16,7 +16,7 @@
 // tap on the arrow folds the group. Going to a sheet from here (a row or a
 // heading) is a jump: Back returns (core/jump-history.js).
 
-import { For, Show, createMemo, createSignal, createEffect, on, onCleanup } from 'solid-js';
+import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { state, getActiveDocument } from '../../../core/state.js';
@@ -28,6 +28,7 @@ import { metSchaalBronnen } from '../../../annotations/schaal-bronnen.js';
 import { gloveMode, toolStripSide, uiTextScale } from '../../stores/tabletStore.js';
 import { TABLET_ICONS } from '../../../core/tablet-layout.js';
 import { sheetNamerOf } from '../../stores/sheetIndexStore.js';
+import { revealRow, revealSelectionRow, selectionKey } from './markups-reveal.js';
 import { getTypeDisplayName } from '../../../utils/helpers.js';
 import {
   dockMode, snapSize, bottomSizeWithRows, nextSnap, snapForSize, SNAPS, DENSITIES, DEFAULT_DENSITY, stepDensity, densityOf,
@@ -279,17 +280,26 @@ export default function TabletMarkupsPane(props) {
   const selectedIds = createMemo(() => { listItems(); return new Set((doc()?.selectedAnnotations || []).map((a) => String(a.id))); });
   const activeChips = () => chips().types.size + chips().sheets.size + chips().statuses.size + (chips().hasPhoto ? 1 : 0);
 
-  // A markup selected on the drawing shows its row.
-  createEffect(on(selectedIds, (ids) => {
-    if (!listEl || ids.size !== 1) return;
-    const id = [...ids][0];
-    const row = listEl.querySelector(`.tml-row[data-annotation-id="${CSS.escape(id)}"]`);
-    if (row) {
+  // A markup selected on the drawing shows its row (markups-reveal.js): the
+  // picked one of several, in a folded sheet group too, and when the list
+  // opens with a selection.
+  const pickedId = () => doc()?.selectedAnnotation?.id ?? null;
+  const selection = createMemo(() => selectionKey(selectedIds(), pickedId()));
+  revealSelectionRow({
+    key: selection,
+    shown,
+    target: () => revealRow(groups(), selectedIds(), pickedId()),
+    folded: collapsed,
+    unfold: (page) => setCollapsed((prev) => { const n = new Set(prev); n.delete(page); return n; }),
+    // After the list has drawn the row (an unfolded group, a list just opened).
+    scrollTo: (id) => requestAnimationFrame(() => {
+      const row = listEl?.isConnected && listEl.querySelector(`.tml-row[data-annotation-id="${CSS.escape(id)}"]`);
+      if (!row) return;
       const r = row.getBoundingClientRect();
       const l = listEl.getBoundingClientRect();
       if (r.top < l.top + 48 || r.bottom > l.bottom) row.scrollIntoView({ block: 'center' });
-    }
-  }, { defer: true }));
+    }),
+  });
 
   const [filterSheet, setFilterSheet] = createSignal(false);
   const pick = async (row) => {

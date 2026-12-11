@@ -25,13 +25,37 @@
 // all the same, for a set too large to parse whole; its reader must then be
 // told that the pages' resources are not in it (zonderPaginaInhoud), and
 // takes what it cannot tell for "not known".
+//
+// A save leaves out one more kind of object: a stream too long to read in
+// one piece on a tablet (SAVE_READ_MAX_BYTES; an attached file, a scan in a
+// markup's appearance, a page's private data). It is never read: the save
+// does not need its bytes (the appended update writes only what changed,
+// and the native side copies the rest of the file as it is), so it is
+// treated as a page's content is: not in the small file, its references not
+// followed, a lookup of it recorded by the save's guard.
+//
+// The open-time document of a set too large to parse whole on a tablet
+// leaves such a stream out as well (`leaveOutOver`): without it the small
+// document cannot be made, and then no markup of the set can be read at
+// all. A markup the open-time reads would model without that stream (an
+// attached file, an appearance that draws it) must not enter the model
+// lacking it, so the result names the pages whose markups reach a left-out
+// stream (leftOutPages, by object number); their markups stay in the file.
 
 const WINDOW = 4096;          // first read of an object
 const GAP = 16 * 1024;        // reads closer than this are joined
 const MAX_DEPTH = 64;
 const MAX_OBJECTS = 2_000_000;
 const SAVE_BATCH = 512;       // objects a save reads at once
+const MAX_SPAN_DEPTH = 8;     // forms within forms a page's spans follow
 const SKIP_ON_PAGE = new Set(['Contents', 'Resources', 'Thumb']);
+// From a markup: not back to its page (/P) or up to its parent (a popup's
+// markup, a form field holding widgets of other pages).
+const SKIP_FROM_MARKUP = new Set(['P', 'Parent']);
+// The longest read a tablet's staged copy answers in one piece
+// (mobile_document.rs read_range). A save leaves out a stream whose read
+// would be longer: exactly the streams whose read failed before.
+export const SAVE_READ_MAX_BYTES = 64 * 1024 * 1024;
 
 const latin1 = (bytes, a = 0, b = bytes.length) => {
   let s = '';
@@ -98,6 +122,7 @@ export function parseValue(b, i, depth = 0) {
     }
   }
   if (c === 0x28) {
+    const c0 = i;
     let open = 1;
     i += 1;
     while (open > 0) {
@@ -107,12 +132,12 @@ export function parseValue(b, i, depth = 0) {
       else if (b[i] === 0x29) open -= 1;
       i += 1;
     }
-    return { node: { t: 'other' }, end: i };
+    return { node: { t: 'other', str: [c0, i] }, end: i };
   }
   if (c === 0x3c) {
     const close = b.indexOf(0x3e, i);
     if (close < 0) throw new Truncated();
-    return { node: { t: 'other' }, end: close + 1 };
+    return { node: { t: 'other', str: [i, close + 1] }, end: close + 1 };
   }
   if (c === 0x2f) {
     const [v, end] = readToken(b, i + 1);
@@ -408,7 +433,7 @@ async function parseXrefSection(file, b, offset) {
  * ({ node, raw, g }, a stream with its data), getDict(n) its value only (a
  * stream's dictionary without reading its data).
  */
-function objectReader(file, entries) {
+function objectReader(file, entries, { leaveOutOver = Infinity } = {}) {
   const objStms = new Map(); // n -> Promise<{ data, offsets }>
   // Object streams hold no streams; an object from one is copied as its text.
   const objectStream = (n) => {
@@ -417,6 +442,8 @@ function objectReader(file, entries) {
         const e = entries.get(n);
         if (!e || e.offset == null) throw new Error('object stream not found');
         const obj = await readObject(e.offset, n);
+        // Objects inside are needed: an object stream is never left out.
+        if (obj.leftOut) throw new Error(`object stream ${n} of ${obj.span} bytes is too long to read in one piece`);
         if (!obj.stream) throw new Error('object stream filter');
         // Flate-compressed (with or without a predictor) or stored as is.
         let unpacked;
@@ -456,13 +483,16 @@ function objectReader(file, entries) {
         if (data0 < 0) {
           return { node: value.node, raw: [bytes.subarray(0, value.end), '\nendobj\n'] };
         }
-        if (dictOnly) return { node: value.node, dict: value.node, stream: true };
+        if (dictOnly) return { node: value.node, dict: value.node, stream: true, data0 };
         let length = value.node.map.get('Length');
         if (length?.t === 'ref') length = (await getNode(length.n))?.node;
         if (length?.t !== 'num' || !(length.v >= 0)) throw new Error('stream length');
         const dataEnd = data0 + length.v;
         if (offset + dataEnd + 9 > file.length) throw new Error('stream past the end');
         if (dataEnd + 32 > bytes.length) {
+          // Too long to read in one piece: left out, its data not read.
+          const span = Math.min(file.length, offset + dataEnd + 32) - offset;
+          if (span > leaveOutOver) return { node: value.node, dict: value.node, stream: true, leftOut: true, span };
           bytes = await file.read(offset, offset + dataEnd + 32);
           size = bytes.length;
         }
@@ -514,13 +544,28 @@ function objectReader(file, entries) {
     return dicts.get(n);
   }
 
+  /**
+   * The bytes of object `n` on file, [begin, end): its header and
+   * dictionary and, for a stream, its data as /Length gives it; its data is
+   * not read. Null for an object in an object stream.
+   */
+  async function getSpan(n) {
+    const e = entries.get(n);
+    if (!e || e.free || e.offset == null) return null;
+    const obj = await readObject(e.offset, n, null, true);
+    if (!obj.stream) return [e.offset, e.offset + obj.raw[0].length];
+    let length = obj.dict.map.get('Length');
+    if (length?.t === 'ref') length = await getDict(length.n);
+    return [e.offset, e.offset + obj.data0 + (length?.t === 'num' ? length.v : 0)];
+  }
+
   /** Drops what is kept of object `n` (a walk that visits each object once). */
   function forget(n) {
     nodes.delete(n);
     dicts.delete(n);
   }
 
-  return { getNode, getDict, forget };
+  return { getNode, getDict, getSpan, forget };
 }
 
 /**
@@ -528,7 +573,11 @@ function objectReader(file, entries) {
  * or anything with `length` and `read(begin, end)`) that the open-time
  * pdf-lib reads need, or null (see the top of this file). `maxShare`: the
  * largest result, as a share of the file. `optionalContent`: also for a
- * file with PDF layers. Resolves to { bytes, objects, bytesRead, reads }.
+ * file with PDF layers. `leaveOutOver`: a stream whose read would be
+ * longer is left out unread (see the top of this file; none by default).
+ * Resolves to { bytes, objects, bytesRead, reads, leftOut, leftOutPages }:
+ * leftOut the left-out streams (object number -> bytes on file),
+ * leftOutPages the object numbers of the pages whose markups reach one.
  */
 export async function readRangeDocument(source, options = {}) {
   try {
@@ -547,9 +596,9 @@ export async function readRangeDocument(source, options = {}) {
  * (xref: crossReference's answer; loaded: the object numbers in the small
  * file) or { reason } when the file cannot take a save by range.
  */
-export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 1024 } = {}) {
+export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 1024, leaveOutOver = SAVE_READ_MAX_BYTES } = {}) {
   try {
-    return await build(source, { forSave: true, maxBytes });
+    return await build(source, { forSave: true, maxBytes, leaveOutOver });
   } catch (e) {
     return { reason: e instanceof Refusal ? e.message : `unreadable: ${e?.message || e}` };
   }
@@ -557,7 +606,7 @@ export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 10
 
 class Refusal extends Error {}
 
-async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity, optionalContent = false } = {}) {
+async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity, optionalContent = false, leaveOutOver = Infinity } = {}) {
   // Open-time reads: any file this does not follow goes to the whole read.
   const refuse = (reason) => { if (forSave) throw new Refusal(reason); return null; };
   const file = new FileReader(source);
@@ -572,13 +621,15 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
   let total = 0;
   const limit = forSave ? maxBytes : file.length * maxShare;
 
-  const { getNode, forget } = objectReader(file, entries);
+  // Streams left out for their length: n -> bytes on file.
+  const leftOut = new Map();
+  const { getNode, forget } = objectReader(file, entries, { leaveOutOver });
 
   // The catalog first: optional content makes the layer reader walk page
   // resources, which this document leaves out. Made for such a file only
   // where the caller asks (and tells its reader).
   const catalog = await getNode(root.n);
-  if (!catalog || catalog.node.t !== 'dict') return refuse('no-catalog');
+  if (!catalog || catalog.node.t !== 'dict' || catalog.leftOut) return refuse('no-catalog');
   if (!forSave && !optionalContent && catalog.node.map.has('OCProperties')) return null;
 
   const visited = new Set();
@@ -604,6 +655,11 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
     for (let k = 0; k < now.length; k++) {
       const obj = objects[k];
       if (!obj) continue;
+      if (obj.leftOut) {
+        leftOut.set(now[k], obj.span);
+        forget(now[k]);
+        continue;
+      }
       // For a save, a copy of just the object's bytes: the joined read it
       // came from (and its parsed form) can go, so memory follows the small
       // file rather than everything read to make it.
@@ -647,13 +703,49 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
   const bytes = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
   let at = 0;
   for (const c of chunks) { bytes.set(c, at); at += c.length; }
-  const result = { bytes, objects: out.size, bytesRead: file.bytesRead, reads: file.reads };
+  const result = { bytes, objects: out.size, bytesRead: file.bytesRead, reads: file.reads, leftOut };
   if (forSave) {
     result.xref = xref;
     result.loaded = new Set(out.keys());
     result.length = file.length;
+  } else {
+    result.leftOutPages = leftOut.size ? await pagesReachingLeftOut(out, leftOut, getNode) : new Set();
   }
   return result;
+}
+
+/**
+ * The object numbers of the pages in `out` whose markups (/Annots, and what
+ * they reference, not back to a page) reach a stream of `leftOut`. Reads
+ * nothing: every object it looks at is in the small document already.
+ */
+async function pagesReachingLeftOut(out, leftOut, getNode) {
+  const pages = new Set();
+  for (const n of out.keys()) {
+    const page = await getNode(n);
+    if (typeOf(page?.node) !== 'Page') continue;
+    const annots = page.node.map.get('Annots');
+    if (!annots) continue;
+    const seen = new Set();
+    let todo = [];
+    refsOf(annots, todo);
+    while (todo.length && !pages.has(n)) {
+      const next = [];
+      for (const r of todo) {
+        if (leftOut.has(r.n)) { pages.add(n); break; }
+        seen.add(r.n);
+        if (!out.has(r.n)) continue;
+        const obj = await getNode(r.n);
+        const type = typeOf(obj?.node);
+        if (!obj || type === 'Page' || type === 'Pages') continue;
+        const refs = [];
+        refsOf(obj.node, refs, SKIP_FROM_MARKUP);
+        for (const x of refs) if (!seen.has(x.n)) { seen.add(x.n); next.push(x); }
+      }
+      todo = next;
+    }
+  }
+  return pages;
 }
 
 // One reader per source: the cross-reference is read once.
@@ -669,6 +761,179 @@ async function readerOf(source) {
     })().catch(() => null));
   }
   return readers.get(source);
+}
+
+/**
+ * The bytes on file of what page `pageIndex` (0-based, in page tree order)
+ * draws, read by range from `source` without reading any stream's data:
+ * [begin, end) of its content streams, of the XObjects its resources name
+ * (a form's own resources followed, at most MAX_SPAN_DEPTH forms deep) and
+ * of its fonts' embedded font files. An object inside an object stream has
+ * no span of its own and is left out. Null when this reader does not follow
+ * the file. A sheet that drew something PDF.js was refused can be told
+ * from it (refused-ranges.js).
+ */
+export async function pageObjectSpans(source, pageIndex) {
+  try {
+    const r = await readerOf(source);
+    if (!r) return null;
+    const { trailer, getDict, getSpan } = r;
+    const value = async (node) => (node?.t === 'ref' ? getDict(node.n) : node);
+    const root = trailer.map.get('Root');
+    if (root?.t !== 'ref') return null;
+    const catalog = await getDict(root.n);
+    const pagesRef = catalog?.map?.get('Pages');
+    if (pagesRef?.t !== 'ref') return null;
+    let seen = 0;
+    let found = null;
+    const walk = async (ref, inherited, depth) => {
+      if (found || depth > MAX_DEPTH) return;
+      const node = await getDict(ref.n);
+      if (node?.t !== 'dict') return;
+      const resources = node.map.get('Resources') ?? inherited;
+      const type = typeOf(node);
+      if (type === 'Page') {
+        if (seen === pageIndex) found = { node, resources };
+        seen += 1;
+        return;
+      }
+      if (type !== 'Pages' && depth > 0) return;
+      const kids = await value(node.map.get('Kids'));
+      for (const kid of kids?.t === 'array' ? kids.items : []) {
+        if (found) return;
+        if (kid.t === 'ref') await walk(kid, resources, depth + 1);
+      }
+    };
+    await walk(pagesRef, undefined, 0);
+    if (!found) return null;
+    const spans = [];
+    const done = new Set();
+    // An object's bytes on file (getSpan), kept; its dictionary returned.
+    const span = async (ref) => {
+      if (ref?.t !== 'ref' || done.has(ref.n)) return null;
+      done.add(ref.n);
+      const at = await getSpan(ref.n);
+      if (at) spans.push(at);
+      return getDict(ref.n);
+    };
+    const contents = found.node.map.get('Contents');
+    const list = contents?.t === 'array' ? contents.items : [contents];
+    for (const c of list) await span(c);
+    const fromResources = async (res, depth) => {
+      const resources = await value(res);
+      if (resources?.t !== 'dict' || depth > MAX_SPAN_DEPTH) return;
+      const xobjects = await value(resources.map.get('XObject'));
+      for (const x of xobjects?.t === 'dict' ? xobjects.map.values() : []) {
+        const dict = await span(x);
+        if (dict?.t === 'dict' && dict.map.get('Subtype')?.v === 'Form') await fromResources(dict.map.get('Resources'), depth + 1);
+      }
+      const fonts = await value(resources.map.get('Font'));
+      for (const f of fonts?.t === 'dict' ? fonts.map.values() : []) {
+        const font = await value(f);
+        if (font?.t !== 'dict') continue;
+        const descendants = await value(font.map.get('DescendantFonts'));
+        for (const d of [font, ...(descendants?.t === 'array' ? await Promise.all(descendants.items.map(value)) : [])]) {
+          const descriptor = await value(d?.t === 'dict' ? d.map.get('FontDescriptor') : null);
+          for (const k of ['FontFile', 'FontFile2', 'FontFile3']) if (descriptor?.t === 'dict') await span(descriptor.map.get(k));
+        }
+      }
+    };
+    await fromResources(found.resources, 0);
+    return spans;
+  } catch {
+    return null;
+  }
+}
+
+// The text of a PDF string at [a, b) of `bytes` (literal or hex; UTF-16BE
+// with its mark, else one byte a character), as PDF.js names an attachment.
+function stringText(bytes, [a, b]) {
+  const out = [];
+  if (bytes[a] === 0x3c) {
+    const hex = latin1(bytes, a + 1, b - 1).replace(/[^0-9a-f]/giu, '');
+    for (let k = 0; k < hex.length; k += 2) out.push(parseInt(hex.slice(k, k + 2).padEnd(2, '0'), 16));
+  } else {
+    const esc = { n: 10, r: 13, t: 9, b: 8, f: 12 };
+    for (let k = a + 1; k < b - 1; k++) {
+      let c = bytes[k];
+      if (c === 0x5c) {
+        const n = bytes[++k];
+        if (n >= 0x30 && n <= 0x37) {
+          let v = n - 0x30;
+          for (let d = 0; d < 2 && bytes[k + 1] >= 0x30 && bytes[k + 1] <= 0x37; d++) v = v * 8 + (bytes[++k] - 0x30);
+          c = v & 0xff;
+        } else if (n === 0x0d || n === 0x0a) {
+          if (n === 0x0d && bytes[k + 1] === 0x0a) k++;
+          continue;
+        } else c = esc[String.fromCharCode(n)] ?? n;
+      }
+      out.push(c);
+    }
+  }
+  if (out[0] === 0xfe && out[1] === 0xff) {
+    let s = '';
+    for (let k = 2; k + 1 < out.length; k += 2) s += String.fromCharCode((out[k] << 8) | out[k + 1]);
+    return s;
+  }
+  return String.fromCharCode(...out);
+}
+
+/**
+ * The bytes on file of every attached file the catalog lists
+ * (/Names /EmbeddedFiles, its /Kids at most MAX_DEPTH deep): a Map of the
+ * name PDF.js gives it to the [begin, end) of its /EF stream, read by range
+ * without reading any stream's data. Null when this reader does not follow
+ * the file.
+ */
+export async function attachmentSpans(source) {
+  try {
+    const r = await readerOf(source);
+    if (!r) return null;
+    const { entries, trailer, getDict, getNode, getSpan } = r;
+    const value = async (node) => (node?.t === 'ref' ? getDict(node.n) : node);
+    const root = trailer.map.get('Root');
+    if (root?.t !== 'ref') return null;
+    const catalog = await getDict(root.n);
+    const names = await value(catalog?.map?.get('Names'));
+    const out = new Map();
+    const spanOf = (ref) => (ref?.t === 'ref' ? getSpan(ref.n) : null);
+    // The bytes of the object that holds a tree node (its own, or the one it
+    // sits in directly), and where its string positions start in them.
+    const holderBytes = async (n) => {
+      const obj = await getNode(n);
+      const part = obj?.raw?.find((p) => p instanceof Uint8Array && p.length);
+      if (!part) return null;
+      // An object read at its offset is parsed from the start of `part`; one
+      // from an object stream at its place in the stream's data.
+      return { bytes: part, base: entries.get(n)?.offset != null ? 0 : part.byteOffset };
+    };
+    const walk = async (ref, depth, holder) => {
+      if (depth > MAX_DEPTH || !ref) return;
+      const own = ref.t === 'ref' ? ref.n : holder;
+      const node = await value(ref);
+      if (node?.t !== 'dict') return;
+      const list = node.map.get('Names');
+      const held = list?.t === 'array' && own != null ? await holderBytes(own) : null;
+      for (let k = 0; held && k + 1 < list.items.length; k += 2) {
+        const key = list.items[k];
+        if (!key.str) continue;
+        const spec = await value(list.items[k + 1]);
+        const ef = await value(spec?.t === 'dict' ? spec.map.get('EF') : null);
+        const stream = ef?.t === 'dict' ? ef.map.get('F') ?? ef.map.get('UF') : null;
+        const span = await spanOf(stream);
+        if (span) out.set(stringText(held.bytes, [key.str[0] - held.base, key.str[1] - held.base]), span);
+      }
+      const kids = await value(node.map.get('Kids'));
+      for (const kid of kids?.t === 'array' ? kids.items : []) await walk(kid, depth + 1, own);
+    };
+    // The tree's root: in the catalog's /Names (direct or its own object).
+    const namesRef = catalog?.map?.get('Names');
+    const holder = namesRef?.t === 'ref' ? namesRef.n : root.n;
+    await walk(names?.t === 'dict' ? names.map.get('EmbeddedFiles') : null, 0, holder);
+    return out;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -728,4 +993,199 @@ export async function pageImageBytes(source, pageIndex) {
   } catch {
     return null;
   }
+}
+
+// Page geometry: what a page draws and how it is placed. The inheritable
+// values are taken from the page tree when the page does not hold them.
+const PAGE_GEOMETRY = ['Contents', 'Resources', 'MediaBox', 'CropBox', 'Rotate', 'UserUnit'];
+// A drawn object that names one of these does not pull the page tree in.
+const STOP_TYPES = new Set(['Page', 'Pages', 'Catalog']);
+
+/** `key -> [start, end)` of each value of the dictionary at `i` of `b`. */
+function dictSpans(b, i) {
+  i = skipSpace(b, i);
+  if (b[i] !== 0x3c || b[i + 1] !== 0x3c) throw new Error('dictionary expected');
+  const spans = new Map();
+  i += 2;
+  for (;;) {
+    i = skipSpace(b, i);
+    if (b[i] === 0x3e && b[i + 1] === 0x3e) return spans;
+    if (b[i] !== 0x2f) throw new Error('dictionary key expected');
+    const [key, next] = readToken(b, i + 1);
+    const start = skipSpace(b, next);
+    const value = parseValue(b, start);
+    spans.set(key, [start, value.end]);
+    i = value.end;
+  }
+}
+
+// Per source: every page's object number and its page tree ancestors, in
+// page tree order (as PDF.js, pdf-lib and lopdf count pages).
+const pageLists = new WeakMap();
+
+async function pageListOf(r) {
+  if (!pageLists.has(r)) {
+    pageLists.set(r, (async () => {
+      const { file, entries, trailer, getDict } = r;
+      const root = trailer.map.get('Root');
+      const catalog = root?.t === 'ref' ? await getDict(root.n) : null;
+      const pagesRef = catalog?.map?.get('Pages');
+      if (pagesRef?.t !== 'ref') return null;
+      const pages = [];
+      const seen = new Set();
+      const walk = async (n, chain, depth) => {
+        if (depth > MAX_DEPTH || seen.has(n)) return;
+        seen.add(n);
+        const node = await getDict(n);
+        if (node?.t !== 'dict') return;
+        const type = typeOf(node);
+        if (type === 'Page' || (type !== 'Pages' && depth > 0)) { pages.push({ n, chain }); return; }
+        let kids = node.map.get('Kids');
+        if (kids?.t === 'ref') kids = await getDict(kids.n);
+        const refs = kids?.t === 'array' ? kids.items.filter((k) => k.t === 'ref' && entries.get(k.n)?.offset != null) : [];
+        // One joined read for the dictionaries of all the kids.
+        const firsts = await file.readMany(refs.map((k) => [entries.get(k.n).offset, entries.get(k.n).offset + WINDOW]));
+        await Promise.all(refs.map((k) => getDict(k.n, firsts.get(entries.get(k.n).offset))));
+        for (const kid of kids?.t === 'array' ? kids.items : []) {
+          if (kid.t === 'ref') await walk(kid.n, [...chain, n], depth + 1);
+        }
+      };
+      await walk(pagesRef.n, [], 0);
+      return pages;
+    })().catch(() => null));
+  }
+  return pageLists.get(r);
+}
+
+/** The bytes and value spans of object `n`'s dictionary: { b, spans }. */
+async function rawDictOf(getNode, n) {
+  const obj = await getNode(n);
+  if (!obj || obj.node?.t !== 'dict') throw new Error('page dictionary expected');
+  const b = obj.raw.length === 3 ? obj.raw[1] : obj.raw[0];
+  const start = obj.raw.length === 3 ? 0 : objectHeader(b, 0).end;
+  return { b, node: obj.node, spans: dictSpans(b, start) };
+}
+
+export class PagesTooLarge extends Error {
+  constructor(size) { super('pages-too-large'); this.size = size; }
+}
+
+/**
+ * A PDF of pages `pageIndices` (0-based, in this order) of `source` (a
+ * FileRangeSource, or anything with `length` and `read(begin, end)`), read
+ * by range, never the whole file: each page with its geometry only (content
+ * streams, resources, page boxes, rotation and user unit; values inherited
+ * from the page tree written on the page), no markups, no other page. The
+ * objects the pages draw are copied as stored, under their own numbers, so
+ * the content and resources read back the same as in the whole file.
+ * Resolves to { bytes, objects, bytesRead, reads }, or null for a file this
+ * reader does not follow (encrypted, unreadable cross-reference). Rejects
+ * with PagesTooLarge past `maxBytes`, with a RangeError for a page index the
+ * file does not have.
+ */
+export async function readRangePages(source, pageIndices, { maxBytes = Infinity } = {}) {
+  const r = await readerOf(source);
+  if (!r) return null;
+  const pages = await pageListOf(r);
+  if (!pages) return null;
+  const { file, entries, getNode, forget } = r;
+  const bytesRead0 = file.bytesRead;
+  const reads0 = file.reads;
+  const enc = new TextEncoder();
+  const out = new Map(); // n -> { g, parts }
+  let total = 0;
+  const keep = (n, g, parts) => {
+    total += parts.reduce((s, p) => s + p.length, 0);
+    if (total > maxBytes) throw new PagesTooLarge(total);
+    out.set(n, { g, parts });
+  };
+  const visited = new Set();
+  let level = [];
+  const add = (node) => {
+    const refs = [];
+    refsOf(node, refs);
+    for (const ref of refs) {
+      const e = entries.get(ref.n);
+      if (!visited.has(ref.n) && e && !e.free) { visited.add(ref.n); level.push(ref.n); }
+    }
+  };
+  let top = 0;
+  for (const n of entries.keys()) if (n > top) top = n;
+  // The pages written anew, after every number the file uses.
+  const written = [];
+  for (const pageIndex of pageIndices) {
+    const page = pages[pageIndex];
+    if (!Number.isInteger(pageIndex) || !page) throw new RangeError('Page index is out of range');
+    const chain = [page.n, ...[...page.chain].reverse()];
+    const entriesText = [];
+    for (const key of PAGE_GEOMETRY) {
+      for (const n of key === 'Contents' ? [page.n] : chain) {
+        const { b, node, spans } = await rawDictOf(getNode, n);
+        if (!spans.has(key)) continue;
+        const [a, z] = spans.get(key);
+        entriesText.push(`/${key} `, b.subarray(a, z), '\n');
+        add(node.map.get(key));
+        break;
+      }
+    }
+    written.push(entriesText);
+  }
+  // Everything the pages draw, level by level, as stored.
+  while (level.length) {
+    if (visited.size > MAX_OBJECTS) throw new Error('too-many-objects');
+    const now = level;
+    level = [];
+    const windows = now.map((n) => entries.get(n)).filter((e) => e.offset != null).map((e) => [e.offset, e.offset + WINDOW]);
+    const firsts = await file.readMany(windows);
+    for (const n of now) {
+      const e = entries.get(n);
+      const obj = await getNode(n, e.offset != null ? firsts.get(e.offset) : null);
+      if (!obj) continue;
+      if (STOP_TYPES.has(typeOf(obj.node))) {
+        keep(n, obj.g, [enc.encode(`${n} ${obj.g} obj\n<< >>\nendobj\n`)]);
+      } else {
+        keep(n, obj.g, obj.raw.map((p) => (typeof p === 'string' ? enc.encode(p) : p.slice())));
+        add(obj.node);
+      }
+      // Its bytes are copied: what was read to find it can go.
+      forget(n);
+    }
+  }
+  const pagesN = top + 1;
+  const catalogN = top + 2;
+  written.forEach((parts, k) => {
+    const n = top + 3 + k;
+    keep(n, 0, [`${n} 0 obj\n<< /Type /Page /Parent ${pagesN} 0 R\n`, ...parts, '>>\nendobj\n']
+      .map((p) => (typeof p === 'string' ? enc.encode(p) : p)));
+  });
+  const kids = written.map((_, k) => `${top + 3 + k} 0 R`).join(' ');
+  keep(pagesN, 0, [enc.encode(`${pagesN} 0 obj\n<< /Type /Pages /Kids [${kids}] /Count ${written.length} >>\nendobj\n`)]);
+  keep(catalogN, 0, [enc.encode(`${catalogN} 0 obj\n<< /Type /Catalog /Pages ${pagesN} 0 R >>\nendobj\n`)]);
+
+  // Header, objects, a cross-reference table of one subsection per run of
+  // numbers (the file's numbers can run into the millions), trailer.
+  const chunks = [enc.encode('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n')];
+  let pos = chunks[0].length;
+  const numbers = [...out.keys()].sort((a, b) => a - b);
+  const offsets = new Map();
+  for (const n of numbers) {
+    offsets.set(n, pos);
+    for (const p of out.get(n).parts) { chunks.push(p); pos += p.length; }
+  }
+  const lines = ['xref', '0 1', '0000000000 65535 f\r'];
+  for (let k = 0; k < numbers.length;) {
+    let j = k;
+    while (j + 1 < numbers.length && numbers[j + 1] === numbers[j] + 1) j++;
+    lines.push(`${numbers[k]} ${j - k + 1}`);
+    for (let m = k; m <= j; m++) {
+      lines.push(`${String(offsets.get(numbers[m])).padStart(10, '0')} ${String(out.get(numbers[m]).g).padStart(5, '0')} n\r`);
+    }
+    k = j + 1;
+  }
+  lines.push('trailer', `<< /Size ${catalogN + written.length + 1} /Root ${catalogN} 0 R >>`, 'startxref', String(pos), '%%EOF', '');
+  chunks.push(enc.encode(lines.join('\n')));
+  const bytes = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
+  let at = 0;
+  for (const c of chunks) { bytes.set(c, at); at += c.length; }
+  return { bytes, objects: out.size, bytesRead: file.bytesRead - bytesRead0, reads: file.reads - reads0 };
 }

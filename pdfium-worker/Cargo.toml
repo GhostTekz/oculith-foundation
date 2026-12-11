@@ -17,5 +17,8 @@ anyhow = "1"
 libloading = "0.9"
 ocg-render-copy = { path = "../ocg-render-copy" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 lopdf = "0.34"

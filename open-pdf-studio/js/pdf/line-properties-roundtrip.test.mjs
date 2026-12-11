@@ -3,7 +3,7 @@ import { register } from 'node:module';
 import test from 'node:test';
 import { PDFDocument, PDFName } from 'pdf-lib';
 
-register('../core/app-test-hooks.mjs', import.meta.url);
+register('../core/app-test-hooks.mjs', import.meta.url, { data: { stubs: ['/js/ui/panels/annotations-list.js'] } });
 register('./saver-test-hooks.mjs', import.meta.url);
 const { installeerBrowserStubs } = await import('../core/app-test-hooks.mjs');
 installeerBrowserStubs();

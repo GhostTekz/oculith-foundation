@@ -14,6 +14,7 @@ import {
   endUndoTransaction,
 } from '../../core/undo-manager.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
+import { STROKE_COLOR_TYPES } from '../../annotations/stroke-color-types.js';
 import { ondersteuntKruis, kruisZichtbaarVoorSelectie } from '../../annotations/kruis-geometrie.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
 import { computeTextboxContentHeight } from '../../annotations/rendering/shapes.js';
@@ -65,6 +66,18 @@ import { herrekenExtMaat, extSchaalLabel } from '../../annotations/ext-measure.j
 const _STROKE_COLOR_DRIVEN = new Set([
   'parametricSymbol', 'polyline', 'cloudPolyline', 'spline', 'splineArrow', 'draw',
 ]);
+
+// For line/shape markups the list's colour and the rendered outline are
+// the same property. Text boxes/callouts keep their text colour separate.
+const _OUTLINE_MARKUP_TYPES = new Set([
+  ..._STROKE_COLOR_DRIVEN, 'line', 'arrow', 'box', 'circle', 'polygon', 'cloud',
+  'filledArea', 'measureDistance', 'measureArea', 'measurePerimeter',
+]);
+
+function applyStrokeColour(ann, value) {
+  ann.strokeColor = value;
+  if (_OUTLINE_MARKUP_TYPES.has(ann.type)) ann.color = value;
+}
 
 // Panel visibility and collapsed state
 const [panelVisible, setPanelVisible] = createSignal(true);
@@ -282,6 +295,11 @@ export { nativePanelHidden, setNativePanelHidden };
 // Current annotation reference for write-back
 let currentAnnotation = null;
 
+function refreshMarkupColourList(key) {
+  if (key !== 'color' && key !== 'strokeColor') return;
+  import('../../ui/panels/annotations-list.js').then(m => m.updateAnnotationsList()).catch(() => {});
+}
+
 function redraw() {
   if (getActiveDocument()?.viewMode === 'continuous') {
     redrawContinuous();
@@ -293,7 +311,6 @@ function redraw() {
 // Compute section visibility based on annotation type
 function computeSectionVisibility(type) {
   const isTextbox = ['textbox', 'callout'].includes(type);
-  const isShape = ['line', 'arrow', 'box', 'circle', 'draw', 'textbox', 'callout'].includes(type);
   // Een invoegteken (#508) heeft de ingevoegde tekst als inhoud.
   const isTextContent = type === 'text' || type === 'comment' || type === 'caret';
   const isImage = type === 'image';
@@ -332,7 +349,9 @@ function computeSectionVisibility(type) {
     customFields: hasCustomFields,
     iconGroup: type === 'comment',
     fillColorGroup: hasFillColor,
-    strokeColorGroup: isShape || type === 'measureDistance' || type === 'measureArea' || type === 'measurePerimeter' || type === 'filledArea',
+    // A polygon and a cloud too: they were left out here (not on the toolbar),
+    // so a single one had no outline colour in the pane.
+    strokeColorGroup: STROKE_COLOR_TYPES.has(type),
     strokeNoneAllowed: kanZonderRand(type),
     colorGroup: !hideColor || isTextMarkup,
     lineWidthGroup: !hideLineWidth,
@@ -1166,12 +1185,13 @@ function applyPropToAnnotation(ann, key, value) {
     case 'ifcCategory': ann.ifcCategory = value || undefined; break;
     case 'color':
       ann.color = value;
+      if (_STROKE_COLOR_DRIVEN.has(ann.type)) ann.strokeColor = value;
       // Een stempel wordt als raster getekend; de kleur moet de SVG in en
       // opnieuw gerasterd worden (#341) — zelfde pad als de lijndikte.
       if (ann.type === 'stamp') applyStampColor(ann);
       break;
     case 'fillColor': ann.fillColor = value; break;
-    case 'strokeColor': ann.strokeColor = value; break;
+    case 'strokeColor': applyStrokeColour(ann, value); break;
     // Head size for several arrows and for a tool's defaults: a number, as
     // for one markup. (The default branch below stored whatever it was
     // handed: a number from the size field as it is, a text as text.)
@@ -1458,6 +1478,7 @@ function applyAnnotProp(key, value) {
     }
 
     redraw();
+    refreshMarkupColourList(key);
     return;
   }
 
@@ -1603,8 +1624,7 @@ function applyAnnotProp(key, value) {
       break;
     case 'fillColor': currentAnnotation.fillColor = value; break;
     case 'strokeColor':
-      currentAnnotation.strokeColor = value;
-      if (currentAnnotation.type === 'parametricSymbol') currentAnnotation.color = value;
+      applyStrokeColour(currentAnnotation, value);
       break;
     case 'lineWidth':
       zetRanddikte(currentAnnotation, parseFloat(value));
@@ -1965,6 +1985,7 @@ function applyAnnotProp(key, value) {
   }
 
   redraw();
+  refreshMarkupColourList(key);
 }
 
 // Apply a STYLE TYPE preset (generic concept — see annotations/style-types.js)
