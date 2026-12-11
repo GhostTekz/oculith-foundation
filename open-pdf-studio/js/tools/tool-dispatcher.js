@@ -12,6 +12,8 @@ import { openStickyPopup } from '../bridge.js';
 import { findAnnotationAt } from '../annotations/geometry.js';
 import { handlePanEnd, handleMiddleButtonPanEnd } from './pan-handler.js';
 import { performSnap, drawSnapIndicator, drawAlignmentGuides, setPolarAnchor, clearPolarAnchor } from './snap-engine.js';
+import { onSnapGeometryLanded, snapGeometryOnItsWay } from './pdf-snap-extractor.js';
+import { takeHoverSnapPage } from './pointer-snap.js';
 import { collectImageAlignRefs, snapImageMove, snapImageResize, drawImageAlignGuides } from './image-align-snap.js';
 import {
   recordAdd,
@@ -201,6 +203,7 @@ function redraw() {
  */
 export function handlePointerDown(e) {
   flushWachtendeMove();
+  _dropHoverRetry();
   _lastDragMove = null;
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
@@ -362,6 +365,7 @@ let _toetsLuister = false;
 
 function _zetToets(e) {
   const neer = e.type === 'keydown';
+  if (neer && e.key === 'Escape') _dropHoverRetry();
   if (e.key === 'Shift') _toetsShift = neer;
   else if (e.key === 'Control') _toetsCtrl = neer;
   else if (e.key === 'Alt') _toetsAlt = neer;
@@ -373,6 +377,9 @@ function _luisterToetsen() {
   _toetsLuister = true;
   window.addEventListener('keydown', _zetToets, true);
   window.addEventListener('keyup', _zetToets, true);
+  // Any press ends a waiting hover repeat (below), also one that never
+  // reaches the handlers here (pen-touch-input.js holds some back).
+  window.addEventListener('pointerdown', _dropHoverRetry, { capture: true, passive: true });
   window.addEventListener('blur', () => {
     _toetsShift = false;
     _toetsCtrl = false;
@@ -465,7 +472,58 @@ export function handlePointerMove(e) {
   if (!_moveRafId) _moveRafId = requestAnimationFrame(_verwerkWachtendeMove);
 }
 
+// ── A hover on a sheet whose snap geometry is still being read ─────────────
+// The first move over a sheet starts the read of its snap geometry
+// (pdf-snap-extractor.js) and finds no snap points yet, so no marker shows,
+// and nothing showed one when the geometry arrived: a pointer that stayed
+// still got its marker only on the next move. Now a hover snap
+// (pointer-snap.js paintHoverSnap) on such a page is repeated once when the
+// page's geometry arrives, at the same pointer position, if nothing happened
+// since: no other pointer move, press or Escape, the pointer still over the
+// page, the same document, page, tool and view, and no gesture running. A
+// click never waits for this: it reads the geometry it needs itself. A
+// finger has no hover (its moves press), so a tap leaves no marker behind;
+// a hovering pen gets it as the mouse does.
+let _hoverRetry = null; // { e, doc, page, tool, x, y, target, off }
+
+function _dropHoverRetry() {
+  const r = _hoverRetry;
+  if (!r) return;
+  _hoverRetry = null;
+  r.off();
+  r.target?.removeEventListener?.('pointerleave', _dropHoverRetry);
+}
+
+function _armHoverRetry(e, coords) {
+  const page = takeHoverSnapPage();
+  if (page == null || page !== coords.pageNum) return;
+  if (e.pointerType === 'touch' || e.buttons) return;
+  if (!snapGeometryOnItsWay(page)) return;
+  const r = { e, doc: getActiveDocument(), page, tool: state.currentTool, x: coords.x, y: coords.y, target: e.target, off: null };
+  r.off = onSnapGeometryLanded((p) => {
+    if (p === page && _hoverRetry === r) requestAnimationFrame(() => _repeatHover(r));
+  });
+  _hoverRetry = r;
+  r.target?.addEventListener?.('pointerleave', _dropHoverRetry);
+}
+
+function _repeatHover(r) {
+  if (_hoverRetry !== r) return;
+  _dropHoverRetry();
+  if (_moveRafId) return; // a newer move is queued and snaps by itself
+  const doc = getActiveDocument();
+  if (doc !== r.doc || !doc?.pdfDoc || state.currentTool !== r.tool) return;
+  if (doc.viewMode !== 'continuous' && doc.currentPage !== r.page) return;
+  if (state.isDrawing || state.isDragging || state.isResizing || state.isPanning
+      || state.isRubberBanding || state._cursor2DDragging || isModalOpen()) return;
+  // Zoomed, scrolled or turned since: the pointer is over another spot.
+  const c = resolvePointerCoords(r.e);
+  if (c.pageNum !== r.page || Math.abs(c.x - r.x) > 1e-6 || Math.abs(c.y - r.y) > 1e-6) return;
+  alsPointerBeweging(() => batch(() => _handlePointerMoveNu(r.e)));
+}
+
 function _handlePointerMoveNu(e) {
+  _dropHoverRetry();
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
   if (state.isPanning) return;
@@ -515,6 +573,7 @@ function _handlePointerMoveNu(e) {
   }
 
   // Delegate to the active tool
+  takeHoverSnapPage();
   const tool = getTool(state.currentTool);
   if (tool && tool.onPointerMove) {
     tool.onPointerMove(ctx, e);
@@ -529,6 +588,7 @@ function _handlePointerMoveNu(e) {
       if (shapeTool && shapeTool.onPointerMove) shapeTool.onPointerMove(ctx, e);
     }
   }
+  _armHoverRetry(e, coords);
 }
 
 /**
@@ -536,6 +596,7 @@ function _handlePointerMoveNu(e) {
  */
 export function handlePointerUp(e) {
   flushWachtendeMove();
+  _dropHoverRetry();
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
   // End the 2D-cursor drag on right-button release.
@@ -1323,6 +1384,7 @@ function _finishDrawing(ctx, e, coords) {
  */
 export function cancelPointerGesture() {
   if (_moveRafId) { cancelAnimationFrame(_moveRafId); _moveRafId = 0; }
+  _dropHoverRetry();
   _wachtendeMove = null;
   _wachtendeMods = null;
   _penPunten = [];

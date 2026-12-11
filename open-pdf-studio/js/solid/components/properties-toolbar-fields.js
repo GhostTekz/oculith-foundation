@@ -14,6 +14,8 @@
 // Subject and Status are not toolbar fields; they live in the Properties
 // panel and the Markups List.
 
+import { STROKE_COLOR_TYPES } from '../../annotations/stroke-color-types.js';
+
 export const TOOLBAR_FIELD_ORDER = Object.freeze([
   'typeMenu',
   'lineColor', 'opacity', 'lineStyle', 'lineWidth',
@@ -22,10 +24,7 @@ export const TOOLBAR_FIELD_ORDER = Object.freeze([
   'fontFamily', 'fontSize', 'textColor', 'fontStyle', 'textAlign',
 ]);
 
-// Types whose outline colour is `strokeColor` (the rest use `color`). Same
-// list as propertiesStore's strokeColorGroup.
-const STROKE_COLOR_TYPES = new Set(['line', 'arrow', 'box', 'circle', 'draw', 'textbox', 'callout',
-  'polygon', 'cloud', 'measureDistance', 'measureArea', 'measurePerimeter', 'filledArea']);
+// Types whose outline colour is `strokeColor`: annotations/stroke-color-types.js.
 // No outline colour on the toolbar: pictures, the scale bar, and typewriter
 // text (its colour is the Font colour).
 const NO_LINE_COLOR_TYPES = new Set(['image', 'signature', 'scaleBar', 'text', 'vectorSnippet']);

@@ -528,6 +528,12 @@ impl WorkerPool {
         killed
     }
 
+    /// Record a newer generation on a caller's lane before any request of
+    /// it arrives (see [`supersede`]).
+    pub fn note_render_generation(&self, ticket: &RenderTicket) {
+        self.supersede.note(ticket);
+    }
+
     /// Returns true if at least one worker is Ready.
     pub fn is_ready(&self) -> bool {
         self.workers.iter().any(|w| w.status() == Status::Ready)
@@ -621,11 +627,14 @@ impl WorkerPool {
         rotation: i32,
         visibility: &[LayerVisibility],
     ) -> Result<WorkerBitmap> {
-        self.render_with_annotations(path, page_index, scale, rotation, visibility, None).await
+        self.render_with_annotations(path, page_index, scale, rotation, visibility, None, &[]).await
     }
 
     /// As [`Self::render`], with the markups named in `annot_appearance`
-    /// (by /NM) rastered from their own appearance.
+    /// (by /NM) rastered from their own appearance. With `tickets`, the
+    /// request is dropped with [`RENDER_SUPERSEDED`] if a newer generation
+    /// on one of their lanes exists when it gets its turn on a worker.
+    #[allow(clippy::too_many_arguments)]
     pub async fn render_with_annotations(
         &self,
         path: &str,
@@ -634,13 +643,15 @@ impl WorkerPool {
         rotation: i32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
+        tickets: &[RenderTicket],
     ) -> Result<WorkerBitmap> {
-        self.render_with_priority(path, page_index, scale, rotation, visibility, annot_appearance, Priority::Foreground).await
+        self.render_with_priority(path, page_index, scale, rotation, visibility, annot_appearance, Priority::Foreground, tickets).await
     }
 
     /// Sidebar thumbnails use the same page affinity but wait behind the
     /// active viewport. Their JS deadline is eight seconds, so stale queued
     /// work must not start afterward.
+    #[allow(clippy::too_many_arguments)]
     pub async fn render_background_with_annotations(
         &self,
         path: &str,
@@ -649,10 +660,12 @@ impl WorkerPool {
         rotation: i32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
+        tickets: &[RenderTicket],
     ) -> Result<WorkerBitmap> {
-        self.render_with_priority(path, page_index, scale, rotation, visibility, annot_appearance, Priority::Background).await
+        self.render_with_priority(path, page_index, scale, rotation, visibility, annot_appearance, Priority::Background, tickets).await
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn render_with_priority(
         &self,
         path: &str,
@@ -662,10 +675,16 @@ impl WorkerPool {
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
         priority: Priority,
+        tickets: &[RenderTicket],
     ) -> Result<WorkerBitmap> {
         require_finite(&[scale])?;
         self.require_ocg_capability(visibility)?;
         self.require_annot_capability(annot_appearance)?;
+        self.supersede.note_all(tickets);
+        if self.supersede.any_superseded(tickets) {
+            PoolTrace::dropped(None, "render", path, page_index, scale, visibility.len());
+            return Err(anyhow!(RENDER_SUPERSEDED));
+        }
         let queue_deadline = tokio::time::Instant::now() + match priority {
             Priority::Background => BACKGROUND_QUEUE_TIMEOUT,
             _ => FOREGROUND_QUEUE_TIMEOUT,
@@ -689,9 +708,12 @@ impl WorkerPool {
         let mut served = worker.incarnation.load(Ordering::Acquire);
         self.touch(&worker);
         let _queued = QueueDepthGuard::new(worker.clone());
-        let result = self.render_on_worker(worker.clone(), path, page_index, scale, rotation, visibility, annot_appearance, priority, queue_deadline, &mut served).await;
+        let result = self.render_on_worker(worker.clone(), path, page_index, scale, rotation, visibility, annot_appearance, priority, tickets, queue_deadline, &mut served).await;
         drop(_queued);
 
+        if result.as_ref().err().is_some_and(render_superseded) {
+            PoolTrace::dropped(Some(worker.slot), "render", path, page_index, scale, visibility.len());
+        }
         if result.is_ok() || result.as_ref().err().is_some_and(reported_render_error) {
             return result;
         }
@@ -714,7 +736,7 @@ impl WorkerPool {
         let mut served2 = worker2.incarnation.load(Ordering::Acquire);
         self.touch(&worker2);
         let _queued = QueueDepthGuard::new(worker2.clone());
-        let result2 = self.render_on_worker(worker2.clone(), path, page_index, scale, rotation, visibility, annot_appearance, priority, queue_deadline, &mut served2).await;
+        let result2 = self.render_on_worker(worker2.clone(), path, page_index, scale, rotation, visibility, annot_appearance, priority, tickets, queue_deadline, &mut served2).await;
         drop(_queued);
         if result2.as_ref().err().is_some_and(|error| !reported_render_error(error) && !worker_unavailable(error)) {
             self.note_crashed_page(path, page_index);
@@ -734,17 +756,25 @@ impl WorkerPool {
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
         priority: Priority,
+        tickets: &[RenderTicket],
         queue_deadline: tokio::time::Instant,
         served: &mut u64,
     ) -> Result<WorkerBitmap> {
         // Eén request tegelijk per worker: het draadprotocol heeft geen id-demux
         // en de SHM-regio wordt per response overschreven.
-        let _priority = tokio::time::timeout_at(queue_deadline, worker.priority.acquire(priority))
+        let turn = tokio::time::timeout_at(queue_deadline, worker.priority.acquire(priority))
             .await.map_err(|_| anyhow!(QUEUE_DEADLINE_ERROR))?;
         let request_lock = worker.request_lock.clone();
         let _t_queue = std::time::Instant::now();
         let _exchange = request_lock.lock().await;
         *served = worker.incarnation.load(Ordering::Acquire);
+        // Our turn. A request for a view its caller has left (another layer
+        // selection, say) is dropped here, before the worker builds or draws
+        // anything for it.
+        if self.supersede.any_superseded(tickets) {
+            turn.unused();
+            return Err(anyhow!(RENDER_SUPERSEDED));
+        }
         if worker.status() != Status::Ready {
             // Already reported and being replaced: not a failure of its own.
             return Err(anyhow!("{} {}", WORKER_UNAVAILABLE, worker.slot));
@@ -753,7 +783,8 @@ impl WorkerPool {
             return Err(anyhow!("worker does not support selected OCG visibility"));
         }
         let _t_run = std::time::Instant::now();
-        let _plog = PoolTrace::new(worker.slot, "render", path, page_index, scale, _t_queue, _t_run);
+        let op = if matches!(priority, Priority::Background) { "render-bg" } else { "render" };
+        let _plog = PoolTrace::new(worker.slot, op, path, page_index, scale, visibility.len(), _t_queue, _t_run);
         let id = self.next_request_id.fetch_add(1, Ordering::Release);
 
         let mut req = json!({
@@ -798,14 +829,14 @@ impl WorkerPool {
         self.render_region_with_annotations(
             path, page_index, scale, rotation,
             region_x_pt, region_y_pt, region_w_pt, region_h_pt,
-            spread, visibility, None, None,
+            spread, visibility, None, &[],
         ).await
     }
 
     /// As [`Self::render_region`], with the /AP pass of
-    /// [`Self::render_with_annotations`]. With a `ticket`, the request is
-    /// dropped with [`RENDER_SUPERSEDED`] if a newer generation on its lane
-    /// arrives before it reaches a worker.
+    /// [`Self::render_with_annotations`]. With `tickets`, the request is
+    /// dropped with [`RENDER_SUPERSEDED`] if a newer generation on one of
+    /// their lanes arrives before it reaches a worker.
     #[allow(clippy::too_many_arguments)]
     pub async fn render_region_with_annotations(
         &self,
@@ -820,16 +851,15 @@ impl WorkerPool {
         spread: bool,
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
-        ticket: Option<&RenderTicket>,
+        tickets: &[RenderTicket],
     ) -> Result<WorkerBitmap> {
         require_finite(&[scale, region_x_pt, region_y_pt, region_w_pt, region_h_pt])?;
         self.require_ocg_capability(visibility)?;
         self.require_annot_capability(annot_appearance)?;
-        if let Some(ticket) = ticket {
-            self.supersede.note(ticket);
-            if self.supersede.superseded(ticket) {
-                return Err(anyhow!(RENDER_SUPERSEDED));
-            }
+        self.supersede.note_all(tickets);
+        if self.supersede.any_superseded(tickets) {
+            PoolTrace::dropped(None, "region", path, page_index, scale, visibility.len());
+            return Err(anyhow!(RENDER_SUPERSEDED));
         }
         let arrived = tokio::time::Instant::now();
         let queue_deadline = arrived + FOREGROUND_QUEUE_TIMEOUT;
@@ -862,10 +892,13 @@ impl WorkerPool {
         let result = self.render_region_on_worker(
             worker.clone(), path, page_index, scale, rotation,
             region_x_pt, region_y_pt, region_w_pt, region_h_pt,
-            visibility, annot_appearance, ticket, queue_deadline, region_deadline,
+            visibility, annot_appearance, tickets, queue_deadline, region_deadline,
             &mut incarnation,
         ).await;
         drop(_queued);
+        if result.as_ref().err().is_some_and(render_superseded) {
+            PoolTrace::dropped(Some(worker.slot), "region", path, page_index, scale, visibility.len());
+        }
         // Geen retry (de aanroeper valt terug op in-proc PDFium), maar een
         // gefaalde/getimede worker is mogelijk gedesynchroniseerd — respawn
         // hem zodat de volgende tegel niet weer op een wedged worker landt.
@@ -890,7 +923,7 @@ impl WorkerPool {
         deadline: tokio::time::Instant,
         deadline_error: String,
         later_tile: bool,
-        ticket: Option<&RenderTicket>,
+        tickets: &[RenderTicket],
         visibility: &[LayerVisibility],
         incarnation: &mut u64,
     ) -> Result<(priority::Permit<'a>, tokio::sync::OwnedMutexGuard<()>)> {
@@ -900,7 +933,8 @@ impl WorkerPool {
         *incarnation = worker.incarnation.load(Ordering::Acquire);
         // Our turn on the worker. If the caller has since asked for a newer
         // view on this lane, it discards this tile: free the worker for it.
-        if ticket.is_some_and(|ticket| self.supersede.superseded(ticket)) {
+        if self.supersede.any_superseded(tickets) {
+            permit.unused();
             return Err(anyhow!(RENDER_SUPERSEDED));
         }
         if worker.status() != Status::Ready {
@@ -953,7 +987,7 @@ impl WorkerPool {
         region_h_pt: f32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<&AnnotShow>,
-        ticket: Option<&RenderTicket>,
+        tickets: &[RenderTicket],
         queue_deadline: tokio::time::Instant,
         region_deadline: tokio::time::Instant,
         incarnation: &mut u64,
@@ -989,12 +1023,12 @@ impl WorkerPool {
         if region_tiles::rgba_bytes(width, height) <= payload as u128 {
             // Zelfde volledige-round-trip-serialisatie als render_on_worker.
             let _guards = self.enter_region_exchange(
-                &worker, queue_deadline, QUEUE_DEADLINE_ERROR.to_string(), false, ticket, visibility, incarnation,
+                &worker, queue_deadline, QUEUE_DEADLINE_ERROR.to_string(), false, tickets, visibility, incarnation,
             ).await?;
             if annot_appearance.is_some_and(|show| !worker_supports(&worker, show)) {
                 return Err(anyhow!("worker does not support annotation appearances"));
             }
-            let _plog = PoolTrace::new(worker.slot, "region", path, page_index, scale, _t_queue, std::time::Instant::now());
+            let _plog = PoolTrace::new(worker.slot, "region", path, page_index, scale, visibility.len(), _t_queue, std::time::Instant::now());
             let id = self.next_request_id.fetch_add(1, Ordering::Release);
             return self.bitmap_exchange(&worker, req, id).await;
         }
@@ -1021,7 +1055,7 @@ impl WorkerPool {
         let mut slowest: Option<std::time::Duration> = None;
         let mut _plog = None;
         for (index, tile) in tiles.iter().enumerate() {
-            if ticket.is_some_and(|t| self.supersede.superseded(t)) {
+            if self.supersede.any_superseded(tickets) {
                 return Err(anyhow!(RENDER_SUPERSEDED));
             }
             // Stop before a tile that would end past the budget: the worker
@@ -1034,7 +1068,7 @@ impl WorkerPool {
                 .ok_or_else(budget_spent)?;
             let wait_until = if index == 0 { start_limit.min(queue_deadline) } else { start_limit };
             let guards = self.enter_region_exchange(
-                &worker, wait_until, budget_spent().to_string(), index > 0, ticket, visibility, incarnation,
+                &worker, wait_until, budget_spent().to_string(), index > 0, tickets, visibility, incarnation,
             ).await?;
             let current = WorkerEpoch::of(&worker);
             let first = *started_epoch.get_or_insert(current);
@@ -1045,7 +1079,7 @@ impl WorkerPool {
                 if annot_appearance.is_some_and(|show| !worker_supports(&worker, show)) {
                     return Err(anyhow!("worker does not support annotation appearances"));
                 }
-                _plog = Some(PoolTrace::new(worker.slot, "region", path, page_index, scale, _t_queue, std::time::Instant::now()));
+                _plog = Some(PoolTrace::new(worker.slot, "region", path, page_index, scale, visibility.len(), _t_queue, std::time::Instant::now()));
             }
             // The wait may have used up the budget, or let a respawn or an
             // invalidation through: decide again now that nothing can.
@@ -1150,7 +1184,8 @@ struct PoolTrace {
 }
 
 impl PoolTrace {
-    fn new(slot: u32, op: &'static str, path: &str, page: u32, scale: f32,
+    #[allow(clippy::too_many_arguments)]
+    fn new(slot: u32, op: &'static str, path: &str, page: u32, scale: f32, layers: usize,
            t_queue: std::time::Instant, t_run: std::time::Instant) -> Self {
         if std::env::var("OPDS_POOL_TRACE").ok().as_deref() != Some("1") {
             return Self { line: None, t_run };
@@ -1161,8 +1196,17 @@ impl PoolTrace {
             .unwrap_or_default();
         let wait_ms = t_run.duration_since(t_queue).as_millis();
         Self {
-            line: Some(format!("w{} {} p{} s{:.3} wait={}ms {}", slot, op, page, scale, wait_ms, name)),
+            line: Some(format!("w{} {} p{} s{:.3} ocg={} wait={}ms {}", slot, op, page, scale, layers, wait_ms, name)),
             t_run,
+        }
+    }
+
+    /// A request dropped before it reached a worker (superseded).
+    fn dropped(slot: Option<u32>, op: &'static str, path: &str, page: u32, scale: f32, layers: usize) {
+        let mut trace = Self::new(0, op, path, page, scale, layers, std::time::Instant::now(), std::time::Instant::now());
+        if let Some(line) = trace.line.take() {
+            let slot = slot.map_or_else(|| "-".to_string(), |slot| slot.to_string());
+            trace.line = Some(format!("w{slot} dropped {}", line.split_once(' ').map_or("", |(_, rest)| rest)));
         }
     }
 }
@@ -1406,7 +1450,7 @@ mod region_failure_tests {
         let mut incarnation = 0;
         let error = pool.render_region_on_worker(
             worker.clone(), pdf.to_str().unwrap(), 0, 1.0, 0, 0.0, 0.0, 8.0, 8.0,
-            &[], None, None, queue_deadline, region_deadline, &mut incarnation,
+            &[], None, &[], queue_deadline, region_deadline, &mut incarnation,
         ).await.err().expect("the region must give up");
         assert_eq!(error.to_string(), RegionGiveUp::Budget { done: 0, total: 4 }.to_string());
         assert!(reported_render_error(&error));
@@ -1424,7 +1468,7 @@ mod region_failure_tests {
         let mut incarnation = 0;
         let error = pool.render_region_on_worker(
             worker.clone(), "/nonexistent-dir/drawing.pdf", 0, 1.0, 0, 0.0, 0.0, 8.0, 8.0,
-            &[], None, None, now + FOREGROUND_QUEUE_TIMEOUT, now + REGION_RENDER_BUDGET, &mut incarnation,
+            &[], None, &[], now + FOREGROUND_QUEUE_TIMEOUT, now + REGION_RENDER_BUDGET, &mut incarnation,
         ).await.err().expect("the region must give up");
         assert!(reported_render_error(&error), "{error}");
         // Nothing was sent: the worker was never entered.
@@ -1456,7 +1500,7 @@ mod region_failure_tests {
         let pool = WorkerPool::new(vec![worker.clone()]);
         let mut incarnation = 4; // read before the request queued
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-        let guards = pool.enter_region_exchange(&worker, deadline, String::new(), false, None, &[], &mut incarnation).await;
+        let guards = pool.enter_region_exchange(&worker, deadline, String::new(), false, &[], &[], &mut incarnation).await;
         assert!(guards.is_ok());
         assert_eq!(incarnation, 5);
     }
@@ -1481,11 +1525,85 @@ mod region_failure_tests {
         let mut served = 0;
         let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
         let error = pool.render_on_worker(
-            worker.clone(), "drawing.pdf", 3, 1.0, 0, &[], None, Priority::Foreground, deadline, &mut served,
+            worker.clone(), "drawing.pdf", 3, 1.0, 0, &[], None, Priority::Foreground, &[], deadline, &mut served,
         ).await.err().expect("no pipe");
         assert!(!reported_render_error(&error));
         // Nothing else ran in between: the exchange itself retired the worker.
         assert_eq!(worker.status(), Status::Dead);
+    }
+
+    fn layer_ticket(generation: u64) -> RenderTicket {
+        RenderTicket { lane: "load:layers:1".into(), generation }
+    }
+
+    /// A worker that would fail any request sent to it (Ready, no pipe): a
+    /// request that reaches it retires it.
+    fn pipeless_worker() -> (Arc<WorkerState>, WorkerPool) {
+        let worker = Arc::new(WorkerState::new(0));
+        worker.set_status(Status::Ready);
+        let pool = WorkerPool::new(vec![worker.clone()]);
+        (worker, pool)
+    }
+
+    #[tokio::test]
+    async fn a_thumbnail_of_a_superseded_layer_view_never_reaches_the_worker() {
+        let (worker, pool) = pipeless_worker();
+        let hidden = [LayerVisibility { object_number: 6, generation: 0, visible: false }];
+        worker.supports_ocg_visibility.store(true, Ordering::Release);
+        // The worker is busy (the view's first tile building its copy).
+        let busy = worker.priority.acquire(Priority::Foreground).await;
+        let ticket = [layer_ticket(1)];
+        let thumbnail = pool.render_background_with_annotations("drawing.pdf", 0, 0.1, 0, &hidden, None, &ticket);
+        let reset = async {
+            tokio::task::yield_now().await;
+            // The user resets the layers: view 2, announced before it sends anything.
+            pool.note_render_generation(&layer_ticket(2));
+            drop(busy);
+        };
+        let (result, ()) = tokio::join!(thumbnail, reset);
+        let error = result.err().expect("dropped");
+        assert!(render_superseded(&error), "{error}");
+        // Nothing was sent: a request on the pipe-less worker would have retired it.
+        assert_eq!(worker.status(), Status::Ready);
+        assert!(!pool.page_crashed_worker("drawing.pdf", 0));
+    }
+
+    #[tokio::test]
+    async fn the_current_layer_view_is_never_dropped() {
+        let (worker, pool) = pipeless_worker();
+        // A -> B -> A: generations 1, 2, 3. The request of the current A is sent.
+        for generation in 1..=3 { pool.note_render_generation(&layer_ticket(generation)); }
+        let error = pool.render_with_annotations("drawing.pdf", 0, 0.1, 0, &[], None, &[layer_ticket(3)])
+            .await.err().expect("no pipe");
+        assert!(!render_superseded(&error), "{error}");
+        assert_eq!(worker.status(), Status::Dead, "the request reached the worker");
+        // A request of the first A is dropped before it is queued.
+        let (_, pool) = pipeless_worker();
+        for generation in 1..=3 { pool.note_render_generation(&layer_ticket(generation)); }
+        let error = pool.render_with_annotations("drawing.pdf", 0, 0.1, 0, &[], None, &[layer_ticket(1)])
+            .await.err().expect("dropped");
+        assert!(render_superseded(&error), "{error}");
+    }
+
+    #[tokio::test]
+    async fn a_region_tile_is_dropped_by_its_layer_view_as_well_as_its_run() {
+        let (worker, shm) = mapped_worker(64);
+        let pool = WorkerPool::new(vec![worker.clone()]);
+        let busy = worker.priority.acquire(Priority::Foreground).await;
+        // A progressive tile of run 7, made for layer view 1.
+        let tickets = [RenderTicket { lane: "load:progressive".into(), generation: 7 }, layer_ticket(1)];
+        let tile = pool.render_region_with_annotations(
+            "drawing.pdf", 0, 1.0, 0, 0.0, 0.0, 4.0, 4.0, false, &[], None, &tickets);
+        let reset = async {
+            tokio::task::yield_now().await;
+            pool.note_render_generation(&layer_ticket(2));
+            drop(busy);
+        };
+        let (result, ()) = tokio::join!(tile, reset);
+        let error = result.err().expect("dropped");
+        assert!(render_superseded(&error), "{error}");
+        assert_eq!(worker.status(), Status::Ready);
+        let _ = std::fs::remove_file(&shm);
     }
 
     #[tokio::test]

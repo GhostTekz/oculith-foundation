@@ -288,3 +288,39 @@ test('bookmarks are rewritten without leaving the old outline behind (stable obj
   assert.equal(await n(derde), await n(tweede));
   assert.equal(await n(tweede), await n(eerste));
 });
+
+test('after a save each markup of another program takes the place the save put it at, for the saved version', () => {
+  const doc = {
+    annotations: [{ id: 'a', page: 1 }, { id: 'b', page: 1 }, { id: 'c', page: 2 }, { id: 'd', page: 2 }, { id: 'e', page: 3 }],
+    _extBron: new Map([
+      ['a', { ref: '10 0 R', annotsIndex: 1, plek: { pad: 'p.pdf', revisie: 4 } }],
+      // Not in the page's /Annots as written (written anew elsewhere).
+      ['b', { ref: '11 0 R', annotsIndex: 2, plek: { pad: 'p.pdf', revisie: 4 } }],
+      // Page 2 kept the file's /Annots: a place that held for the version the save began from stays.
+      ['c', { ref: '20 0 R', annotsIndex: 0, plek: { pad: 'p.pdf', revisie: 4 } }],
+      // One read from an older version did not hold then, and does not now.
+      ['d', { ref: '21 0 R', annotsIndex: 1, plek: { pad: 'p.pdf', revisie: 2 } }],
+      // Its markup was deleted.
+      ['x', { ref: '30 0 R', annotsIndex: 0, plek: { pad: 'p.pdf', revisie: 4 } }],
+      // Page 3 written, its markup read with no place: it takes the one the save gave it.
+      ['e', { ref: '40 0 R' }],
+    ]),
+  };
+  const perPagina = new Map([[1, new Map([['12 0 R', 0], ['10 0 R', 3]])], [3, new Map([['40 0 R', 5]])]]);
+  interop.volgExtBronNaOpslaan(doc, [], { pad: 'p.pdf', revisie: 6, perPagina, eerder: { pad: 'p.pdf', revisie: 4 } });
+  const plek = (id) => [doc._extBron.get(id).annotsIndex, doc._extBron.get(id).plek];
+  const nu = { pad: 'p.pdf', revisie: 6 };
+  assert.deepEqual(plek('a'), [3, nu]);
+  assert.equal(plek('b')[1], null);
+  assert.deepEqual(plek('c'), [0, nu]);
+  assert.equal(plek('d')[1], null);
+  assert.equal(plek('x')[1], null);
+  assert.deepEqual(plek('e'), [5, nu]);
+
+  // A write still running (no version yet), or no places handed back: no place anywhere.
+  interop.volgExtBronNaOpslaan(doc, [], { pad: 'p.pdf', revisie: -1, perPagina, eerder: { pad: 'p.pdf', revisie: 6 } });
+  for (const id of ['a', 'c', 'e']) assert.equal(plek(id)[1], null, id);
+  doc._extBron.set('a', { ref: '10 0 R', annotsIndex: 3, plek: nu });
+  interop.volgExtBronNaOpslaan(doc, []);
+  assert.equal(plek('a')[1], null);
+});

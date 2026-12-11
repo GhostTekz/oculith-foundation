@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';
 
-register('../../core/app-test-hooks.mjs', import.meta.url);
+register('../../core/app-test-hooks.mjs', import.meta.url, { data: { stubs: ['/js/ui/panels/annotations-list.js'] } });
 const { installeerBrowserStubs } = await import('../../core/app-test-hooks.mjs');
 installeerBrowserStubs();
 const { installeerCanvas } = await import('../../pdf/tekstvak-canvas.testhulp.mjs');
@@ -143,4 +143,31 @@ test('het paneel en de eigenschappenbalk tonen de keuzelijst Laag; tekstvelden b
   assert.match(lees('../components/properties-panel/ContentSection.jsx'), /textFieldHandlers\('text'\)/);
   const nl = JSON.parse(lees('../../i18n/locales/nl/properties.json'));
   assert.equal(nl.general.layer, 'Laag');
+});
+
+
+test('outline colour edits keep markup list colour and stroke together, including undo and multi-selection', async () => {
+  const doc = openen([vak({color:'#2e90fa',strokeColor:'#2e90fa',fillColor:'#98a2b3'}),vak({color:'#2e90fa',strokeColor:'#2e90fa',fillColor:'#98a2b3'})]);
+  selecteer(doc,[doc.annotations[0]]);
+  props.updateAnnotProp('strokeColor','#e66100');
+  assert.equal(doc.annotations[0].color,'#e66100');
+  assert.equal(doc.annotations[0].strokeColor,'#e66100');
+  assert.equal(doc.annotations[0].fillColor,'#98a2b3');
+  await undo.undo();
+  assert.equal(doc.annotations[0].color,'#2e90fa');
+  await undo.redo();
+  selecteer(doc,[...doc.annotations]);
+  props.updateAnnotProp('strokeColor','#ff8000');
+  assert.ok(doc.annotations.every(a=>a.color==='#ff8000'&&a.strokeColor==='#ff8000'&&a.fillColor==='#98a2b3'));
+  await undo.undo();
+  assert.equal(doc.annotations[0].color,'#e66100');
+  assert.equal(doc.annotations[1].color,'#2e90fa');
+});
+
+test('changing a text box border leaves its independent text colour intact', () => {
+  const doc=openen([createAnnotation({type:'textbox',page:1,x:10,y:10,width:40,height:30,color:'#111111',strokeColor:'#2e90fa',textColor:'#111111'})]);
+  selecteer(doc,[doc.annotations[0]]);
+  props.updateAnnotProp('strokeColor','#e66100');
+  assert.equal(doc.annotations[0].color,'#111111');
+  assert.equal(doc.annotations[0].strokeColor,'#e66100');
 });

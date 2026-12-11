@@ -30,9 +30,22 @@ function zelfdeSnap(a, b) {
     && Math.abs(a.y - b.y) < 0.05);
 }
 
+// The page of the last hover snap since takeHoverSnapPage() (null: none).
+// The dispatcher reads it after each pointer move: a hover on a sheet whose
+// snap geometry is still being read is repeated once when it arrives.
+let hoverSnapPage = null;
+
+/** The page the last hover snap ran on, once; clears it. */
+export function takeHoverSnapPage() {
+  const p = hoverSnapPage;
+  hoverSnapPage = null;
+  return p;
+}
+
 // Hover marker. A pointer that stays on the same snap point must not redraw
 // every markup on the sheet; the marker from the previous frame is still there.
 export function paintHoverSnap(ctx, x, y) {
+  hoverSnapPage = ctx.pageNum ?? null;
   const snap = ctx.snap(x, y);
   const st = ctx.state;
   if (!st) return;

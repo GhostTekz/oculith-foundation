@@ -46,58 +46,136 @@ export function createRasterCanvas(width, height) {
 }
 
 /**
+ * Lowest density of a held base bitmap, against what the new zoom would draw,
+ * that is reused when a sharp cut-out is drawn on top anyway: the base is
+ * then only the background around the cut-out and while panning or pinching.
+ */
+export const BASE_REUSE_MIN = 0.8;
+/** Highest: a denser bitmap shown smaller (more would alias thin lines). */
+export const BASE_REUSE_MAX = 1.25;
+
+/**
+ * May a base bitmap of `heldW` x `heldH` px stand in for the `width` x
+ * `height` px that `k` bitmap px per CSS px would draw? Always at the exact
+ * size. With `tolerant`, also near it: when the new zoom draws the base below
+ * the dpr (a sharp cut-out goes on top), from BASE_REUSE_MIN; when the base
+ * is the final picture, only when it is at least as dense as needed. Never
+ * more than BASE_REUSE_MAX denser. The bitmap is CSS-scaled either way.
+ */
+export function baseReusable({ heldW, heldH, width, height, k, dpr, tolerant = false }) {
+  if (!(heldW > 0) || !(heldH > 0) || !(width > 0) || !(height > 0)) return false;
+  if (heldW === width && heldH === height) return true;
+  if (!tolerant) return false;
+  const lo = Math.min(heldW / width, heldH / height);
+  const hi = Math.max(heldW / width, heldH / height);
+  const r = dpr > 0 ? dpr : 1;
+  const detailOnTop = k < r * 0.999;
+  return lo >= (detailOnTop ? BASE_REUSE_MIN : 0.999) && hi <= BASE_REUSE_MAX;
+}
+
+/**
  * Render into a detached canvas so a superseded PDF.js request never paints
  * over the active page.
  *
  * `renderKey`: when the visible canvas already holds this page, at this key
  * and bitmap size, only its CSS size changes. Past the bitmap cap every zoom
- * step has the same bitmap, so re-rasterising it would only cost time.
+ * step has the same bitmap, so re-rasterising it would only cost time. The
+ * key carries the page, rotation, layer selection, /AP set and engine.
+ * `reuseNear`: also reuse a held bitmap near the size (baseReusable).
+ * A render of this page and key already on its way to this canvas is
+ * awaited instead of drawn again (the single PDFium worker cannot cancel:
+ * a second render right after the first, as an open and the fit after it
+ * made, cost the first one's time twice).
  * `maxPixels`: the base bitmap's budget past the axis cap (pdfJsBitmapRatio).
  * `renderParams`: extra page.render() parameters.
  * `onOperatorList`: receives the operator list of a real PDF.js render (not on reuse).
  * `rasterizer`: optional other engine ({ renderPagina }) tried first; null
  *   from it means PDF.js draws.
+ * `onStretched`: when the canvas holds this page and key at another density
+ *   (a zoom), it is shown stretched to the new size at once and this is
+ *   called before the new bitmap is asked for, so a sharp cut-out can be
+ *   drawn first (the single PDFium worker takes requests in order).
  * Returns true when the canvas shows the page, false when superseded.
  */
 export async function renderPdfJsPageToCanvas({ page, viewport, canvas, dpr, optionalContentConfigPromise,
   isCurrent = () => true, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, maxPixels = Infinity, renderKey = null, renderParams = null,
-  onOperatorList = null, rasterizer = null }) {
+  onOperatorList = null, rasterizer = null, reuseNear = false, onStretched = null }) {
   const k = pdfJsBitmapRatio(viewport.width, viewport.height, dpr, maxAxisPx, maxPixels);
   const width = Math.floor(viewport.width * k);
   const height = Math.floor(viewport.height * k);
   const cssWidth = Math.floor(viewport.width) + 'px';
   const cssHeight = Math.floor(viewport.height) + 'px';
+  const fits = (w, h) => baseReusable({ heldW: w, heldH: h, width, height, k, dpr, tolerant: reuseNear });
   const held = canvas._pdfjsBitmap;
-  if (renderKey != null && held && held.page === page && held.key === renderKey
-      && canvas.width === width && canvas.height === height) {
+  if (renderKey != null && held && held.page === page && held.key === renderKey && fits(canvas.width, canvas.height)) {
     if (!isCurrent()) return false;
     canvas.style.width = cssWidth;
     canvas.style.height = cssHeight;
     return true;
   }
-  // Een andere rasteraar (PDFium als WebAssembly, pdfium-web/) mag eerst;
-  // levert die niets, dan tekent PDF.js.
-  let rendered = rasterizer
-    ? await rasterizer.renderPagina({ page, viewport, k, breedte: width, hoogte: height, renderParams })
-    : null;
-  if (!rendered) {
-    const raster = createRasterCanvas(width, height);
-    rendered = raster.canvas;
-    const ctx = raster.ctx;
-    ctx.setTransform(k, 0, 0, k, 0, 0);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, viewport.width, viewport.height);
-    const task = page.render({ canvasContext: ctx, canvas: rendered, viewport, annotationMode: 0,
-      optionalContentConfigPromise, ...(renderParams || {}) });
-    await task.promise;
-    // De operatorlijst van deze render (zelfde parameters = zelfde lijst als
-    // een latere detailrender): pdfjs-detail-layer.js bouwt er zijn index uit.
-    try { onOperatorList?.(task._internalRenderTask?.operatorList || null); } catch { /* optioneel */ }
+  const onWay = canvas._pdfjsOnWay;
+  let job;
+  if (renderKey != null && onWay && onWay.page === page && onWay.key === renderKey && fits(onWay.width, onWay.height)) {
+    job = onWay;
+    job.users++;
+  } else {
+    // The same content at another zoom: stretched, it is the right picture
+    // in the right place, only softer, until the new bitmap lands.
+    if (onStretched && renderKey != null && held && held.page === page && held.key === renderKey && isCurrent()) {
+      canvas.style.width = cssWidth;
+      canvas.style.height = cssHeight;
+      try { onStretched(); } catch (e) { console.warn('[render] onStretched:', e); }
+    }
+    job = { page, key: renderKey, width, height, users: 1, taken: false,
+      promise: rasterise({ page, viewport, k, width, height, optionalContentConfigPromise, renderParams, rasterizer }) };
+    if (renderKey != null) canvas._pdfjsOnWay = job;
   }
-  if (!isCurrent()) { releaseRaster(rendered); return false; }
+  let result;
+  try {
+    result = await job.promise;
+  } finally {
+    job.users--;
+    if (canvas._pdfjsOnWay === job && job.users === 0) canvas._pdfjsOnWay = null;
+  }
+  const { rendered, operatorList } = result;
+  // De operatorlijst van deze render (zelfde parameters = zelfde lijst als
+  // een latere detailrender): pdfjs-detail-layer.js bouwt er zijn index uit.
+  if (operatorList) { try { onOperatorList?.(operatorList); } catch { /* optioneel */ } }
+  if (!isCurrent()) {
+    // The last one waiting lets go of pixels nobody showed.
+    if (job.users === 0 && !job.taken) releaseRaster(rendered);
+    return false;
+  }
+  if (job.taken) {
+    // Another current caller showed these pixels already.
+    const shown = canvas._pdfjsBitmap;
+    if (!shown || shown.page !== page || shown.key !== renderKey) return false;
+    canvas.style.width = cssWidth;
+    canvas.style.height = cssHeight;
+    return true;
+  }
+  job.taken = true;
   showRaster(canvas, rendered);
   canvas.style.width = cssWidth;
   canvas.style.height = cssHeight;
   canvas._pdfjsBitmap = renderKey != null ? { page, key: renderKey } : null;
   return true;
+}
+
+async function rasterise({ page, viewport, k, width, height, optionalContentConfigPromise, renderParams, rasterizer }) {
+  // Een andere rasteraar (PDFium als WebAssembly, pdfium-web/) mag eerst;
+  // levert die niets, dan tekent PDF.js.
+  const fromRasterizer = rasterizer
+    ? await rasterizer.renderPagina({ page, viewport, k, breedte: width, hoogte: height, renderParams })
+    : null;
+  if (fromRasterizer) return { rendered: fromRasterizer, operatorList: null };
+  const raster = createRasterCanvas(width, height);
+  const ctx = raster.ctx;
+  ctx.setTransform(k, 0, 0, k, 0, 0);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, viewport.width, viewport.height);
+  const task = page.render({ canvasContext: ctx, canvas: raster.canvas, viewport, annotationMode: 0,
+    optionalContentConfigPromise, ...(renderParams || {}) });
+  await task.promise;
+  return { rendered: raster.canvas, operatorList: task._internalRenderTask?.operatorList || null };
 }

@@ -107,7 +107,7 @@ fn run() -> Result<()> {
         match req {
             Request::Render { id, path, page_index, scale, rotation, ocg_visibility, annot_appearance, annot_appearance_index } => {
                 let show = render::AnnotShow::from_request(annot_appearance.as_deref(), annot_appearance_index.as_deref());
-                let resp = match renderer.render(&path, page_index, scale, rotation, &ocg_visibility, show, shm_region.payload_mut()) {
+                let resp = match renderer.render(&path, page_index, scale, rotation, &ocg_visibility, show, &mut shm_region) {
                     Ok(result) => {
                         match shm_region.write_header(result.width, result.height) {
                             Ok(bytes) => Response::RenderOk {
@@ -139,7 +139,7 @@ fn run() -> Result<()> {
                 let resp = match renderer.render_region_tile(
                     &path, page_index, scale, rotation,
                     region_x_pt, region_y_pt, region_w_pt, region_h_pt,
-                    &ocg_visibility, show, shm_region.payload_mut(),
+                    &ocg_visibility, show, &mut shm_region,
                     pixel_clip,
                 ) {
                     Ok(result) => {

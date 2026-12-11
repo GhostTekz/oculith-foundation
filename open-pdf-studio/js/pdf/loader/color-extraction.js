@@ -269,6 +269,14 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
     // Tens of thousands of markups on one sheet: read them in slices that
     // give the event loop a turn (core/yield-to-main.js).
     const slice = timeSlicer();
+    // How often each /NM occurs among the page's annotations, of every
+    // program: PDFium (native and as WebAssembly) finds a markup by /NM among
+    // all annotations of its page, widgets left out (pdfium-worker render.rs
+    // apply_annotation_appearance, pdfium-web-worker.js). An external markup
+    // is found by its /NM only where no other annotation of its page carries
+    // it (ap-render-state.js).
+    const nmOpPagina = new Map();
+    const extMetNm = [];
 
     for (let i = 0; i < annots.size(); i++) {
       await slice();
@@ -278,6 +286,10 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       // read as on any page.
       if (!(annotDict instanceof PDFDict)) continue;
       const subtype = annotDict.get(PDFName.of('Subtype'));
+      if (subtype?.toString() !== '/Widget') {
+        const nm = leesTekstString(context, annotDict.get(PDFName.of('NM')));
+        if (nm) nmOpPagina.set(nm, (nmOpPagina.get(nm) || 0) + 1);
+      }
       if (!subtype) continue;
       const subtypeName = subtype.toString();
 
@@ -294,6 +306,7 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
       // Plek in de /Annots-rij: PDFium vindt een markering zonder unieke /NM
       // daaraan terug (ap-render-state.js).
       if (ext) ext.annotsIndex = i;
+      if (ext?.nm) extMetNm.push(ext);
       // The markup's id (durable-markup-id.js), on every subtype. It belongs
       // to this PDF object, never to its /Rect: distinct markups may overlap
       // exactly. Bound bytes before decoding.
@@ -2011,6 +2024,7 @@ const result = {};
         }
       }
     }
+    for (const ext of extMetNm) ext.nmOpPagina = nmOpPagina.get(ext.nm) || 0;
   } catch (e) {
     // The page was read in part: the markups after the one that failed have
     // no data here. The caller must not take the map for the whole page

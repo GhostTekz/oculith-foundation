@@ -280,6 +280,15 @@ function drawScheduleTable(ctx, annotation) {
     }
     ctx.font = bodyFont(row);
     ctx.fillStyle = '#1b2230';
+    // A row's colour key (`swatch`, a hex colour): a small square in its first column.
+    if (typeof row.swatch === 'string' && /^#[0-9a-f]{3,8}$/i.test(row.swatch)) {
+      const s = Math.min(9, rowH - 6);
+      ctx.fillStyle = row.swatch;
+      ctx.fillRect(colX[0] + pad, ry + (rowH - s) / 2, s, s);
+      ctx.strokeStyle = '#555'; ctx.lineWidth = 0.5;
+      ctx.strokeRect(colX[0] + pad, ry + (rowH - s) / 2, s, s);
+      ctx.fillStyle = '#1b2230';
+    }
     for (let i = 0; i < ncols; i++) {
       const raw = cells[i];
       if (isImg(raw)) {

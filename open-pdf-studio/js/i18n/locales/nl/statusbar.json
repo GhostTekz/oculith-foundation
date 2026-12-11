@@ -1,4 +1,6 @@
 {
+  "boxSizeLabel": "Breedte en hoogte van rechthoek",
+  "hideBoxSize": "Breedte-/hoogtevak verbergen",
   "tools": {
     "selectComments": "Opmerkingen selecteren",
     "text": "Tekst",

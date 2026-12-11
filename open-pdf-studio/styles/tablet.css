@@ -2220,6 +2220,17 @@ html.tablet-ui .tablet-done-bar.tsb-mode {
   bottom: auto;
 }
 
+/* While that bar is up, the notices go below it: the "Pen detected" notice
+   comes with the first pen tap, often the one that adds to the selection, and
+   at its own place it lay over the bar, so a tap on Done opened Preferences. */
+html.tablet-ui:has(#tablet-select-more) .tablet-notice:not(.sheet-naming-bar) {
+  top: calc(3 * (var(--tt) + 1px) + 36px);
+}
+
+html.tablet-ui:has(#tablet-select-more) .tablet-notice-upper {
+  top: calc(4 * (var(--tt) + 1px) + 48px);
+}
+
 /* ── The Properties pane (TabletPropertiesPane.jsx) ──────────────────────────
    .tpp-side beside the drawing, on the side away from the writing hand (it
    pushes the page aside); .tpp-bottom under it; .tpp-sheet over it in a

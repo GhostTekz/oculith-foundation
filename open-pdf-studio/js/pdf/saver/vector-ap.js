@@ -6,8 +6,18 @@ import { PDFName } from 'pdf-lib';
 // [x1,y1,x2,y2] the appearance is drawn against. Types that previously wrote NO
 // appearance stream were invisible (or showed only a bare outline) in other PDF
 // viewers, which rely on /AP; see issue #256.
+// `built.labelBounds`: the box of labels turned for a rotated page. The /Rect
+// and appearance box grow to hold it, so other viewers do not cut the label
+// off where it crosses a narrow shape.
 export function attachVectorAP(context, annotDict, built, rect) {
   if (!built || !built.content) return;
+  const lb = built.labelBounds;
+  if (lb && (lb[0] < rect[0] || lb[1] < rect[1] || lb[2] > rect[2] || lb[3] > rect[3])) {
+    const out = (v, up) => (up ? Math.ceil(v * 1000) : Math.floor(v * 1000)) / 1000;
+    rect = [Math.min(rect[0], out(lb[0], false)), Math.min(rect[1], out(lb[1], false)),
+      Math.max(rect[2], out(lb[2], true)), Math.max(rect[3], out(lb[3], true))];
+    annotDict.set(PDFName.of('Rect'), context.obj(rect));
+  }
   const [x1, y1, x2, y2] = rect;
   const resources = {};
   // Fonts: /Helv for needsFont, plus any standard fonts the builder names

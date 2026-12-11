@@ -134,6 +134,32 @@ test('a notice over the page starts under the top of the page area, so below any
   for (const none of [null, undefined, NaN, -1, '98']) assert.equal(noticeTop(none), null);
 });
 
+test('while the Select more bar is up, the notices sit below it, not over its Done button', () => {
+  const css = readFileSync(new URL('../../styles/tablet.css', import.meta.url), 'utf8');
+  const topOf = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, `rule ${selector}`);
+    const body = css.slice(at, css.indexOf('}', at));
+    const m = body.match(/top: calc\((\d) \* (\(var\(--tt\) \+ 1px\)|var\(--tt\)) \+ (\d+)px\);/u);
+    assert.ok(m, `top of ${selector}`);
+    // In px for a given touch target: rows * (tt [+ 1]) + gap.
+    return (tt) => Number(m[1]) * (tt + (m[2].includes('1px') ? 1 : 0)) + Number(m[3]);
+  };
+  const bar = topOf('html.tablet-ui .tablet-done-bar.tsb-mode');
+  const notice = topOf('html.tablet-ui:has(#tablet-select-more) .tablet-notice:not(.sheet-naming-bar)');
+  const upper = topOf('html.tablet-ui:has(#tablet-select-more) .tablet-notice-upper');
+  const plain = topOf('html.tablet-ui .tablet-notice');
+  for (const tt of [48, 56, 64]) {
+    // The bar is one touch target high plus its 4 px padding and borders.
+    const barBottom = bar(tt) + tt + 10;
+    assert.ok(plain(tt) < barBottom, `without the move the notice would lie over the bar (tt ${tt})`);
+    assert.ok(notice(tt) >= barBottom, `notice below the bar (tt ${tt}): ${notice(tt)} >= ${barBottom}`);
+    assert.ok(upper(tt) >= notice(tt) + tt + 10, `the second notice below the first (tt ${tt})`);
+  }
+  const shell = readFileSync(new URL('../solid/components/tablet/SelectionBar.jsx', import.meta.url), 'utf8');
+  assert.match(shell, /id="tablet-select-more"/u, 'the bar the rule looks for');
+});
+
 test('the sheet-naming offer and its reading progress take their top from the page area; without a sheet bar that is the stylesheet\'s place', () => {
   const bar = readFileSync(new URL('../solid/components/tablet/SheetNamingBar.jsx', import.meta.url), 'utf8');
   assert.match(bar, /noticeTop\(document\.getElementById\('pdf-container'\)\?\.getBoundingClientRect\(\)\.top \?\? null\)/u);

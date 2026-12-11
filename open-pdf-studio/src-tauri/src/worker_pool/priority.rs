@@ -1,5 +1,7 @@
 //! One exchange per worker, with invalidations ahead of renders and a small
-//! foreground burst before a waiting thumbnail gets a turn.
+//! foreground burst before a waiting thumbnail gets a turn. A turn handed
+//! back unused (a superseded request dropped at its turn) does not count
+//! toward that burst.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -62,6 +64,7 @@ impl PriorityGate {
                         && (state.foreground == 0 || state.foreground_burst >= 4),
                 };
                 if can_enter {
+                    let burst_before = state.foreground_burst;
                     state.active = true;
                     waiting.registered = false;
                     match priority {
@@ -75,7 +78,7 @@ impl PriorityGate {
                             state.foreground_burst = 0;
                         }
                     }
-                    return Permit { gate: self };
+                    return Permit { gate: self, burst_before };
                 }
             }
             // Watch retains the latest generation if a release raced with
@@ -105,7 +108,16 @@ impl Drop for Waiting<'_> {
     }
 }
 
-pub struct Permit<'a> { gate: &'a PriorityGate }
+pub struct Permit<'a> { gate: &'a PriorityGate, burst_before: usize }
+
+impl Permit<'_> {
+    /// Give the turn back without using the worker: the foreground burst is
+    /// as it was before this turn, so a dropped request neither lets a
+    /// thumbnail in early nor holds one back.
+    pub fn unused(self) {
+        self.gate.state.lock().unwrap().foreground_burst = self.burst_before;
+    }
+}
 
 impl Drop for Permit<'_> {
     fn drop(&mut self) {
@@ -191,6 +203,19 @@ mod tests {
         assert_eq!(observed, [Priority::Foreground, Priority::Foreground,
             Priority::Foreground, Priority::Foreground, Priority::Background, Priority::Foreground]);
         for task in tasks { task.await.unwrap(); }
+    }
+
+    #[tokio::test]
+    async fn an_unused_turn_does_not_count_toward_the_burst() {
+        let gate = PriorityGate::default();
+        for _ in 0..4 { gate.acquire(Priority::Foreground).await.unused(); }
+        assert_eq!(gate.state.lock().unwrap().foreground_burst, 0);
+        for _ in 0..4 { drop(gate.acquire(Priority::Foreground).await); }
+        assert_eq!(gate.state.lock().unwrap().foreground_burst, 4);
+        // A thumbnail dropped at its turn leaves the burst for the next one.
+        gate.acquire(Priority::Background).await.unused();
+        assert_eq!(gate.state.lock().unwrap().foreground_burst, 4);
+        assert!(!gate.state.lock().unwrap().active);
     }
 
     #[tokio::test]

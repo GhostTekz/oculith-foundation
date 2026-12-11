@@ -17,7 +17,9 @@ const { state } = await import('../core/state.js');
 const { DEFAULT_PREFERENCES } = await import('../core/constants.js');
 const measurement = await import('../annotations/measurement.js');
 const { measureReadout, measureReadoutText, clearMeasureReadout } = await import('./measure-readout.js');
-const { consumeKey, typedLengthMeasurement, exitTypeLengthMode, typeLengthFormat } = await import('./type-length-input.js');
+const { consumeKey, typedLengthMeasurement, exitTypeLengthMode, typeLengthFormat, typeLengthBuffer } = await import('./type-length-input.js');
+const { parseCoord } = await import('../annotations/measured-points.js');
+const { parseLengthInput } = await import('../annotations/scale-entry.js');
 const { parseCoordBuffer, parseFeetInchBuffer, lengteInEenheid } = await import('./coord-invoer.js');
 
 // Same loader as measure-readout.test.mjs: the real tool source with the
@@ -176,8 +178,88 @@ test('keys that do not fit are swallowed, not appended', () => {
   measurePerimeterTool.onPointerDown(ctxAt(0, 0), click);
   assert.equal(consumeKey('\'').handled, false, 'a mark needs a number first');
   type(measurePerimeterTool, '1\'', { x: 10, y: 0 });
-  consumeKey('\'');
   consumeKey('/');
-  type(measurePerimeterTool, '-3 1/4"', { x: 10, y: 0 });
+  type(measurePerimeterTool, '-', { x: 10, y: 0 });
+  // A second feet mark that does not follow the first (right after it, it is an inch mark).
+  consumeKey('\'');
+  type(measurePerimeterTool, '3 1/4"', { x: 10, y: 0 });
   near(typedLengthMeasurement().value, 1 + 3.25 / 12, 'buffer 1\'-3 1/4"');
+});
+
+test('two apostrophes typed while drawing are inches, shown as inches before anything is placed', () => {
+  openDoc(QUARTER);
+  measurePerimeterTool.onPointerDown(ctxAt(0, 0), click);
+  measurePerimeterTool.onPointerMove(ctxAt(50, 0), move);
+  type(measurePerimeterTool, '8\'', { x: 50, y: 0 });
+  // One mark: 8 feet, on screen as such.
+  assert.equal(typeLengthBuffer(), '8\'');
+  assert.equal(measurement.formatMeasurement(typedLengthMeasurement()), '8\'-0"');
+  type(measurePerimeterTool, '\'', { x: 50, y: 0 });
+  // The second mark turns it into inches at once: the typed text (the box at
+  // the cursor) and the live readout both say 8 inches, nothing placed yet.
+  assert.equal(typeLengthBuffer(), '8"');
+  assert.equal(typeLengthFormat(), 'length');
+  assert.ok(Object.is(typedLengthMeasurement().value, 8 / 12));
+  assert.equal(measurement.formatMeasurement(typedLengthMeasurement()), '0\'-8"');
+  assert.equal(measureReadoutText(measureReadout(), measurement.formatMeasurement, 'Length', typedLengthMeasurement(), 'Typed'),
+    'Length: 0\'-8" · Typed: 0\'-8"');
+  assert.equal(state.measurePoints.length, 1, 'nothing placed while typing');
+  assert.equal(enter().committed, true);
+  near(state.measurePoints[1].x, 12, '8 in at 18 pt per foot'); near(state.measurePoints[1].y, 0, 'y');
+});
+
+// The same text, typed key by key while drawing, pasted into a length field
+// or committed whole by a keyboard, gives the same value. In ft.
+const THREE_PATHS = [
+  ["16'-8\"", 200 / 12], ["16'-8''", 200 / 12], ['16’-8″', 200 / 12], ['16´-8ʺ', 200 / 12], ['16ʹ 8’’', 200 / 12], ["16' 8\"", 200 / 12],
+  ["8''", 8 / 12], ['8’’', 8 / 12], ['8´´', 8 / 12], ['8″', 8 / 12], ['8"', 8 / 12], ["1/2''", 0.5 / 12], ['1/2ʺ', 0.5 / 12],
+  ["0'-0 1/2''", 0.5 / 12], ["10'", 10], ['10´', 10], ['10’', 10], ["10'-6 1/2''", 126.5 / 12], ["3' 4 3/8\"", 40.375 / 12],
+];
+
+test('the same text gives the same value typed key by key, pasted or committed', () => {
+  for (const [text, want] of THREE_PATHS) {
+    const keys = [...text];
+    // Key by key while drawing: what the readout shows and what Enter places.
+    openDoc(QUARTER);
+    measurePerimeterTool.onPointerDown(ctxAt(0, 0), click);
+    measurePerimeterTool.onPointerMove(ctxAt(50, 0), move);
+    type(measurePerimeterTool, keys.join(''), { x: 50, y: 0 });
+    const shown = typedLengthMeasurement().value;
+    const placed = consumeKey('Enter');
+    assert.equal(placed.committed, true, text);
+    // Pasted or committed whole: the same text in the drawing buffer, a
+    // measured point's coordinate field and the Set Scale length field.
+    const pasted = lengteInEenheid(parseCoordBuffer(text), 'ft').a;
+    const point = parseCoord(text, 'ft');
+    const field = parseLengthInput(text, 'ft').value;
+    const ref = lengteInEenheid(parseCoordBuffer(String(want * 12) + '"'), 'ft').a;
+    for (const [path, v] of [['shown while typing', shown], ['placed by Enter', placed.length], ['pasted in the drawing', pasted],
+      ['a point\'s coordinate', point], ['the Set Scale field', field]]) {
+      assert.ok(Object.is(v, pasted), `${JSON.stringify(text)} ${path}: ${v} vs ${pasted}`);
+    }
+    assert.ok(Math.abs(pasted - want) < 1e-12 && Math.abs(ref - want) < 1e-12, `${text}: ${pasted}`);
+  }
+});
+
+test('16\'-8 then two apostrophes while drawing: 16\'-8" in the box and the readout at once, the same value throughout', () => {
+  openDoc(QUARTER);
+  measurePerimeterTool.onPointerDown(ctxAt(0, 0), click);
+  measurePerimeterTool.onPointerMove(ctxAt(50, 0), move);
+  type(measurePerimeterTool, '16\'-8"', { x: 50, y: 0 });
+  const plain = typedLengthMeasurement().value;
+  consumeKey('Escape');
+  type(measurePerimeterTool, '16\'-8', { x: 50, y: 0 });
+  const readout = () => measureReadoutText(measureReadout(), measurement.formatMeasurement, 'Length', typedLengthMeasurement(), 'Typed');
+  assert.equal(typeLengthBuffer(), '16\'-8');
+  assert.ok(Object.is(typedLengthMeasurement().value, plain));
+  type(measurePerimeterTool, '\'', { x: 50, y: 0 });
+  assert.equal(typeLengthBuffer(), '16\'-8', 'one key: nothing changes');
+  assert.ok(Object.is(typedLengthMeasurement().value, plain));
+  type(measurePerimeterTool, '\'', { x: 50, y: 0 });
+  assert.equal(typeLengthBuffer(), '16\'-8"', 'the second key: the inch mark shows at once');
+  assert.ok(Object.is(typedLengthMeasurement().value, plain));
+  assert.equal(readout(), 'Length: 16\'-8" · Typed: 16\'-8"');
+  assert.equal(state.measurePoints.length, 1, 'nothing placed while typing');
+  const placed = consumeKey('Enter');
+  assert.ok(Object.is(placed.length, plain));
 });

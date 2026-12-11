@@ -19,7 +19,7 @@
 // ze aan de DOM.
 
 import { createRasterCanvas } from './pdfjs-canvas-render.js';
-import { releaseRaster, showRaster } from './raster-release.js';
+import { releaseRaster, showRaster, drawRasterAt } from './raster-release.js';
 import { pageCanvasContext } from './page-canvas-context.js';
 
 /**
@@ -123,6 +123,77 @@ export function dektZichtbaar(uitsnede, zichtbaar) {
 /** Maat, draaiing en dpr van een viewport: gelijk = dezelfde uitsnede-geometrie. */
 export function viewportSig(viewport, dpr) {
   return `${Math.round(viewport.width * 1000)}x${Math.round(viewport.height * 1000)}|${viewport.rotation || 0}|${dpr}`;
+}
+
+/**
+ * Does `b` show the same content as `a`: the same page object (so the same
+ * document), the same key (page number, rotation, layer selection, /AP
+ * markups, source revision, engine) and dpr? Only the zoom may differ.
+ */
+export function zelfdeInhoud(a, b) {
+  return !!a && !!b && a.page === b.page && a.sleutel === b.sleutel && a.dpr === b.dpr
+    && (a.viewport?.rotation || 0) === (b.viewport?.rotation || 0);
+}
+
+/** Same content at the same zoom: a cut-out drawn for `a` fits `b` as it is. */
+export function zelfdeBron(a, b) {
+  return zelfdeInhoud(a, b) && viewportSig(a.viewport, a.dpr) === viewportSig(b.viewport, b.dpr);
+}
+
+/**
+ * Where a cut-out drawn for viewport `oud` lies under viewport `nieuw` of the
+ * same page and rotation (page CSS px): a viewport is the page scaled, so
+ * the cut-out scales with it. Null when the rotation differs.
+ */
+export function verplaatsUitsnede(u, oud, nieuw) {
+  if (!u || !oud || !nieuw || (oud.rotation || 0) !== (nieuw.rotation || 0)) return null;
+  if (!(oud.width > 0) || !(oud.height > 0) || !(nieuw.width > 0) || !(nieuw.height > 0)) return null;
+  const fx = nieuw.width / oud.width, fy = nieuw.height / oud.height;
+  return { minX: u.minX * fx, minY: u.minY * fy, width: u.width * fx, height: u.height * fy };
+}
+
+/**
+ * The pieces a cut-out is drawn in (device px of the cut-out's bitmap): the
+ * part in view first, then the margin around it in bands, so the view is
+ * sharp after a fraction of the whole render. The pieces tile the bitmap
+ * exactly, on its own pixel grid. One piece when nothing of it is in view
+ * or all of it is.
+ */
+export function stukkenVoorUitsnede(u, zichtbaar, dpr) {
+  const r = dpr > 0 ? dpr : 1;
+  const W = Math.max(1, Math.round(u.width * r));
+  const H = Math.max(1, Math.round(u.height * r));
+  const heel = [{ x: 0, y: 0, w: W, h: H }];
+  if (!zichtbaar) return heel;
+  const klem = (v, max) => Math.max(0, Math.min(max, v));
+  const x0 = klem(Math.floor((zichtbaar.minX - u.minX) * r), W);
+  const x1 = klem(Math.ceil((zichtbaar.maxX - u.minX) * r), W);
+  const y0 = klem(Math.floor((zichtbaar.minY - u.minY) * r), H);
+  const y1 = klem(Math.ceil((zichtbaar.maxY - u.minY) * r), H);
+  if (!(x1 > x0) || !(y1 > y0)) return heel;
+  if (x0 === 0 && y0 === 0 && x1 === W && y1 === H) return heel;
+  const stukken = [{ x: x0, y: y0, w: x1 - x0, h: y1 - y0 }];
+  if (y0 > 0) stukken.push({ x: 0, y: 0, w: W, h: y0 });
+  if (y1 < H) stukken.push({ x: 0, y: y1, w: W, h: H - y1 });
+  if (x0 > 0) stukken.push({ x: 0, y: y0, w: x0, h: y1 - y0 });
+  if (x1 < W) stukken.push({ x: x1, y: y0, w: W - x1, h: y1 - y0 });
+  return stukken;
+}
+
+/**
+ * Device px drawn past a piece's inner edges and cut off again: PDFium
+ * draws a line that leaves the bitmap a little differently near the edge
+ * (measured on a dense sheet: ~200 pixels per cut-out off by up to 135 of
+ * 255 along the seams; with 16 px none above 2, the rounding of the
+ * matrix).
+ */
+export const STUK_OVERLAP_PX = 16;
+
+/** The rectangle to draw for piece `s` of a W x H cut-out: with the overlap inside the cut-out. */
+export function stukMetOverlap(s, W, H, overlap = STUK_OVERLAP_PX) {
+  const x0 = Math.max(0, s.x - overlap), y0 = Math.max(0, s.y - overlap);
+  const x1 = Math.min(W, s.x + s.w + overlap), y1 = Math.min(H, s.y + s.h + overlap);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 // PDF.js-operatorcodes (pdfjs-dist 6, src/shared/util.js OPS). Vast in de
@@ -274,6 +345,12 @@ export async function bouwIndex(page, sleutel, lijst, { stuk = 200000, pauze = (
 /**
  * De scherpe laag zelf. Eén exemplaar voor #pdf-canvas in de
  * enkelpagina-weergave.
+ *
+ * What the canvas shows stays up across a zoom of the same content, placed
+ * for the new zoom, until the new cut-out lands (a zoom used to hide it, and
+ * the page went soft for the whole render). Anything else that changes the
+ * content (another page or document, rotation, layers, /AP markups) takes it
+ * away at once.
  */
 export class PdfJsDetailLayer {
   constructor({ getBaseCanvas, getContainer, now = () => performance.now(), OPS = null, canvasClass = null }) {
@@ -286,7 +363,9 @@ export class PdfJsDetailLayer {
     this._now = now;
     this._canvas = null;
     this._bron = null;      // { page, viewport, dpr, baseRatio, sleutel, ocg, renderParams }
-    this._uitsnede = null;  // getekende uitsnede (pagina-CSS-px) + sleutel
+    this._uitsnede = null;  // getekende uitsnede (pagina-CSS-px) + sleutel, bij de huidige zoom
+    this._getoond = null;   // what the canvas shows: { page, sleutel, dpr, viewport, uitsnede }
+    this._lopend = null;    // the render on its way: { gen, bron, uitsnede }
     this._taak = null;      // lopende PDF.js RenderTask
     this._gen = 0;
     this._timer = null;
@@ -314,11 +393,9 @@ export class PdfJsDetailLayer {
   wis() {
     this._gen++;
     this._bron = null;
-    this._uitsnede = null;
+    this._lopend = null;
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
-    try { this._taak?.cancel(); } catch { /* al klaar */ }
-    this._taak = null;
-    if (this._canvas) this._canvas.style.display = 'none';
+    this.verberg();
   }
 
   /** Laag weg én het geheugen van het canvas vrij (pagina uit beeld). */
@@ -339,12 +416,34 @@ export class PdfJsDetailLayer {
     return !!zichtbaarDeel(base.getBoundingClientRect(), container.getBoundingClientRect());
   }
 
-  /** Verberg de laag zonder de bron te vergeten (zoom in uitvoering). */
+  /** Verberg de laag zonder de bron te vergeten. */
   verberg() {
     this._uitsnede = null;
+    this._getoond = null;
     try { this._taak?.cancel(); } catch { /* al klaar */ }
     this._taak = null;
     if (this._canvas) this._canvas.style.display = 'none';
+  }
+
+  /**
+   * A render of `page` at `rotation` begins: a cut-out of another page or
+   * document, or of another rotation, goes at once, and nothing of it on its
+   * way may land. Before the render's first await.
+   */
+  alleenVoorPagina(page, rotation = 0) {
+    const anders = (b) => !!b && (b.page !== page || (b.viewport?.rotation || 0) !== (rotation || 0));
+    if (anders(this._bron) || anders(this._getoond) || anders(this._lopend?.bron)) this.wis();
+  }
+
+  /**
+   * The render's key is known (page, rotation, layers, /AP markups, source,
+   * engine): a cut-out with another key shows content that is no longer
+   * there (a markup moved or deleted, a layer switched), so it goes at once,
+   * before the base render it would otherwise wait for.
+   */
+  alleenVoorSleutel(page, sleutel) {
+    const anders = (b) => !!b && (b.page !== page || b.sleutel !== sleutel);
+    if (anders(this._bron) || anders(this._getoond) || anders(this._lopend?.bron)) this.wis();
   }
 
   /**
@@ -352,19 +451,24 @@ export class PdfJsDetailLayer {
    * viewportVoor(schaal) geeft de PDF.js-viewport met dezelfde draaiing.
    */
   zetPagina({ page, viewport, viewportVoor, dpr, baseRatio, sleutel, optionalContentConfigPromise = null, renderParams = null, operatorList = null, rasterizer = null }) {
+    const nieuw = { page, viewport, viewportVoor, dpr, baseRatio, sleutel, ocg: optionalContentConfigPromise, renderParams, rasterizer };
+    // Other content: what is shown or on its way is wrong now.
+    if ((this._bron && !zelfdeInhoud(this._bron, nieuw)) || (this._getoond && !zelfdeInhoud(this._getoond, nieuw))
+        || (this._lopend && !zelfdeInhoud(this._lopend.bron, nieuw))) this.wis();
     const oud = this._bron;
-    const zelfde = oud && oud.page === page && oud.sleutel === sleutel
-      && viewportSig(oud.viewport, oud.dpr) === viewportSig(viewport, dpr);
-    const zelfdeGeometrie = oud && oud.page === page && viewportSig(oud.viewport, oud.dpr) === viewportSig(viewport, dpr);
-    this._bron = { page, viewport, viewportVoor, dpr, baseRatio, sleutel, ocg: optionalContentConfigPromise, renderParams, rasterizer };
-    // Andere zoom/draaiing: de oude uitsnede staat op de verkeerde plek, weg
-    // ermee. Alleen een andere sleutel (lagen, /AP-markeringen): de oude
-    // uitsnede blijft staan tot de nieuwe klaar is, zonder te knipperen.
-    if (!zelfdeGeometrie) this.verberg();
-    else if (!zelfde) { this._uitsnede = null; try { this._taak?.cancel(); } catch { /* al klaar */ } this._taak = null; }
+    this._bron = nieuw;
+    // Another zoom of the same content: the cut-out on screen stays, placed
+    // for the new zoom, until the new one lands. The same zoom (a second
+    // render of the same view): everything stays, also a render on its way.
+    if (!oud || !zelfdeBron(oud, nieuw)) {
+      this._uitsnede = null;
+      try { this._taak?.cancel(); } catch { /* al klaar */ }
+      this._taak = null;
+      this._plaatsGetoond();
+    }
     // No cut-out needed (a fitted sheet): its pixels go too, not only the
     // view of them (a zoomed sheet's cut-out held ~26 MB behind every turn).
-    if (!detailNodig(baseRatio, dpr)) { this.verberg(); this._laatPixelsLos(); return; }
+    if (!detailNodig(baseRatio, dpr)) { this._gen++; this._lopend = null; this.verberg(); this._laatPixelsLos(); return; }
     // De basisrender had dezelfde parameters: zijn operatorlijst geeft de
     // index al, zodat ook de eerste uitsnede gefilterd is.
     if (operatorList && !indexVoor(page, sleutel)) {
@@ -376,6 +480,22 @@ export class PdfJsDetailLayer {
       if (operatorList.fnArray?.length > 200000) return;
     }
     this.werkBij();
+  }
+
+  /** Puts the shown cut-out where its part of the page is at the current zoom. */
+  _plaatsGetoond() {
+    const g = this._getoond;
+    const c = this._canvas;
+    if (!g || !c || c.style.display === 'none') return;
+    const base = this._getBaseCanvas();
+    const u = base && this._bron ? verplaatsUitsnede(g.uitsnede, g.viewport, this._bron.viewport) : null;
+    if (!u) { this.verberg(); return; }
+    Object.assign(c.style, {
+      left: `${(base.offsetLeft || 0) + u.minX}px`,
+      top: `${(base.offsetTop || 0) + u.minY}px`,
+      width: `${u.width}px`,
+      height: `${u.height}px`,
+    });
   }
 
   /** Na scrollen: even wachten tot het scrollen stilvalt, dan bijwerken. */
@@ -399,66 +519,25 @@ export class PdfJsDetailLayer {
     if (!zichtbaar) return;
     if (this._uitsnede && this._uitsnede.sleutel === bron.sleutel && this._uitsnede.vpSig === viewportSig(bron.viewport, bron.dpr)
         && dektZichtbaar(this._uitsnede, zichtbaar)) return;
+    // A render of this view is on its way and covers what is in view: let
+    // it land (the PDFium worker cannot cancel; starting again only queued
+    // the same work twice and threw the first away).
+    if (this._lopend && this._lopend.gen === this._gen && zelfdeBron(this._lopend.bron, bron)
+        && dektZichtbaar(this._lopend.uitsnede, zichtbaar)) return;
     // The budget from the page area's box: never below twice the visible part,
     // so the cut-out always covers it (and the next werkBij finds it covered).
     const vak = container.getBoundingClientRect();
     this._teken(bron, planUitsnede(zichtbaar, bron.viewport, bron.dpr,
-      { maxPixels: detailPixelBudget(vak.right - vak.left, vak.bottom - vak.top, bron.dpr) }));
+      { maxPixels: detailPixelBudget(vak.right - vak.left, vak.bottom - vak.top, bron.dpr) }), zichtbaar);
   }
 
-  async _teken(bron, uitsnede) {
-    const gen = ++this._gen;
-    try { this._taak?.cancel(); } catch { /* al klaar */ }
-    const dpr = bron.dpr;
-    const breedte = Math.max(1, Math.round(uitsnede.width * dpr));
-    const hoogte = Math.max(1, Math.round(uitsnede.height * dpr));
-    const t0 = this._now();
-    // Een andere rasteraar (PDFium als WebAssembly, pdfium-web/) mag eerst;
-    // levert die niets, dan tekent PDF.js met het padfilter.
-    let doel = null;
-    let boxen = null;
-    if (bron.rasterizer) {
-      doel = await bron.rasterizer.renderUitsnede({ page: bron.page, viewport: bron.viewport, uitsnede, dpr,
-        breedte, hoogte, renderParams: bron.renderParams });
-      if (gen !== this._gen || this._bron !== bron) { releaseRaster(doel); return; }
-    }
-    const motor = doel ? (bron.rasterizer.naam || 'extern') : 'pdfjs';
-    if (!doel) {
-      const raster = createRasterCanvas(breedte, hoogte);
-      doel = raster.canvas;
-      const ctx = raster.ctx;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, breedte, hoogte);
-      boxen = indexVoor(bron.page, bron.sleutel);
-      const taak = bron.page.render({
-        canvasContext: ctx,
-        canvas: doel,
-        viewport: bron.viewport,
-        transform: [dpr, 0, 0, dpr, -uitsnede.minX * dpr, -uitsnede.minY * dpr],
-        annotationMode: 0,
-        optionalContentConfigPromise: bron.ocg,
-        ...(bron.renderParams || {}),
-        operationsFilter: boxen ? maakOperatieFilter(boxen, uitsnedeInPdf(bron.viewport, uitsnede)) : null,
-      });
-      this._taak = taak;
-      try {
-        await taak.promise;
-      } catch (e) {
-        if (e?.name !== 'RenderingCancelledException') console.warn('[detail] uitsnede tekenen mislukt:', e);
-        return;
-      } finally {
-        if (this._taak === taak) this._taak = null;
-      }
-      // De eerste (ongefilterde) uitsnede levert de operatorlijst; daaruit de
-      // index voor alle volgende (zelfde render-parameters = zelfde lijst).
-      if (!boxen) {
-        bouwIndex(bron.page, bron.sleutel, taak._internalRenderTask?.operatorList, { OPS: this._OPS }).catch(() => {});
-      }
-    }
-    if (gen !== this._gen || this._bron !== bron) { releaseRaster(doel); return; }
-    const zicht = this._zorgVoorCanvas();
-    if (!zicht || !basisPastBij(this._getBaseCanvas(), bron.viewport)) { releaseRaster(doel); return; }
-    showRaster(zicht, doel);
+  /** Still the render to land: not superseded, same content and zoom. */
+  _actueel(gen, bron) {
+    return gen === this._gen && zelfdeBron(this._bron, bron);
+  }
+
+  /** Shows a first (or only) piece's canvas over `uitsnede` and records it. */
+  _toon(zicht, bron, uitsnede, t0, gefilterd, motor) {
     const base = this._getBaseCanvas();
     Object.assign(zicht.style, {
       display: 'block',
@@ -467,12 +546,122 @@ export class PdfJsDetailLayer {
       width: `${uitsnede.width}px`,
       height: `${uitsnede.height}px`,
     });
-    this._uitsnede = { ...uitsnede, sleutel: bron.sleutel, vpSig: viewportSig(bron.viewport, dpr), ms: Math.round(this._now() - t0), gefilterd: !!boxen };
+    this._uitsnede = { ...uitsnede, sleutel: bron.sleutel, vpSig: viewportSig(bron.viewport, bron.dpr), ms: Math.round(this._now() - t0), gefilterd };
+    this._getoond = { page: bron.page, sleutel: bron.sleutel, dpr: bron.dpr, viewport: bron.viewport, uitsnede: { ...uitsnede } };
     zicht.dataset.renderMs = String(this._uitsnede.ms);
-    zicht.dataset.filtered = boxen ? '1' : '0';
+    zicht.dataset.filtered = gefilterd ? '1' : '0';
     zicht.dataset.engine = motor;
+  }
+
+  async _teken(bron, uitsnede, zichtbaar = null) {
+    const gen = ++this._gen;
+    try { this._taak?.cancel(); } catch { /* al klaar */ }
+    this._lopend = { gen, bron, uitsnede };
+    let uit;
+    try {
+      const t0 = this._now();
+      // Een andere rasteraar (PDFium als WebAssembly, pdfium-web/) mag eerst;
+      // levert die niets, dan tekent PDF.js met het padfilter.
+      if (bron.rasterizer) uit = await this._tekenInStukken(bron, uitsnede, zichtbaar, gen, t0);
+      if (!bron.rasterizer || uit === 'pdfjs') uit = await this._tekenPdfJs(bron, uitsnede, gen, t0);
+    } finally {
+      if (this._lopend?.gen === gen) this._lopend = null;
+    }
     // Kwam er tijdens het tekenen een scroll bij die buiten de uitsnede valt:
     // meteen nog een ronde.
-    this.werkBij();
+    if (uit === 'klaar' && gen === this._gen) this.werkBij();
+  }
+
+  /**
+   * The cut-out from the rasterizer, the part in view first: that part shows
+   * as soon as it is drawn, the margin follows piece by piece into the same
+   * canvas. 'pdfjs' when the rasterizer gave nothing for the first piece.
+   */
+  async _tekenInStukken(bron, uitsnede, zichtbaar, gen, t0) {
+    const dpr = bron.dpr;
+    const stukken = stukkenVoorUitsnede(uitsnede, zichtbaar, dpr);
+    const motor = bron.rasterizer.naam || 'extern';
+    const W = Math.max(1, Math.round(uitsnede.width * dpr));
+    const H = Math.max(1, Math.round(uitsnede.height * dpr));
+    let zicht = null;
+    for (let i = 0; i < stukken.length; i++) {
+      const s = stukken[i];
+      // Each piece on the cut-out's own pixel grid (its corner at a whole
+      // device pixel of the cut-out), drawn with an overlap that is cut off.
+      const r = stukken.length === 1 ? s : stukMetOverlap(s, W, H);
+      const doel = await bron.rasterizer.renderUitsnede({ page: bron.page, viewport: bron.viewport,
+        uitsnede: { minX: uitsnede.minX + r.x / dpr, minY: uitsnede.minY + r.y / dpr, width: r.w / dpr, height: r.h / dpr },
+        dpr, breedte: r.w, hoogte: r.h, renderParams: bron.renderParams });
+      const knip = { sx: s.x - r.x, sy: s.y - r.y, w: s.w, h: s.h };
+      if (!this._actueel(gen, bron)) { releaseRaster(doel); return 'weg'; }
+      if (!doel) {
+        if (i === 0) return 'pdfjs';
+        // A margin piece failed: the view is sharp, the rest of the margin
+        // stays the base. Not counted as covered, so the next scroll draws again.
+        console.warn('[detail] rand van de uitsnede niet getekend');
+        this._uitsnede = null;
+        return 'weg';
+      }
+      if (i === 0) {
+        zicht = this._zorgVoorCanvas();
+        if (!zicht || !basisPastBij(this._getBaseCanvas(), bron.viewport)) { releaseRaster(doel); return 'weg'; }
+        if (stukken.length === 1) {
+          showRaster(zicht, doel);
+        } else {
+          // Resizing clears the canvas: the previous cut-out goes now, as
+          // the new one takes its place.
+          zicht.width = W;
+          zicht.height = H;
+          drawRasterAt(zicht, doel, s.x, s.y, knip);
+        }
+        this._toon(zicht, bron, uitsnede, t0, false, motor);
+      } else {
+        drawRasterAt(zicht, doel, s.x, s.y, knip);
+      }
+    }
+    if (zicht) zicht.dataset.fullMs = String(Math.round(this._now() - t0));
+    return 'klaar';
+  }
+
+  async _tekenPdfJs(bron, uitsnede, gen, t0) {
+    const dpr = bron.dpr;
+    const breedte = Math.max(1, Math.round(uitsnede.width * dpr));
+    const hoogte = Math.max(1, Math.round(uitsnede.height * dpr));
+    const raster = createRasterCanvas(breedte, hoogte);
+    const doel = raster.canvas;
+    const ctx = raster.ctx;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, breedte, hoogte);
+    const boxen = indexVoor(bron.page, bron.sleutel);
+    const taak = bron.page.render({
+      canvasContext: ctx,
+      canvas: doel,
+      viewport: bron.viewport,
+      transform: [dpr, 0, 0, dpr, -uitsnede.minX * dpr, -uitsnede.minY * dpr],
+      annotationMode: 0,
+      optionalContentConfigPromise: bron.ocg,
+      ...(bron.renderParams || {}),
+      operationsFilter: boxen ? maakOperatieFilter(boxen, uitsnedeInPdf(bron.viewport, uitsnede)) : null,
+    });
+    this._taak = taak;
+    try {
+      await taak.promise;
+    } catch (e) {
+      if (e?.name !== 'RenderingCancelledException') console.warn('[detail] uitsnede tekenen mislukt:', e);
+      return 'weg';
+    } finally {
+      if (this._taak === taak) this._taak = null;
+    }
+    // De eerste (ongefilterde) uitsnede levert de operatorlijst; daaruit de
+    // index voor alle volgende (zelfde render-parameters = zelfde lijst).
+    if (!boxen) {
+      bouwIndex(bron.page, bron.sleutel, taak._internalRenderTask?.operatorList, { OPS: this._OPS }).catch(() => {});
+    }
+    if (!this._actueel(gen, bron)) { releaseRaster(doel); return 'weg'; }
+    const zicht = this._zorgVoorCanvas();
+    if (!zicht || !basisPastBij(this._getBaseCanvas(), bron.viewport)) { releaseRaster(doel); return 'weg'; }
+    showRaster(zicht, doel);
+    this._toon(zicht, bron, uitsnede, t0, !!boxen, 'pdfjs');
+    return 'klaar';
   }
 }

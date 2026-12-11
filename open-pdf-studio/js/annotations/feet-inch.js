@@ -7,16 +7,21 @@
 // (measured-points.js parseCoord).
 //
 // Many tablet keyboards commit typographic marks: a right single quotation
-// mark for feet (16’) and a double prime or quotation mark for inches (8″).
-// They are read as the plain marks, and two apostrophes as an inch mark.
+// mark for feet (16’) and a double prime or quotation mark for inches (8″);
+// European layouts offer an acute accent (16´) where the apostrophe would
+// be. They are read as the plain marks, and two feet marks as an inch mark.
+// Marks that could be read as something else stay refused: the low marks
+// ‚ and „ look like a comma (a decimal comma is read), the grave accent and
+// the ditto mark are not feet or inches, and no keyboard commits the
+// fullwidth forms for them.
 // After a feet mark a bare number is inches (16'-8, 16' 8, 16'8). Inches
 // alone still need their mark, so a bare number keeps meaning its unit.
 
 /** The marks a keyboard may commit, as the plain feet and inch marks. */
 export function plainLengthMarks(text) {
   return String(text ?? '')
-    .replace(/[‘’′]/gu, "'")
-    .replace(/[“”″]/gu, '"')
+    .replace(/[‘’′´ʹ]/gu, "'")
+    .replace(/[“”″ʺ]/gu, '"')
     .replace(/''/gu, '"');
 }
 
