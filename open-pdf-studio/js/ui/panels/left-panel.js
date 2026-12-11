@@ -1,6 +1,6 @@
 import { state, getActiveDocument, getPageRotation } from '../../core/state.js';
 import { nativeRenderAvailable } from '../../core/platform.js';
-import { nativeOcgHasGroups, nativeOcgPdfJsConfig, nativeOcgSelectionForDocument } from '../../pdf/native-ocg-selection.js';
+import { nativeOcgHasGroups, nativeOcgPdfJsConfig, nativeOcgRenderTicket, nativeOcgSelectionForDocument } from '../../pdf/native-ocg-selection.js';
 import { drawAnnotation } from '../../annotations/rendering.js';
 import { edition } from '../../editions/active.js';
 import { scrollThumbnailToPage } from '../../solid/stores/panels/thumbnailStore.js';
@@ -28,6 +28,7 @@ import {
 } from '../../bridge.js';
 import {
   thumbnailResultKeepsQueue,
+  workerThumbnailFailure,
   createThumbnailCoordinator,
   raceThumbnailRender,
   partitionThumbnailInvalidations,
@@ -904,13 +905,17 @@ async function renderThumbnailToDataURL(pdfDoc, pageNum, doc) {
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
       const thumbScale = Math.min(0.5, 280 / viewport.width);
+      // A layer change bumps the page generation, which drops this result;
+      // the ticket lets the worker pool drop it before it is drawn.
+      const selection = nativeOcgSelectionForDocument(doc);
       const raw = await window.__TAURI__.core.invoke('render_pdf_page', {
         path: doc.filePath,
         pageIndex: pageNum - 1,
         scale: thumbScale,
         rotation,
         workerOnly: true,
-        ocgVisibility: nativeOcgSelectionForDocument(doc).ocgVisibility,
+        ocgVisibility: selection.ocgVisibility,
+        ...nativeOcgRenderTicket(selection),
       });
       const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
       if (bytes.length < 8) throw new Error('Empty worker thumbnail');
@@ -935,8 +940,9 @@ async function renderThumbnailToDataURL(pdfDoc, pageNum, doc) {
       ctx.drawImage(src, 0, 0, w, h);
       return { dataURL: thumbnailDataURL(canvas, ctx, pageNum, w / viewport.width, doc), width: w, height: h };
     } catch (e) {
-      console.warn(`[Thumbnails] Worker thumbnail failed for page ${pageNum}:`, e);
-      return { deferred: 'cancelled' };
+      const failure = workerThumbnailFailure(e);
+      if (!failure.superseded) console.warn(`[Thumbnails] Worker thumbnail failed for page ${pageNum}:`, e);
+      return failure;
     }
   }
 

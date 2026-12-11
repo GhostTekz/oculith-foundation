@@ -194,6 +194,7 @@ export const SHORTCUTS = [
   { id: 'redo', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], category: 'edit', builtin: true },
   { id: 'delete', keys: 'Delete', category: 'edit', builtin: true },
   { id: 'selectAll', keys: 'Ctrl+A', category: 'edit', builtin: true },
+  { id: 'deselectLast', label: 'common:commands.deselectLast', keys: 'Ctrl+Alt+Z', category: 'edit', builtin: true, run: 'edit.deselectLast' },
   { id: 'cut', keys: 'Ctrl+X', category: 'edit', builtin: true },
   { id: 'copy', keys: 'Ctrl+C', category: 'edit', builtin: true },
   { id: 'paste', keys: 'Ctrl+V', category: 'edit', builtin: true },

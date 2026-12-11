@@ -26,6 +26,7 @@ js/annotations/maatlijn-inline.test.mjs
 js/annotations/rendering/maat-inline-tekenen.test.mjs
 js/pdf/loader/maatlijn-uit-bestand.test.mjs
 js/pdf/saver/maatlijn-opslaan.test.mjs
+js/pdf/saver/maatlijn-label-rotate.test.mjs
 js/pdf/maatlijn-rondgang.test.mjs
 js/annotations/corrections/geometry.test.mjs
 js/annotations/corrections/model.test.mjs
@@ -134,6 +135,7 @@ js/search/match-rect.test.mjs
 js/search/search-sources.test.mjs
 js/search/find-controller-cache.test.mjs
 js/search/find-ordered-results.test.mjs
+js/search/find-split-items.test.mjs
 js/solid/stores/panels/annotationsStore.test.mjs
 js/solid/stores/print-instellingen.test.mjs
 js/pdf/vector-embed.test.mjs
@@ -150,11 +152,16 @@ js/pdf/fit-carry.test.mjs
 js/pdf/render-budget.test.mjs
 js/pdf/pdfium-web/pdfium-web.test.mjs
 js/pdf/ap-render-state.test.mjs
+js/pdf/ext-slot-visible.test.mjs
+js/pdf/ext-nm-page.test.mjs
+js/pdf/ext-place-version.test.mjs
 js/pdf/engine-router-ocg.test.mjs
 js/pdf/template-paths.test.mjs
 js/pdf/untitled-backing.test.mjs
 js/pdf/progressive-render.test.mjs
 js/pdf/layer-selection-routing.test.mjs
+js/pdf/layer-view-supersede.test.mjs
+js/pdf/layer-view-mobile.test.mjs
 js/pdf/progressive-surface.test.mjs
 js/pdf/low-res-preview-cache.test.mjs
 js/pdf/tile-coverage.test.mjs
@@ -423,9 +430,12 @@ js/tools/snap-nabij.test.mjs
 js/tools/snap-intersections.test.mjs
 js/tools/snap-intersections-v53.test.mjs
 js/tools/snap-grid-sheet.test.mjs
+js/tools/snap-first-hover.test.mjs
+js/tools/snap-first-hover-press.test.mjs
 js/annotations/measured-points.test.mjs
 js/tools/measure-readout.test.mjs
 js/tools/measure-leave.test.mjs
+js/tools/measure-area-holes-preview.test.mjs
 js/tools/sketch-to-scale.test.mjs
 js/quantities/selection-measure-total.test.mjs
 js/quantities/measurement-legend.test.mjs
@@ -433,6 +443,7 @@ js/quantities/scale-crossing-totals.test.mjs
 js/pdf/legend-table-roundtrip.test.mjs
 js/solid/components/snap-readout-app.test.mjs
 js/solid/components/properties-toolbar-fields.test.mjs
+js/solid/stores/properties-outline-colour.test.mjs
 js/solid/components/document-tab-menu.test.mjs
 js/solid/components/context-menu-order.test.mjs
 js/annotations/measure-extras.test.mjs
@@ -467,6 +478,7 @@ js/ui/chrome/update-check-policy.test.mjs
 js/solid/components/navigation-status-app.test.mjs
 js/solid/commands/menus.test.mjs
 js/solid/commands/workflows.test.mjs
+js/solid/components/workflow-row-fit.test.mjs
 js/solid/commands/palette.test.mjs
 js/solid/commands/go-to-sheet.test.mjs
 js/solid/commands/shortcut-registry.test.mjs
@@ -528,6 +540,10 @@ js/tools/line-tool-drag.test.mjs
 js/pdf/ext-interop.test.mjs
 js/pdf/ext-natief.test.mjs
 js/pdf/measure-precision-roundtrip.test.mjs
+js/pdf/saver/untouched-markups.test.mjs
+js/pdf/untouched-markups-range.test.mjs
+js/pdf/untouched-markups-two-saves.test.mjs
+js/pdf/read-before-open-reset.test.mjs
 js/pdf/markup-layers-ext.test.mjs
 js/pdf/markup-layers-tool-chest.test.mjs
 js/tools/tool-set-share.test.mjs
@@ -608,8 +624,14 @@ js/pdf/page-text-content.test.mjs
 js/pdf/own-catalog.test.mjs
 js/pdf/range-document.test.mjs
 js/pdf/range-document-open.test.mjs
+js/pdf/file-pages.test.mjs
 js/pdf/xfdf-whole-set.test.mjs
 js/pdf/range-save.test.mjs
+js/pdf/range-big-object.test.mjs
+js/pdf/range-open-leaveout.test.mjs
+js/pdf/refused-ranges.test.mjs
+js/pdf/measure-userunit.test.mjs
+js/pdf/measure-userunit-leader.test.mjs
 js/pdf/markup-id-roundtrip.test.mjs
 js/pdf/arc-roundtrip.test.mjs
 js/pdf/saved-generation.test.mjs
@@ -639,6 +661,7 @@ js/core/tablet-options.test.mjs
 js/core/shown-version.test.mjs
 js/core/selection-bar.test.mjs
 js/solid/components/tablet/tablet-swatch.test.mjs
+js/solid/components/tablet/markups-reveal.test.mjs
 js/ui/chrome/confirm-labels.test.mjs
 js/solid/components/dialogs/capture-viewer-add.test.mjs
 js/core/window-class.test.mjs
@@ -700,3 +723,4 @@ js/pdf/link-tap.test.mjs
 js/core/standard-additions.test.mjs
 scripts/webview-floor.test.mjs
 js/pdf/external-producer-markups.test.mjs
+js/pdf/saver/label-upright.test.mjs

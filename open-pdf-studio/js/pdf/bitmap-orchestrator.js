@@ -27,7 +27,7 @@ import { tileCacheFindCovering, tileCacheGet, tileCacheSet } from './tile-cache.
 import { neighborTileRegion, tileCoversViewport, visiblePdfRegion } from './tile-coverage.js';
 import { rectNaarPagina, viewportGeometrie } from './weergave-rotatie.js';
 import { state } from '../core/state.js';
-import { nativeOcgSelectionForPath } from './native-ocg-selection.js';
+import { nativeOcgRenderTicket, nativeOcgSelectionForPath } from './native-ocg-selection.js';
 import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
 import {
     ensureProgressiveBitmapForCurrentView,
@@ -313,6 +313,7 @@ export async function prewarmZoomTiles(filePath, pageNum) {
                     regionWPt: region.w,
                     regionHPt: region.h,
                     ocgVisibility: selection.ocgVisibility,
+                    layerTicket: nativeOcgRenderTicket(selection),
                 });
                 if (!selectionCurrent()) return;
                 if (!viewport.active || viewport.filePath !== filePath || viewport.pageNum !== pageNum) return;
@@ -401,6 +402,7 @@ export async function prewarmZoomTiles(filePath, pageNum) {
                 regionWPt: region.w,
                 regionHPt: region.h,
                 ocgVisibility: selection.ocgVisibility,
+                layerTicket: nativeOcgRenderTicket(selection),
             });
             if (!selectionCurrent()) return;
             if (!viewport.active || viewport.filePath !== filePath || viewport.pageNum !== pageNum) return;
@@ -569,10 +571,12 @@ export async function ensureTileForCurrentView(canvas, opties = {}) {
             regionWPt: bufferedRegion.w,
             regionHPt: bufferedRegion.h,
             ocgVisibility: selection.ocgVisibility,
+            layerTicket: nativeOcgRenderTicket(selection),
             renderLane: VIEW_TILE_LANE,
             renderGeneration: requestToken.generation,
         });
-        if (!_tileRequests.isCurrent(requestToken) || !sourceRenderCurrent(filePath, sourceRevision)) return;
+        if (!_tileRequests.isCurrent(requestToken) || !sourceRenderCurrent(filePath, sourceRevision)
+            || nativeOcgSelectionForPath(filePath).revision !== selection.revision) return;
         const bytes = rgbaData instanceof Uint8Array ? rgbaData : new Uint8Array(rgbaData);
         if (!bytes || bytes.length <= 8) return;
         const view = new DataView(bytes.buffer, bytes.byteOffset, 8);
@@ -699,10 +703,12 @@ export async function prefetchNeighborWhileCovered(canvas) {
             regionWPt: region.w,
             regionHPt: region.h,
             ocgVisibility: selection.ocgVisibility,
+            layerTicket: nativeOcgRenderTicket(selection),
             renderLane: VIEW_TILE_LANE,
             renderGeneration: requestToken.generation,
         });
-        if (!_tileRequests.isCurrent(requestToken) || !sourceRenderCurrent(filePath, sourceRevision)) return;
+        if (!_tileRequests.isCurrent(requestToken) || !sourceRenderCurrent(filePath, sourceRevision)
+            || nativeOcgSelectionForPath(filePath).revision !== selection.revision) return;
         const bytes = rgbaData instanceof Uint8Array ? rgbaData : new Uint8Array(rgbaData);
         if (!bytes || bytes.length <= 8) return;
         const view = new DataView(bytes.buffer, bytes.byteOffset, 8);

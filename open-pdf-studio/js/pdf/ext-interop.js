@@ -387,16 +387,27 @@ export function beeldVingerafdruk(model) {
  * by the loader once a page's models are final.
  * @param {object} doc
  * @param {object[]} modellen
+ * @param {{pad: string|null, revisie: number}|null} [bronPlek]  the version of the
+ *   file the page's pdf-lib read described (loader.js pdfLibSource); null: none
  */
-export function onthoudExtBron(doc, modellen) {
+export function onthoudExtBron(doc, modellen, bronPlek) {
   if (!doc) return;
   if (!(doc._extBron instanceof Map)) doc._extBron = new Map();
+  // The version of the file the page was read from (loader.js pdfLibSource):
+  // the place in /Annots counts for that version only (ap-render-state.js).
+  // The read that read the page, not the document's read now: a conversion
+  // that began on the file before a save and ends after a read of the saved
+  // file began holds the places of the file before.
+  const plek = bronPlek === undefined
+    ? { pad: doc.filePath || null, revisie: doc._pdfLibBronRevisie }
+    : (bronPlek ? { pad: bronPlek.pad ?? null, revisie: bronPlek.revisie } : null);
   for (const m of modellen || []) {
     if (!m?.extBron?.ref) continue;
     doc._extBron.set(m.id, {
       ...m.extBron,
       sig: vingerafdruk(m),
       beeld: beeldVingerafdruk(m),
+      ...(Number.isInteger(m.extBron.annotsIndex) ? { plek } : {}),
     });
   }
 }
@@ -409,17 +420,51 @@ export function onthoudExtBron(doc, modellen) {
  * again, and the page render no longer draws it from the /AP it had when the
  * file was opened (which the file no longer holds). Call it after the save
  * succeeded and the models still are what it wrote.
+ *
+ * The save rebuilt /Annots of the pages it wrote (the editor's own markups
+ * go to its end): a place read from the file before is no place in the
+ * saved one. With `plekken` each markup takes the place the save put it at
+ * (saver.js, saver/ext-behoud.js extPlekkenVanPagina), for the version of
+ * the path the write made; a page the save left as the file had it keeps
+ * its places if they held for the version the save started from. Without
+ * it, or for a markup the save did not write back, no place: the canvas
+ * draws it unless its /NM finds it.
  * @param {object} doc
  * @param {object[]} modellen  the models the save wrote from the model
+ * @param {{pad: string|null, revisie: number, perPagina: Map<number, Map<string, number>>,
+ *   eerder: {pad: string|null, revisie: number}}|null} [plekken]
  */
-export function volgExtBronNaOpslaan(doc, modellen) {
+export function volgExtBronNaOpslaan(doc, modellen, plekken = null) {
   const bron = doc?._extBron;
   if (!(bron instanceof Map) || !bron.size) return;
+  const paginaVan = new Map();
+  if (plekken) for (const a of doc.annotations || []) if (a?.id != null && bron.has(a.id)) paginaVan.set(a.id, a.page);
+  for (const [id, e] of bron) {
+    if (!e) continue;
+    const nieuw = plekken ? plekNaOpslaan(e, paginaVan.get(id), plekken) : null;
+    if (nieuw) bron.set(id, { ...e, annotsIndex: nieuw.index, plek: nieuw.plek });
+    else if (e.plek) bron.set(id, { ...e, plek: null });
+  }
   for (const m of modellen || []) {
     const e = m?.id != null ? bron.get(m.id) : null;
     if (!e) continue;
     bron.set(m.id, { ...e, eigenAp: false, sig: vingerafdruk(m), beeld: beeldVingerafdruk(m) });
   }
+}
+
+/** Where a markup sits in the saved file's /Annots, and for which version; null: nowhere known. */
+function plekNaOpslaan(e, pagina, { pad, revisie, perPagina, eerder }) {
+  if (pagina == null || !pad || !Number.isInteger(revisie) || revisie < 0) return null;
+  const rij = perPagina instanceof Map ? perPagina.get(pagina) : null;
+  if (rij) {
+    const index = e.ref ? rij.get(e.ref) : undefined;
+    return Number.isInteger(index) ? { index, plek: { pad, revisie } } : null;
+  }
+  // The page's /Annots stayed as the file had them.
+  const oud = e.plek;
+  if (!oud || !Number.isInteger(e.annotsIndex) || !eerder || !Number.isInteger(eerder.revisie) || eerder.revisie < 0) return null;
+  if (oud.pad !== eerder.pad || oud.revisie !== eerder.revisie) return null;
+  return { index: e.annotsIndex, plek: { pad, revisie } };
 }
 
 /**

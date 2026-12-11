@@ -124,6 +124,22 @@ registerCommand({
   run: async () => { (await import('../../core/stores/selection-helpers.js')).clearSelection(); redrawView(); },
 });
 registerCommand({
+  id: 'edit.deselectLast', label: 'common:commands.deselectLast', icon: deselectIcon,
+  shortcut: 'Ctrl+Alt+Z', category: C, enabled: () => hasPdf() && hasSelection(),
+  keywords: ['unselect last', 'undo selection'],
+  run: async () => {
+    const { deselectLast } = await import('../../core/stores/selection-helpers.js');
+    if (!deselectLast()) return;
+    const panel = await import('../../ui/panels/properties-panel.js');
+    const selected = selection();
+    if (selected.length > 1) panel.showMultiSelectionProperties();
+    else if (selected.length === 1) panel.showProperties(selected[0], { redraw: false });
+    else panel.hideProperties({ redraw: false });
+    (await import('../../ui/panels/annotations-list.js')).updateAnnotationsList();
+    await redrawView();
+  },
+});
+registerCommand({
   id: 'edit.find', label: 'common:commands.find', icon: findIcon, shortcut: 'Ctrl+F', category: C,
   enabled: hasPdf, keywords: ['search', 'replace', 'text'],
   run: () => import('../../search/find-bar.js').then((m) => m.openFindBar()),

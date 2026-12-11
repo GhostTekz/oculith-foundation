@@ -36,6 +36,7 @@
     "aiLinkError": "Not started: {{fout}}"
   },
   "annotations": {
+    "showBoxSizeOverlay": "Show width/height box beside selected rectangles",
     "generalDefaults": "General Defaults",
     "defaultAnnotationColor": "Default Annotation Color",
     "defaultLineWidth": "Default Line Width",

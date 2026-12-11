@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
 use memmap2::{MmapMut, MmapOptions};
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 
 pub const SHM_SIZE: usize = 64 * 1024 * 1024; // 64 MB per worker
 pub const HEADER_SIZE: usize = 32;
 /// Largest RGBA payload (bytes) that fits in the SHM region after the header.
 pub const PAYLOAD_CAP: usize = SHM_SIZE - HEADER_SIZE;
+/// Storage for the file is reserved in steps of this many bytes, so a run of
+/// slightly larger frames does not ask the filesystem each time.
+const RESERVE_STEP: usize = 1024 * 1024;
 
 /// Check BEFORE rendering whether an RGBA bitmap of `width`x`height` px fits
 /// in the SHM region, so an oversized render becomes a clean error instead of
@@ -30,6 +33,11 @@ pub fn ensure_bitmap_fits(width: i32, height: i32) -> Result<()> {
 
 pub struct Shm {
     mmap: MmapMut,
+    file: File,
+    /// Bytes at the start of the file known to have storage behind them.
+    /// They keep it for the life of the file, so each frame only reserves
+    /// what lies beyond this mark.
+    reserved: usize,
 }
 
 impl Shm {
@@ -51,13 +59,19 @@ impl Shm {
     /// `ns` namespaces the file by owning-process id so concurrent app
     /// instances don't clobber each other's SHM.
     pub fn create(ns: &str, slot: u32) -> Result<Self> {
-        let path = Self::path_for(ns, slot);
+        Self::create_at(&Self::path_for(ns, slot))
+    }
+
+    /// Create (or replace) the SHM backing file at `path`. The file is
+    /// sparse: storage is reserved by [`Shm::frame_mut`] and
+    /// [`Shm::write_bytes`] before they write.
+    pub fn create_at(path: &str) -> Result<Self> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(true)
-            .open(&path)
+            .open(path)
             .with_context(|| format!("open SHM file {}", path))?;
         file.set_len(SHM_SIZE as u64)
             .context("set SHM file length")?;
@@ -67,13 +81,40 @@ impl Shm {
                 .map_mut(&file)
                 .context("mmap SHM file")?
         };
-        Ok(Self { mmap })
+        Ok(Self { mmap, file, reserved: 0 })
     }
 
-    /// The payload area after the header. A render writes its RGBA pixels
-    /// here directly; `write_header` then publishes the size.
-    pub fn payload_mut(&mut self) -> &mut [u8] {
-        &mut self.mmap[HEADER_SIZE..]
+    /// The payload bytes of a `width` x `height` RGBA frame, with storage
+    /// reserved for them and the header. A render writes its pixels here
+    /// directly; `write_header` then publishes the size.
+    ///
+    /// The file is sparse, so a write through the mapping is where the
+    /// filesystem would allocate its pages. With the temporary filesystem
+    /// out of space or quota that write faults (SIGBUS) and kills the worker,
+    /// and every respawn dies the same way. Reserving first turns a full
+    /// filesystem into an error for this request.
+    pub fn frame_mut(&mut self, width: i32, height: i32) -> Result<&mut [u8]> {
+        ensure_bitmap_fits(width, height)?;
+        let bytes = (width.max(0) as usize) * (height.max(0) as usize) * 4;
+        self.reserve(HEADER_SIZE + bytes)?;
+        Ok(&mut self.mmap[HEADER_SIZE..HEADER_SIZE + bytes])
+    }
+
+    /// Make sure the first `len` bytes of the file have storage, reserving
+    /// only what lies past the part already reserved.
+    fn reserve(&mut self, len: usize) -> Result<()> {
+        if len <= self.reserved {
+            return Ok(());
+        }
+        let end = len.next_multiple_of(RESERVE_STEP).min(SHM_SIZE);
+        match reserve_storage(&self.file, self.reserved, end - self.reserved) {
+            Ok(Reserved::Yes) => self.reserved = end,
+            // The filesystem cannot reserve ahead of a write: frames are
+            // written unreserved, as before, and it is not asked again.
+            Ok(Reserved::Unsupported) => self.reserved = SHM_SIZE,
+            Err(error) => anyhow::bail!("cannot reserve {} bytes of SHM in the temporary directory: {}", end, error),
+        }
+        Ok(())
     }
 
     /// Write width + height to the header for a bitmap already in the
@@ -102,6 +143,7 @@ impl Shm {
         if bytes.len() > PAYLOAD_CAP {
             anyhow::bail!("text too large for SHM: {} bytes > {} (cap)", bytes.len(), PAYLOAD_CAP);
         }
+        self.reserve(HEADER_SIZE + bytes.len())?;
         self.mmap[0..8].fill(0);
         self.mmap[8..16].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
         self.mmap[16..HEADER_SIZE].fill(0);
@@ -118,6 +160,7 @@ impl Shm {
                 PAYLOAD_CAP
             );
         }
+        self.reserve(HEADER_SIZE + rgba.len())?;
         self.mmap[0..4].copy_from_slice(&width.to_le_bytes());
         self.mmap[4..8].copy_from_slice(&height.to_le_bytes());
         // zero-fill the rest of the header (slots 8..32 reserved)
@@ -128,6 +171,43 @@ impl Shm {
         self.mmap[HEADER_SIZE..end].copy_from_slice(rgba);
         Ok(rgba.len() as u64)
     }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum Reserved {
+    Yes,
+    Unsupported,
+}
+
+/// Allocate `len` bytes of the file from `offset` without changing its
+/// length. Linux only: fallocate(2) reserves the pages or blocks, so later
+/// writes through the mapping cannot run out of space.
+#[cfg(target_os = "linux")]
+fn reserve_storage(file: &File, offset: usize, len: usize) -> std::io::Result<Reserved> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // Safety: a plain system call on a file descriptor this process owns.
+        let rc = unsafe {
+            libc::fallocate(file.as_raw_fd(), libc::FALLOC_FL_KEEP_SIZE, offset as libc::off_t, len as libc::off_t)
+        };
+        if rc == 0 {
+            return Ok(Reserved::Yes);
+        }
+        let error = std::io::Error::last_os_error();
+        match error.raw_os_error() {
+            Some(libc::EINTR) => continue,
+            Some(libc::EOPNOTSUPP) | Some(libc::ENOSYS) => return Ok(Reserved::Unsupported),
+            _ => return Err(error),
+        }
+    }
+}
+
+/// Elsewhere frames are written unreserved, as before: macOS has no
+/// fallocate, and on Windows setting the file's length already allocates it,
+/// so a full disk fails when the worker starts.
+#[cfg(not(target_os = "linux"))]
+fn reserve_storage(_file: &File, _offset: usize, _len: usize) -> std::io::Result<Reserved> {
+    Ok(Reserved::Unsupported)
 }
 
 #[cfg(test)]
@@ -207,6 +287,87 @@ mod tests {
         // Non-positive sizes are left to PDFium (clean error there).
         assert!(ensure_bitmap_fits(0, 0).is_ok());
         assert!(ensure_bitmap_fits(-5, i32::MAX).is_ok());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn frames_reserve_only_past_the_reserved_part() {
+        use std::os::unix::fs::MetadataExt;
+        let path = Shm::path_for("test", 994);
+        let mut shm = Shm::create("test", 994).unwrap();
+        let allocated = || std::fs::metadata(&path).unwrap().blocks() * 512;
+        assert_eq!(allocated(), 0, "the file starts sparse");
+        assert_eq!(shm.frame_mut(256, 256).unwrap().len(), 256 * 256 * 4);
+        assert_eq!(shm.reserved, RESERVE_STEP);
+        assert!(allocated() >= RESERVE_STEP as u64);
+        // A smaller frame reuses the reserved part.
+        assert_eq!(shm.frame_mut(10, 10).unwrap().len(), 400);
+        assert_eq!(shm.reserved, RESERVE_STEP);
+        // A larger one reserves up to the next step past header + payload.
+        shm.frame_mut(1024, 1024).unwrap();
+        assert_eq!(shm.reserved, 5 * RESERVE_STEP);
+        assert!(allocated() >= 5 * RESERVE_STEP as u64);
+        assert!(shm.frame_mut(4096, 4096).is_err(), "over the payload cap");
+        assert_eq!(shm.reserved, 5 * RESERVE_STEP);
+        let _ = std::fs::remove_file(path);
+    }
+
+    /// With the temporary filesystem full, a frame or text that needs more
+    /// storage is refused with an error; without the reservation, writing it
+    /// through the mapping killed the worker with SIGBUS. Runs itself again
+    /// in a private user and mount namespace (`unshare -rm`) on a 2 MiB
+    /// tmpfs, so no shared filesystem is filled. Skipped where unprivileged
+    /// namespaces are not allowed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_full_filesystem_refuses_the_frame_instead_of_faulting() {
+        const INNER: &str = "PDFIUM_WORKER_FULL_TMPFS";
+        const NAME: &str = "shm::tests::a_full_filesystem_refuses_the_frame_instead_of_faulting";
+        if let Ok(dir) = std::env::var(INNER) {
+            let mut shm = Shm::create_at(&format!("{}/frame.shm", dir)).unwrap();
+            // 1 MiB of the 2 MiB is reserved for a small frame and written.
+            shm.frame_mut(256, 256).unwrap().fill(0xAB);
+            // A 4 MiB frame does not fit: refused, nothing written.
+            let error = shm.frame_mut(1024, 1024).unwrap_err().to_string();
+            assert!(error.contains("No space left on device"), "{}", error);
+            // Text that does not fit is refused the same way.
+            let error = shm.write_bytes(&vec![b'x'; 3 << 20]).unwrap_err().to_string();
+            assert!(error.contains("No space left on device"), "{}", error);
+            // Frames within the reserved part still render.
+            shm.frame_mut(128, 128).unwrap().fill(0xCD);
+            assert_eq!(shm.write_header(128, 128).unwrap(), 128 * 128 * 4);
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("pdfium-worker-full-tmpfs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let output = std::process::Command::new("unshare")
+            .args(["-rm", "sh", "-c", r#"mount -t tmpfs -o size=2M tmpfs "$1" || exit 77; shift; exec "$@""#, "sh"])
+            .arg(&dir)
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", NAME, "--nocapture", "--test-threads=1"])
+            .env(INNER, &dir)
+            .output();
+        let _ = std::fs::remove_dir(&dir);
+        let output = match output {
+            Ok(output) => output,
+            Err(error) => {
+                eprintln!("skipped: unshare not available ({})", error);
+                return;
+            }
+        };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if matches!(output.status.code(), Some(1) | Some(77)) && !stdout.contains("running 1 test") {
+            eprintln!("skipped: no private namespace with a tmpfs here ({})", stderr.trim());
+            return;
+        }
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "inner run ended with {}\n{}\n{}",
+            output.status,
+            stdout,
+            stderr
+        );
     }
 
     #[test]

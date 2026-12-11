@@ -244,10 +244,15 @@ export const filledAreaTool = {
     const prefs = state.preferences;
     const inHoles = state.filledAreaPhase === 'holes';
 
+    // Between rings: snap first and draw the marker last. The hover marker's
+    // own redraw (paintHoverSnap) wiped the preview whenever the snap
+    // changed, and left the marker off when it did not.
     if (inHoles && (!state.filledAreaPoints || state.filledAreaPoints.length === 0)) {
+      const snap = ctx.snap(x, y);
+      state.lastSnapResult = snap.snapped ? snap : null;
       ctx.redraw();
       _drawHolesPhasePreview(ctx, x, y);
-      _drawHoverSnap(ctx, x, y);
+      if (state.lastSnapResult) ctx.drawSnapIndicator(state.lastSnapResult);
       return;
     }
 

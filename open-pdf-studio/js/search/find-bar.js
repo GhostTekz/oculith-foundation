@@ -5,7 +5,7 @@
 import { state, getActiveDocument } from '../core/state.js';
 import { executeSearch, executeProgressiveSearch, findNext, findPrevious, getCurrentResult, clearSearch, getResultsForPage } from './find-controller.js';
 import { renderPage, renderContinuous } from '../pdf/renderer.js';
-import { matchFractions, matchBoxInPageFrame, boxToLayerPercent } from './match-rect.js';
+import { resultHighlightBoxes, boxToLayerPercent } from './match-rect.js';
 import { groepeerPerPagina, BRON_ANNOTATIE } from './search-sources.js';
 import { annotationBounds } from '../annotations/spatial-index.js';
 import { stopAlleWielScrollers } from '../pdf/wiel-scroll.js';
@@ -559,16 +559,7 @@ function highlightMatch(result, isCurrent) {
 
   if (!result.items || result.items.length === 0) return;
 
-  for (const item of result.items) {
-    if (!item.transform) continue; // synthetic (Add Text) items carry no geometry
-
-    const startInItem = Math.max(0, result.startPos - item.startPos);
-    const endInItem = Math.min(item.str.length, result.endPos - item.startPos);
-    if (endInItem <= startInItem) continue;
-
-    const [fracStart, fracEnd] = matchFractions(item.str, startInItem, endInItem, textMeasurer(item));
-    const box = matchBoxInPageFrame(item.transform, item.width, item.height, fracStart, fracEnd, view);
-    if (!box) continue;
+  for (const box of resultHighlightBoxes(result, view, textMeasurer)) {
     const pct = boxToLayerPercent(box, view);
 
     const highlight = maakMarkering(result, isCurrent);

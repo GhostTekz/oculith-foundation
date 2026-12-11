@@ -767,6 +767,9 @@ async function _renderPageImpl(pageNum) {
     viewportNamHetOver: _skipBitmapRender,
   })) {
     try {
+      // A sharp cut-out of another page, document or rotation goes now, not
+      // when this render lands (pdfjs-detail-layer.js).
+      _detailLaag.alleenVoorPagina(page, beeldViewport.rotation || 0);
       // Also deactivate the viewport singleton if it's leftover-active from
       // a previously-opened real PDF — its RAF loop would otherwise repaint
       // stale content over our PDF.js render every frame.
@@ -795,16 +798,7 @@ async function _renderPageImpl(pageNum) {
       let _detailSleutel = null;
       let _renderParams = null;
       let _opLijst = null;
-      if (!await tekenPaginaMetPdfJs(page, beeldViewport, pdfCanvas, doc, () => !_isStaleRender(),
-        { maxAxisPx: PDFJS_DETAIL_BASE_MAX_AXIS_PX, rasterizer: _rasterizer,
-          // Past the cap the base gets the page area's pixels (the detail layer draws the view sharp).
-          maxPixels: basisPixelBudget(document.getElementById('pdf-container')?.clientWidth, document.getElementById('pdf-container')?.clientHeight, getCanvasDPR()),
-          renderKey: () => (_detailSleutel = `${pageNum}|${beeldViewport.rotation || 0}|${nativeOcgSelectionForDocument(doc).revision}|${sourceRevision}|${apRenderKeyPart(doc)}|${_rasterizer ? _rasterizer.naam : 'pdfjs'}`),
-          metRenderParams: (rp) => { _renderParams = rp; }, onOperatorList: (l) => { _opLijst = l; } })) return;
-      if (_isStaleRender()) return;
-      state.renderEngine = _rasterizer ? 'Raster (PDFium · web)' : 'Raster (PDF.js)';
-      _bindSinglePageScroll();
-      _detailLaag.zetPagina({
+      const _zetDetail = (operatorList) => _detailLaag.zetPagina({
         page,
         viewport: beeldViewport,
         viewportVoor: (s) => page.getViewport({ scale: s, rotation: beeldViewport.rotation }),
@@ -813,9 +807,26 @@ async function _renderPageImpl(pageNum) {
         sleutel: _detailSleutel,
         optionalContentConfigPromise: nativeOcgPdfJsConfig(doc),
         renderParams: _renderParams,
-        operatorList: _opLijst,
+        operatorList,
         rasterizer: _rasterizer,
       });
+      if (!await tekenPaginaMetPdfJs(page, beeldViewport, pdfCanvas, doc, () => !_isStaleRender(),
+        { maxAxisPx: PDFJS_DETAIL_BASE_MAX_AXIS_PX, rasterizer: _rasterizer,
+          // Past the cap the base gets the page area's pixels (the detail layer draws the view sharp).
+          maxPixels: basisPixelBudget(document.getElementById('pdf-container')?.clientWidth, document.getElementById('pdf-container')?.clientHeight, getCanvasDPR()),
+          renderKey: () => (_detailSleutel = `${pageNum}|${beeldViewport.rotation || 0}|${nativeOcgSelectionForDocument(doc).revision}|${sourceRevision}|${apRenderKeyPart(doc)}|${_rasterizer ? _rasterizer.naam : 'pdfjs'}`),
+          // A cut-out of other content (layers, /AP markups) goes before the base render.
+          bijSleutel: (k) => _detailLaag.alleenVoorSleutel(page, k),
+          // A held base near the new zoom's size is reused (the cut-out goes on top).
+          reuseNear: true,
+          // The base of this content at another zoom is shown stretched: the
+          // sharp cut-out is asked for before the new base (same worker queue).
+          onStretched: () => { if (_rasterizer && !_isStaleRender()) _zetDetail(null); },
+          metRenderParams: (rp) => { _renderParams = rp; }, onOperatorList: (l) => { _opLijst = l; } })) return;
+      if (_isStaleRender()) return;
+      state.renderEngine = _rasterizer ? 'Raster (PDFium · web)' : 'Raster (PDF.js)';
+      _bindSinglePageScroll();
+      _zetDetail(_opLijst);
       // De pagina staat er. Wat hierna komt (tekst-, link- en formulierlaag,
       // annotaties) kan in de webversie een minuut duren omdat PDF.js daar
       // ook de miniaturen tekent. Het laadscherm en de maat van de
@@ -1069,11 +1080,12 @@ async function tekenPaginaMetPdfJs(page, viewport, canvas, doc, isCurrent = () =
   if (!isCurrent()) return false;
   // Onbewerkte ingelezen markeringen uit hun eigen /AP (ap-render-state.js).
   const { apRenderOpties, apRenderKlaar } = await import('./ap-render-state.js');
-  const { metRenderParams, ...rest } = opties;
+  const { metRenderParams, bijSleutel, ...rest } = opties;
   const renderParams = await apRenderOpties(page);
   if (!isCurrent()) { apRenderKlaar(page, false); return false; }
   metRenderParams?.(renderParams);
   if (typeof rest.renderKey === 'function') rest.renderKey = rest.renderKey();
+  if (rest.renderKey != null) bijSleutel?.(rest.renderKey);
   let ok = false;
   try {
     ok = await renderPdfJsPageToCanvas({ page, viewport, canvas, dpr: getCanvasDPR(), renderParams,
@@ -1088,6 +1100,15 @@ async function tekenPaginaMetPdfJs(page, viewport, canvas, doc, isCurrent = () =
 // null: dan tekent PDF.js. Lazy geladen: alleen de webversie haalt de module
 // (en de wasm) op.
 async function _webRasterizer(doc, apToon) {
+  const rasterizer = await _maakWebRasterizer(doc, apToon);
+  // Which markups the page render draws from their /AP follows the engine:
+  // PDFium finds one only by /NM or place (ap-render-state.js).
+  const { apPdfiumWeb } = await import('./ap-render-state.js');
+  apPdfiumWeb(doc, !!rasterizer);
+  return rasterizer;
+}
+
+async function _maakWebRasterizer(doc, apToon) {
   if (nativeRenderAvailable() || state.preferences?.pdfiumWebRender === false) return null;
   // A set read by range: the worker reads it from its staged copy.
   const bytes = doc.filePath ? (getStagedRangeSource(doc.filePath) || getCachedPdfBytes(doc.filePath)) : null;

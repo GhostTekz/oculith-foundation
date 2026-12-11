@@ -10,6 +10,7 @@ import { voegAnnotatiesToe } from './annotaties-toevoegen.js';
 import { assignLoadedMarkupIds } from '../../annotations/durable-markup-id.js';
 import { linkMarkupGroups } from '../markup-group-pdf.js';
 import { onthoudExtBron } from '../ext-interop.js';
+import { rememberUntouchedSources } from '../saver/untouched-markups.js';
 import { unwrap } from 'solid-js/store';
 import { timeSlicer } from '../../core/yield-to-main.js';
 import { markupReadsHeld, markupReadsReleased } from '../markup-read-hold.js';
@@ -36,7 +37,11 @@ import { markupReadsHeld, markupReadsReleased } from '../markup-read-hold.js';
 // `beforePush()` runs in the same synchronous step as the push.
 // `idPlan` (durable-markup-id.js markupIdPlan): who keeps an id that several
 // pages of the file carry.
-export async function convertAndPushAnnotations(annots, pageNum, viewport, stampImageMap, annotColorMap, doc, { onStep, stillCurrent, beforePush, idPlan = null } = {}) {
+// `bronPlek` ({ pad, revisie }): the version of the file the pdf-lib read of
+// `annotColorMap` described (loader.js pdfLibSource). A conversion that ends
+// after a newer read began keeps the version its places in /Annots are of.
+// null: no read (no places); left out: the document's current read.
+export async function convertAndPushAnnotations(annots, pageNum, viewport, stampImageMap, annotColorMap, doc, { onStep, stillCurrent, beforePush, idPlan = null, bronPlek } = {}) {
   const t0 = performance.now();
   const slice = timeSlicer();
   const textboxByRect = new Map();
@@ -128,7 +133,9 @@ export async function convertAndPushAnnotations(annots, pageNum, viewport, stamp
   linkMarkupGroups(groepen, byPdfId, nieuw);
   // How each the external editor markup looked when read: the saver keeps it untouched
   // while the model still matches (ext-interop.js).
-  if (doc) onthoudExtBron(doc, nieuw);
+  if (doc) onthoudExtBron(doc, nieuw, bronPlek);
+  // The same for markups of every other program (saver/untouched-markups.js).
+  if (doc) rememberUntouchedSources(doc, nieuw);
   onStep?.('load.link', performance.now() - t1);
   const t2 = performance.now();
   voegAnnotatiesToe(doc, nieuw);

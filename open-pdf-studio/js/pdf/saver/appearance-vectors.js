@@ -239,15 +239,20 @@ function strokeOutlineOps(points, holes, strokeRgb, lineWidth, borderStyle, X, Y
 
 // White-backed centered text label (Helvetica). `x,y` app-space anchor.
 // Mirrors the on-screen measurement label look (white plate + coloured text).
-function labelOps({ text, x, y, fontSize, colorRgb, X, Y }) {
+// `pageRot` (the page's /Rotate): the label is drawn upright for the page as
+// it is displayed, as the screen draws it. The plate and text are laid out
+// around the anchor and turned about it by the page rotation.
+function labelOps({ text, x, y, fontSize, colorRgb, X, Y, pageRot = 0 }) {
   if (!text) return '';
-  const fs = fontSize || 11;
+  const rot = quarterTurn(pageRot);
+  if (rot) {
+    const { c, sn } = turn(rot);
+    const body = labelOps({ text, x: 0, y: 0, fontSize, colorRgb, X: (v) => v, Y: (v) => v });
+    return `q\n${c} ${sn} ${-sn} ${c} ${f(X(x))} ${f(Y(y))} cm\n${body}Q\n`;
+  }
+  const { fs, tw } = labelSize(text, fontSize);
   const px = X(x), py = Y(y);
-  // Helvetica avg width estimate over de getoonde tekst. Zoals voorheen telt
-  // de backslash van \\, \( en \) mee; een octale escape telt als één teken.
-  const shown = toWinAnsiText(text, { newlines: 'space' });
-  const tw = (shown.length + (shown.match(/[\\()]/g) || []).length) * fs * 0.5;
-  const padX = 2, padY = 2;
+  const padX = LABEL_PAD, padY = LABEL_PAD;
   const bx = px - tw / 2 - padX;
   const by = py - fs / 2 - padY;
   let s = 'q\n1 1 1 rg\n';
@@ -259,6 +264,62 @@ function labelOps({ text, x, y, fontSize, colorRgb, X, Y }) {
   s += `(${escapePdfText(text)}) Tj\n`;
   s += 'ET\nQ\n';
   return s;
+}
+
+const LABEL_PAD = 2;
+
+// Helvetica avg width estimate over de getoonde tekst. Zoals voorheen telt
+// de backslash van \\, \( en \) mee; een octale escape telt als één teken.
+function labelSize(text, fontSize) {
+  const fs = fontSize || 11;
+  const shown = toWinAnsiText(text, { newlines: 'space' });
+  const tw = (shown.length + (shown.match(/[\\()]/g) || []).length) * fs * 0.5;
+  return { fs, shown, tw };
+}
+
+/** A page /Rotate as 0, 90, 180 or 270. */
+function quarterTurn(pageRot) {
+  return (((Math.round((Number(pageRot) || 0) / 90) * 90) % 360) + 360) % 360;
+}
+
+/** Cosine and sine of a quarter turn, exact. */
+function turn(rot) {
+  const a = rot * Math.PI / 180;
+  return { c: Math.round(Math.cos(a)), sn: Math.round(Math.sin(a)) };
+}
+
+/**
+ * PDF-space box [x1, y1, x2, y2] of a label turned for a rotated page: its
+ * plate and its glyphs (real Helvetica widths can run past the estimated
+ * plate). The caller grows the appearance box and /Rect to hold it, so a
+ * label turned across a narrow shape is not cut off. Null on an unrotated
+ * page, whose appearance stays as it was.
+ */
+function labelBounds({ text, x, y, fontSize, X, Y, pageRot = 0 }) {
+  const rot = quarterTurn(pageRot);
+  if (!text || !rot) return null;
+  const { c, sn } = turn(rot);
+  const { fs, shown, tw } = labelSize(text, fontSize);
+  const ax = Number(f(X(x))), ay = Number(f(Y(y)));
+  const x0 = -tw / 2 - LABEL_PAD, x1 = Math.max(tw / 2 + LABEL_PAD, -tw / 2 + helveticaBreedte(shown, fs));
+  const y0 = -fs / 2 - LABEL_PAD, y1 = fs / 2 + LABEL_PAD;
+  const xs = [], ys = [];
+  for (const [lx, ly] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) {
+    xs.push(ax + c * lx - sn * ly);
+    ys.push(ay + sn * lx + c * ly);
+  }
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
+function unionBox(a, b) {
+  if (!b) return a;
+  if (!a) return b;
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+}
+
+/** A builder result plus the box of its turned labels, when there is one. */
+function withLabelBounds(result, bounds) {
+  return bounds ? { ...result, labelBounds: bounds } : result;
 }
 
 // ── cloud outline sampling ──────────────────────────────────────────────────
@@ -362,7 +423,7 @@ export function buildFilledAreaAP({ points, holes, X, Y, fillColorHex, strokeCol
 // caller (attachVectorAP) add the /GSf ExtGState to the resources.
 export function buildMeasureAreaAP({ points, holes, X, Y, fillColorHex, strokeColorHex,
   lineWidth, borderStyle, hatchPattern, hatchColorHex, hatchScale, hatchAngle,
-  text, labelX, labelY, fillAlpha, heeftRand = true, centroid = null, fontSize }) {
+  text, labelX, labelY, fillAlpha, heeftRand = true, centroid = null, fontSize, pageRot = 0 }) {
   if (!points || points.length < 3) return null;
   const stroke = hexToRgb(strokeColorHex || '#ff0000');
   const alpha = (typeof fillAlpha === 'number' && fillAlpha >= 0 && fillAlpha < 1) ? fillAlpha : undefined;
@@ -386,19 +447,19 @@ export function buildMeasureAreaAP({ points, holes, X, Y, fillColorHex, strokeCo
   let cx = 0, cy = 0;
   for (const p of points) { cx += p.x; cy += p.y; }
   cx /= points.length; cy /= points.length;
-  s += labelOps({ text, x: labelX != null ? labelX : cx, y: labelY != null ? labelY : cy,
-    fontSize, colorRgb: stroke, X, Y });
+  const label = { text, x: labelX != null ? labelX : cx, y: labelY != null ? labelY : cy, fontSize, X, Y, pageRot };
+  s += labelOps({ ...label, colorRgb: stroke });
   if (centroid) s += centroidMarkerOps(centroid, stroke, X, Y);
-  return filledWithAlpha
+  return withLabelBounds(filledWithAlpha
     ? { content: s, needsFont: true, fillAlpha: alpha }
-    : { content: s, needsFont: true };
+    : { content: s, needsFont: true }, labelBounds(label));
 }
 
 // measurePerimeter / measureAngle: open polyline + label at centroid.
 // `zonderLijn`: only the labels (a custom line style draws the line itself,
 // see saver/line-style-meta.js).
 export function buildPolylineMeasureAP({ points, X, Y, strokeColorHex, lineWidth, borderStyle,
-  text, labelX, labelY, extraLabels = [], zonderLijn = false, fontSize }) {
+  text, labelX, labelY, extraLabels = [], zonderLijn = false, fontSize, pageRot = 0 }) {
   if (!points || points.length < 2) return null;
   const stroke = hexToRgb(strokeColorHex || '#ff0000');
   let s = `${f(stroke[0])} ${f(stroke[1])} ${f(stroke[2])} RG\n${f(lineWidth ?? 1)} w\n${dashOp(borderStyle)}`;
@@ -406,13 +467,16 @@ export function buildPolylineMeasureAP({ points, X, Y, strokeColorHex, lineWidth
   let cx = 0, cy = 0;
   for (const p of points) { cx += p.x; cy += p.y; }
   cx /= points.length; cy /= points.length;
-  if (text) s += labelOps({ text, x: labelX != null ? labelX : cx, y: labelY != null ? labelY : cy,
-    fontSize, colorRgb: stroke, X, Y });
+  const labels = [];
+  if (text) labels.push({ text, x: labelX != null ? labelX : cx, y: labelY != null ? labelY : cy, fontSize });
   // Per-segment values of a Polylength (measure-extras.js segmentLabels).
-  for (const label of extraLabels || []) {
-    s += labelOps({ text: label.text, x: label.x, y: label.y, fontSize: 9, colorRgb: stroke, X, Y });
+  for (const label of extraLabels || []) labels.push({ text: label.text, x: label.x, y: label.y, fontSize: 9 });
+  let bounds = null;
+  for (const label of labels) {
+    s += labelOps({ ...label, colorRgb: stroke, X, Y, pageRot });
+    bounds = unionBox(bounds, labelBounds({ ...label, X, Y, pageRot }));
   }
-  return { content: s, needsFont: !!text || (extraLabels || []).length > 0 };
+  return withLabelBounds({ content: s, needsFont: !!text || (extraLabels || []).length > 0 }, bounds);
 }
 
 // Centroid marker of an area measurement: circle with a cross (as on screen).
@@ -433,9 +497,12 @@ function centroidMarkerOps(c, stroke, X, Y) {
 // gedraaid, leesbaar van onder of van rechts, met de onderkant van de tekst
 // `marge` boven de lijn — dus vrij van de markeringen, zonder wit vlak dat de
 // lijn afdekt. De basislijn ligt een onderlengte (0,21 x tekst) hoger.
-function maatLabelOps({ text, startX, startY, endX, endY, offsetX, offsetY, fontSize, marge, colorRgb, X, Y }) {
+// `draaiing` (radians, the page's /Rotate): readable for the page as
+// displayed, as the inline label (maatlijn-inline.js) and the screen are.
+function maatLabelPlek({ text, startX, startY, endX, endY, offsetX, offsetY, fontSize, marge, draaiing = 0 }) {
   const fs = fontSize > 0 ? fontSize : 11;
-  const a = leesbareHoek(Math.atan2(endY - startY, endX - startX));
+  const turn = Number(draaiing) || 0;
+  const a = leesbareHoek(Math.atan2(endY - startY, endX - startX) + turn) - turn;
   const shown = toWinAnsiText(text, { newlines: 'space' });
   const tw = shown.length * fs * 0.55;                 // Helvetica, cijferbreedte
   const mx = (startX + endX) / 2 + (offsetX || 0);
@@ -445,6 +512,26 @@ function maatLabelOps({ text, startX, startY, endX, endY, offsetX, offsetY, font
   const dir = { x: Math.cos(a), y: Math.sin(a) };
   const bx = mx + up.x * op - dir.x * tw / 2;
   const by = my + up.y * op - dir.y * tw / 2;
+  return { fs, a, tw, up, dir, bx, by };
+}
+
+/**
+ * The four corners (app space) of the value text maatLabelOps draws: from the
+ * start of its baseline along the text by its width, and across it from the
+ * descender (0.21 x size below the baseline) to the size above it. The saver
+ * keeps them inside the /Rect, also when the text was dragged off the line.
+ */
+export function maatLabelHoeken(opties) {
+  const { fs, tw, up, dir, bx, by } = maatLabelPlek(opties);
+  const hoeken = [];
+  for (const t of [0, tw]) {
+    for (const u of [-fs * 0.21, fs]) hoeken.push({ x: bx + dir.x * t + up.x * u, y: by + dir.y * t + up.y * u });
+  }
+  return hoeken;
+}
+
+function maatLabelOps({ text, startX, startY, endX, endY, offsetX, offsetY, fontSize, marge, colorRgb, X, Y, draaiing }) {
+  const { fs, a, bx, by } = maatLabelPlek({ text, startX, startY, endX, endY, offsetX, offsetY, fontSize, marge, draaiing });
   // App-hoek is y-omlaag, PDF y-omhoog: hoek spiegelen.
   const c = Math.cos(-a), sn = Math.sin(-a);
   let s = `BT\n/Helv ${f(fs)} Tf\n${f(colorRgb[0])} ${f(colorRgb[1])} ${f(colorRgb[2])} rg\n`;
@@ -460,7 +547,7 @@ function maatLabelOps({ text, startX, startY, endX, endY, offsetX, offsetY, font
 export function buildMeasureDistanceAP({ startX, startY, endX, endY,
   leaderStartX, leaderStartY, leaderEndX, leaderEndY,
   X, Y, strokeColorHex, labelColorHex, lineWidth, borderStyle, text, textOffsetX, textOffsetY,
-  fontSize, startHead, endHead, headSize, marge,
+  fontSize, startHead, endHead, headSize, marge, draaiing = 0,
   extension, dimLineOvershootMm, dimOvershootEnds, dimExtGapMm, dimExtOvershootMm }) {
   const stroke = hexToRgb(strokeColorHex || '#ff0000');
   const lw = lineWidth ?? 1;
@@ -480,7 +567,7 @@ export function buildMeasureDistanceAP({ startX, startY, endX, endY,
   if (text) {
     s += maatLabelOps({
       text, startX, startY, endX, endY, offsetX: textOffsetX, offsetY: textOffsetY,
-      fontSize, colorRgb: labelColorHex ? hexToRgb(labelColorHex) : stroke, X, Y,
+      fontSize, colorRgb: labelColorHex ? hexToRgb(labelColorHex) : stroke, X, Y, draaiing,
       marge: marge ?? maatTekstMarge({ fontSize, startHead, endHead, headSize }),
     });
   }
@@ -1037,9 +1124,10 @@ export function buildPolylineAP({ points, X, Y, strokeColorHex, lineWidth, borde
  * Conduit / cable tray run (annotations/raceway.js racewayDrawing): the main
  * lines (centre line, or rails / true-size conduit walls), the thin lines
  * (rungs, basket mesh, end caps) and the run label beside the longest leg,
- * horizontal (other viewers get a readable label, not a rotated one).
+ * level as the page is displayed (other viewers get a readable label, not a
+ * rotated one).
  */
-export function buildRacewayAP({ drawing, X, Y, strokeColorHex, lineWidth, text, label }) {
+export function buildRacewayAP({ drawing, X, Y, strokeColorHex, lineWidth, text, label, pageRot = 0 }) {
   if (!drawing?.lines?.length) return null;
   const stroke = hexToRgb(strokeColorHex || '#000000');
   const lw = lineWidth ?? 1;
@@ -1053,9 +1141,15 @@ export function buildRacewayAP({ drawing, X, Y, strokeColorHex, lineWidth, text,
   for (const t of drawing.texts || []) {
     const p0 = [X(t.x), Y(t.y)];
     const p1 = [X(t.x + Math.cos(t.angle)), Y(t.y + Math.sin(t.angle))];
-    let a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+    // Readable as the page is displayed: never upside down after its /Rotate
+    // (a clockwise turn, so a direction at angle a shows at a - turn).
+    const draai = quarterTurn(pageRot) * Math.PI / 180;
+    let a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - draai;
+    if (a <= -Math.PI) a += 2 * Math.PI;
+    if (a > Math.PI) a -= 2 * Math.PI;
     if (a > Math.PI / 2) a -= Math.PI;
     if (a < -Math.PI / 2) a += Math.PI;
+    a += draai;
     const c = Math.cos(a), sn = Math.sin(a);
     const shown = toWinAnsiText(t.text, { newlines: 'space' });
     const w = shown.length * t.size * 0.55;
@@ -1063,8 +1157,10 @@ export function buildRacewayAP({ drawing, X, Y, strokeColorHex, lineWidth, text,
     const ox = p0[0] - c * w / 2 + sn * t.size * 0.33, oy = p0[1] - sn * w / 2 - c * t.size * 0.33;
     s += `${f(stroke[0])} ${f(stroke[1])} ${f(stroke[2])} rg\nBT\n/Helv ${f(t.size)} Tf\n${f(c)} ${f(sn)} ${f(-sn)} ${f(c)} ${f(ox)} ${f(oy)} Tm\n(${escapePdfText(t.text)}) Tj\nET\n`;
   }
-  if (text && label) s += labelOps({ text, x: label.x, y: label.y, fontSize: 9, colorRgb: stroke, X, Y });
-  return { content: s, needsFont: !!(text && label) || !!drawing.texts?.length };
+  const runLabel = text && label ? { text, x: label.x, y: label.y, fontSize: 9, X, Y, pageRot } : null;
+  if (runLabel) s += labelOps({ ...runLabel, colorRgb: stroke });
+  return withLabelBounds({ content: s, needsFont: !!(text && label) || !!drawing.texts?.length },
+    runLabel && labelBounds(runLabel));
 }
 
 /**

@@ -41,6 +41,7 @@ import { createSignal } from 'solid-js';
 import { getMeasureScale } from '../annotations/measurement.js';
 import { getActiveDocument } from '../core/state.js';
 import { parseCoordBuffer, beperkEindpunt, lengteInEenheid } from './coord-invoer.js';
+import { plainLengthMarks } from '../annotations/feet-inch.js';
 
 export { parseCoordBuffer };
 
@@ -58,6 +59,9 @@ const _mode = {
   active: false,
   startX: 0,
   startY: 0,
+  // A feet-mark key after the inches of 16'-8, held until the next key: a
+  // second one makes the inch mark (16'-8''), anything else drops it.
+  apostrophe: false,
 };
 
 /** Returns true if a tool has called enterTypeLengthMode and not yet exited. */
@@ -77,6 +81,7 @@ export function getTypeLengthStart() {
 /** Activate coord-input capture for a tool that just committed its start point. */
 export function enterTypeLengthMode(startX, startY) {
   _mode.active = true;
+  _mode.apostrophe = false;
   _mode.startX = startX;
   _mode.startY = startY;
   _setBuffer('');
@@ -86,18 +91,21 @@ export function enterTypeLengthMode(startX, startY) {
 /** Deactivate (called from tool onDeactivate or after final commit). */
 export function exitTypeLengthMode() {
   _mode.active = false;
+  _mode.apostrophe = false;
   _setBuffer('');
   _setFormat('empty');
 }
 
 /** Clear only the buffer but keep the mode active. */
 export function clearTypeLengthBuffer() {
+  _mode.apostrophe = false;
   _setBuffer('');
   _setFormat('empty');
 }
 
 /** Update startX/Y for tools that move along (e.g. polyline next segment). */
 export function setTypeLengthStart(x, y) {
+  _mode.apostrophe = false;
   _mode.startX = x;
   _mode.startY = y;
   _setBuffer('');
@@ -131,8 +139,9 @@ function _reparse() {
 export function consumeKey(key) {
   if (!_mode.active) return { handled: false };
   // The typographic marks some keyboards commit, as the plain ones (feet-inch.js).
-  if (/^[\u2018\u2019\u2032]$/u.test(key)) key = "'";
-  else if (/^[\u201C\u201D\u2033]$/u.test(key)) key = '"';
+  if (typeof key === 'string' && key.length === 1) key = plainLengthMarks(key);
+  const afterApostrophe = _mode.apostrophe;
+  _mode.apostrophe = false;
 
   // Allow chars that participate in any of the four formats: digits, '.', ',',
   // '<', '=', '-' plus the editing keys.
@@ -192,6 +201,23 @@ export function consumeKey(key) {
     const buf = _buffer();
     if (!buf || /[,<=]/u.test(buf)) return { handled: false };
     const last = buf[buf.length - 1];
+    // Two feet marks are an inch mark, as in typed or pasted text: 8'' is 8".
+    if (key === "'" && last === "'" && buf.indexOf("'") === buf.length - 1 && !buf.includes('"')) {
+      _setBuffer(buf.slice(0, -1) + '"');
+      _reparse();
+      return { handled: true, committed: false };
+    }
+    // After the inches of 16'-8 the first feet-mark key changes nothing (16'-8
+    // is already 16'-8"); the second one shows the inch mark: 16'-8''.
+    if (key === "'" && buf.includes("'") && !buf.includes('"') && /[0-9]/u.test(last)) {
+      if (afterApostrophe) {
+        _setBuffer(buf + '"');
+        _reparse();
+      } else {
+        _mode.apostrophe = true;
+      }
+      return { handled: true, committed: false };
+    }
     if (key === "'" && (buf.includes("'") || buf.includes('"') || !/[0-9.]/u.test(last))) return { handled: true, committed: false };
     if (key === '"' && (buf.includes('"') || !/[0-9.']/u.test(last))) return { handled: true, committed: false };
     if (key === ' ' && (buf.includes('"') || !/[0-9'-]/u.test(last))) return { handled: true, committed: false };

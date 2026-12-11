@@ -540,13 +540,13 @@ export async function handleKeydown(e) {
   // dialog; handling it here as well would open ours twice.
 
   // Edit shortcuts
-  else if (ctrl && !shift && shortcutKey === 'z') {
+  else if (ctrl && !e.altKey && !shift && shortcutKey === 'z') {
     e.preventDefault();
     undo();
   } else if (ctrl && shortcutKey === 'y') {
     e.preventDefault();
     redo();
-  } else if (ctrl && shift && shortcutKey === 'z') {
+  } else if (ctrl && !e.altKey && shift && shortcutKey === 'z') {
     e.preventDefault();
     redo();
   } else if (ctrl && !shift && e.key === 'a') {

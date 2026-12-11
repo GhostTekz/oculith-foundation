@@ -25,3 +25,21 @@ export function showRaster(canvas, raster) {
   }
   releaseRaster(raster);
 }
+
+/**
+ * Draws `raster` into `canvas` at device pixel (x, y) without resizing the
+ * canvas: one piece of a cut-out drawn in pieces. `crop` ({ sx, sy, w, h },
+ * raster px) draws only that part of the raster, its corner at (x, y).
+ */
+export function drawRasterAt(canvas, raster, x, y, crop = null) {
+  const ctx = canvas.getContext('2d');
+  const c = crop || { sx: 0, sy: 0, w: raster.width, h: raster.height };
+  if (raster.pixels) {
+    const data = new ImageData(new Uint8ClampedArray(raster.rgba), raster.width, raster.height);
+    ctx.putImageData(data, x - c.sx, y - c.sy, c.sx, c.sy, c.w, c.h);
+    raster.rgba = null;
+  } else {
+    ctx.drawImage(raster, c.sx, c.sy, c.w, c.h, x, y, c.w, c.h);
+  }
+  releaseRaster(raster);
+}

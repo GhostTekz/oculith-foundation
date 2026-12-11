@@ -1,4 +1,6 @@
 {
+  "boxSizeLabel": "Rectangle width and height",
+  "hideBoxSize": "Hide width/height box",
   "tools": {
     "selectComments": "Select Comments",
     "text": "Text",

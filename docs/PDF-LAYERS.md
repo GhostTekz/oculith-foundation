@@ -56,6 +56,7 @@ depend on it by design.
 | Flatten markups | Not affected | Burns markups into the page; the drawing's layers stay as they are. |
 | Text search, text selection, copy text | Not affected | Text on hidden layers is still found and selectable. |
 | Vector snippet, region Cut/Copy | Not affected | The page's vector content is copied as it is in the file, whatever layers the view shows. |
+| Pages of the opened file for a plug-in (`js/pdf/file-pages.js`) | Not affected | A small PDF of chosen pages, read from the file as it was opened: their content and resources are copied as stored, every layer included, so a plug-in can analyze one sheet of a very large set. |
 | Compare and overlay | Not affected | Compares both revisions with the PDF's default layer visibility. |
 | Office export (ODT, XLSX) | Not affected | Uses all text on the page. |
 | Batch split and other batch operations | Not affected | They read files from disk, not the open view. |

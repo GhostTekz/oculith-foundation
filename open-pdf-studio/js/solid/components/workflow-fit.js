@@ -65,3 +65,57 @@ export function planFitWithMenus({ available, groups, gapPx = 0, ...sizes }) {
   const rest = groups.filter((_, i) => !collapsed.includes(i));
   return { ...planFit({ available: available - taken, groups: rest, ...sizes }), collapsed };
 }
+
+/** At the latest this long after it mounts, a tablet row is shown even unfitted. */
+export const ROW_SHOW_FALLBACK_MS = 250;
+
+/**
+ * When the tool row is fitted and shown. `reset` puts every tool back with
+ * its label; `measure` reads the row, applies the plan and says whether the
+ * row had a width to fit. `setShown(false)` hides the row (still laid out,
+ * so it can be measured).
+ *
+ * `immediate` (the tablet, whose row drops down over the page under a
+ * finger): reset and measure run in the same task, so no frame is painted
+ * between them and a tool never moves after the row appears. A new row
+ * (mounted) stays hidden until its first fit with a width, and is shown
+ * after `fallbackMs` at the latest. A re-fit of a shown row (a resize, a
+ * text size change) never hides it.
+ *
+ * Otherwise (the desktop): reset now and measure in the next frame, and the
+ * row is never hidden.
+ *
+ * The frame and timer functions are passed in, so node tests the order.
+ */
+export function createRowFit({
+  immediate, reset, measure, setShown, requestFrame, cancelFrame, setTimer, clearTimer,
+  fallbackMs = ROW_SHOW_FALLBACK_MS,
+}) {
+  let frame = 0;
+  let timer = 0;
+  const stopTimer = () => { if (timer) clearTimer(timer); timer = 0; };
+  const show = () => { stopTimer(); setShown(true); };
+  return {
+    mounted() {
+      if (!immediate) return;
+      stopTimer();
+      setShown(false);
+      timer = setTimer(show, fallbackMs);
+    },
+    fit() {
+      if (frame) cancelFrame(frame);
+      frame = 0;
+      reset();
+      if (immediate) {
+        if (measure()) show();
+        return;
+      }
+      frame = requestFrame(() => { frame = 0; measure(); });
+    },
+    dispose() {
+      if (frame) cancelFrame(frame);
+      frame = 0;
+      stopTimer();
+    },
+  };
+}

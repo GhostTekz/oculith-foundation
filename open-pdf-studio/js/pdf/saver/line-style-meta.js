@@ -43,6 +43,7 @@ export function schrijfLijnstijlAppearance(context, annotDict, ann, points, { X,
   attachVectorAP(context, annotDict, {
     content: ap.content + (extraBuilt?.content || ''),
     needsFont: ap.needsFont || !!extraBuilt?.needsFont,
+    labelBounds: extraBuilt?.labelBounds,
   }, nieuweRect);
   schrijfLijnstijlMeta(annotDict, style);
   return true;

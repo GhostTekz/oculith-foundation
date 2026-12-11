@@ -125,7 +125,9 @@ export function metExt(model, ext, annot, viewport) {
   if (!model || !ext?.ref || model.__textboxLeader) return model;
   model.extBron = { ref: ext.ref, nm: ext.nm, subtype: ext.subtype, rect: ext.rect,
     ...(ext.intent ? { intent: ext.intent } : {}), ...(ext.eigenAp ? { eigenAp: true } : {}),
-    ...(Number.isInteger(ext.annotsIndex) ? { annotsIndex: ext.annotsIndex } : {}) };
+    ...(Number.isInteger(ext.annotsIndex) ? { annotsIndex: ext.annotsIndex } : {}),
+    // How many annotations of its page carry its /NM (color-extraction.js).
+    ...(Number.isInteger(ext.nmOpPagina) ? { nmOpPagina: ext.nmOpPagina } : {}) };
   // the external editor's Subject column is /Subj; OcuDraw's subject of a shape is its
   // comment (/Contents). A the external editor shape without a comment is listed under its
   // the external editor subject; the saver then writes no /Contents for it.

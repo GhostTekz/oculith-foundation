@@ -9,6 +9,17 @@ const selections = new WeakMap();
 const selectionUpdates = new WeakMap();
 const renderSupport = new WeakMap(); // document -> { pdfDoc, promise }
 
+// Each layer view has its own render lane in the worker pool (unique to this
+// page load and this view); its generation is the view's revision. A newer
+// revision tells the pool to drop the older view's requests still waiting
+// for a worker, so a superseded selection costs no selected-layer copy,
+// render or thumbnail that would only be thrown away.
+const LAYER_LANE_TOKEN = (() => {
+  try { if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID(); } catch {}
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+})();
+let layerLanes = 0;
+
 /**
  * Whether PDFium can show this document with a changed layer view:
  * `{ supported, reason? }`, or null when the structure could not be read
@@ -68,7 +79,7 @@ export async function initializeNativeOcgSelection(doc) {
   // pdfjsDefaults: layers whose default this app wrote into the file after
   // PDF.js read it (saveNativeOcgSelectionAsDefault); PDFium reads the file.
   const entry = { pdfDoc, groups, overrides: new Map(), pdfjsDefaults: new Map(), revision: 0,
-    key: layerViewKey(doc.filePath) };
+    key: layerViewKey(doc.filePath), lane: `${LAYER_LANE_TOKEN}:layers:${++layerLanes}` };
   selections.set(doc, entry);
   // A view the user left on this document comes back when it is reopened
   // (not when PDFium cannot show it: the update below then refuses).
@@ -86,7 +97,30 @@ export function nativeOcgSelectionForDocument(doc) {
     const ref = entry.groups.get(id);
     return { object_number: ref.objectNumber, generation: ref.generation, visible };
   }).sort((a, b) => a.object_number - b.object_number || a.generation - b.generation);
-  return { ocgVisibility, revision: entry.revision };
+  return { ocgVisibility, revision: entry.revision, lane: entry.lane };
+}
+
+/**
+ * Render arguments that let the worker pool drop a request once the layer
+ * view it was made for is superseded. Pass them only from a caller that
+ * discards a result whose `selection.revision` is no longer current; the
+ * selection must be the one the request's `ocgVisibility` came from.
+ */
+export function nativeOcgRenderTicket(selection) {
+  return selection?.lane && Number.isSafeInteger(selection.revision)
+    ? { layerLane: selection.lane, layerGeneration: selection.revision }
+    : {};
+}
+
+// Tell the pool at once that the view moved on: its queued requests for the
+// older revision are dropped when they get their turn, before the new view's
+// first request arrives. Best effort; without it they are dropped then.
+function noteLayerRevision(entry) {
+  if (typeof window === 'undefined' || !window.__TAURI__?.core?.invoke) return;
+  import('../core/platform.js').then(({ invoke, nativeRenderAvailable }) => {
+    if (!nativeRenderAvailable()) return null;
+    return invoke('note_render_generation', { lane: entry.lane, generation: entry.revision });
+  }).catch(() => {});
 }
 
 export function nativeOcgHasGroups(doc) {
@@ -152,6 +186,7 @@ async function applyNativeOcgSelection(doc, target, pdfDoc, { remember = true } 
     if (doc.pdfDoc !== pdfDoc) throw new Error('PDF replaced during layer selection');
     entry.overrides = next;
     entry.revision++;
+    noteLayerRevision(entry);
     bitmaps.invalidateDocumentBitmaps(doc.filePath);
     tiles.tileCacheClearForFile(doc.filePath);
     progressive.cancelProgressiveRenderForFile(doc.filePath);

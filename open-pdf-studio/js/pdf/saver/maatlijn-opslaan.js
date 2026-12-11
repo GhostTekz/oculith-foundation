@@ -21,10 +21,10 @@ import { hexToColorArray } from '../../utils/colors.js';
 import { buildBorderStyle, computeAnnotFlags } from './utils.js';
 import { pdfTextString } from './pdf-text.js';
 import { schrijfPlattegrondMeta } from './plattegrond-meta.js';
-import { buildMeasureDistanceAP, buildInlineMaatAP } from './appearance-vectors.js';
+import { buildMeasureDistanceAP, buildInlineMaatAP, maatLabelHoeken } from './appearance-vectors.js';
 import { attachVectorAP } from './vector-ap.js';
 import { formatArrayFactor, formatArrayUnit, writeFormatArray } from '../number-format.js';
-import { maatlijnTekst, maatLabelRuimte } from '../../annotations/maat-label.js';
+import { maatlijnTekst, maatLabelRuimte, maatTekstMarge } from '../../annotations/maat-label.js';
 import { maatlijnGeometrie, maatlijnVelden, papierMmNaarPt } from '../../annotations/maatlijn-geometrie.js';
 import { inlineMaatlijn, helveticaBreedte } from '../../annotations/maatlijn-inline.js';
 
@@ -114,6 +114,24 @@ export function maatlijnAnnotatie({ ann, context, convertX, convertY, opacity, b
     for (const [gx, gy] of [[convertX(l.x1), convertY(l.y1)], [convertX(l.x2), convertY(l.y2)]]) {
       mdRectMinX = Math.min(mdRectMinX, gx - 2); mdRectMaxX = Math.max(mdRectMaxX, gx + 2);
       mdRectMinY = Math.min(mdRectMinY, gy - 2); mdRectMaxY = Math.max(mdRectMaxY, gy + 2);
+    }
+  }
+  // The value text where the /AP draws it: dragged off the line (textOffset)
+  // it can lie past the room above; the /AP BBox is the Rect, so a Rect
+  // without it cut the text off in every viewer.
+  const mdTekst = maatlijnTekst(ann.measureText, ann.dimShowUnit);
+  if (!inline && mdTekst) {
+    const hoeken = maatLabelHoeken({
+      text: mdTekst, startX: ann.startX, startY: ann.startY, endX: ann.endX, endY: ann.endY,
+      offsetX: ann.textOffsetX, offsetY: ann.textOffsetY, fontSize: ann.fontSize,
+      marge: maatTekstMarge({ fontSize: ann.fontSize, startHead: ann.startHead || 'openCircle',
+        endHead: ann.endHead || 'openCircle', headSize: ann.headSize || 12 }),
+      draaiing,
+    });
+    for (const h of hoeken) {
+      const gx = convertX(h.x), gy = convertY(h.y);
+      mdRectMinX = Math.min(mdRectMinX, gx); mdRectMaxX = Math.max(mdRectMaxX, gx);
+      mdRectMinY = Math.min(mdRectMinY, gy); mdRectMaxY = Math.max(mdRectMaxY, gy);
     }
   }
   // Bijschrift in de lijn: ook de staarten en punten van een korte maat.
@@ -248,7 +266,7 @@ export function maatlijnAnnotatie({ ann, context, convertX, convertY, opacity, b
   // (annotations/maatlijn-inline.js); anders de tekst boven de lijn.
   const ap = inline
     ? buildInlineMaatAP({ ...apOpties, headFill: ann.headFill, labelColorHex: ann.labelColor, draaiing })
-    : buildMeasureDistanceAP(ann.labelColor ? { ...apOpties, labelColorHex: ann.labelColor } : apOpties);
+    : buildMeasureDistanceAP({ ...apOpties, ...(ann.labelColor ? { labelColorHex: ann.labelColor } : {}), draaiing });
   attachVectorAP(context, annotDict, ap, mdDict.Rect);
   return annotDict;
 }

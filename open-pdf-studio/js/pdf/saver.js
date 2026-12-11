@@ -20,9 +20,11 @@ import { kopNaarLE, koppenSleutel } from './lijnkoppen.js';
 import { ruimOnbereikbaarOp } from './saver/vervangen-opruimen.js';
 import { inspectSource, snapshotObjects, reserveObjectNumbers, buildIncrement, prepareForWrite,
   appendBytes, compactionDue, MAX_REVISIONS } from './saver/incremental.js';
-import { extPaginaPlan, extHoudtPlek, extVoorRegistratie } from './saver/ext-behoud.js';
+import { extPaginaPlan, extHoudtPlek, extVoorRegistratie, extPlekkenVanPagina } from './saver/ext-behoud.js';
+import { untouchedMarkupPlan, keepsUntouched } from './saver/untouched-markups.js';
 import { volgExtBronNaOpslaan } from './ext-interop.js';
-import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, RANGE_SAVE_REASONS } from './saver/range-save.js';
+import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, missReason, RANGE_SAVE_REASONS } from './saver/range-save.js';
+import { correctDerivedMeasures } from './saver/measure-userunit.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
 import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys, sourceOptionalContent } from './saver/unmodeled-annotation-keys.js';
@@ -81,7 +83,7 @@ import { customTextValue } from '../annotations/custom-text-column.js';
 import { markupChoiceColumnForSave, saveMarkupChoiceColumn } from './markup-choice-column.js';
 import { secondChoiceColumnForSave, saveMarkupSecondChoiceColumn } from './markup-second-choice-column.js';
 import { choiceValue } from '../annotations/custom-choice-column.js';
-import { beginSourceWrite } from './source-render-revision.js';
+import { beginSourceWrite, sourceRenderRevision, sourceWriteActive } from './source-render-revision.js';
 import { pageUserUnit } from './page-user-unit.js';
 import { markupNumberColumnForSave, saveMarkupNumberColumn } from './markup-number-column.js';
 import { secondNumberColumnForSave, saveMarkupSecondNumberColumn } from './markup-second-number-column.js';
@@ -614,6 +616,14 @@ export async function savedPdfBytes(activeDoc = getActiveDocument(), refs = new 
   return bytes instanceof Uint8Array ? bytes : null;
 }
 
+// The render revision of a path as the loader stamps a read with it
+// (loader.js pdfLibSource): -1 (no version) while a write to it runs.
+function renderRevisieVan(pad) {
+  if (!pad || sourceWriteActive(pad)) return -1;
+  const revisie = sourceRenderRevision(pad);
+  return Number.isInteger(revisie) ? revisie : -1;
+}
+
 // `becomesFile`: the caller makes the output the document's file after the
 // save (Save As), so the next save starts from the bytes written here.
 // `rangeSave`: a markup save of a set read by range, appended without the
@@ -671,6 +681,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       range.rangeSource = rangeSource;
       pdfDocLib = range.pdfDoc;
       console.info(`[saver] save by range: ${range.stats.objects} objects (${(range.stats.bytes / 1048576).toFixed(1)} MB) read in ${range.stats.reads} reads of a ${(range.length / 1048576).toFixed(0)} MB file`);
+      if (range.leftOut.size) console.info(`[saver] save by range: ${range.leftOut.size} stream(s) too long to read in one piece left out unread (${[...range.leftOut.values()].map((b) => `${(b / 1048576).toFixed(0)} MB`).join(', ')})`);
     }
     let basisVanPad = false;
     if (!range) {
@@ -707,6 +718,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       // Every object of the small document as loaded; a save by range always
       // appends (it has no whole file to rewrite).
       incr = { source: range.source, snap: snapshotObjects(pdfDocLib), basis: null, schoon: 0 };
+      // Sheets not read in this session keep their markups as the file has
+      // them: the app's own old derived /Measure there is corrected
+      // (saver/measure-userunit.js).
+      range.measures = correctDerivedMeasures(pdfDocLib, { isRead: (n) => (activeDoc._annotationPagesReady
+        ? activeDoc._annotationPagesReady.has(n) : (activeDoc._loadedAnnotationPages ? activeDoc._loadedAnnotationPages.has(n) : true)) });
     } else {
       const blocker = incrementalBlocker(activeDoc, { saveAsPath, alleenBytes, currentPath, basisVanPad });
       if (!blocker) {
@@ -742,6 +758,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // wijst, anders groeit het bestand bij elke save (saver/vervangen-opruimen.js).
     const vervangenObjecten = [];
     const rewrittenSources = [];
+    // Per page whose /Annots this save writes: where each object lands in
+    // it (saver/ext-behoud.js extPlekkenVanPagina). Exactly the pages the
+    // page loop gives an /Annots; a page left out keeps the file's.
+    const extPlekken = new Map();
 
     // Strip PDF/A metadata — saved file no longer conforms to PDF/A
     if (activeDoc && activeDoc.pdfaCompliance) {
@@ -1009,6 +1029,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       const annotsLijst = annotsRef ? context.lookup(annotsRef) : null;
       const extPlan = pageAnnotsLoaded && annotsLijst instanceof PDFArray
         ? extPaginaPlan(context, pageAnnotations, annotsLijst.asArray(), activeDoc?._extBron) : null;
+      // A markup of any other program the user did not change keeps its
+      // object too (saver/untouched-markups.js).
+      const ongemoeid = pageAnnotsLoaded && annotsLijst instanceof PDFArray
+        ? untouchedMarkupPlan(context, pageAnnotations, annotsLijst.asArray(), activeDoc?._untouchedSources, laagOcgs) : null;
       const claimedSourceRefs = new Set(pageAnnotations.flatMap((model) => {
         const refs = [];
         if (model.pdfSource?.modelId === model.id) refs.push(model.pdfSource.ref);
@@ -1024,7 +1048,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               annotsArray.push(ref); // Pagina niet geladen: bestand is de waarheid
               continue;
             }
-            if (extHoudtPlek(extPlan, ref)) {
+            if (extHoudtPlek(extPlan, ref) || keepsUntouched(ongemoeid, ref)) {
               annotsArray.push(ref);
               continue;
             }
@@ -1096,6 +1120,12 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       for (const annRaw of pageAnnotations) {
         // Ongewijzigde the external editor-markering: haar object staat al in /Annots.
         if (extPlan?.overslaan.has(annRaw.id)) continue;
+        // An untouched markup of another program: its object stays in /Annots
+        // (Flatten finds it there by its reference).
+        if (ongemoeid?.skip.has(annRaw.id)) {
+          alleenBytes?.refs.set(annRaw, ongemoeid.refs.get(annRaw.id));
+          continue;
+        }
         // On rotated pages, remap visual coords into the unrotated page frame
         // so the convert helpers below produce correct PDF coordinates. rot 0
         // returns the annotation unchanged (non-rotated pages untouched).
@@ -3076,7 +3106,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               points: [ann.point1, ann.vertex, ann.point2], X: convertX, Y: convertY,
               strokeColorHex: ann.strokeColor || '#ff0000', lineWidth: borderWidth,
               borderStyle: ann.borderStyle, text: ann.measureText,
-              fontSize: ann.fontSize,
+              fontSize: ann.fontSize, pageRot,
             }), maDict.Rect);
             break;
           }
@@ -3164,6 +3194,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               // Eigen vul-alfa (bv. een extern meetvlak op 30%) ook in de
               // appearance, anders tonen andere lezers het vlak na opslaan dekkend.
               fillAlpha: fillOpacity,
+              pageRot,
             }), maDict.Rect);
             break;
           }
@@ -3346,7 +3377,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
                 borderStyle: ann.borderStyle, text: mpLabel,
                 labelX: ann.labelX, labelY: ann.labelY,
                 fontSize: ann.fontSize,
-                extraLabels: segmentLabels(ann), zonderLijn: true,
+                extraLabels: segmentLabels(ann), zonderLijn: true, pageRot,
               }),
             })) break;
             // Vector /AP so the polyline AND the perimeter value label render in
@@ -3355,13 +3386,14 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               drawing: mpRaceway, X: convertX, Y: convertY,
               strokeColorHex: ann.strokeColor || '#ff0000', lineWidth: borderWidth,
               text: ann.measureText, label: racewayLabelPlace(ann.points, mpRaceway.widthPx / 2 + 8),
+              pageRot,
             }) : buildPolylineMeasureAP({
               points: ann.points, X: convertX, Y: convertY,
               strokeColorHex: ann.strokeColor || '#ff0000', lineWidth: borderWidth,
               borderStyle: ann.borderStyle, text: mpLabel,
               labelX: ann.labelX, labelY: ann.labelY,
               fontSize: ann.fontSize,
-              extraLabels: segmentLabels(ann),
+              extraLabels: segmentLabels(ann), pageRot,
             }), mpDict.Rect);
             break;
           }
@@ -3793,6 +3825,14 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         for (const ref of verwijderdeRefs) if (extTags.has(ref.toString())) wegMetPopup.add(ref.toString());
       }
       annotsArray = dropOrphanPopups(context, annotsArray, wegMetPopup);
+      // The /Annots this page gets: the editor's own markups go to its end,
+      // so a kept markup of another program may sit at another place in it.
+      // The page render finds it there after the save (volgExtBronNaOpslaan).
+      // Every page whose /Annots this loop writes is recorded, whatever
+      // route its markups took: a page not recorded is one whose /Annots
+      // the save left as the file had them, and only there does a place
+      // from before the save still hold.
+      extPlekken.set(pageNum, extPlekkenVanPagina(annotsArray));
 
       // Set the updated annotations array
       vervangenObjecten.push(...verwijderdeRefs);
@@ -3930,7 +3970,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       const gaps = () => {
         if (!range.tracker.missed.size) return;
         console.warn(`[saver] save by range read past the small document (objects ${[...range.tracker.missed].slice(0, 12).join(', ')})`);
-        throw new Error(rangeSaveMessage('structure'));
+        throw new Error(rangeSaveMessage(missReason(range.tracker.missed, range.leftOut)));
       };
       gaps();
       if (!await prepareForWrite(pdfDocLib)) throw new Error(rangeSaveMessage('structure'));
@@ -3943,6 +3983,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       increment = r.bytes;
       appended = r;
       console.info(`[saver] save by range: ${r.objects} objects written, ${r.freed.length} freed, ${increment.length} bytes appended`);
+      if (range.measures.sheets) console.info(`[saver] save by range: ${range.measures.corrected} derived scale(s) on UserUnit sheets not read corrected (${range.measures.markups} looked at on ${range.measures.sheets} sheet(s), ${range.measures.ms.toFixed(1)} ms)`);
     } else if (incr && !heeftKnipsels && await prepareForWrite(pdfDocLib)) {
       const r = buildIncrement(pdfDocLib, existingPdfBytes, incr.source, incr.snap);
       if (r.reason) {
@@ -3969,6 +4010,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (!stillCurrent() || !editsUnchanged()) throw changedDuringSave();
     if (alleenBytes) return savedBytes;
 
+    // The version of the path this save started from: a page whose /Annots
+    // the save left as they were keeps the places that held for it.
+    const plekVoorSchrijven = { pad: currentPath || null, revisie: renderRevisieVan(currentPath) };
     // Temporarily release lock so we can write, then re-lock
     rewrittenSource = isTauri() && outputPath === currentPath;
     let finishSourceWrite = null;
@@ -4205,11 +4249,17 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // caller makes it (Save As), or reloaded below. A save to the original
     // file of a working copy keeps saving from that copy, whose references
     // still hold.
-    const bronnenVolgen = () => {
+    // The places in /Annots of the markups of another program follow too:
+    // where this save put each one, for the version of `pad` the write made
+    // (a tablet or desktop write moves the path to a new render revision; a
+    // browser save keeps it).
+    const bronnenVolgen = (pad) => {
       for (const { model, ref, nm } of rewrittenSources) model.pdfSource = { ref, modelId: model.id, nm };
-      volgExtBronNaOpslaan(activeDoc, rewrittenSources.map((r) => r.model));
+      volgExtBronNaOpslaan(activeDoc, rewrittenSources.map((r) => r.model), {
+        pad: pad || null, revisie: renderRevisieVan(pad), perPagina: extPlekken, eerder: plekVoorSchrijven,
+      });
     };
-    if (outputPath === currentPath || becomesFile) bronnenVolgen();
+    if (outputPath === currentPath || becomesFile) bronnenVolgen(outputPath);
     if (herladen) {
       const refreshSnapshot = saveEditSnapshot(activeDoc);
       try {
@@ -4239,7 +4289,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         } finally {
           vervolg?.dropViewContinuation();
         }
-        if (outputPath !== currentPath && !becomesFile) bronnenVolgen();
+        if (outputPath !== currentPath && !becomesFile) bronnenVolgen(activeDoc.filePath);
         const unchangedDuringReload = saveEditSnapshot(activeDoc) === refreshSnapshot;
         // De herlaad zet het document op een verse werkkopie met deze bytes
         // als basis: daar staan de vastgezette knipsels dus ook in.

@@ -51,15 +51,15 @@ test('ordered results across page text and markups, with repeated text', async (
     'text|1|0|0|5|Valve',
     'annotation|1|m-1a|0|5|valve',
     'annotation|1|m-1a|9|14|valve',
-    'text|1|1|19|24|valve', // items are joined without a separator: 15 + 4
-    'text|2|1|13|18|VALVE',
+    'text|1|1|20|25|valve', // the line end between the items reads as a space: 15 + 1 + 4
+    'text|2|1|14|19|VALVE',
     'annotation|2|m-2b|6|11|valve',
   ]);
 });
 
 test('match case, whole word, a markup-only hit and no hits', async () => {
   open('find-order-2');
-  assert.deepEqual((await performSearch('VALVE', { matchCase: true })).map(key), ['text|2|1|13|18|VALVE']);
+  assert.deepEqual((await performSearch('VALVE', { matchCase: true })).map(key), ['text|2|1|14|19|VALVE']);
   assert.deepEqual((await performSearch('reviewed')).map(key), ['annotation|2|m-2a|0|8|REVIEWED']);
   assert.deepEqual((await performSearch('val', { wholeWord: true })).map(key), []);
   assert.deepEqual((await performSearch('zzqx')).map(key), []);

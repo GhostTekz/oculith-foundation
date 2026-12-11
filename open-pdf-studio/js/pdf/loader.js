@@ -35,7 +35,8 @@ import { loadIfNeeded } from './queued-load.js';
 import { pasGelezenLagenToe } from './saver/annotatie-lagen.js';
 import { readCatalogFields } from './pdf-lib-catalog.js';
 import { PdfLibSession, WorkerUnavailable, workersUsable, forgetPdfLibReads } from './pdf-lib-session.js';
-import { readRangeDocument } from './range-document.js';
+import { readRangeDocument, SAVE_READ_MAX_BYTES } from './range-document.js';
+import { rememberRangeSource, guardAfterRefusal } from './refused-ranges.js';
 import { applyMarkupColumns } from './markup-columns.js';
 import { bewaar as bewaarKnipsel } from '../annotations/vector-snippet-store.js';
 import { writeUntitledBacking } from './untitled-backing.js';
@@ -75,16 +76,38 @@ const PDFJS_OPTIONS = {
   verbosity: 0,
 };
 
+// A range PDF.js asked for that is too long to read on this device (one
+// stream: a picture a sheet draws, an attached file), said once per set
+// (a save by range moves the set to a new source). From then on every read
+// that needs it fails at once (refused-ranges.js).
+const toldTooLong = new Set();
+function sayTooLongToRead(source, error) {
+  guardAfterRefusal(source).catch(() => {});
+  const key = source.path || source;
+  if (toldTooLong.has(key)) return;
+  toldTooLong.add(key);
+  showMessage(i18next.t('tabletPartTooLargeToRead', {
+    defaultValue: 'Part of this set is too large to read on this tablet ({{mb}} MB in one piece). The sheet that holds it cannot be searched here, and may not show all of it; open the set on a computer for that.',
+    mb: Math.ceil(error.bytes / 1048576),
+  }));
+}
+
 // PDF.js over a range source: only the ranges a page needs, no background
 // fetch of the rest of the file.
 function pdfjsRangeParams(source) {
   return {
     ...PDFJS_OPTIONS,
-    range: createRangeTransport(pdfjsLib, source),
+    range: createRangeTransport(pdfjsLib, source, null, { onTooLong: (error) => sayTooLongToRead(source, error) }),
     rangeChunkSize: RANGE_CHUNK_BYTES,
     disableAutoFetch: true,
     disableStream: true,
   };
+}
+
+/** A PDF.js document over a range source (`extra`: more getDocument options). */
+function getRangeDocument(source, extra = {}) {
+  return pdfjsLib.getDocument({ ...pdfjsRangeParams(source), ...extra }).promise
+    .then((pdfDoc) => { rememberRangeSource(pdfDoc, source); return pdfDoc; });
 }
 
 // Once per opened file (a source reports its first failure only).
@@ -122,7 +145,7 @@ export function getStagedRangeSource(filePath) {
 export async function adoptSavedGeneration(doc, previous, generation) {
   const { moveToSavedGeneration } = await import('./saved-generation.js');
   return moveToSavedGeneration(doc, previous, generation, {
-    openPdfjs: (source) => pdfjsLib.getDocument(pdfjsRangeParams(source)).promise,
+    openPdfjs: (source) => getRangeDocument(source),
     forgetReads: (d) => forgetPdfLibReads(d),
     register: (d, source) => {
       if (rangeSources.get(d.filePath) === previous || !rangeSources.has(d.filePath)) rangeSources.set(d.filePath, source);
@@ -208,7 +231,7 @@ export async function openPageReaders(doc, count, { fontFaces = true, memory = f
   const readers = [];
   for (let k = 0; k < count; k++) {
     try {
-      const reader = await pdfjsLib.getDocument({ ...pdfjsRangeParams(source), ...readerFonts(fontFaces), ...readerImages(images) }).promise;
+      const reader = await getRangeDocument(source, { ...readerFonts(fontFaces), ...readerImages(images) });
       if (reader.numPages !== pdfDoc.numPages || doc.pdfDoc !== pdfDoc || (ranged && doc._rangeSource !== ranged)) { closePageReaders([reader]); break; }
       readers.push(reader);
     } catch {
@@ -347,9 +370,9 @@ function _attachPdfDocGetPageRecovery(docArg, filePath) {
         const source = doc._rangeSource;
         const cached = source ? null : originalBytesCache.get(filePath);
         if (!source && !cached) throw e;
-        const fresh = await pdfjsLib.getDocument(source
-          ? pdfjsRangeParams(source)
-          : { ...PDFJS_OPTIONS, data: cached.slice() }).promise;
+        const fresh = await (source
+          ? getRangeDocument(source)
+          : pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: cached.slice() }).promise);
         doc.pdfDoc = fresh;
         _attachPdfDocGetPageRecovery(doc, filePath); // protect future calls
         return await doc.pdfDoc.getPage(pageNum);
@@ -671,9 +694,9 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       import('./renderer.js').then((m) => m.preopenWebRasterizer(filePath)).catch(() => {});
     }
     // Load PDF using pdf.js (this transfers the buffer to a worker)
-    doc.pdfDoc = await pdfjsLib.getDocument(rangeSource
-      ? pdfjsRangeParams(rangeSource)
-      : { ...PDFJS_OPTIONS, data: typedArray }).promise;
+    doc.pdfDoc = await (rangeSource
+      ? getRangeDocument(rangeSource)
+      : pdfjsLib.getDocument({ ...PDFJS_OPTIONS, data: typedArray }).promise);
     // This file's named regions and spaces are not in the model yet.
     fileReads.notReadYet();
     if (isClosed()) return;
@@ -797,6 +820,14 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     doc.selectedAnnotations = [];
     doc.currentPage = 1;
     resetFirstPaint(doc);
+    // A read of this document's markups that started before this point
+    // belongs to what the document was before: doc.pdfDoc is set above, and
+    // whatever follows it (a panel's store effect runs on the assignment)
+    // may have asked for a sheet already. Left running, such a read pushes
+    // its sheet's markups after the reset, and the open reads them again:
+    // every markup twice. It pushes nothing now; a caller waiting for it
+    // has the sheet read anew (ensureAnnotationsForPage).
+    voidEarlierAnnotationReads(doc);
 
     // Start the pdf-lib read early, once the first sheet is on screen
     // (pdfLibSource). Even in a worker, the parse competes with the first
@@ -1617,6 +1648,17 @@ export function cancelAnnotationLoading(doc) {
   notePagesChanged(doc);
 }
 
+// loadPDF, once this document's markup state is reset for the file it
+// opens: reads started before (of the file before, or of this one before the
+// reset) push nothing, and the background read of a file before stops. Their
+// callers resume and read the sheet again (ensureAnnotationsForPage).
+function voidEarlierAnnotationReads(doc) {
+  doc._annotationLoadId++;
+  doc._annotationPagesEpoch = (doc._annotationPagesEpoch || 0) + 1;
+  doc._annotationFileEpoch = doc._annotationPagesEpoch;
+  notePagesChanged(doc);
+}
+
 // Mark these pages' markups as read: their markups are in the model (after a
 // page change, page-manager.js). Other pages are read when shown, and until
 // then a save keeps their markups as the file has them.
@@ -1681,6 +1723,7 @@ class PdfLibReads {
     this.pdfjs = null;       // the PDF.js transport of the document these bytes opened
     this.ownCatalog = null;  // the file's own catalog entries (own-catalog.js) { bytes, keys }, from the worker
     this.ownCatalogDoc = null; // Promise<PDFDocument> of ownCatalog.bytes, loaded on first use
+    this.plek = null;        // { pad, revisie }: the version of the file these reads describe
   }
 }
 
@@ -1690,12 +1733,32 @@ class PdfLibReads {
 // tablet, over the whole-parse limit below): the small document cannot tell
 // another program's markup layer from a drawing layer, so wherever the whole
 // file fits it is read whole, as before.
+// A set that cannot be parsed whole has no other read of its markups: there
+// a stream too long for the staged copy to answer in one piece (an attached
+// scan) is left out of it unread, as a save by range leaves it out, and the
+// sheets whose markups reach such a stream stay unread (leftOutSheet).
 const smallDocuments = new WeakMap(); // FileRangeSource -> Promise<{ bytes, ... } | null>
 function smallDocumentOf(rangeSource) {
   if (!smallDocuments.has(rangeSource)) {
-    smallDocuments.set(rangeSource, readRangeDocument(rangeSource, { optionalContent: tooLargeToParseWhole(rangeSource) }));
+    const tooLarge = tooLargeToParseWhole(rangeSource);
+    smallDocuments.set(rangeSource, readRangeDocument(rangeSource, tooLarge
+      ? { optionalContent: true, leaveOutOver: SAVE_READ_MAX_BYTES } : { optionalContent: false }));
   }
   return smallDocuments.get(rangeSource);
+}
+
+/**
+ * Whether the markups of the PDF.js page `page` of `doc` reach a stream left
+ * out of its small document (smallDocumentOf): they cannot be modelled
+ * whole, so the sheet stays unread. Only a set too large to parse whole on a
+ * tablet leaves anything out; for every other document this is false at once.
+ */
+async function leftOutSheet(doc, page) {
+  const rangeSource = doc?._rangeSource;
+  if (!rangeSource || !tooLargeToParseWhole(rangeSource) || !page?.ref) return false;
+  if (!smallDocuments.has(rangeSource)) await afterFirstPaint(doc);
+  const small = await smallDocumentOf(rangeSource).catch(() => null);
+  return !!small?.leftOutPages?.has(page.ref.num);
 }
 
 /**
@@ -1741,6 +1804,13 @@ function noteUnknownGroups(opened) {
   console.info(`[loader] layers: ${opened.unknownGroups} group(s) that markups point at cannot be placed without page content; they stay as the file has them`);
 }
 
+// Streams the small document left out for their length (smallDocumentOf), for the log.
+function noteLeftOut(small) {
+  if (!small.leftOut?.size) return;
+  const sizes = [...small.leftOut.values()].map((b) => `${(b / 1048576).toFixed(0)} MB`).join(', ');
+  console.info(`[loader] range document: ${small.leftOut.size} stream(s) too long to read in one piece left out unread (${sizes}); markups on ${small.leftOutPages.size} sheet(s) reach one and stay in the file`);
+}
+
 function tooLargeToParseWhole(reader) {
   return !!reader && isMobile() && reader.length > TABLET_WHOLE_PARSE_MAX_BYTES;
 }
@@ -1770,6 +1840,10 @@ function pdfLibSource(doc) {
   // (ap-render-state.js).
   doc._pdfLibBronRevisie = sourceWriteActive(doc.filePath) ? -1 : sourceRenderRevision(doc.filePath);
   const source = new PdfLibReads();
+  // The same, kept with these reads: a page they read is stamped with it
+  // (ext-interop.js onthoudExtBron), not with whatever read is the
+  // document's when the page's conversion ends.
+  source.plek = { pad: doc.filePath || null, revisie: doc._pdfLibBronRevisie };
   // The bytes PDF.js opened: a save replaces the cached bytes but not the
   // open PDF.js document, and a sheet read later must match that one.
   source.bytes = bytes;
@@ -1811,6 +1885,7 @@ async function openPdfLibSource(doc, source) {
       const small = await smallDocumentOf(source.reader);
       if (small) {
         source.small = small.bytes;
+        noteLeftOut(small);
         perfRecord('load.rangeDocument', performance.now() - t0);
         perfRecord('load.rangeDocumentMB', small.bytesRead / (1024 * 1024));
         console.log(`[PERF] range document: ${small.objects} objects, read ${(small.bytesRead / 1048576).toFixed(1)} MB in ${small.reads} reads, ${(performance.now() - t0).toFixed(0)}ms`);
@@ -1891,9 +1966,9 @@ async function pageMarkupDataTwice(doc, source, pageNum, options) {
 // keeps the file's annotations for it (saver.js). Said on the sheet
 // (UnreadMarkupsBar.jsx); when no sheet of the file can be read, also once
 // when the first such sheet is met.
-function leaveSheetUnread(doc, source, pageNum) {
-  const whole = !source || source.unreadable;
-  const cause = (whole && source?.cause) || UNREAD_FAILED;
+function leaveSheetUnread(doc, source, pageNum, onlyCause = null) {
+  const whole = !onlyCause && (!source || source.unreadable);
+  const cause = onlyCause || (whole && source?.cause) || UNREAD_FAILED;
   doc._pagesNeedingColorUpdate.delete(pageNum);
   noteUnreadSheet(doc, pageNum, cause);
   console.warn(`[loader] page ${pageNum}: markups left in the file (${cause})`);
@@ -1957,7 +2032,7 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
       perfRecord('load.colors', performance.now() - t0);
       const images = Array.isArray(answer.images) ? new Map(answer.images) : null;
       return { colors: answer.colors, imageSources: answer.imageSources || 0, images, pdfLibDoc: null,
-        incomplete: answer.incomplete === true,
+        incomplete: answer.incomplete === true, plek: source.plek,
         list: Array.isArray(answer.list) ? answer.list : null, idPlan: markupIdPlanOf(doc, source) };
     } catch (e) {
       // A reset closed the session, or the file could not be read there.
@@ -1979,7 +2054,7 @@ async function pageMarkupData(doc, source, pageNum, { withList = false } = {}) {
     try { source.markupIdClaims = markupIdClaims(pdfLibDoc); } catch { source.markupIdClaims = null; }
   }
   return { colors, imageSources: 0, images: null, pdfLibDoc, incomplete: colors.incomplete === true,
-    idPlan: markupIdPlanOf(doc, source) };
+    idPlan: markupIdPlanOf(doc, source), plek: source.plek };
 }
 
 // The pdf-lib document the stamp images of a page come from: the one the
@@ -2242,6 +2317,14 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
 
   if (annotations.length === 0) return;
 
+  // Its markups reach a stream left out of a large set's small document:
+  // they stay in the file (leftOutSheet).
+  if (await leftOutSheet(doc, page)) {
+    if (!state.documents.includes(doc) || epoch !== (doc._annotationPagesEpoch || 0)) return;
+    leaveSheetUnread(doc, doc._pdfLibSource, pageNum, UNREAD_TOO_LARGE);
+    return LEFT_UNREAD;
+  }
+
   const needsExtraData = annotations.some(a => ['FreeText', 'Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'Text', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Stamp', 'Caret', 'Link'].includes(a.subtype));
 
   const hasShapes = annotations.some(a => SHAPE_SUBTYPES.has(a.subtype));
@@ -2308,7 +2391,7 @@ async function loadAnnotationsForSinglePage(doc, pageNum, waitForColors = false,
 
   const _cv0 = performance.now();
   const pushed = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
-    { onStep: perfRecord, idPlan: data?.idPlan || null,
+    { onStep: perfRecord, idPlan: data?.idPlan || null, bronPlek: data?.plek || null,
       stillCurrent: () => state.documents.includes(doc) && epoch === (doc._annotationPagesEpoch || 0) });
   refineLoadedAreas(pushed);
   syncLoadedCrossings(doc, pushed);
@@ -2343,11 +2426,25 @@ function syncLoadedCrossings(doc, models) {
 // the open window pass `mayDefer`: their page may wait, unread, for that read.
 // Every other caller reads the page to change or inspect it, and must see it
 // complete (crash recovery, search, plug-ins): it releases the read first.
-export async function ensureAnnotationsForPage(pageNum, doc, { mayDefer = false, side = null } = {}) {
+export async function ensureAnnotationsForPage(pageNum, doc, options = {}) {
   if (!doc) {
     doc = getActiveDocument();
   }
   if (!doc) return;
+  const epoch = doc._annotationPagesEpoch || 0;
+  await readAnnotationPage(pageNum, doc, options);
+  // loadPDF reset the document's markups for the file it opens while this
+  // read ran (voidEarlierAnnotationReads): the read pushed nothing. The
+  // caller asked for the sheet of the document as it is now: read it again.
+  // Not after a page change, where the number may name another page.
+  const now = doc._annotationPagesEpoch || 0;
+  if (now !== epoch && doc._annotationFileEpoch === now && state.documents.includes(doc)
+      && doc.pdfDoc && pageNum <= doc.pdfDoc.numPages) {
+    await ensureAnnotationsForPage(pageNum, doc, options);
+  }
+}
+
+async function readAnnotationPage(pageNum, doc, { mayDefer = false, side = null } = {}) {
   if (doc._deferSharedPdfLib && !mayDefer) releaseSharedPdfLib(doc);
   // A page change (cancelAnnotationLoading) during this load gives the page
   // number to another page: then this load neither adds its markups nor
@@ -2768,6 +2865,11 @@ export async function loadExistingAnnotations(doc) {
         if (doc._annotationPagesReady) doc._annotationPagesReady.add(pageNum);
         continue;
       }
+      if (await leftOutSheet(doc, page)) {
+        if (loadId !== doc._annotationLoadId || !state.documents.includes(doc)) return;
+        leaveSheetUnread(doc, source, pageNum, UNREAD_TOO_LARGE);
+        continue;
+      }
 
       const needsExtraData = annotations.some(a => ['FreeText', 'Square', 'Circle', 'Line', 'PolyLine', 'Polygon', 'Ink', 'Text', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Stamp', 'Caret', 'Link'].includes(a.subtype));
 
@@ -2787,7 +2889,7 @@ export async function loadExistingAnnotations(doc) {
 
       const current = () => loadId === doc._annotationLoadId && state.documents.includes(doc);
       const pushedNow = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc,
-        { stillCurrent: current, idPlan: data?.idPlan || null });
+        { stillCurrent: current, idPlan: data?.idPlan || null, bronPlek: data?.plek || null });
       refineLoadedAreas(pushedNow);
       syncLoadedCrossings(doc, pushedNow);
       // Cancelled meanwhile (a page change): this page's markups were not added.
@@ -2831,6 +2933,7 @@ export async function loadExistingAnnotations(doc) {
         // Named viewports are /VP entries, not /Annots: they stay.
         const pushed = await _convertAndPushAnnotations(annotations, pageNum, viewport, stampImageMap, annotColorMap, doc, {
           idPlan: data?.idPlan || null,
+          bronPlek: data?.plek || null,
           stillCurrent: () => loadId === doc._annotationLoadId && state.documents.includes(doc),
           beforePush: () => {
             doc.annotations = doc.annotations.filter(a => a.page !== pageNum || a.type === 'scaleRegion');

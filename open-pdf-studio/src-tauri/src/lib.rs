@@ -3789,12 +3789,18 @@ async fn render_pdf_page(
     ocg_visibility: Option<Vec<ocg_render_copy::LayerVisibility>>,
     annot_appearance: Option<Vec<String>>,
     annot_appearance_index: Option<Vec<u32>>,
+    layer_lane: Option<String>,
+    layer_generation: Option<u64>,
     pixmap_cache: tauri::State<'_, pdfium_renderer::PixmapCacheState>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<tauri::ipc::Response, String> {
     fs_authority::require_readable(&app, &path)?;
     let visibility = ocg_render_copy::canonical_visibility(ocg_visibility.as_deref().unwrap_or(&[]))
         .map_err(|e| format!("OCG selection: {e}"))?;
+    // Optional layer-view lane + generation (js/pdf/native-ocg-selection.js):
+    // a request for a layer view the caller has left is dropped while queued.
+    let tickets: Vec<worker_pool::RenderTicket> =
+        worker_pool::RenderTicket::from_request(layer_lane, layer_generation).into_iter().collect();
     // Untouched imported markups (by /NM) rastered from their own /AP
     // (js/pdf/ap-render-state.js). Such a bitmap depends on the list, so it
     // bypasses the path-keyed pixmap cache.
@@ -3827,9 +3833,9 @@ async fn render_pdf_page(
         // Try the worker pool first
         if let Some(p) = pool.get() {
             let worker_render = if worker_only.unwrap_or(false) {
-                p.render_background_with_annotations(&path, page_index, scale, extra_rot, &visibility, annot_appearance).await
+                p.render_background_with_annotations(&path, page_index, scale, extra_rot, &visibility, annot_appearance, &tickets).await
             } else {
-                p.render_with_annotations(&path, page_index, scale, extra_rot, &visibility, annot_appearance).await
+                p.render_with_annotations(&path, page_index, scale, extra_rot, &visibility, annot_appearance, &tickets).await
             };
             match worker_render {
                 Ok(bitmap) => {
@@ -3844,6 +3850,10 @@ async fn render_pdf_page(
                     continue;
                 }
                 Err(e) => {
+                    // The caller discards this page: no in-process render.
+                    if worker_pool::render_superseded(&e) {
+                        return Err(worker_pool::RENDER_SUPERSEDED.to_string());
+                    }
                     // A worker can die while parsing a malformed PDF. Retrying
                     // that same file inside the GUI process would move the native
                     // PDFium crash into the app itself (observed with Tekst.pdf).
@@ -3990,6 +4000,8 @@ async fn render_pdf_page_region(
     annot_appearance_index: Option<Vec<u32>>,
     render_lane: Option<String>,
     render_generation: Option<u64>,
+    layer_lane: Option<String>,
+    layer_generation: Option<u64>,
     pixmap_cache: tauri::State<'_, pdfium_renderer::PixmapCacheState>,
     pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
 ) -> Result<tauri::ipc::Response, String> {
@@ -3998,9 +4010,13 @@ async fn render_pdf_page_region(
         .map_err(|e| format!("OCG selection: {e}"))?;
     let annot_show = pdfium_renderer::AnnotShow::from_request(annot_appearance, annot_appearance_index);
     let extra_rot = rotation.unwrap_or(0);
-    // Optional lane + generation from the caller: a queued tile for a view
+    // Optional lanes + generations from the caller (the tile run, and the
+    // layer view of js/pdf/native-ocg-selection.js): a queued tile for a view
     // the caller has left is dropped instead of rendered.
-    let ticket = worker_pool::RenderTicket::from_request(render_lane, render_generation);
+    let tickets: Vec<worker_pool::RenderTicket> = [
+        worker_pool::RenderTicket::from_request(render_lane, render_generation),
+        worker_pool::RenderTicket::from_request(layer_lane, layer_generation),
+    ].into_iter().flatten().collect();
 
     for _attempt in 0..MAX_RENDER_GENERATION_ATTEMPTS {
         let response_generation = pixmap_cache.snapshot_generation(&path)
@@ -4013,7 +4029,7 @@ async fn render_pdf_page_region(
         // except a dead worker: that crash must not be repeated in the GUI process.
         if let Some(p) = pool.get() {
             match p
-                .render_region_with_annotations(&path, page_index, scale, extra_rot, region_x_pt, region_y_pt, region_w_pt, region_h_pt, spread.unwrap_or(false), &visibility, annot_show.as_ref(), ticket.as_ref())
+                .render_region_with_annotations(&path, page_index, scale, extra_rot, region_x_pt, region_y_pt, region_w_pt, region_h_pt, spread.unwrap_or(false), &visibility, annot_show.as_ref(), &tickets)
                 .await
             {
                 Ok(bitmap) => {
@@ -4069,6 +4085,21 @@ async fn render_pdf_page_region(
         }
     }
     Err("PDF changed repeatedly while rendering; retry after save completes".to_string())
+}
+
+/// A view's caller announces a newer generation on its render lane before it
+/// sends a request for it (a changed PDF layer view): requests of older
+/// generations still waiting for a worker are dropped when they get their
+/// turn. See worker_pool::supersede.
+#[tauri::command]
+fn note_render_generation(
+    lane: String,
+    generation: u64,
+    pool: tauri::State<'_, std::sync::Arc<tokio::sync::OnceCell<worker_pool::WorkerPool>>>,
+) {
+    if let (Some(pool), Some(ticket)) = (pool.get(), worker_pool::RenderTicket::from_request(Some(lane), Some(generation))) {
+        pool.note_render_generation(&ticket);
+    }
 }
 
 /// One page of an open drawing as a standalone one-page PDF (raw bytes), for a
@@ -5569,6 +5600,7 @@ pub fn run(opts: StartupOpts) {
             worker_pool_ready,
             render_pdf_page_region,
             pdf_page_text_native,
+            note_render_generation,
             extract_pdf_page,
             render_tile_scene_region,
             page_content_size,

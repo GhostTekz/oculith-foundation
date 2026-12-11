@@ -179,6 +179,12 @@ export async function invokeTileRegion(args) {
   const { invoke } = await import('../core/platform.js');
   const { nativeOcgSelectionForPath } = await import('./native-ocg-selection.js');
   args = { ...args, ocgVisibility: args.ocgVisibility ?? nativeOcgSelectionForPath(args.path).ocgVisibility };
+  // A layer ticket (nativeOcgRenderTicket of the selection the visibility
+  // came from) lets the pool drop the tile once that layer view is superseded.
+  const { layerTicket, ...withoutTicket } = args;
+  args = withoutTicket;
+  const layerArgs = typeof layerTicket?.layerLane === 'string' && Number.isSafeInteger(layerTicket.layerGeneration)
+    ? { layerLane: layerTicket.layerLane, layerGeneration: layerTicket.layerGeneration } : {};
   // Onbewerkte ingelezen markeringen uit hun /AP (ap-render-state.js); de
   // scene-engine kent geen /AP, dus dan PDFium.
   const { nativeAnnotArgs } = await import('./ap-render-state.js');
@@ -227,6 +233,7 @@ export async function invokeTileRegion(args) {
   const res = await invoke('render_pdf_page_region', {
     ...args,
     ...laneArgs,
+    ...layerArgs,
     spread: shouldSpreadPdfiumFallback(extreme),
   });
   try {
@@ -540,7 +547,7 @@ export async function ensureProgressiveBitmapForCurrentView() {
   if (sourceWriteActive(filePath)) return;
   const sourceRevision = sourceRenderRevision(filePath);
   const pageNum = viewport.pageNum;
-  const { nativeOcgSelectionForPath } = await import('./native-ocg-selection.js');
+  const { nativeOcgSelectionForPath, nativeOcgRenderTicket } = await import('./native-ocg-selection.js');
   const selection = nativeOcgSelectionForPath(filePath);
 
   // Zelfde doelrun al bezig? Niet herstarten (zie _inflightKey).
@@ -698,6 +705,8 @@ export async function ensureProgressiveBitmapForCurrentView() {
         scale: renderScale, rotation,
         regionXPt, regionYPt, regionWPt, regionHPt,
         ocgVisibility: selection.ocgVisibility,
+        // actueel() drops this run's tiles once the layer view changes.
+        layerTicket: nativeOcgRenderTicket(selection),
         // A newer run bumps _progGen, and every result below is discarded
         // once myGen !== _progGen: the pool may drop this tile while queued.
         renderLane: PROGRESSIVE_LANE, renderGeneration: myGen,

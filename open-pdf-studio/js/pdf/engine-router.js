@@ -25,7 +25,7 @@ import { nativeAnnotArgs } from './ap-render-state.js';
  * @param {{path:string, pageIndex:number, scale:number, rotation?:number}} args
  * @returns {Promise<Uint8Array>} `[w:u32 LE][h:u32 LE][rgba…]` wire format
  */
-export async function renderPdfPage({ path, pageIndex, scale, rotation = 0, ocgVisibility, annotAppearance }) {
+export async function renderPdfPage({ path, pageIndex, scale, rotation = 0, ocgVisibility, annotAppearance, layerTicket }) {
   ocgVisibility ??= nativeOcgSelectionForPath(path).ocgVisibility;
   // Weergave-renders tekenen onbewerkte ingelezen markeringen uit hun /AP
   // (ap-render-state.js). Wie de markeringen zelf tekent (miniaturen) geeft
@@ -36,15 +36,19 @@ export async function renderPdfPage({ path, pageIndex, scale, rotation = 0, ocgV
     ? 'render_pdf_page_skia'
     : 'render_pdf_page';
   const args = { path, pageIndex, scale, rotation, ocgVisibility, ...(annot || {}) };
+  // The worker pool may drop the render once its layer view is superseded
+  // (nativeOcgRenderTicket); only PDFium takes the ticket.
+  const ticket = typeof layerTicket?.layerLane === 'string' && Number.isSafeInteger(layerTicket.layerGeneration)
+    ? { layerLane: layerTicket.layerLane, layerGeneration: layerTicket.layerGeneration } : {};
   if (command === 'render_pdf_page_skia') {
     try {
       return await invoke(command, args);
     } catch (error) {
       if (!String(error).includes('OCG content requires PDFium renderer')) throw error;
-      return invoke('render_pdf_page', args);
+      return invoke('render_pdf_page', { ...args, ...ticket });
     }
   }
-  return invoke(command, args);
+  return invoke(command, { ...args, ...ticket });
 }
 
 /**

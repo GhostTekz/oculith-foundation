@@ -112,6 +112,25 @@ function rememberPageGeometry(pageNum, result) {
   pageCache.delete(pageNum);
   pageCache.set(pageNum, result);
   while (pageCache.size > MAX_GEOMETRY_PAGES) pageCache.delete(pageCache.keys().next().value);
+  for (const fn of [...landedListeners]) {
+    try { fn(pageNum); } catch (err) { console.error('[snap] geometry listener failed', err); }
+  }
+}
+
+// Told the page number when a page's whole geometry has been read and kept
+// for the active document (tool-dispatcher.js: a hover that found none is
+// repeated once).
+const landedListeners = new Set();
+
+/** Call fn(pageNum) when a page's whole snap geometry arrives. Returns the unsubscribe. */
+export function onSnapGeometryLanded(fn) {
+  landedListeners.add(fn);
+  return () => { landedListeners.delete(fn); };
+}
+
+/** Whether a page's whole snap geometry is not read yet but queued or being read. */
+export function snapGeometryOnItsWay(pageNum) {
+  return !pageCache.has(pageNum) && (scheduled.has(pageNum) || pendingExtractions.has(pageNum));
 }
 
 // Currently running extraction promises (to avoid duplicate work)

@@ -109,6 +109,27 @@ test('an image pick is filtered by media type as before and its names are not ch
   assert.deepEqual(calls[0].args.mimes, ['image/jpeg', 'image/png']);
 });
 
+test('Insert Image and the stamp image: a picked file that is no image is refused in words and left out; images go on as before', async () => {
+  for (const exts of [['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg'], ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'svg']]) {
+    calls.length = 0;
+    window.__TAURI__.core.invoke = async (cmd, { op, args }) => {
+      calls.push({ op, args });
+      return { files: [{ uri: 'content://p/1', name: 'notes.txt', size: 9 }, { uri: 'content://p/2', name: 'Logo.GIF', size: 9 },
+        { uri: 'content://p/3', name: 'IMG_0001', size: 9 }, { uri: 'content://p/4', name: 'pic.webp', size: 9 }] };
+    };
+    const said = [];
+    const files = await bridge.pickDeviceFiles(exts, { multiple: true, onRefused: async (refused, e) => { said.push([refused.map((f) => f.name), e]); } });
+    assert.deepEqual(calls[0].args.mimes, ['*/*'], 'every file is shown, as before');
+    assert.deepEqual(files.map((f) => f.uri), ['content://p/2', 'content://p/3', 'content://p/4']);
+    assert.deepEqual(said, [[['notes.txt'], exts]]);
+    // Only a wrong file: nothing comes back, so the caller does nothing (as on cancel).
+    window.__TAURI__.core.invoke = async () => ({ files: [{ uri: 'content://p/1', name: 'plan.pdf', size: 9 }] });
+    said.length = 0;
+    assert.deepEqual(await bridge.pickDeviceFiles(exts, { onRefused: async (r) => { said.push(r.map((f) => f.name)); } }), []);
+    assert.deepEqual(said, [['plan.pdf']]);
+  }
+});
+
 test('a picker answer lost on its way back comes by the kept answer once the page is visible', async () => {
   const { withLostAnswerFallback } = await import('./field-bridge.js');
   const listeners = {};

@@ -288,7 +288,7 @@ impl Renderer {
         rotation: i32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<AnnotShow>,
-        out: &mut [u8],
+        out: &mut shm::Shm,
     ) -> Result<RenderResult> {
         let idx = self.get_or_load(path, visibility)?;
         // Laad (of hergebruik) de pagina vóór de keuze-check: een verse handle
@@ -345,7 +345,7 @@ impl Renderer {
         region_h_pt: f32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<AnnotShow>,
-        out: &mut [u8],
+        out: &mut shm::Shm,
         pixel_clip: Option<[u32; 4]>,
     ) -> Result<RenderResult> {
         if rotation != 0 {
@@ -370,7 +370,7 @@ impl Renderer {
         if bitmap_w <= 0 || bitmap_h <= 0 {
             return Err(anyhow!("render_region: invalid bitmap {}x{}", bitmap_w, bitmap_h));
         }
-        shm::ensure_bitmap_fits(bitmap_w, bitmap_h)?;
+        let out = out.frame_mut(bitmap_w, bitmap_h)?;
         let idx = self.get_or_load(path, visibility)?;
         {
             let _page = self.get_or_load_page(idx, page_index)?;
@@ -443,7 +443,7 @@ fn draw_page(
     rotation: i32,
     annot_appearance: Option<AnnotShow>,
     annot_ready: bool,
-    out: &mut [u8],
+    out: &mut shm::Shm,
 ) -> Result<RenderResult> {
     let w_pt = page.width().value;
     let h_pt = page.height().value;
@@ -475,6 +475,7 @@ fn draw_page(
     if bitmap_w <= 0 || bitmap_h <= 0 {
         return Err(anyhow!("PDFium render: invalid bitmap {}x{}", bitmap_w, bitmap_h));
     }
+    let out = out.frame_mut(bitmap_w, bitmap_h)?;
 
     // FPDF_REVERSE_BYTE_ORDER (set_reverse_byte_order) makes PDFium
     // write RGBA itself, so no channel swap runs afterwards.

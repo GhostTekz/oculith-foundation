@@ -3,6 +3,7 @@ import { annotProps, updateAnnotProp } from '../stores/propertiesStore.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { getMeasureScale } from '../../annotations/measurement.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { savePreferences } from '../../core/preferences.js';
 import { klemMaat } from '../../annotations/minimummaat.js';
 import { paginaRectNaarClient } from '../../pdf/weergave-ruimte.js';
 
@@ -19,6 +20,7 @@ export default function BoxSizeOverlay() {
   const [unit, setUnit] = createSignal('mm');
 
   const selectedBox = () => {
+    if (state.preferences.showBoxSizeOverlay !== true) return null;
     if (annotProps.multiCount > 0) return null;
     if (annotProps.type !== 'box') return null;
     if (annotProps.id === '__tool-defaults__') return null;
@@ -100,7 +102,7 @@ export default function BoxSizeOverlay() {
 
   return (
     <Show when={selectedBox() && pos()}>
-      <div style={{
+      <div data-box-size-overlay role="group" aria-label={t('boxSizeLabel')} style={{
         position: 'fixed',
         left: `${pos().x}px`,
         top: `${pos().y}px`,
@@ -114,6 +116,10 @@ export default function BoxSizeOverlay() {
         gap: '4px',
         'font-size': 'calc(12px * var(--ui-text-scale, 1))',
       }}>
+        <button type="button" data-hide-box-size title={t('hideBoxSize')} aria-label={t('hideBoxSize')}
+          style={{ 'align-self': 'flex-end', width: '24px', height: '24px', padding: 0,
+            background: 'transparent', color: 'var(--theme-text)', border: 'none' }}
+          onClick={() => { state.preferences.showBoxSizeOverlay = false; savePreferences(); setPos(null); }}>×</button>
         <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
           <span style={{ width: '14px', 'font-weight': 600 }}>{t('boxWidthAbbr')}</span>
           <input style={inputStyle} value={wVal()}
