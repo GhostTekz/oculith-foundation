@@ -29,13 +29,31 @@ const FIXED = {
  */
 const LOOSE = new Set(['xfdf', 'xml', 'json', 'csv', 'btx']);
 
+/**
+ * Image kinds the picker is not asked to filter for (GIF, BMP, WebP: a pick
+ * that asks for one of them shows every file, as it always did). Their names
+ * are checked after the pick, so a file of another kind is refused in words
+ * instead of reaching the image loader.
+ */
+const IMAGES_SHOWN_WITH_ALL = new Set(['gif', 'bmp', 'webp']);
+
+/**
+ * Image file names such a pick lets through, beyond the kinds it names: the
+ * page reads the picked bytes as an image whatever the name says, so an image
+ * of another kind that worked before (a WebP stamp) keeps working. Only a
+ * name that is no image at all is refused.
+ */
+const IMAGE_NAMES = new Set(['png', 'apng', 'jpg', 'jpeg', 'jpe', 'jfif', 'pjpeg', 'pjp', 'gif', 'bmp', 'dib', 'webp',
+  'svg', 'svgz', 'avif', 'ico', 'cur', 'heic', 'heif', 'tif', 'tiff']);
+
 const lower = (ext) => String(ext).toLowerCase().replace(/^\./, '');
 
 /**
  * The picker's filter for `extensions`: { mimes, checkNames }.
  * - Only fixed kinds: their media types, as before; nothing to check after.
- * - Any loose kind among them: every file (['*\/*']), and the picked names
- *   are checked after (acceptPicked).
+ * - Any loose kind, or an image kind shown with every file (GIF, BMP,
+ *   WebP), among them: every file (['*\/*']), and the picked names are
+ *   checked after (acceptPicked).
  * - Otherwise (a kind with no known type, none asked): every file, as before.
  */
 export function pickFilter(extensions) {
@@ -45,7 +63,7 @@ export function pickFilter(extensions) {
     for (const e of exts) FIXED[e].forEach((m) => out.add(m));
     return { mimes: [...out], checkNames: false };
   }
-  return { mimes: ['*/*'], checkNames: exts.some((e) => LOOSE.has(e)) };
+  return { mimes: ['*/*'], checkNames: exts.some((e) => LOOSE.has(e) || IMAGES_SHOWN_WITH_ALL.has(e)) };
 }
 
 /**
@@ -60,11 +78,12 @@ export function extensionOf(name) {
 /**
  * Splits picked files into { accepted, refused }. A file is refused only
  * when its name carries an extension that is not one of `extensions` (any
- * case). A name without one goes on: the importer's own check of the
- * content decides.
+ * case; for an image pick shown with every file, not an image). A name
+ * without one goes on: the importer's own check of the content decides.
  */
 export function acceptPicked(files, extensions) {
   const wanted = new Set((extensions || []).map(lower));
+  if ([...wanted].some((e) => IMAGES_SHOWN_WITH_ALL.has(e))) IMAGE_NAMES.forEach((e) => wanted.add(e));
   const accepted = [];
   const refused = [];
   for (const f of files || []) {

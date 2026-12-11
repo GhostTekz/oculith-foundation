@@ -112,6 +112,13 @@ export default function AnnotationsTab(props) {
           <Match when={subTab() === 'general'}>
             <fieldset class="pref-fieldset">
               <legend>{t('annotations.generalDefaults')}</legend>
+              <div class="pref-row pref-checkbox-row">
+                <label class="pref-checkbox-label">
+                  <input type="checkbox" data-show-box-size-overlay checked={p.showBoxSizeOverlay[0]()}
+                    onChange={e => p.showBoxSizeOverlay[1](e.target.checked)} />
+                  <span>{t('annotations.showBoxSizeOverlay')}</span>
+                </label>
+              </div>
               <div class="pref-row">
                 <label>{t('annotations.defaultAnnotationColor')}</label>
                 <PrefColorPicker value={p.defaultAnnotationColor[0]} setValue={p.defaultAnnotationColor[1]} />

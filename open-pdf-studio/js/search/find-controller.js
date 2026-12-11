@@ -18,6 +18,61 @@ onDocumentClosed((doc) => clearTextCache(doc?.id));
 // Cancellation token for progressive search
 let _searchGeneration = 0;
 
+// Shares of the font size PDF.js's text extraction uses to read the step from
+// one glyph to the next (TRACKING_SPACE_FACTOR, NEGATIVE_SPACE_FACTOR in
+// getTextContent): a step forward of more than 0.102 is a word space, a step
+// back of more than 0.2 starts a new run, and a sideways shift of more than
+// the font size (half of it after a step back) is a new line.
+const WORD_GAP_FACTOR = 0.102;
+const STEP_BACK_FACTOR = -0.2;
+
+const NONE = 0;
+const WORD_GAP = 1;
+const LINE_END = 2;
+
+// A line end in PDF.js find reads as nothing after these (normalize() in
+// pdf_find_controller): a dash after a non-space keeps the dash and joins the
+// next line ("LP-" + "7A" is "LP-7A"), and CJK text runs on.
+const JOINS_AT_LINE_END = /(?:\S-|\p{Ideographic}|[\u3040-\u30FF])$/u;
+
+/**
+ * What the page text holds between two PDF.js text items, read the way PDF.js
+ * itself reads the step between two glyphs: a space for a word gap or a line
+ * end, nothing inside a word. `lineEnd`: PDF.js marked a line end (hasEOL)
+ * after `prev`. Without that mark the step is measured from the end of `prev`
+ * to the start of `next`: PDF.js only measures it within one content stream,
+ * so runs from separate form XObjects (CAD text entities) arrive with neither
+ * a space item nor a line end between them.
+ */
+function itemSeparator(prev, next, lineEnd, styles) {
+  if (/\s$/.test(prev.str) || /^\s/.test(next.str)) return '';
+  const step = lineEnd ? LINE_END : stepBetween(prev, next, styles);
+  if (step === LINE_END) return JOINS_AT_LINE_END.test(prev.str) ? '' : ' ';
+  return step === WORD_GAP ? ' ' : '';
+}
+
+function stepBetween(prev, next, styles) {
+  const a = prev.transform;
+  const b = next.transform;
+  if (!Array.isArray(a) || !Array.isArray(b)) return NONE;
+  // Vertical writing advances down the column: not measured here.
+  if (styles[prev.fontName]?.vertical || styles[next.fontName]?.vertical) return NONE;
+  const prevDir = Math.hypot(a[0], a[1]);
+  const nextDir = Math.hypot(b[0], b[1]);
+  const size = Math.hypot(a[2], a[3]) || prev.height;
+  const width = Number(prev.width);
+  if (!prevDir || !nextDir || !(size > 0) || !Number.isFinite(width)) return NONE;
+  // From the end of prev's baseline to the start of next, in next's direction
+  // (along the baseline, and across it).
+  const dx = b[4] - (a[4] + (width * a[0]) / prevDir);
+  const dy = b[5] - (a[5] + (width * a[1]) / prevDir);
+  const along = (dx * b[0] + dy * b[1]) / nextDir;
+  const across = Math.abs(dy * b[0] - dx * b[1]) / nextDir;
+  if (along < STEP_BACK_FACTOR * size) return across > 0.5 * size ? LINE_END : NONE;
+  if (across > size) return LINE_END;
+  return along > WORD_GAP_FACTOR * size ? WORD_GAP : NONE;
+}
+
 /**
  * Extract text content from a single page.
  *
@@ -38,8 +93,16 @@ async function extractPageText(pdfDoc, pageNum, doc) {
   const textItems = textContent.items.filter(item => item.str !== undefined);
   const styles = textContent.styles || {};
 
+  // Between two items goes what PDF.js find reads there (itemSeparator): a
+  // space for a word gap or a line end, nothing inside a word. The separator
+  // belongs to no item, so a match over it covers both items.
+  let previous = null;
+  let lineEnd = false;
   textItems.forEach((item, i) => {
     if (item.str) {
+      if (previous) pageText += itemSeparator(previous, item, lineEnd, styles);
+      previous = item;
+      lineEnd = false;
       items.push({
         str: item.str,
         startPos: pageText.length,
@@ -56,6 +119,8 @@ async function extractPageText(pdfDoc, pageNum, doc) {
       });
       pageText += item.str;
     }
+    // Also on an empty item: PDF.js marks a line end there when no run was open.
+    if (item.hasEOL) lineEnd = true;
   });
 
   // Include text from in-memory "Add Text" edits

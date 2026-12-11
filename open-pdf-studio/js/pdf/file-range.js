@@ -127,11 +127,78 @@ export function chunkRanges(length, size) {
   return out;
 }
 
-/** A PDFDataRangeTransport (of `pdfjsLib`) that reads from `source`. */
-export function createRangeTransport(pdfjsLib, source, initialData = null) {
+/**
+ * Bytes [begin, end) of `source`. A source that answers at most
+ * `largestRead` bytes per read (a tablet's staged copy: 64 MB) is read in
+ * calls of at most MAX_CALL_BYTES (and `largestRead`) into one buffer; any
+ * other source in one call, as it always was (FileRangeSource splits a
+ * long read itself).
+ */
+export async function readInCalls(source, begin, end) {
+  const largest = Number(source.largestRead) || Infinity;
+  if (end - begin <= largest) return source.read(begin, end);
+  const step = Math.min(MAX_CALL_BYTES, largest);
+  const out = new Uint8Array(end - begin);
+  for (let at = begin; at < end; at += step) {
+    const stop = Math.min(end, at + step);
+    const part = await source.read(at, stop);
+    if (part.length !== stop - at) throw new Error(`read ${at}-${stop}: ${part.length} bytes`);
+    out.set(part, at - begin);
+  }
+  return out;
+}
+
+/** The error of a PDF.js range request refused for its length. */
+export class RangeRequestTooLong extends Error {
+  constructor(bytes, most) {
+    super(`a single read of ${bytes} bytes is more than the ${most} this device reads at once`);
+    this.bytes = bytes;
+    this.most = most;
+  }
+}
+
+// An answer PDF.js cannot take. PDF.js hands the answer's buffer to the
+// request's reader, which copies it; this one is a stand-in whose copy
+// throws REFUSED_MARK. The request then fails, and the operation that asked
+// for the range (a sheet's text, a render) rejects with that mark instead of
+// waiting for ever (a range transport has no way to fail a request).
+// range-big-object.test.mjs holds this to the PDF.js in use.
+export const REFUSED_MARK = 'range-refused-on-this-device';
+function failedAnswer(error) {
+  const standIn = Object.create(ArrayBuffer.prototype);
+  Object.defineProperty(standIn, 'byteLength', { value: 0 });
+  Object.defineProperty(standIn, 'length', { get() { throw new Error(`${REFUSED_MARK}: ${error.message}`); } });
+  const view = new Uint8Array(0);
+  Object.defineProperty(view, 'buffer', { value: standIn });
+  return view;
+}
+
+/**
+ * A PDFDataRangeTransport (of `pdfjsLib`) that reads from `source`. PDF.js
+ * asks for a whole stream at once (an image a sheet draws); a long request
+ * is read in calls of at most MAX_CALL_BYTES. A source with
+ * `largestRequest` refuses a longer one: PDF.js's request then fails (it is
+ * not left waiting) and `onTooLong(error)` is told.
+ */
+export function createRangeTransport(pdfjsLib, source, initialData = null, { onTooLong = null } = {}) {
   class SourceTransport extends pdfjsLib.PDFDataRangeTransport {
     requestDataRange(begin, end) {
-      source.read(begin, end).then((chunk) => {
+      const most = Number(source.largestRequest) || Infinity;
+      if (end - begin > most) {
+        const error = new RangeRequestTooLong(end - begin, most);
+        // Kept on the source: PDF.js never asks for this range again, and
+        // every read that needs it fails at once (refused-ranges.js).
+        (source.refusedRanges ||= []).push([begin, end]);
+        console.error(`[file-range] read ${begin}-${end} refused: ${error.message}`);
+        try { onTooLong?.(error); } catch { /* the message is best effort */ }
+        // After this call: PDF.js registers the request's reader before it asks.
+        queueMicrotask(() => {
+          if (this.aborted) return;
+          try { this.onDataRange(begin, failedAnswer(error)); } catch { /* the reader was cancelled meanwhile */ }
+        });
+        return;
+      }
+      readInCalls(source, begin, end).then((chunk) => {
         if (this.aborted) return;
         try { this.onDataRange(begin, chunk); } catch { /* the reader was cancelled meanwhile */ }
       }, (e) => {

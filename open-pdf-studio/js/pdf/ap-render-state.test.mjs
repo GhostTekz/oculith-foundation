@@ -30,7 +30,8 @@ function maakDoc() {
     pdfDoc: Object.assign(new (class PdfDoc {})(), { _transport: transport, annotationStorage: new (class Opslag {})() }),
     _extBron: new Map(),
   };
-  const bron = (m, ref, eigenAp = true) => doc._extBron.set(m.id, { ref, nm: m.id, subtype: '/X', eigenAp, sig: vingerafdruk(m) });
+  // nmOpPagina: zoveel annotaties van haar pagina dragen die /NM (de lezing telt ze).
+  const bron = (m, ref, eigenAp = true) => doc._extBron.set(m.id, { ref, nm: m.id, nmOpPagina: 1, subtype: '/X', eigenAp, sig: vingerafdruk(m) });
   bron(modellen[0], '10 0 R');
   bron(modellen[1], '11 0 R');
   bron(modellen[2], '12 0 R');
@@ -188,10 +189,14 @@ test('zonder of met dubbele /NM: PDF.js op object, PDFium op /Annots-plek zolang
   doc._pdfLibBronRevisie = 0;
   doc._extBron.get('a').nm = '';          // geen /NM
   doc._extBron.get('a').annotsIndex = 4;
-  doc._extBron.get('b').nm = 'tweeling';  // dubbel
+  doc._extBron.get('b').nm = 'tweeling';  // dubbel op haar pagina
+  doc._extBron.get('b').nmOpPagina = 2;
   doc._extBron.get('b').annotsIndex = 7;
   doc._extBron.get('c').nm = 'tweeling';
+  doc._extBron.get('c').nmOpPagina = 2;
   doc._extBron.get('c').annotsIndex = 9;
+  // Gelezen uit revisie 0 van dit pad (ext-interop.js onthoudExtBron).
+  for (const id of ['a', 'b', 'c']) doc._extBron.get(id).plek = { pad: '/tmp/zonder-nm.pdf', revisie: 0 };
   state.documents = [doc];
   state.activeDocumentIndex = 0;
   const d = state.documents[0];
@@ -213,6 +218,39 @@ test('zonder of met dubbele /NM: PDF.js op object, PDFium op /Annots-plek zolang
   assert.equal(ap.apInBitmap(d, 1).size, 0);
   // PDF.js houdt het geladen document en blijft op object delegeren.
   assert.deepEqual([...ap.gedelegeerd(d).keys()].sort(), ['a', 'b', 'c']);
+  // Tekent PDFium als WebAssembly de pagina (tablet), dan gaan ze niet naar
+  // de pagina-render: die verbergt wat hij niet kan aanwijzen, dus de
+  // tekenlus tekent ze; ook als PDF.js een render overneemt.
+  ap.apPdfiumWeb(d, true);
+  assert.equal(ap.gedelegeerd(d).size, 0);
+  assert.equal(ap.apToonVoorPagina(d, 1), null);
+  const { ids: webIds } = await ap.apRenderParams(pagina(transport, 1, ['10R', '11R', '13R']));
+  assert.equal(webIds.size, 0);
+  ap.apPdfiumWeb(d, false);
+  assert.deepEqual([...ap.gedelegeerd(d).keys()].sort(), ['a', 'b', 'c']);
+});
+
+test('een /NM telt per pagina, onder alle annotaties daar: een botsing op de pagina gaat op plek, op een andere pagina niet', async () => {
+  const { doc } = maakDoc();
+  doc.filePath = '/tmp/nm-pagina.pdf';
+  state.documents = [doc];
+  state.activeDocumentIndex = 0;
+  const d = state.documents[0];
+  // a en c (pagina 1 en 2) dezelfde /NM, elk de enige op haar pagina: PDFium
+  // zoekt per pagina, dus beide op /NM. b: haar /NM draagt op pagina 1 ook
+  // een annotatie van een ander programma (OcuDraw's eigen, of een derde):
+  // niet op /NM, en zonder geldige plek niet naar PDFium.
+  d._extBron.get('a').nm = 'GEDEELD';
+  d._extBron.get('c').nm = 'GEDEELD';
+  d._extBron.get('b').nmOpPagina = 2;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.deepEqual(ap.nativeAnnotArgs('/tmp/nm-pagina.pdf', 0), { annotAppearance: ['GEDEELD'] });
+  assert.deepEqual(ap.nativeAnnotArgs('/tmp/nm-pagina.pdf', 1), { annotAppearance: ['GEDEELD'] });
+  assert.deepEqual([...ap.apInBitmap(d, 1)], ['a'], 'b tekent de tekenlus');
+  // Een lezing zonder telling (oud model): de /NM geldt niet.
+  delete d._extBron.get('a').nmOpPagina;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(ap.nativeAnnotArgs('/tmp/nm-pagina.pdf', 0), null);
 });
 
 test('apOverslaan (MultiView): eigen bitmap, zonder gedeelde staat', () => {

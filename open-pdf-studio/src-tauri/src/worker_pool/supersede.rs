@@ -6,6 +6,12 @@
 //! The lane is chosen by the caller and should be unique per view (the JS
 //! side includes a per-page-load token), so a reloaded view starting again
 //! at generation 1 is never held back by an old, higher number.
+//!
+//! A request can carry tickets on more than one lane (a tile run and the PDF
+//! layer view it was made for); it is dropped once any of them is behind. A
+//! caller can also announce a newer generation before it sends anything
+//! ([`SupersedeTable::note`] through the `note_render_generation` command),
+//! as a layer view does the moment the user changes it.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -54,6 +60,16 @@ impl SupersedeTable {
             .and_then(|latest| latest.get(&ticket.lane).copied())
             .is_some_and(|newest| newest > ticket.generation)
     }
+
+    /// Record every ticket of one request.
+    pub fn note_all(&self, tickets: &[RenderTicket]) {
+        for ticket in tickets { self.note(ticket); }
+    }
+
+    /// Is any of one request's tickets behind its lane?
+    pub fn any_superseded(&self, tickets: &[RenderTicket]) -> bool {
+        tickets.iter().any(|ticket| self.superseded(ticket))
+    }
 }
 
 #[cfg(test)]
@@ -85,6 +101,35 @@ mod tests {
         table.note(&ticket("old", 9));
         for lane in 0..MAX_LANES { table.note(&ticket(&lane.to_string(), 1)); }
         assert!(!table.superseded(&ticket("old", 1)));
+    }
+
+    #[test]
+    fn a_request_on_two_lanes_is_dropped_once_either_moves_on() {
+        let table = SupersedeTable::default();
+        // A progressive tile made for layer view 1.
+        let tile = [ticket("progressive", 5), ticket("layers", 1)];
+        table.note_all(&tile);
+        assert!(!table.any_superseded(&tile));
+        // The view changes: announced before any request of view 2 exists.
+        table.note(&ticket("layers", 2));
+        assert!(table.any_superseded(&tile));
+        // The new view's tile is current on both lanes.
+        let current = [ticket("progressive", 6), ticket("layers", 2)];
+        table.note_all(&current);
+        assert!(!table.any_superseded(&current));
+        // A request with no tickets is never dropped.
+        assert!(!table.any_superseded(&[]));
+    }
+
+    #[test]
+    fn a_view_back_to_an_earlier_selection_is_a_newer_generation() {
+        // A -> B -> A: revisions 1, 2, 3. A's first requests are dropped, the
+        // current A (3) never is, whatever its pixels share with revision 1.
+        let table = SupersedeTable::default();
+        for generation in 1..=3 { table.note(&ticket("layers", generation)); }
+        assert!(table.superseded(&ticket("layers", 1)));
+        assert!(table.superseded(&ticket("layers", 2)));
+        assert!(!table.superseded(&ticket("layers", 3)));
     }
 
     #[test]

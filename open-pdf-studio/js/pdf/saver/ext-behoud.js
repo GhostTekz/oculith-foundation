@@ -85,6 +85,23 @@ export function extPaginaPlan(context, pageAnnotations, annotRefs, extBron) {
   return plan;
 }
 
+/**
+ * Where each object sits in a page's /Annots as this save writes it: ref
+ * tag -> index. The page render finds a markup of another program kept as
+ * it was at that place in the saved file (../ext-interop.js
+ * volgExtBronNaOpslaan). Reads the references only, nothing they point at.
+ * @param {Array<PDFRef|PDFDict>} annotRefs  the page's /Annots as written
+ * @returns {Map<string, number>}
+ */
+export function extPlekkenVanPagina(annotRefs) {
+  const plekken = new Map();
+  (annotRefs || []).forEach((ref, i) => {
+    const tag = refTag(ref);
+    if (tag && !plekken.has(tag)) plekken.set(tag, i);
+  });
+  return plekken;
+}
+
 /** Is this /Annots reference kept as it is (or as the slot of a rewrite)? */
 export function extHoudtPlek(plan, ref) {
   const tag = refTag(ref);

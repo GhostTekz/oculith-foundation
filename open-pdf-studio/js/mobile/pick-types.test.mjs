@@ -65,9 +65,42 @@ test('PDFs and images keep the media types they had, with nothing checked after'
 });
 
 test('picks that showed every file before still do, unchecked (unknown kinds, attach any file)', () => {
-  for (const exts of [['png', 'jpg', 'jpeg', 'bmp', 'gif', 'svg'], ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg'], ['bcfzip', 'bcf', 'zip'], ['dwg', 'dxf'], ['*'], [], undefined]) {
+  for (const exts of [['bcfzip', 'bcf', 'zip'], ['dwg', 'dxf'], ['*'], [], undefined]) {
     assert.deepEqual(pickFilter(exts), { mimes: ['*/*'], checkNames: false }, String(exts));
   }
+});
+
+// Stamp image and Insert Image ask for GIF, BMP or WebP too: the picker still
+// shows every file (so no image is greyed out), and the name is checked after
+// (was: not checked, a file of another kind reached the image loader).
+const IMAGE_PICKS = {
+  stampImage: ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'svg'],
+  insertImage: ['png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg'],
+};
+
+test('image picks with GIF, BMP or WebP show every file as before and check the picked name after', () => {
+  for (const [pick, exts] of Object.entries(IMAGE_PICKS)) {
+    assert.deepEqual(pickFilter(exts), { mimes: ['*/*'], checkNames: true }, pick);
+    for (const mime of ['image/png', 'image/jpeg', 'image/gif', 'image/bmp', 'image/x-ms-bmp', 'image/webp', 'image/svg+xml', 'application/octet-stream']) {
+      assert.ok(enabled(pickFilter(exts).mimes, mime), `${pick}: ${mime}`);
+    }
+  }
+  for (const ext of ['gif', 'bmp', 'webp', 'GIF']) assert.deepEqual(pickFilter([ext]), { mimes: ['*/*'], checkNames: true }, ext);
+});
+
+test('after an image pick: every image of a kind asked for goes on, in any case, and a name without an extension too', () => {
+  const { insertImage, stampImage } = IMAGE_PICKS;
+  const good = ['photo.png', 'PHOTO.JPG', 'scan.jpeg', 'logo.gif', 'old.BMP', 'pic.webp', 'mark.svg', 'IMG_0001'].map((name) => ({ name }));
+  assert.deepEqual(acceptPicked(good, insertImage).refused, []);
+  // The page reads the bytes as an image whatever the name: an image of a
+  // kind the pick does not name (a WebP stamp) went through before and still does.
+  const { accepted, refused } = acceptPicked([{ name: 'notes.txt' }, { name: 'plan.pdf' }, { name: 'logo.gif' }, { name: 'pic.webp' },
+    { name: 'x.AVIF' }, { name: 'markups.xfdf' }, { name: 'set.json' }, { name: 'drawing.dwg' }], stampImage);
+  assert.deepEqual(accepted.map((f) => f.name), ['logo.gif', 'pic.webp', 'x.AVIF']);
+  assert.deepEqual(refused.map((f) => f.name), ['notes.txt', 'plan.pdf', 'markups.xfdf', 'set.json', 'drawing.dwg']);
+  // Picks of other kinds take no images they do not name (as before).
+  assert.deepEqual(acceptPicked([{ name: 'a.png' }], ['xfdf', 'xml']).accepted, []);
+  assert.equal(kindsText(insertImage), '.png, .jpg, .jpeg, .gif, .bmp, .webp or .svg');
 });
 
 test('a name\'s extension: any case; none when there is no dot or only digits follow it', () => {

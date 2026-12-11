@@ -35,6 +35,7 @@ export interface Preferences {
   snapToTangent: boolean;
   snapToNearest: boolean;
   showSnapTypeLabel: boolean;
+  showBoxSizeOverlay: boolean;
   objectSnapRadius: number;
   snapToPdfContent: boolean;
   snapToMarkup: boolean;

@@ -38,6 +38,18 @@ export function removeFromSelection(annotation: Annotation): void {
     : null;
 }
 
+/** Deselect the most recently added item without changing the edit history. */
+export function deselectLast(): Annotation | null {
+  const doc = getActiveDocument();
+  if (!doc) return null;
+  const last = doc.selectedAnnotations.at(-1) || doc.selectedAnnotation;
+  if (!last) return null;
+  removeFromSelection(last);
+  if (!doc.selectedAnnotations.length) clearSelection();
+  else if (state.editingContour === last.id) state.editingContour = null;
+  return last;
+}
+
 export function isSelected(annotation: Annotation): boolean {
   const doc = state.documents[state.activeDocumentIndex];
   return doc ? doc.selectedAnnotations.includes(annotation) : false;

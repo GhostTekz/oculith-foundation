@@ -24,7 +24,7 @@ const CORE_SHORTCUTS = new Set(`V Shift+V L A R E C K Q T N P H S I W Shift+H Sh
   Ctrl+Shift+H Ctrl+= Ctrl+- Ctrl+0 Ctrl+1 Ctrl+2 Ctrl+5 Ctrl+Shift++ Ctrl+Shift+_
   Ctrl+F F3 Ctrl+L F1 F4 F6 Shift+F6 F7 F8 F9 F10 F11 F12 Shift+F3 Ctrl+Shift+F8
   Ctrl+Shift+F7 Ctrl+Shift+F9 Shift+F9 Ctrl+4 Ctrl+6 Ctrl+7 Ctrl+3 Ctrl+F5
-  Ctrl+Alt+2 Ctrl+H Ctrl+Shift+2 Alt+ArrowLeft Alt+ArrowRight Shift+F4 Ctrl+B
+  Ctrl+Alt+2 Ctrl+Alt+Z Ctrl+H Ctrl+Shift+2 Alt+ArrowLeft Alt+ArrowRight Shift+F4 Ctrl+B
   Alt+X Alt+L Alt+T Alt+P Alt+U Alt+Y Alt+B Alt+N Alt+1 Alt+2 Alt+Q Alt+4
   Alt+S Ctrl+K Ctrl+, Alt+F4 Ctrl+Y Alt+O Alt+F Alt+E Alt+V Alt+D Alt+W Alt+H
   PageUp PageDown`
@@ -42,7 +42,7 @@ const CORE_COMMAND_IDS = new Set(`format.applyStyle format.applyStylePreset form
   batch.link batch.linkRemove edit.lasso edit.offset edit.cycleSelection
   edit.selectionCycle edit.undoHistory edit.cut edit.copy edit.paste
   edit.pasteInPlace edit.duplicate edit.delete edit.move edit.pan edit.select
-  edit.selectArea edit.selectAll edit.deselect edit.find edit.snapshot
+  edit.selectArea edit.selectAll edit.deselect edit.deselectLast edit.find edit.snapshot
   edit.screenshotPage edit.screenshotRegion edit.screenshotOverlay
   edit.vectorSnippet edit.vectorSnippetPaste edit.formatPainter edit.multiply
   edit.group edit.ungroup edit.removeFromGroup edit.removeGroupNesting

@@ -88,3 +88,25 @@ export function boxToLayerPercent(box, view) {
     angle: box.angle,
   };
 }
+
+/**
+ * Highlight boxes of a Find result: one per text item it covers, in the
+ * unrotated page frame (matchBoxInPageFrame). Each box comes from the item's
+ * own geometry and the match's span inside that item (result offsets minus
+ * the item's start offset), so it does not depend on what joins the items
+ * in the page text. Items without geometry (synthetic text) are skipped.
+ * `measureFor(item)` may return a text measurer for matchFractions.
+ */
+export function resultHighlightBoxes(result, view, measureFor = () => null) {
+  const boxes = [];
+  for (const item of result?.items || []) {
+    if (!item.transform) continue; // synthetic (Add Text) items carry no geometry
+    const startInItem = Math.max(0, result.startPos - item.startPos);
+    const endInItem = Math.min(item.str.length, result.endPos - item.startPos);
+    if (endInItem <= startInItem) continue;
+    const [fracStart, fracEnd] = matchFractions(item.str, startInItem, endInItem, measureFor(item));
+    const box = matchBoxInPageFrame(item.transform, item.width, item.height, fracStart, fracEnd, view);
+    if (box) boxes.push(box);
+  }
+  return boxes;
+}

@@ -29,9 +29,9 @@ import {
 } from '../stores/quickAccess.js';
 import { openPanelMenu } from './panels/PanelMenu.jsx';
 import { lucide } from '../data/lucideIcons.js';
-import { planFitWithMenus, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
+import { createRowFit, planFitWithMenus, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
-import { tabletLayout, ribbonOpen, setRibbonOpen } from '../stores/tabletStore.js';
+import { tabletLayout, ribbonOpen, setRibbonOpen, uiTextScale, gloveMode } from '../stores/tabletStore.js';
 
 /** Flat list of the tools of a workflow: { id, group, first } (registered ids only). */
 export function workflowItems(workflow, known = (id) => !!getCommand(id)) {
@@ -117,8 +117,10 @@ export default function WorkflowBar() {
 
   // Fit: labels on every tool when the row has room; else the last groups
   // drop their labels first (one group at a time, from the end), then the
-  // tools that still do not fit go into More. Measured once per change.
-  let frame = 0;
+  // tools that still do not fit go into More. Measured once per change; on
+  // a tablet in the same task as the reset, and a new row is hidden until
+  // it is fitted (createRowFit), so its tools never move under a finger.
+  const [rowShown, setRowShown] = createSignal(true);
   // An icon-only tool with the gap after it, a separator with its margins and
   // More, as drawn now: the tablet's touch targets are wider than the desktop's.
   const measuredSizes = (el) => {
@@ -139,13 +141,15 @@ export default function WorkflowBar() {
     if (out.iconPx) out.morePx = Math.round(out.iconPx * (MORE_PX / ICON_BUTTON_PX));
     return out;
   };
-  const fit = () => {
-    cancelAnimationFrame(frame);
-    setCompactFrom(Infinity);
-    setVisibleCount(Infinity);
-    setCollapsed([]);
-    frame = requestAnimationFrame(() => {
-      if (!row) return;
+  const rowFit = createRowFit({
+    immediate: tabletLayout,
+    reset: () => {
+      setCompactFrom(Infinity);
+      setVisibleCount(Infinity);
+      setCollapsed([]);
+    },
+    measure: () => {
+      if (!row) return false;
       const groupEls = [...row.querySelectorAll('.wf-group')];
       // A group's menu button is in the row already, out of sight, so its
       // width is known before the group gives way to it.
@@ -164,9 +168,17 @@ export default function WorkflowBar() {
       setCollapsed(plan.collapsed.map((i) => measured[i].id));
       setCompactFrom(plan.compactFrom);
       setVisibleCount(plan.visibleCount);
-    });
-  };
-  createEffect(on([activeWorkflow, () => items().length, toolsShown], () => queueMicrotask(fit)));
+      return row.clientWidth > 0;
+    },
+    setShown: setRowShown,
+    requestFrame: (fn) => requestAnimationFrame(fn),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (id) => clearTimeout(id),
+  });
+  const fit = () => rowFit.fit();
+  // The text size and glove mode (tablet) change the tools' widths.
+  createEffect(on([activeWorkflow, () => items().length, toolsShown, uiTextScale, gloveMode], () => queueMicrotask(fit)));
   let observer = null;
   let lastWidth = 0;
   const bindRow = (el) => {
@@ -174,6 +186,7 @@ export default function WorkflowBar() {
     observer?.disconnect();
     lastWidth = 0;
     if (!el) return;
+    rowFit.mounted();
     observer = new ResizeObserver(() => {
       if (el.clientWidth === lastWidth) return;
       lastWidth = el.clientWidth;
@@ -181,7 +194,7 @@ export default function WorkflowBar() {
     });
     observer.observe(el);
   };
-  onCleanup(() => { observer?.disconnect(); cancelAnimationFrame(frame); });
+  onCleanup(() => { observer?.disconnect(); rowFit.dispose(); });
 
   const tabIds = () => shownWorkflowIds();
   const contextIds = () => contextualWorkflowIds();
@@ -388,7 +401,7 @@ export default function WorkflowBar() {
           </div>
         </div>
         <Show when={toolsShown()}>
-          <div class="wf-tools" role="toolbar"
+          <div class="wf-tools" role="toolbar" classList={{ 'wf-fitting': !rowShown() }}
             aria-label={workflow() ? t(workflow().label) : ''} ref={bindRow} onKeyDown={onToolsKeyDown}>
             <For each={groups()}>{(group, gi) => (
               <Show when={group.items.some(({ index }) => index < visibleCount())}>

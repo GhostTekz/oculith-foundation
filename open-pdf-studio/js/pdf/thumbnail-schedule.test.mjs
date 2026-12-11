@@ -5,6 +5,7 @@ import {
   thumbnailResultKeepsQueue,
   createThumbnailCoordinator,
   raceThumbnailRender,
+  workerThumbnailFailure,
 } from './thumbnail-schedule.js';
 
 test('a cancelled or still-running thumbnail stays queued and a finished picture does not', () => {
@@ -13,6 +14,18 @@ test('a cancelled or still-running thumbnail stays queued and a finished picture
   assert.equal(thumbnailResultKeepsQueue({ deferred: 'slow' }), true);
   assert.equal(thumbnailResultKeepsQueue({ dataURL: 'data:', width: 1, height: 1 }), false);
   assert.equal(thumbnailResultKeepsQueue(null), false);
+});
+
+test('a thumbnail of a layer view the document has left is redone at once, any other failure waits', () => {
+  // The layer change already queued the page again for the current view: a
+  // cool-down here left the document strip without a picture (its retry
+  // timer only runs while a hold is still pending).
+  const left = workerThumbnailFailure(new Error('render superseded'));
+  assert.equal(left.dataURL, undefined);
+  assert.equal(thumbnailResultKeepsQueue(left), false);
+  assert.equal(thumbnailResultKeepsQueue(workerThumbnailFailure('render superseded')), false);
+  assert.deepEqual(workerThumbnailFailure(new Error('Worker died')), { deferred: 'cancelled' });
+  assert.equal(thumbnailResultKeepsQueue(workerThumbnailFailure(new Error('Worker died'))), true);
 });
 
 test('a deferred 16th thumbnail does not stop the later visible rows', () => {

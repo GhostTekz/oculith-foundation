@@ -149,10 +149,168 @@ test('still refused: inches alone without their mark, empty, zero, negative, tex
   assert.equal(parseFeetInchBuffer('10 ft'), null, 'marks only while drawing');
 });
 
-test('typed key by key while drawing: the typographic marks (a second apostrophe key is still swallowed there)', () => {
+test('typed key by key while drawing: the typographic marks and two apostrophes', () => {
   const type = (keys) => { exitTypeLengthMode(); enterTypeLengthMode(0, 0); for (const k of keys) consumeKey(k); const b = typeLengthBuffer(); exitTypeLengthMode(); return b; };
   assert.equal(type(['1', '6', '’', '-', '8', '″']), "16'-8\"");
-  assert.equal(type(['8', '\'', '\'']), "8'", 'as before: a second feet mark is not taken key by key');
+  // Two feet-mark keys in a row are an inch mark, as in pasted text (was: the second one swallowed, 8').
+  assert.equal(type(['8', '\'', '\'']), '8"');
   assert.equal(type(['1', '6', '′', '8', '”']), "16'8\"");
   assert.ok(Object.is(parseFeetInchBuffer(type(['1', '6', '’', '-', '8', '″'])), 200));
+});
+
+// ── v.55: the acute accent and the modifier primes ──────────────────────────
+// The one reading as it was before this change (v.54), verbatim, to show
+// that nothing it took reads differently now.
+const V54_NUM_COMMA = String.raw`(\d+(?:[.,]\d+)?|[.,]\d+)`;
+const V54_NUM_POINT = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
+function v54PlainLengthMarks(text) {
+  return String(text ?? '')
+    .replace(/[‘’′]/gu, "'")
+    .replace(/[“”″]/gu, '"')
+    .replace(/''/gu, '"');
+}
+function v54ReadFeetInch(text, { words = true, comma = true } = {}) {
+  const s = v54PlainLengthMarks(text).trim();
+  if (!s) return null;
+  const n = comma ? V54_NUM_COMMA : V54_NUM_POINT;
+  const foot = words ? String.raw`(?:'|ft|feet|foot)` : `'`;
+  const inch = words ? String.raw`(?:"|in|inch|inches)` : `"`;
+  const m = s.match(new RegExp(String.raw`^(?:${n}\s*${foot})?\s*-?\s*(?:${n}?(?:\s*(\d+)\/(\d+))?\s*(${inch})?)?$`, 'i'));
+  if (!m) return null;
+  const [, feetRaw, inchRaw, fracNum, fracDen, inchMark] = m;
+  const hasFeet = feetRaw != null;
+  const hasInch = inchRaw != null || fracNum != null;
+  if (!hasFeet && !hasInch) return null;
+  if (!hasFeet && !inchMark) return null;
+  let inches = 0;
+  if (hasFeet) inches += toNumber(feetRaw) * 12;
+  if (inchRaw != null) inches += toNumber(inchRaw);
+  if (fracNum != null) { const den = Number(fracDen); if (!den) return null; inches += Number(fracNum) / den; }
+  return Number.isFinite(inches) ? { inches, hasFeet, hasInch } : null;
+}
+
+const FEET_MARKS = ["'", '’', '‘', '′', '´', 'ʹ'];
+const INCH_MARKS = ['"', '”', '“', '″', 'ʺ', "''", '’’', '´´', '′′', 'ʹʹ'];
+const NEW_MARK = /[´ʹʺ]/u;
+// The plain forms, with F for the feet mark and I for the inch mark.
+const FORMS = ['16F-8I', '16F 8I', '16F8I', '16F-8', '0F-0 1/2I', '1/2I', '10F', '8I', '10F-6 1/2I', '3F 4 3/8I', '6 1/2I', '10.5F', '.5F', '0F-6I'];
+const spell = (form, f, i) => form.replace(/F/gu, f).replace(/I/gu, i);
+const REFERENCE = (form) => spell(form, "'", '"');
+
+const CORPUS_V55 = [...new Set([
+  ...CORPUS, ...SIXTEEN_EIGHT,
+  ...FORMS.flatMap((form) => FEET_MARKS.flatMap((f) => INCH_MARKS.map((i) => spell(form, f, i)))),
+  '16‚5', '16„', '16`-8"', '16〃', '16＇-8＂', '8＂', "16'-8〃", '16´', '´', 'ʺ', '´´', '16´´´', '16ʹ-8ʺ x',
+])];
+
+test('v.55: everything the reading took before reads exactly the same now', () => {
+  let compared = 0;
+  for (const text of CORPUS_V55) {
+    for (const opts of [{}, { words: false, comma: false }, { words: true, comma: false }, { words: false, comma: true }]) {
+      const before = v54ReadFeetInch(text, opts);
+      const now = readFeetInch(text, opts);
+      if (before) {
+        compared++;
+        assert.ok(now && Object.is(now.inches, before.inches) && now.hasFeet === before.hasFeet && now.hasInch === before.hasInch,
+          `${JSON.stringify(text)} ${JSON.stringify(opts)}: ${JSON.stringify(now)} vs ${JSON.stringify(before)}`);
+      } else if (now) {
+        assert.ok(NEW_MARK.test(text), `${JSON.stringify(text)} is newly taken without a new mark: ${JSON.stringify(now)}`);
+      }
+    }
+    if (!NEW_MARK.test(text)) assert.equal(plainLengthMarks(text), v54PlainLengthMarks(text), JSON.stringify(text));
+  }
+  assert.ok(compared > 500, `compared ${compared}`);
+});
+
+test('v.55: every feet and inch mark gives exactly the plain form\'s value in every length field', () => {
+  for (const form of FORMS) {
+    const ref = REFERENCE(form);
+    const refFi = readFeetInch(ref);
+    assert.ok(refFi, ref);
+    for (const f of FEET_MARKS) {
+      for (const i of INCH_MARKS) {
+        const text = spell(form, f, i);
+        const label = `${JSON.stringify(text)} vs ${JSON.stringify(ref)}`;
+        const fi = readFeetInch(text);
+        assert.ok(fi && Object.is(fi.inches, refFi.inches), `${label}: ${JSON.stringify(fi)}`);
+        for (const unit of ['ft', 'in', 'mm', 'm']) {
+          const a = parseLengthInput(text, unit); const b = parseLengthInput(ref, unit);
+          assert.ok(a && b && Object.is(a.value, b.value) && a.unit === b.unit, `${label} in ${unit}`);
+          assert.ok(Object.is(parseEquationLength(text, unit), parseEquationLength(ref, unit)), `${label} Set Scale ${unit}`);
+        }
+        const ppu = equationPixelsPerUnit(parseScaleEquation('1', 'in', text, 'ft'));
+        assert.ok(Object.is(ppu, equationPixelsPerUnit(parseScaleEquation('1', 'in', ref, 'ft'))), `${label}: pixelsPerUnit`);
+        assert.ok(Object.is(parseFeetInchBuffer(text), parseFeetInchBuffer(ref)), `${label} typed while drawing`);
+        assert.deepEqual(parseCoordBuffer(text), parseCoordBuffer(ref), `${label} in the typed-length buffer`);
+        assert.ok(Object.is(parseCoord(text, 'ft'), parseCoord(ref, 'ft')), `${label} as a coordinate`);
+      }
+    }
+  }
+  assert.equal(parseRatioInput('1/4ʺ = 1´-0ʺ'), 48);
+  assert.equal(parseRatioInput('1/4´´ = 1ʹ-0´´'), 48);
+});
+
+test('v.55: marks that could mean something else stay refused', () => {
+  for (const text of ['16‚5', '16„', '16`', '16`-8"', '16〃', '16＇', '8＂', '16＇-8＂', "16'-8〃", '´', 'ʺ', '´´', '-16´-8ʺ', '16´-8ʺx']) {
+    assert.equal(parseLengthInput(text, 'ft'), null, JSON.stringify(text));
+    assert.equal(parseFeetInchBuffer(text), null, JSON.stringify(text));
+  }
+  // The low single mark is not a decimal comma either: no value at all, not 16.5.
+  assert.equal(parseLengthInput('16‚5', 'ft'), null);
+  assert.equal(parseLengthInput('16,5', 'ft').value, 16.5);
+});
+
+test('v.55: key by key while drawing, the new marks and two feet-mark keys', () => {
+  const type = (keys) => { exitTypeLengthMode(); enterTypeLengthMode(0, 0); for (const k of keys) consumeKey(k); const b = typeLengthBuffer(); exitTypeLengthMode(); return b; };
+  assert.equal(type(['1', '6', '´', '-', '8', 'ʺ']), "16'-8\"");
+  assert.equal(type(['1', '6', 'ʹ', ' ', '8', '″']), "16' 8\"");
+  assert.equal(type(['8', '´', '´']), '8"');
+  assert.equal(type(['8', '’', '’']), '8"');
+  assert.equal(type(['1', '/', '2', '\'', '\'']), '1/2"');
+  assert.equal(type(['1', '6', '\'', '\'', '\'']), '16"', 'a third one does not fit');
+  // After the inches of 16'-8: one feet-mark key changes nothing, the second shows the inch mark.
+  assert.equal(type(['1', '6', '\'', '-', '8', '\'']), "16'-8");
+  assert.equal(type(['1', '6', '\'', '-', '8', '\'', '\'']), "16'-8\"");
+  assert.equal(type(['1', '6', '’', ' ', '8', '’', '’']), "16' 8\"");
+  assert.equal(type(['1', '6', '\'', '-', '8', ' ', '1', '/', '2', '´', '´']), "16'-8 1/2\"");
+  assert.equal(type(['1', '6', '\'', '-', '8', '\'', '\'', '\'']), "16'-8\"", 'a third one does not fit');
+  // Anything between the two keys drops the first one, as before.
+  assert.equal(type(['1', '6', '\'', '-', '8', '\'', '5', '\'']), "16'-85");
+  assert.equal(type(['1', '6', '\'', '-', '8', '\'', 'Backspace', '\'']), "16'-");
+  // Coordinates: a mark is not part of them.
+  assert.equal(type(['1', ',', '2', '\'', '\'']), '1,2');
+  for (const k of ['‚', '„', '`', '〃', '＇', '＂']) assert.equal(type(['8', k]), '8', `key ${k}`);
+});
+
+test('v.55: 16\'-8 then two feet-mark keys shows 16\'-8" and keeps exactly the value of the plain 16\'-8"', () => {
+  const type = (keys) => { exitTypeLengthMode(); enterTypeLengthMode(0, 0); for (const k of keys) consumeKey(k); const b = typeLengthBuffer(); exitTypeLengthMode(); return b; };
+  const plain = type([...'16\'-8"']);
+  const bare = type([...'16\'-8']);
+  const two = type([...'16\'-8\'\'']);
+  assert.equal(plain, '16\'-8"');
+  assert.equal(two, plain);
+  for (const read of [parseFeetInchBuffer, (b) => parseCoordBuffer(b).inches, (b) => parseCoord(b, 'ft'), (b) => parseCoord(b, 'in'), (b) => parseLengthInput(b, 'ft').value]) {
+    assert.ok(Object.is(read(two), read(plain)) && Object.is(read(bare), read(plain)), `${read(two)} / ${read(bare)} / ${read(plain)}`);
+  }
+});
+
+test('v.55: typed key by key, the inch mark the second key adds never moves a value (every corpus text, each step)', () => {
+  let fired = 0;
+  for (const text of CORPUS_V55) {
+    exitTypeLengthMode(); enterTypeLengthMode(0, 0);
+    let prev = typeLengthBuffer();
+    // Each text typed as keys, and once more with its last feet mark doubled.
+    for (const k of [...text, "'", "'"]) {
+      consumeKey(k);
+      const now = typeLengthBuffer();
+      if (now === `${prev}"` && plainLengthMarks(k) === "'" && /\d$/u.test(prev)) {
+        fired++;
+        assert.ok(Object.is(parseFeetInchBuffer(now), parseFeetInchBuffer(prev)), `${JSON.stringify(text)}: ${prev} -> ${now}`);
+        assert.deepEqual(parseCoordBuffer(now), parseCoordBuffer(prev), `${JSON.stringify(text)}: ${prev} -> ${now}`);
+      }
+      prev = now;
+    }
+    exitTypeLengthMode();
+  }
+  assert.ok(fired > 50, `fired ${fired}`);
 });

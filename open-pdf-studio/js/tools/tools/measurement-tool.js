@@ -634,11 +634,16 @@ function _measureMultiClickMove(ctx, e, toolType) {
   const isArea = toolType === 'measureArea';
   const inHolesPhase = isArea && state.measurePhase === 'holes';
 
-  // When in holes phase with no active hole points, still show the outer preview
+  // When in holes phase with no active hole points, still show the outer
+  // preview. Snap first and draw the marker last: the hover marker's own
+  // redraw (paintHoverSnap) wiped the preview whenever the snap changed, and
+  // left the marker off when it did not.
   if (inHolesPhase && (!state.measurePoints || state.measurePoints.length === 0)) {
+    const snap = ctx.snap(x, y);
+    state.lastSnapResult = snap.snapped ? snap : null;
     ctx.redraw();
     _drawHolesPhasePreview(ctx, x, y);
-    _drawHoverSnap(ctx, x, y);
+    if (state.lastSnapResult) ctx.drawSnapIndicator(state.lastSnapResult);
     return;
   }
 
@@ -848,6 +853,8 @@ function _drawHolesPhasePreview(ctx, cursorX, cursorY) {
   // Show area text
   const currentPage = getActiveDocument()?.currentPage || 1;
   const area = ctx.calculateArea(outerPoints, completedHoles.length > 0 ? completedHoles : undefined, currentPage);
+  // The status bar keeps the net area between rings, as it does while a ring is drawn.
+  setMeasureReadout('area', area);
   ctx.drawCentroidLabel(canvasCtx, outerPoints, ctx.formatMeasurement(area), mColor);
 
   // Draw hint text near cursor (rechtop op het scherm, ook gedraaid, #200)

@@ -147,6 +147,9 @@
   overflow: hidden;
   min-width: 0;
 }
+/* A tablet row before its first fit: laid out to be measured, not painted
+   (WorkflowBar.jsx, createRowFit in workflow-fit.js). */
+.wf-tools.wf-fitting { visibility: hidden; }
 .wf-group { display: flex; align-items: center; gap: 1px; flex-shrink: 0; }
 .wf-sep { flex-shrink: 0; width: 1px; height: 20px; margin: 0 6px; background: var(--ox-line-2); }
 

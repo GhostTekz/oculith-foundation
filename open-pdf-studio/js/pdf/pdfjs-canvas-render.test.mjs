@@ -79,3 +79,90 @@ test('same page and render key past the cap: CSS resize only, no new PDF.js rend
     globalThis.document = oldDocument;
   }
 });
+
+// ── Base reuse near the size, and one render for two requests ──
+
+const tellendeRasteraar = () => {
+  const r = { renders: [], renderPagina: async (o) => { r.renders.push(o); await new Promise((x) => setTimeout(x, 0)); return { width: o.breedte, height: o.hoogte }; } };
+  return r;
+};
+const doekje = () => ({ width: 1, height: 1, style: {}, getContext: () => ({ drawImage() {} }) });
+
+test('C: a held base near the new zoom\'s size is reused when a sharp cut-out goes on top', async () => {
+  const { baseReusable } = await import('./pdfjs-canvas-render.js');
+  // 36" x 24" sheet on a 1412 x 1000 view at dpr 2.4: fit (3071 px, at the dpr)
+  // and 200 % (past the cap: the budget gives 3151 px, below the dpr).
+  const budget = 1412 * 1000 * 2.4 * 2.4;
+  const rz = tellendeRasteraar();
+  const canvas = doekje();
+  const page = {};
+  await renderPdfJsPageToCanvas({ page, viewport: { width: 1279.6, height: 853.1 }, canvas, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget, renderKey: 'k', rasterizer: rz, reuseNear: true });
+  assert.equal(rz.renders.length, 1);
+  assert.equal(canvas.width, 3071);
+  const ok = await renderPdfJsPageToCanvas({ page, viewport: { width: 2559.2, height: 1706.1 }, canvas, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget, renderKey: 'k', rasterizer: rz, reuseNear: true });
+  assert.equal(ok, true);
+  assert.equal(rz.renders.length, 1, 'fit -> 200 %: the fit bitmap (2.6 % less dense) stays');
+  assert.equal(canvas.style.width, '2559px');
+  // Back to fit: the base is the final picture there and it is as dense as needed.
+  await renderPdfJsPageToCanvas({ page, viewport: { width: 1279.6, height: 853.1 }, canvas, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget, renderKey: 'k', rasterizer: rz, reuseNear: true });
+  assert.equal(rz.renders.length, 1);
+  // Only with the same page, rotation, layers and /AP set (the key).
+  for (const key of ['k-rotated', 'k-other-layers', 'k-other-ap']) {
+    const c = doekje();
+    await renderPdfJsPageToCanvas({ page, viewport: { width: 1279.6, height: 853.1 }, canvas: c, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget, renderKey: 'k', rasterizer: rz, reuseNear: true });
+    const n = rz.renders.length;
+    await renderPdfJsPageToCanvas({ page, viewport: { width: 2559.2, height: 1706.1 }, canvas: c, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget, renderKey: key, rasterizer: rz, reuseNear: true });
+    assert.equal(rz.renders.length, n + 1, `${key}: drawn again`);
+  }
+  // The rule itself.
+  const r = (heldW, width, k) => baseReusable({ heldW, heldH: heldW / 1.5, width, height: width / 1.5, k, dpr: 2, tolerant: true });
+  assert.equal(r(1000, 1000, 2), true, 'exact');
+  assert.equal(r(900, 1000, 2), false, 'final picture (at the dpr): never less dense');
+  assert.equal(r(1200, 1000, 2), true, 'final picture: a bit denser is fine');
+  assert.equal(r(1300, 1000, 2), false, 'not much denser (thin lines alias)');
+  assert.equal(r(850, 1000, 1.2), true, 'under a cut-out: 85 % is fine');
+  assert.equal(r(750, 1000, 1.2), false, 'under a cut-out: not below 80 %');
+  assert.equal(baseReusable({ heldW: 990, heldH: 660, width: 1000, height: 666, k: 1.2, dpr: 2 }), false, 'not without tolerant');
+});
+
+test('C: the open and the fit right after it share one base render', async () => {
+  const rz = tellendeRasteraar();
+  const canvas = doekje();
+  const page = {};
+  let gen = 0;
+  const call = () => { const mine = ++gen; return renderPdfJsPageToCanvas({ page, viewport: { width: 1279.6, height: 853.1 }, canvas, dpr: 2.4,
+    renderKey: 'k', rasterizer: rz, isCurrent: () => mine === gen, reuseNear: true }); };
+  const eerste = call();
+  const tweede = call();
+  assert.deepEqual([await eerste, await tweede], [false, true], 'the newer request shows it');
+  assert.equal(rz.renders.length, 1, 'drawn once');
+  assert.equal(canvas.width, 3071);
+  // Another key on the way: not shared.
+  const derde = renderPdfJsPageToCanvas({ page, viewport: { width: 1279.6, height: 853.1 }, canvas: doekje(), dpr: 2.4, renderKey: 'a', rasterizer: rz });
+  await derde;
+  assert.equal(rz.renders.length, 2);
+});
+
+test('C: a base of the same content at a far zoom shows stretched and lets the cut-out go first', async () => {
+  const volgorde = [];
+  const rz = { renderPagina: async (o) => { volgorde.push(`base ${o.breedte}`); return { width: o.breedte, height: o.hoogte }; } };
+  const canvas = doekje();
+  const page = {};
+  const budget = 1412 * 1000 * 2.4 * 2.4;
+  const opts = (w, key, extra = {}) => ({ page, viewport: { width: w, height: w * 2 / 3 }, canvas, dpr: 2.4, maxAxisPx: 4096, maxPixels: budget,
+    renderKey: key, rasterizer: rz, reuseNear: true, onStretched: () => volgorde.push(`stretched ${canvas.style.width}`), ...extra });
+  await renderPdfJsPageToCanvas(opts(640, 'k'));
+  assert.deepEqual(volgorde, ['base 1536'], 'nothing held: no stretch');
+  await renderPdfJsPageToCanvas(opts(2560, 'k'));
+  assert.deepEqual(volgorde.slice(1), ['stretched 2560px', 'base 3492'], 'the stretch comes before the new base is asked for');
+  volgorde.length = 0;
+  await renderPdfJsPageToCanvas(opts(2600, 'k'));
+  assert.deepEqual(volgorde, [], 'reused: nothing to stretch');
+  await renderPdfJsPageToCanvas(opts(640, 'k-other-layers'));
+  assert.deepEqual(volgorde, ['base 1536'], 'other content: never shown stretched');
+  await renderPdfJsPageToCanvas(opts(640, 'k'));
+  volgorde.length = 0;
+  await renderPdfJsPageToCanvas(opts(2560, 'k', { isCurrent: () => false }));
+  assert.ok(!volgorde.some((v) => v.startsWith('stretched')), 'superseded: no stretch of a stale view');
+  assert.equal(canvas.style.width, '640px');
+});

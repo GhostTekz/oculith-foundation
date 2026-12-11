@@ -84,3 +84,40 @@ test('saver.js slaat een maat op met maatlijnAnnotatie', () => {
   const bron = readFileSync(new URL('../saver.js', import.meta.url), 'utf8');
   assert.ok(bron.includes('annotDict = maatlijnAnnotatie({'), 'de tak voor measureDistance');
 });
+
+// A dimension whose value text was dragged off the line (the label grip,
+// textOffset): the /Rect, and with it the /AP BBox, holds the text where the
+// /AP draws it. It held only the room above the line, so other viewers cut
+// the moved text off (a length of another program, its text dragged 70 pt
+// down on the tablet: the text at y 259.8, the /Rect from y 300.8).
+for (const [naam, extra] of Object.entries({
+  'dragged 70 pt below the line': { textOffsetX: 0, textOffsetY: 70 },
+  'dragged 90 pt above and to the right': { textOffsetX: 120, textOffsetY: -90 },
+  'dragged along a slanted line': { startX: 150, startY: 470, endX: 400, endY: 300, textOffsetX: -60, textOffsetY: 80 },
+})) {
+  test(`a dimension with its text ${naam}: the /Rect and /AP BBox hold the text`, async () => {
+    const ann = {
+      type: 'measureDistance', startX: 150, startY: 470, endX: 450, endY: 470,
+      strokeColor: '#ff0000', lineWidth: 1, measureText: '33.3 ft', author: 'Reviewer', ...extra,
+    };
+    const regels = await opgeslagen(ann);
+    const getallen = (r) => r.replace(/[^\d.\s-]/g, ' ').trim().split(/\s+/).map(Number);
+    const rect = getallen(regels.find((r) => r.startsWith('/Rect ')));
+    const bbox = getallen(regels.find((r) => r.startsWith('AP/BBox ')));
+    assert.deepEqual(bbox, rect, 'the BBox is the Rect');
+    const tm = getallen(regels.find((r) => / Tm$/.test(r)).slice(3));
+    const [a, b, c, d, x, y] = tm;
+    const fs = 11, tw = '33.3 ft'.length * fs * 0.55;
+    // The text's box in PDF space: along (a, b) by its width, across (c, d) from the descender to its size.
+    for (const t of [0, tw]) {
+      for (const u of [-fs * 0.21, fs]) {
+        const px = x + a * t + c * u, py = y + b * t + d * u;
+        assert.ok(px >= rect[0] && px <= rect[2] && py >= rect[1] && py <= rect[3],
+          `text corner (${px.toFixed(1)}, ${py.toFixed(1)}) inside the Rect ${rect.map((v) => v.toFixed(1)).join(' ')}`);
+      }
+    }
+    // The line itself stays where it is (/L) and inside too.
+    const l = getallen(regels.find((r) => r.startsWith('/L ')));
+    assert.deepEqual(l, [ann.startX, 792 - ann.startY, ann.endX, 792 - ann.endY]);
+  });
+}
