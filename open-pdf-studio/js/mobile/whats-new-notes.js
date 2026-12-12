@@ -12,17 +12,13 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'The drawing stays sharp while you zoom, and tapping a markup highlights its row in the Markups list.',
-    'Large drawing sets save reliably and show all their markups again after a save.',
-    'A length\'s value reads upright on a turned sheet, and stays visible in other PDF apps after you move it.',
-    'Markups made in another program show once, as that program drew them, after every save.',
-    'The pen\'s side button picks the eraser reliably, and a single polygon or cloud shows its outline colour in Properties.',
+    'Measuring on a dense drawing no longer closes the app: snapping reads the sheet with far less memory.',
+    'Snapping is ready about twice as fast on a large sheet, and snaps to exactly the same points as before.',
+    'A finger measurement made while the sheet is still being read for snapping is kept, not lost.',
   ]),
   nl: Object.freeze([
-    'De tekening blijft scherp tijdens het zoomen, en een tik op een markering licht de regel in de lijst Markeringen op.',
-    'Grote tekeningensets worden betrouwbaar opgeslagen en tonen na opslaan weer al hun markeringen.',
-    'De waarde van een lengte staat rechtop op een gedraaid blad en blijft na verplaatsen zichtbaar in andere PDF-apps.',
-    'Markeringen uit een ander programma verschijnen na elke opslag één keer, zoals dat programma ze tekende.',
-    'De zijknop van de pen kiest betrouwbaar de gum, en één veelhoek of wolk toont in Eigenschappen zijn lijnkleur.',
+    'Meten op een drukke tekening sluit de app niet meer af: snappen leest het blad met veel minder geheugen.',
+    'Snappen is op een groot blad ongeveer twee keer zo snel klaar en snapt naar precies dezelfde punten als eerder.',
+    'Een meting met de vinger terwijl het blad nog voor snappen wordt gelezen, blijft bewaard en gaat niet verloren.',
   ]),
 });

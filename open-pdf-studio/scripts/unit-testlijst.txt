@@ -571,6 +571,9 @@ js/annotations/markup-rtree.test.mjs
 js/annotations/hit-rtree.test.mjs
 js/tools/pdf-snap-annotations.test.mjs
 js/tools/pdf-snap-index.test.mjs
+js/tools/pdf-snap-region.test.mjs
+js/tools/pdf-snap-packed.test.mjs
+js/tools/pdf-snap-cleanup.test.mjs
 js/pdf/bitmap-lifetime.test.mjs
 js/pdf/zoom-settle-render.test.mjs
 js/pdf/outline-bookmarks.test.mjs
