@@ -3,6 +3,7 @@ import { AnnotationMode, OPS } from 'pdfjs-dist';
 import { getPageRotation } from '../core/state.js';
 import { slaSnapExtractieOver } from './snap-extractie-beleid.js';
 import RBush from '../vendor/rbush.js';
+import { PackedGeometry, PackedGeometryBuilder, POINT_ENDPOINT, POINT_MIDPOINT, indexPackedGeometry, searchPackedIndex } from './pdf-snap-geometry.js';
 import { nativeOcgPdfJsConfig, nativeOcgSelectionForDocument } from '../pdf/native-ocg-selection.js';
 
 /**
@@ -93,14 +94,29 @@ export async function ensureSnapGeometryNear(pageNum, x, y, radius, { budgetMs =
   if (getActiveDocument() !== doc) return 'none';
   const box = { minX: x - radius, minY: y - radius, maxX: x + radius, maxY: y + radius };
   try {
-    const part = await extractPageGeometry(pageNum, { region: box, withoutAnnotations: true });
+    // Stops once the whole page's geometry is kept: every tap that waited
+    // started a read of its own, and on a dense sheet they ran beside the
+    // whole read until their own ends (an AbortError lands in the catch).
+    const part = await readPageGeometry(pageNum, { region: box, withoutAnnotations: true,
+      isCurrent: () => getActiveDocument() === doc && !pageCache.has(pageNum) });
     if (pageCache.has(pageNum)) return 'page';
     if (getActiveDocument() !== doc) return 'none';
-    regionCache.set(pageNum, { box, index: part.index || pdfSnapIndex(part.points, part.edges) });
+    regionCache.set(pageNum, { box, index: part.index || pdfSnapIndex([], []) });
     return 'region';
   } catch {
     return pageCache.has(pageNum) ? 'page' : 'none';
+  } finally {
+    freeListAfterLanding(doc, pageNum);
   }
+}
+
+// A region read that asked PDF.js for the page's operator list after the
+// whole read let it go gets a new one, which PDF.js keeps until the page is
+// cleaned up. Once the whole geometry is kept the list is not needed: it is
+// let go again (cleanup waits on a render or read still using it).
+function freeListAfterLanding(doc, pageNum) {
+  if (!pageCache.has(pageNum) || getActiveDocument() !== doc || !doc?.pdfDoc) return;
+  doc.pdfDoc.getPage(pageNum).then((page) => { page.cleanup(); }, () => {});
 }
 
 /** Whether snap geometry is at hand for (x, y) within `radius` on a page. */
@@ -155,7 +171,7 @@ export function prefetchPdfVectorGeometry(pageNum) {
   // result read under the previous layer view is not kept.
   const doc = getActiveDocument();
   const layerRevision = nativeOcgSelectionForDocument(doc).revision;
-  const promise = extractPageGeometry(pageNum, { withoutAnnotations: true })
+  const promise = readPageGeometry(pageNum, { withoutAnnotations: true })
     .then(result => {
       if (pendingExtractions.get(pageNum) !== promise) return;
       if (getActiveDocument() !== doc || nativeOcgSelectionForDocument(doc).revision !== layerRevision) return;
@@ -174,7 +190,8 @@ export function prefetchPdfVectorGeometry(pageNum) {
 /**
  * The cached geometry of one page, extracting it first when needed (Dynamic
  * Fill). Resolves to { points, edges } (empty for a raster sheet) or null
- * when extraction failed.
+ * when extraction failed. Its `points` and `edges` are made as objects on
+ * first use and kept with the page (pdf-snap-geometry.js).
  */
 export async function ensurePdfVectorGeometry(pageNum) {
   if (!pageCache.has(pageNum)) {
@@ -220,7 +237,7 @@ export function isPdfSnapLoaded(pageNum) {
  */
 export function getCachedPdfSnapPoints(pageNum) {
   const cached = pageCache.get(pageNum);
-  return cached ? cached.points : [];
+  return cached ? cached.allPoints() : [];
 }
 
 /**
@@ -229,7 +246,7 @@ export function getCachedPdfSnapPoints(pageNum) {
  */
 export function getCachedPdfEdgeSegments(pageNum) {
   const cached = pageCache.get(pageNum);
-  return cached ? cached.edges : [];
+  return cached ? cached.allEdges() : [];
 }
 
 function pointWrap(p) {
@@ -302,8 +319,12 @@ export async function pdfSnapIndexInSlices(points, edges) {
   return treesFromYielding(pointItems, edgeItems, pacer());
 }
 
-/** Points and edges whose boxes meet the square of `radius` around (x, y). */
+/**
+ * Points and edges whose boxes meet the square of `radius` around (x, y): of
+ * a page's packed index (pdf-snap-geometry.js) or of pdfSnapIndex's.
+ */
 export function searchPdfSnapIndex(index, x, y, radius) {
+  if (index.packed) return searchPackedIndex(index, x, y, radius);
   const r = Number.isFinite(radius) ? radius : 0;
   const box = { minX: x - r, minY: y - r, maxX: x + r, maxY: y + r };
   const pointHits = index.pointTree.search(box);
@@ -352,10 +373,6 @@ export function getPdfEdgeSegmentsNear(pageNum, x, y, radius) {
 }
 
 /**
- * Build an R-tree over the extracted points and edges. Yields every 2000
- * items so a dense page does not freeze the UI while the wrappers are made.
- */
-/**
  * Gives the event loop a turn once the work has held the thread for about
  * a frame (checked at the callers' usual points), then runs `checkActive`.
  * A turn at every check point made a dense sheet wait on hundreds of timer
@@ -371,22 +388,6 @@ function pacer(checkActive = () => {}, budgetMs = 12) {
   };
 }
 
-async function buildSpatialIndex(points, edges, pause = pacer()) {
-  const pointItems = new Array(points.length);
-  for (let i = 0; i < points.length; i++) {
-    if (i > 0 && i % 2000 === 0) await pause();
-    pointItems[i] = pointWrap(points[i]);
-  }
-
-  const edgeItems = new Array(edges.length);
-  for (let i = 0; i < edges.length; i++) {
-    if (i > 0 && i % 2000 === 0) await pause();
-    edgeItems[i] = edgeWrap(edges[i]);
-  }
-
-  return treesFromYielding(pointItems, edgeItems, pause);
-}
-
 /**
  * Clear the entire cache (call on document switch).
  */
@@ -397,9 +398,10 @@ export function clearPdfVectorCache() {
 }
 
 /**
- * Extract vector geometry from a PDF page's operator list.
+ * Read vector geometry from a PDF page's operator list, packed
+ * (pdf-snap-geometry.js PackedGeometry, its R-tree in `index`).
  * Transforms all coordinates to annotation-space (CSS pixels at scale=1).
- * `options.edgesOnly` returns the edges alone (no snap points, no index).
+ * `options.edgesOnly` reads the edges alone (no snap points, no index).
  * `options.document` reads that document's page; the read stops when another
  * document becomes the active one, unless `options.isCurrent()` says
  * whether to go on (a document that is not shown, read for another).
@@ -413,10 +415,10 @@ export function clearPdfVectorCache() {
  * it so; see the top of this file). Without it each appearance is read
  * where the annotation is drawn: on its /Rect, through its /Matrix.
  */
-export async function extractPageGeometry(pageNum, options = {}) {
+async function readPageGeometry(pageNum, options = {}) {
   const doc = options.document || getActiveDocument();
   const pdfDoc = options.reader || doc?.pdfDoc;
-  if (!pdfDoc) return { points: [], edges: [] };
+  if (!pdfDoc) return emptyGeometry();
   const checkActive = () => {
     const current = options.isCurrent ? options.isCurrent() : !options.document || getActiveDocument() === doc;
     if (options.signal?.aborted || !current) {
@@ -446,7 +448,7 @@ export async function extractPageGeometry(pageNum, options = {}) {
     const contentBytes = pageType === 'tile' ? await pageContentBytes(doc.filePath, pageNum) : 0;
     if (slaSnapExtractieOver({ pageType, contentBytes })) {
       console.log(`[snap] p${pageNum}: rasterblad zonder vectorinhoud (${contentBytes} B) → geometrie-extractie overgeslagen`);
-      return { points: [], edges: [] };
+      return emptyGeometry();
     }
   }
 
@@ -483,16 +485,15 @@ export async function extractPageGeometry(pageNum, options = {}) {
   // matrixStack depth at each open beginAnnotation
   const annotationDepths = [];
 
-  // Final results
-  const points = [];
-  const edges = [];
-  const pointSet = new Set(); // dedup
-
-  const pause = pacer(checkActive);
+  // The results, packed (pdf-snap-geometry.js): no object per point or edge.
   // Only the edges (a reader of the line work, not snapping): no snap
   // points and no index.
   const edgesOnly = !!options.edgesOnly;
   const region = options.region || null;
+  const out = new PackedGeometryBuilder({ withPoints: !edgesOnly });
+  const walker = pathWalker(out, region);
+
+  const pause = pacer(checkActive);
 
   const ops = opList.fnArray;
   const argsArray = opList.argsArray;
@@ -606,43 +607,213 @@ export async function extractPageGeometry(pageNum, options = {}) {
         //   a[0] = paint OPS code (endPath=28, fill=22, stroke=20, etc.)
         //   a[1] = [interleavedPathData] — array containing one typed-array-like object
         //   a[2] = minMax bounding box
+        // A read of a region: a path whose bounds lie outside the region
+        // gives nothing there, so it is not unpacked. Unpacked, every path
+        // of the sheet became objects only to be dropped: a region read of
+        // a sheet of two million segments allocated as much as the whole
+        // page's read, once per tap that waited for snap geometry.
+        if (region && pathOutsideRegion(a[2], ctm, viewportTransform, region)) break;
         const pathData = a[1]?.[0];
         if (!pathData || !pathData.length) break;
 
-        // Parse interleaved path data and collect segments
-        const segments = await parseInterleavedPathData(pathData, pause);
-
-        // Commit all segments (even endPath — for snap purposes all geometry is useful).
-        // Each edge carries how it was painted and its stroke width in page
-        // points, so Dynamic Fill can ignore thin lines and unpainted clip
-        // paths, and its pen: the colour it was painted in (null for a
-        // pattern) and its dash pattern in page points ('' for a solid line).
-        if (segments.length > 0) {
-          const paint = paintKind(a[0]);
-          const meta = { paint, w: strokeWidthOnPage(lineWidth, ctm, viewportTransform),
-            c: paint === 'f' ? fillColor : strokeColor, d: dashKey(dash, ctm, viewportTransform) };
-          await commitSegments(segments, ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause, meta, region);
-        }
+        // Every subpath (even of endPath — for snap purposes all geometry is
+        // useful) gives its points and edges. Each edge carries how it was
+        // painted and its stroke width in page points, so Dynamic Fill can
+        // ignore thin lines and unpainted clip paths, and its pen: the colour
+        // it was painted in (null for a pattern) and its dash pattern in page
+        // points ('' for a solid line).
+        const paint = paintKind(a[0]);
+        await walker.path(pathData, ctm, viewportTransform, () => ({ paint, w: strokeWidthOnPage(lineWidth, ctm, viewportTransform),
+          c: paint === 'f' ? fillColor : strokeColor, d: dashKey(dash, ctm, viewportTransform) }), pause);
         break;
       }
 
       case OPS.rectangle: {
         const [rx, ry, rw, rh] = a;
-        const rectPath = [
-          { x: rx, y: ry },
-          { x: rx + rw, y: ry },
-          { x: rx + rw, y: ry + rh },
-          { x: rx, y: ry + rh },
-          { x: rx, y: ry }
-        ];
-        await commitSegments([rectPath], ctm, viewportTransform, edgesOnly ? null : points, edges, pointSet, pause, null, region);
+        walker.rectangle(rx, ry, rw, rh, ctm, viewportTransform);
         break;
       }
     }
   }
 
-  if (edgesOnly) return { points, edges };
-  return { points, edges, index: await buildSpatialIndex(points, edges, pause) };
+  const geometry = out.finish();
+  if (!edgesOnly) await indexPackedGeometry(geometry, pause);
+  // A whole page's read: PDF.js keeps the operator list it gave until the
+  // page is cleaned up, and on a dense sheet that list (a typed array per
+  // path) is hundreds of megabytes the read no longer needs. It is let go
+  // once the index is built: the geometry is kept in the same tick, so a
+  // tap cannot start a region read in between that would fetch the list
+  // again. A region read leaves it: it runs while the whole read is on its
+  // way, which gets the same list from PDF.js instead of a second one.
+  if (!region && !options.reader) page.cleanup();
+  return geometry;
+}
+
+const EMPTY_GEOMETRY_PARTS = () => ({ px: new Float64Array(0), py: new Float64Array(0), ptype: new Uint8Array(0), ec: new Float64Array(0), epen: new Int32Array(0), pens: [] });
+
+/** A geometry with nothing in it (no document, a raster sheet). */
+function emptyGeometry() {
+  const g = new PackedGeometry(EMPTY_GEOMETRY_PARTS());
+  g.empty = true;
+  return g;
+}
+
+/**
+ * Extract vector geometry from a PDF page's operator list: { points, edges,
+ * index } as objects (see readPageGeometry for the options). `edgesOnly`
+ * gives { points: [], edges } without an index; a sheet with nothing to read
+ * gives { points: [], edges: [] }.
+ */
+export async function extractPageGeometry(pageNum, options = {}) {
+  const g = await readPageGeometry(pageNum, options);
+  if (g.empty) return { points: [], edges: [] };
+  if (options.edgesOnly) return { points: [], edges: g.allEdges() };
+  return { points: g.allPoints(), edges: g.allEdges(), index: g.index };
+}
+
+/**
+ * Turns the path data of constructPath operators into points and edges of
+ * `out`, as they lie on the page: every subpath of two points or more gives
+ * its points (deduplicated on a tenth of a page unit) and the edges between
+ * them longer than half a unit, each with the midpoint. A curve is sampled
+ * at a quarter, half, three quarters and its end. Inside `region` only, when
+ * one is given.
+ */
+function pathWalker(out, region) {
+  const inRegion = (ax, ay, bx, by) => !region || !(Math.max(ax, bx) < region.minX || Math.min(ax, bx) > region.maxX
+    || Math.max(ay, by) < region.minY || Math.min(ay, by) > region.maxY);
+  const keys = out.keys;
+  const withPoints = out.withPoints;
+  // The subpath being read, in the path's own space, and on the page.
+  let sx = new Float64Array(256), sy = new Float64Array(256);
+  let tx = new Float64Array(256), ty = new Float64Array(256);
+  let n = 0;
+  let pen = -2; // -2: this path's pen is not asked for yet
+  let penOf = null;
+  const push = (x, y) => {
+    if (n >= sx.length) {
+      const grow = (arr) => { const next = new Float64Array(arr.length * 2); next.set(arr); return next; };
+      sx = grow(sx); sy = grow(sy); tx = grow(tx); ty = grow(ty);
+    }
+    sx[n] = x; sy[n] = y; n++;
+  };
+  const commit = (ctm, vt) => {
+    if (n < 2) { n = 0; return; }
+    for (let j = 0; j < n; j++) {
+      // PDF user space -> PDF device space (CTM) -> CSS pixel space (viewport).
+      const cx = ctm[0] * sx[j] + ctm[2] * sy[j] + ctm[4];
+      const cy = ctm[1] * sx[j] + ctm[3] * sy[j] + ctm[5];
+      tx[j] = vt[0] * cx + vt[2] * cy + vt[4];
+      ty[j] = vt[1] * cx + vt[3] * cy + vt[5];
+    }
+    for (let j = 0; j < n; j++) {
+      const px = tx[j], py = ty[j];
+      // Endpoint snap point
+      if (withPoints && inRegion(px, py, px, py) && !keys.has(Math.round(px * 10), Math.round(py * 10))) {
+        keys.add(Math.round(px * 10), Math.round(py * 10));
+        out.addPoint(px, py, POINT_ENDPOINT);
+      }
+      // Edge segments + midpoint snap
+      if (j < n - 1) {
+        const qx = tx[j + 1], qy = ty[j + 1];
+        const dx = qx - px;
+        const dy = qy - py;
+        const len = Math.sqrt(dx * dx + dy * dy);
+        if (len > 0.5 && inRegion(px, py, qx, qy)) {
+          if (pen === -2) pen = out.pen(penOf ? penOf() : null);
+          out.addEdge(px, py, qx, qy, pen);
+          if (!withPoints) continue;
+          const mx = (px + qx) / 2;
+          const my = (py + qy) / 2;
+          if (keys.add(Math.round(mx * 10), Math.round(my * 10))) out.addPoint(mx, my, POINT_MIDPOINT);
+        }
+      }
+    }
+    n = 0;
+  };
+  return {
+    async path(data, ctm, vt, meta, pause) {
+      pen = -2;
+      penOf = meta;
+      n = 0;
+      let currentX = 0, currentY = 0;
+      let i = 0;
+      let nextYield = 10000;
+      while (i < data.length) {
+        if (i >= nextYield) {
+          nextYield = i + 10000;
+          await pause();
+        }
+        const drawOp = data[i++];
+        switch (drawOp) {
+          case DRAW_MOVETO:
+            commit(ctm, vt);
+            currentX = data[i++];
+            currentY = data[i++];
+            push(currentX, currentY);
+            break;
+          case DRAW_LINETO:
+            currentX = data[i++];
+            currentY = data[i++];
+            push(currentX, currentY);
+            break;
+          case DRAW_CURVETO: {
+            const cp1x = data[i++], cp1y = data[i++];
+            const cp2x = data[i++], cp2y = data[i++];
+            const ex = data[i++], ey = data[i++];
+            pushCubic(push, currentX, currentY, cp1x, cp1y, cp2x, cp2y, ex, ey);
+            currentX = ex;
+            currentY = ey;
+            break;
+          }
+          case DRAW_QUADRATIC: {
+            const qcpx = data[i++], qcpy = data[i++];
+            const qex = data[i++], qey = data[i++];
+            // Convert quadratic to cubic control points
+            const qcp1x = currentX + 2 / 3 * (qcpx - currentX);
+            const qcp1y = currentY + 2 / 3 * (qcpy - currentY);
+            const qcp2x = qex + 2 / 3 * (qcpx - qex);
+            const qcp2y = qey + 2 / 3 * (qcpy - qey);
+            pushCubic(push, currentX, currentY, qcp1x, qcp1y, qcp2x, qcp2y, qex, qey);
+            currentX = qex;
+            currentY = qey;
+            break;
+          }
+          case DRAW_CLOSEPATH:
+            if (n > 1) push(sx[0], sy[0]);
+            break;
+          default:
+            // Unknown op — skip (shouldn't happen)
+            break;
+        }
+      }
+      commit(ctm, vt);
+      penOf = null;
+    },
+    rectangle(rx, ry, rw, rh, ctm, vt) {
+      pen = -2;
+      penOf = null;
+      n = 0;
+      push(rx, ry);
+      push(rx + rw, ry);
+      push(rx + rw, ry + rh);
+      push(rx, ry + rh);
+      push(rx, ry);
+      commit(ctm, vt);
+    },
+  };
+}
+
+/** The points of a cubic Bézier at t = 1/4, 1/2, 3/4 and 1, after (p0x, p0y). */
+function pushCubic(push, p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y) {
+  for (let s = 1; s <= 4; s++) {
+    const t = s / 4;
+    const mt = 1 - t;
+    const mt2 = mt * mt;
+    const t2 = t * t;
+    push(mt2 * mt * p0x + 3 * mt2 * t * p1x + 3 * mt * t2 * p2x + t2 * t * p3x,
+      mt2 * mt * p0y + 3 * mt2 * t * p1y + 3 * mt * t2 * p2y + t2 * t * p3y);
+  }
 }
 
 /**
@@ -672,148 +843,32 @@ export function optionalContentTracker(config) {
   };
 }
 
-/**
- * Parse interleaved path data [op, args..., op, args...] into path segments.
- * Returns array of subpaths, where each subpath is an array of {x,y} points.
- */
-async function parseInterleavedPathData(data, pause = pacer()) {
-  const segments = [];
-  let currentPath = [];
-  let currentX = 0, currentY = 0;
-  let i = 0;
-  let nextYield = 10000;
-
-  while (i < data.length) {
-    if (i >= nextYield) {
-      nextYield = i + 10000;
-      await pause();
-    }
-    const drawOp = data[i++];
-
-    switch (drawOp) {
-      case DRAW_MOVETO: {
-        // Flush previous subpath
-        if (currentPath.length >= 2) {
-          segments.push(currentPath);
-        }
-        currentX = data[i++];
-        currentY = data[i++];
-        currentPath = [{ x: currentX, y: currentY }];
-        break;
-      }
-
-      case DRAW_LINETO: {
-        currentX = data[i++];
-        currentY = data[i++];
-        currentPath.push({ x: currentX, y: currentY });
-        break;
-      }
-
-      case DRAW_CURVETO: {
-        const cp1x = data[i++], cp1y = data[i++];
-        const cp2x = data[i++], cp2y = data[i++];
-        const ex = data[i++], ey = data[i++];
-        const startPt = { x: currentX, y: currentY };
-        for (let s = 1; s <= 4; s++) {
-          currentPath.push(cubicBezierPoint(
-            startPt, { x: cp1x, y: cp1y }, { x: cp2x, y: cp2y }, { x: ex, y: ey }, s / 4
-          ));
-        }
-        currentX = ex;
-        currentY = ey;
-        break;
-      }
-
-      case DRAW_QUADRATIC: {
-        const qcpx = data[i++], qcpy = data[i++];
-        const qex = data[i++], qey = data[i++];
-        // Convert quadratic to cubic control points
-        const qcp1x = currentX + 2 / 3 * (qcpx - currentX);
-        const qcp1y = currentY + 2 / 3 * (qcpy - currentY);
-        const qcp2x = qex + 2 / 3 * (qcpx - qex);
-        const qcp2y = qey + 2 / 3 * (qcpy - qey);
-        const startPt = { x: currentX, y: currentY };
-        for (let s = 1; s <= 4; s++) {
-          currentPath.push(cubicBezierPoint(
-            startPt, { x: qcp1x, y: qcp1y }, { x: qcp2x, y: qcp2y }, { x: qex, y: qey }, s / 4
-          ));
-        }
-        currentX = qex;
-        currentY = qey;
-        break;
-      }
-
-      case DRAW_CLOSEPATH:
-        if (currentPath.length > 1) {
-          currentPath.push({ x: currentPath[0].x, y: currentPath[0].y });
-        }
-        break;
-
-      default:
-        // Unknown op — skip (shouldn't happen)
-        break;
-    }
-  }
-
-  // Flush last subpath
-  if (currentPath.length >= 2) {
-    segments.push(currentPath);
-  }
-
-  return segments;
-}
+// Slack (page px) around a path's bounds: PDF.js keeps them as 32-bit
+// floats, the extractor samples curves in 64-bit, so a point on the edge
+// of the bounds may lie a rounding step past them.
+const PATH_BOUNDS_SLACK = 1;
 
 /**
- * Transform segments via CTM + viewport and produce snap points/edges.
+ * Whether a constructPath whose bounds are `minMax` ([minX, minY, maxX,
+ * maxY] in the path's own space, as PDF.js gives them) lies wholly outside
+ * `region` once drawn through `ctm` and the viewport transform. False when
+ * the bounds are missing or not finite: such a path is read as before.
  */
-async function commitSegments(segments, ctm, viewportTransform, points, edges, pointSet, pause = pacer(), meta = null, region = null) {
-  const inRegion = (ax, ay, bx, by) => !region || !(Math.max(ax, bx) < region.minX || Math.min(ax, bx) > region.maxX
-    || Math.max(ay, by) < region.minY || Math.min(ay, by) > region.maxY);
-  for (let index = 0; index < segments.length; index++) {
-    if (index > 0 && index % 100 === 0) await pause();
-    const path = segments[index];
-    const transformed = path.map(pt => {
-      // Apply CTM (PDF user space → PDF device space)
-      const cx = ctm[0] * pt.x + ctm[2] * pt.y + ctm[4];
-      const cy = ctm[1] * pt.x + ctm[3] * pt.y + ctm[5];
-      // Apply viewport transform (PDF space → CSS pixel space)
-      const vx = viewportTransform[0] * cx + viewportTransform[2] * cy + viewportTransform[4];
-      const vy = viewportTransform[1] * cx + viewportTransform[3] * cy + viewportTransform[5];
-      return { x: vx, y: vy };
-    });
-
-    for (let j = 0; j < transformed.length; j++) {
-      const p = transformed[j];
-
-      // Endpoint snap point
-      const key = points && `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
-      if (points && !pointSet.has(key) && inRegion(p.x, p.y, p.x, p.y)) {
-        pointSet.add(key);
-        points.push({ x: p.x, y: p.y, type: 'endpoint', annotation: null });
-      }
-
-      // Edge segments + midpoint snap
-      if (j < transformed.length - 1) {
-        const q = transformed[j + 1];
-        const dx = q.x - p.x;
-        const dy = q.y - p.y;
-        const len = Math.sqrt(dx * dx + dy * dy);
-        if (len > 0.5 && inRegion(p.x, p.y, q.x, q.y)) {
-          edges.push(meta ? { x1: p.x, y1: p.y, x2: q.x, y2: q.y, paint: meta.paint, w: meta.w, c: meta.c, d: meta.d }
-            : { x1: p.x, y1: p.y, x2: q.x, y2: q.y });
-
-          if (!points) continue;
-          const mx = (p.x + q.x) / 2;
-          const my = (p.y + q.y) / 2;
-          const mkey = `${Math.round(mx * 10)},${Math.round(my * 10)}`;
-          if (!pointSet.has(mkey)) {
-            pointSet.add(mkey);
-            points.push({ x: mx, y: my, type: 'midpoint', annotation: null });
-          }
-        }
-      }
-    }
+export function pathOutsideRegion(minMax, ctm, vt, region) {
+  if (!minMax || minMax.length < 4) return false;
+  const [x0, y0, x1, y1] = minMax;
+  if (!(Number.isFinite(x0) && Number.isFinite(y0) && Number.isFinite(x1) && Number.isFinite(y1)) || x0 > x1 || y0 > y1) return false;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [px, py] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+    const cx = ctm[0] * px + ctm[2] * py + ctm[4];
+    const cy = ctm[1] * px + ctm[3] * py + ctm[5];
+    const vx = vt[0] * cx + vt[2] * cy + vt[4];
+    const vy = vt[1] * cx + vt[3] * cy + vt[5];
+    if (vx < minX) minX = vx; if (vx > maxX) maxX = vx;
+    if (vy < minY) minY = vy; if (vy > maxY) maxY = vy;
   }
+  const s = PATH_BOUNDS_SLACK;
+  return maxX + s < region.minX || minX - s > region.maxX || maxY + s < region.minY || minY - s > region.maxY;
 }
 
 /**
@@ -866,17 +921,4 @@ function multiplyMatrices(A, B) {
     A[0] * B[4] + A[2] * B[5] + A[4],
     A[1] * B[4] + A[3] * B[5] + A[5]
   ];
-}
-
-/**
- * Evaluate a point on a cubic bezier curve at parameter t.
- */
-function cubicBezierPoint(p0, p1, p2, p3, t) {
-  const mt = 1 - t;
-  const mt2 = mt * mt;
-  const t2 = t * t;
-  return {
-    x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
-    y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y
-  };
 }
