@@ -670,7 +670,7 @@ export function applyHatchFillPolygon(ctx, points, holes, hatchPattern, hatchCol
   // Knippad: alle ringen in één pad, gaten tegengesteld gedraaid, zodat de
   // niet-nul-regel dezelfde vorm oplevert als de vulling (#457).
   ctx.beginPath();
-  for (const ring of ringenRichten(points, holes)) traceSub(ring.points);
+  for (const ring of ringenRichten(points, holes, { live: true })) traceSub(ring.points);
   ctx.clip('nonzero');
 
   if (angle !== 0) {

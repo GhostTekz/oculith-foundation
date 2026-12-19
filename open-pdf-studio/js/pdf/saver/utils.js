@@ -2,6 +2,7 @@ import { PDFName, PDFDict, PDFRef, PDFRawStream, decodePDFRawStream } from 'pdf-
 import { kruisEindpuntenEllips } from '../../annotations/kruis-geometrie.js';
 import { hasFill, hasStroke, colorWithoutStroke, kanZonderRand } from '../../annotations/fill-utils.js';
 import { vlakOmhullende } from '../../annotations/vlak-ringen.js';
+import { arcExtremes } from './area-arcs.js';
 import { edition } from '../../editions/active.js';
 
 // Convert hex color to RGB values (0-1 range)
@@ -97,6 +98,12 @@ export function vlakRect(ann, X, Y, pad = 2) {
   if (!grens) return [0, 0, 0, 0];
   const xs = [X(grens.minX), X(grens.maxX)];
   const ys = [Y(grens.minY), Y(grens.maxY)];
+  // A curved edge reaches furthest between two of the straight steps the
+  // box above is taken over; the appearance draws the curve itself, so the
+  // box takes the points where each curve turns back as well.
+  for (const ring of [ann.points, ...(Array.isArray(ann.holes) ? ann.holes : [])]) {
+    for (const p of arcExtremes(ring)) { xs.push(X(p.x)); ys.push(Y(p.y)); }
+  }
   return [
     Math.min(...xs) - pad, Math.min(...ys) - pad,
     Math.max(...xs) + pad, Math.max(...ys) + pad,

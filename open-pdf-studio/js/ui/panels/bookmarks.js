@@ -11,6 +11,7 @@ import {
 } from '../../bridge.js';
 
 let selectedBookmarkId = null;
+let bookmarkDocumentId = null;
 
 // Initialize bookmarks - no-op, kept for callers
 export function initBookmarks() {
@@ -62,8 +63,12 @@ function toComponentTree(nodes) {
 }
 
 // Update the bookmarks list display by pushing to the store
-export function updateBookmarksList() {
-  const doc = getActiveDocument();
+export function updateBookmarksList(doc = getActiveDocument()) {
+  if (doc?.id !== bookmarkDocumentId) {
+    bookmarkDocumentId = doc?.id;
+    selectedBookmarkId = null;
+    setSelectedId(null);
+  }
   if (!doc) {
     setTree([]);
     setCountText(i18next.t('leftPanel.bookmarksCount', { count: 0 }));

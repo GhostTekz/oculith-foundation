@@ -14,6 +14,7 @@ import { PDFName, PDFDict, PDFString, PDFHexString, PDFArray, PDFNumber, PDFRef 
 import { pdfTextString, decodePdfTextObject } from './pdf-text.js';
 import { pdfDatum } from './ext-behoud.js';
 import { decimalDenominator, decimalsOfFormat, isDecimals, isFormatDenominator } from '../number-format.js';
+import { measuredRegion } from '../../annotations/vlak-ringen.js';
 
 const N = (s) => PDFName.of(s);
 
@@ -111,16 +112,6 @@ const zonderWit = (s) => String(s ?? '').replace(/\s+/g, '');
 
 // ── Measurement scale for the external editor ───────────────────────────────────────────
 
-function oppervlak(punten) {
-  let s = 0;
-  for (let i = 0; i < punten.length; i++) {
-    const a = punten[i];
-    const b = punten[(i + 1) % punten.length];
-    s += a.x * b.y - b.x * a.y;
-  }
-  return Math.abs(s) / 2;
-}
-
 function lengte(punten) {
   let s = 0;
   for (let i = 1; i < punten.length; i++) s += Math.hypot(punten[i].x - punten[i - 1].x, punten[i].y - punten[i - 1].y);
@@ -143,8 +134,11 @@ export function schaalVanMeting(ann) {
   if (!Number.isFinite(v) || v <= 0) return null;
   let geo = 0;
   if (ann.type === 'measureArea' && Array.isArray(ann.points) && ann.points.length >= 3) {
-    geo = oppervlak(ann.points);
-    for (const gat of Array.isArray(ann.holes) ? ann.holes : []) if (Array.isArray(gat) && gat.length >= 3) geo -= oppervlak(gat);
+    // The area the value was measured over, from the routine that measured
+    // it (vlak-ringen.js measuredRegion, as measurement.js calculateArea and
+    // the stored value): curved edges as the measurement takes them, parts
+    // that overlap once, cut-outs taken off, an island in a cut-out put back.
+    geo = measuredRegion(ann.points, ann.holes).area;
     return geo > 0 ? Math.sqrt(v / geo) : null;
   }
   if (ann.type === 'measurePerimeter' && Array.isArray(ann.points) && ann.points.length >= 2) geo = lengte(ann.points);

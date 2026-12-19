@@ -73,6 +73,17 @@ test('RGBA ink: dark opaque pixels; transparent counts as paper', () => {
   assert.deepEqual([ink(0, 0), ink(1, 0), ink(2, 0)], [true, false, false]);
 });
 
+test('a negative signed XOR still gives an alphanumeric suffix and preserves stored IDs', (t) => {
+  t.mock.method(Date, 'now', () => 1797520639000);
+  const paths = imp.svgPaths(SVG);
+  const def = imp.makeSymbolDef('My Box.svg', paths);
+  assert.match(def.id, /^user\.my-box-[a-z0-9]+$/);
+  assert.ok(imp.validSymbolDef(def));
+  const existing = 'user.my-box--smthe';
+  assert.equal(imp.makeSymbolDef('My Box.svg', paths, { id: existing }).id, existing);
+  assert.ok(imp.validSymbolDef({ ...def, id: existing }));
+});
+
 test('fitted into the design square, validated, and drawn as vectors in the PDF', () => {
   const def = imp.makeSymbolDef('My Box.svg', imp.svgPaths(SVG));
   assert.match(def.id, /^user\.my-box-[a-z0-9]+$/);

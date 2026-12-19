@@ -8,6 +8,7 @@ import FormFieldsBar from './components/FormFieldsBar.jsx';
 import PdfABar from './components/PdfABar.jsx';
 import HandtekeningBar from './components/HandtekeningBar.jsx';
 import UnreadMarkupsBar from './components/UnreadMarkupsBar.jsx';
+import ValueChangeBar from './components/ValueChangeBar.jsx';
 import NotificationBar from './components/NotificationBar.jsx';
 import StatusBar from './components/StatusBar.jsx';
 import NavigationBar from './components/NavigationBar.jsx';
@@ -22,6 +23,7 @@ import AppMenu from './components/app-menu/AppMenu.jsx';
 import DialogHost from './components/DialogHost.jsx';
 import ContextMenu from './components/ContextMenu.jsx';
 import LoadingOverlay from './components/LoadingOverlay.jsx';
+import TaskProgressLayer from './components/TaskProgress.jsx';
 import TypeLengthHUD from './components/TypeLengthHUD.jsx';
 import KeystrokeOverlay from './components/KeystrokeOverlay.jsx';
 import BoxSizeOverlay from './components/BoxSizeOverlay.jsx';
@@ -174,6 +176,12 @@ function DesktopApp() {
           <HandtekeningBar />
 
           <UnreadMarkupsBar />
+
+          <ValueChangeBar />
+
+          {/* Progress cards of long work: placed over the drawing area's corner (absolute),
+              so out of the column's flow; the Navigation bar stays its last child. */}
+          <TaskProgressLayer />
 
           {/* MultiView (docs/reference/editor/workspace.md): display: contents while unsplit,
               a grid of split tab rows + views when split. #pdf-container is

@@ -17,6 +17,7 @@ import { formatRatio, parseRatioInput } from './scale-entry.js';
 import { scaleDataFromEquation, validEquation } from './scale-presets.js';
 import { paginaSchaal } from './schaal-op-punt.js';
 import { pageTextContent } from '../pdf/page-text-content.js';
+import { nativePageTextReader } from '../pdf/native-page-text.js';
 
 const STATUSES = new Set(['pending', 'applied', 'rejected']);
 
@@ -61,11 +62,31 @@ export function pendingProposals(doc, pageNum) {
  * @param {number} pageNum
  * @returns {Promise<object|null>} the stored entry, or null when the document changed meanwhile
  */
+/**
+ * The page text reader through the PDFium workers for the drawing `pdfDoc`
+ * is open as (native-page-text.js), or null. Reading a large sheet's text
+ * through PDF.js parses its whole content stream (seconds a sheet on a set of
+ * line work) in the same worker that draws the pages, so a scan held up the
+ * page being shown; the workers read the same items without it.
+ */
+const nativeReaders = new WeakMap();
+function nativeTextOf(doc) {
+  const pdfDoc = doc?.pdfDoc;
+  if (!pdfDoc) return null;
+  if (!nativeReaders.has(pdfDoc)) {
+    let reader = null;
+    try { reader = nativePageTextReader(doc); } catch { /* read through PDF.js */ }
+    nativeReaders.set(pdfDoc, reader);
+  }
+  return nativeReaders.get(pdfDoc);
+}
+
 export async function scanPageScales(doc, pageNum) {
   const pdfDoc = doc?.pdfDoc;
   if (!pdfDoc) return null;
   const page = await pdfDoc.getPage(pageNum);
-  const textContent = await pageTextContent(page);
+  const native = nativeTextOf(doc);
+  const textContent = (native ? await native(pageNum).catch(() => null) : null) || await pageTextContent(page);
   if (doc.pdfDoc !== pdfDoc) return null;
   const rotation = (((Number(page.rotate) || 0) + (Number(doc.pageRotations?.[pageNum]) || 0)) % 360 + 360) % 360;
   const viewport = page.getViewport({ scale: 1, rotation });

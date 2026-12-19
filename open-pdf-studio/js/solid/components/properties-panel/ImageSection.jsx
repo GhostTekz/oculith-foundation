@@ -54,14 +54,14 @@ export default function ImageSection() {
         <div class="property-group">
           <label>{t('image.width')}</label>
           <input type="number" min="0.01" step="any"
-            value={annotProps.imageWidth} disabled={isLocked()}
+            data-prop="imageWidth" value={annotProps.imageWidth} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('imageWidth', e.target.value)} />
         </div>
 
         <div class="property-group">
           <label>{t('image.height')}</label>
           <input type="number" min="0.01" step="any"
-            value={annotProps.imageHeight} disabled={isLocked()}
+            data-prop="imageHeight" value={annotProps.imageHeight} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('imageHeight', e.target.value)} />
         </div>
 
@@ -118,28 +118,28 @@ export default function ImageSection() {
         <div class="property-group">
           <label>{t('image.cropLeft')}</label>
           <input type="number" min="0" max="90" step="1"
-            value={annotProps.cropLeft} disabled={isLocked()}
+            data-prop="cropLeft" value={annotProps.cropLeft} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('cropLeft', e.target.value)} />
         </div>
 
         <div class="property-group">
           <label>{t('image.cropRight')}</label>
           <input type="number" min="0" max="90" step="1"
-            value={annotProps.cropRight} disabled={isLocked()}
+            data-prop="cropRight" value={annotProps.cropRight} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('cropRight', e.target.value)} />
         </div>
 
         <div class="property-group">
           <label>{t('image.cropTop')}</label>
           <input type="number" min="0" max="90" step="1"
-            value={annotProps.cropTop} disabled={isLocked()}
+            data-prop="cropTop" value={annotProps.cropTop} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('cropTop', e.target.value)} />
         </div>
 
         <div class="property-group">
           <label>{t('image.cropBottom')}</label>
           <input type="number" min="0" max="90" step="1"
-            value={annotProps.cropBottom} disabled={isLocked()}
+            data-prop="cropBottom" value={annotProps.cropBottom} disabled={isLocked()}
             onInput={(e) => updateAnnotProp('cropBottom', e.target.value)} />
         </div>
 

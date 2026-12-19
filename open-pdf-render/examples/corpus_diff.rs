@@ -15,7 +15,8 @@
 //! plus volledige-resolutie drieluiken (_full) voor de beste en slechtste
 //! pagina per bestand, en gallery.json met alle metingen én de router-keuze
 //! (JS-voorfilter content-bytes + Rust-gate images/clips — zelfde drempels
-//! als de app). Optioneel: CORPUS_PDFIUM_DLL overschrijft het dll-pad.
+//! als de app). Verplicht: CORPUS_PDFIUM_DLL=<pad naar de PDFium-bibliotheek>.
+//! De meettabel komt als corpus_bench.tsv in de tijdelijke map van het systeem.
 
 use libloading::{Library, Symbol};
 use open_pdf_render::tile_render::TileScene;
@@ -165,7 +166,7 @@ fn collect_pdfs(args: &[String]) -> Vec<PathBuf> {
     out
 }
 
-/// Opcode-telling over de display-list (zelfde byte-walk als examples/op_histo.rs).
+/// Opcode-telling over de display-list (byte-walk over de opcodes).
 /// Voedt de duiding in het rapport: waar komt een afwijking vandaan
 /// (lijnwerk, arceringen/clips, tekst of embedded images)?
 #[derive(Default, Clone, Copy)]
@@ -422,18 +423,12 @@ struct FullCand {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dll_env = std::env::var("CORPUS_PDFIUM_DLL").unwrap_or_default();
-    let dll_candidates = [
-        dll_env.as_str(),
-        "C:/Users/rickd/Documents/GitHub/open-pdf-studio/open-pdf-studio/src-tauri/binaries/win-x64/pdfium.dll",
-        "C:/Users/rickd/AppData/Local/Temp/opds-tile-wt/open-pdf-studio/src-tauri/binaries/win-x64/pdfium.dll",
-    ];
-    let dll = dll_candidates
-        .iter()
-        .copied()
-        .find(|p| !p.is_empty() && Path::new(p).is_file())
-        .expect("geen pdfium.dll gevonden (zet CORPUS_PDFIUM_DLL)");
-    let fpdf = Fpdf::load(dll).expect("pdfium.dll laden");
+    let dll = std::env::var("CORPUS_PDFIUM_DLL").unwrap_or_default();
+    if dll.is_empty() || !Path::new(&dll).is_file() {
+        eprintln!("Set CORPUS_PDFIUM_DLL to the PDFium library to compare against (pdfium.dll, libpdfium.so or libpdfium.dylib).");
+        std::process::exit(2);
+    }
+    let fpdf = Fpdf::load(&dll).expect("pdfium.dll laden");
 
     let dump_dir: Option<PathBuf> = std::env::var("CORPUS_DUMP_DIR").ok().map(PathBuf::from);
     if let Some(d) = &dump_dir {
@@ -644,9 +639,10 @@ fn main() {
             ));
         }
     }
-    let _ = std::fs::write("C:/Users/rickd/AppData/Local/Temp/corpus_bench.tsv", &csv);
+    let csv_path = std::env::temp_dir().join("corpus_bench.tsv");
+    let _ = std::fs::write(&csv_path, &csv);
     println!("
-csv: C:/Users/rickd/AppData/Local/Temp/corpus_bench.tsv");
+csv: {}", csv_path.display());
     if let Some(dir) = &dump_dir {
         let unix = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

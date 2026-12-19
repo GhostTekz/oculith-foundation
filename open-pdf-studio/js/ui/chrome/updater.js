@@ -8,6 +8,7 @@ import { check } from '@tauri-apps/plugin-updater';
 import { openDialog } from '../../bridge.js';
 import { edition } from '../../editions/active.js';
 import { updaterConfigured } from './update-check-policy.js';
+import { askReleaseGate } from './update-gate.js';
 
 let checking = false;
 
@@ -58,6 +59,17 @@ export async function checkForUpdates(silent = true) {
     const update = await check();
 
     if (update) {
+      // A release can be withdrawn, or rolled out to a share of installs
+      // first (a signed file beside the updater's; checked natively). A
+      // check asked for here is not held back by the share.
+      const { gate, offer } = await askReleaseGate(update, !silent);
+      if (offer !== 'offer') {
+        // The reason is for the log; the person is told what to do.
+        console.log(`[update] ${update.version} not offered: ${gate?.state || 'unknown'} ${gate?.reason || ''}`);
+        if (!silent && offer === 'none') showNoUpdateMessage();
+        if (!silent && offer === 'later') showNotConfirmedMessage();
+        return;
+      }
       const skipVersion = localStorage.getItem('oculithdraw-skip-version');
       if (silent && skipVersion === update.version) {
         return;
@@ -78,6 +90,15 @@ function showNoUpdateMessage() {
   if (window.__TAURI__?.dialog?.message) {
     window.__TAURI__.dialog.message(
       `You are running the latest version of ${edition.productName}.`,
+      { title: 'Software Update', kind: 'info' }
+    );
+  }
+}
+
+function showNotConfirmedMessage() {
+  if (window.__TAURI__?.dialog?.message) {
+    window.__TAURI__.dialog.message(
+      'A newer version was found, but it could not be confirmed with the release just now. Please try again later.',
       { title: 'Software Update', kind: 'info' }
     );
   }

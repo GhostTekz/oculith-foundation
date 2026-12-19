@@ -12,7 +12,8 @@
 import { getActiveDocument } from '../core/state.js';
 import { cloneAnnotation } from './factory.js';
 import { createScaleRegion, invalidateScaleRegionCache, pixelsPerUnitFor } from './scale-region.js';
-import { normalizeRatioInput, SCALE_UNITS } from './scale-entry.js';
+import { parseRatioInput, SCALE_UNITS } from './scale-entry.js';
+import { exactScaleString, parseScaleString } from './scale-string.js';
 import { followsScale, recalculateAllMeasurements, syncCrossingLabels } from './measurement.js';
 import { validPrecision } from './measure-precision.js';
 import { equationPixelsPerUnit, validEquation } from './scale-presets.js';
@@ -63,6 +64,8 @@ function vergelijking(eq, units, pixelsPerUnit) {
  * Controleert de invoer van "Apply Scale to Viewport". Een naam is verplicht:
  * een viewport zonder naam is in de lijst en in andere programma's niet te
  * herkennen. De schaal is 1:N of een architectenschaal (1/4" = 1'-0").
+ * The ratio is kept as given (exactScaleString): a calibrated 1:98.4251968503937
+ * is not rounded to 1:98.4252, which moved every measurement in the viewport.
  * @param {{label?:string, scaleString?:string, units?:string, precision?:number|string, equation?:object}} invoer
  * @returns {{ok:true, waarden:{label:string, scaleString:string, units:string, precision?:number|string, equation?:object}}
  *   | {ok:false, fout:'naam'|'schaal'|'eenheid'}}
@@ -70,7 +73,11 @@ function vergelijking(eq, units, pixelsPerUnit) {
 export function controleerViewportInvoer(invoer = {}) {
   const label = String(invoer.label ?? '').trim();
   if (!label) return { ok: false, fout: 'naam' };
-  const scaleString = normalizeRatioInput(invoer.scaleString);
+  // A stored "1:N" stays the text it is (an Apply that edits nothing is then
+  // no change at all); any other form is written as its exact ratio.
+  const gegeven = String(invoer.scaleString ?? '');
+  const scaleString = /^1:\d+(?:\.\d+)?$/.test(gegeven) && parseScaleString(gegeven)
+    ? gegeven : exactScaleString(parseRatioInput(invoer.scaleString));
   if (!scaleString) return { ok: false, fout: 'schaal' };
   const units = invoer.units;
   const ppu = SCALE_UNITS.includes(units) ? pixelsPerUnitFor(scaleString, units) : null;

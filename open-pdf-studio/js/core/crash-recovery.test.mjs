@@ -217,6 +217,39 @@ test('a save clears the drawing from the recovery file at once, also when a writ
   assert.match(tabs, /doc\.modified = false;[\s\S]{0,400}new CustomEvent\('ocudraw:document-saved'\)/);
 });
 
+test('changes given up for the file on disk leave the recovery file at once', async () => {
+  const { readFileSync } = await import('node:fs');
+  const runtime = readFileSync(new URL('./crash-recovery-runtime.js', import.meta.url), 'utf8');
+  // Reload from disk closes the tab and says so; the runtime writes now.
+  assert.match(runtime, /addEventListener\('ocudraw:document-discarded', now\)/);
+  assert.match(runtime, /removeEventListener\('ocudraw:document-discarded', now\)/);
+  const reload = readFileSync(new URL('../pdf/changed-on-disk.js', import.meta.url), 'utf8');
+  assert.match(reload, /tabs\.closeTab\(index, true\)\) return false;[\s\S]{0,400}new CustomEvent\('ocudraw:document-discarded'\)\);\s+const \{ index: opened \} = tabs\.createTab\(path\);/);
+  // The closed drawing is not among the documents any more: nothing of it is written.
+  assert.deepEqual(recoverySnapshot([], 1).documents, []);
+});
+
+test('the entry carries what the file a save goes to held, and putting it back makes that the file a save expects', async () => {
+  const I = await import('../pdf/disk-identity.js');
+  const asOpened = Uint8Array.from({ length: 5000 }, (_, i) => i % 200);
+  const asReopened = Uint8Array.from({ length: 5200 }, (_, i) => i % 199);
+  // A working copy saves to the original: the original's identity is the one kept.
+  I.rememberDiskIdentity('/sets/E-7.pdf', asOpened);
+  const before = openDoc({ filePath: '/work/E-7.work.pdf', saveTargetPath: '/sets/E-7.pdf' });
+  const entry = parseRecovery(JSON.stringify(recoverySnapshot([before], 1))).documents[0];
+  assert.deepEqual(entry.diskIdentity, I.identityOf(asOpened));
+  // After the crash the original is opened again as it is then …
+  I.rememberDiskIdentity('/sets/E-7.pdf', asReopened);
+  const after = openDoc({ filePath: '/sets/E-7.pdf', modified: false });
+  await applyRecoveredMarkups(after, { ...entry, saveTargetPath: null }, { ensurePage: async () => {} });
+  // … and a save still expects the file the markups were made on.
+  assert.equal(I.matchesIdentity(I.diskIdentityOf('/sets/E-7.pdf'), asOpened), true);
+  assert.equal(I.matchesIdentity(I.diskIdentityOf('/sets/E-7.pdf'), asReopened), false);
+  // A file the editor had no identity for (opened by range): none in the entry.
+  I.forgetDiskIdentity('/sets/E-7.pdf');
+  assert.equal(recoveryEntry(before).diskIdentity, null);
+});
+
 // ─── An entry written before the file was read whole ─────────────────────
 
 const region = (id, page) => ({ id, type: 'scaleRegion', page, x: 100, y: 100, width: 200, height: 150, scaleString: '1:20', units: 'mm', label: 'Detail 3' });

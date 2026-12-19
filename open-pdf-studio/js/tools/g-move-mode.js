@@ -1,3 +1,5 @@
+import { pointerToAppCoords, trackPointer } from './page-pointer.js';
+export { pointerToAppCoords };
 // Blender-style move mode — THE single interactive move engine.
 //
 // Architecture contract (keep it this way):
@@ -38,13 +40,10 @@ import { applyMove } from './../annotations/transforms.js';
 import { redrawAnnotations, redrawContinuous } from '../annotations/rendering.js';
 import { recordModify, recordBulkModify, recordBulkAdd } from '../core/undo-manager.js';
 import { isPdfAReadOnly } from '../pdf/loader.js';
-import { annotationCanvas } from '../ui/dom-elements.js';
-import { viewportNaarPagina } from '../pdf/weergave-rotatie.js';
-import { weergaveNaarPagina } from '../pdf/weergave-ruimte.js';
 import { applyTemplateRealSize } from '../symbols/real-size.js';
 import { getEditTargets, trackerFresh } from './edit-ops.js';
 import { performSnap, collectSnapPoints } from './snap-engine.js';
-import { getCachedPdfSnapPoints } from './pdf-snap-extractor.js';
+import { getCachedPdfSnapPoints, getCachedPdfSnapPointCount } from './pdf-snap-extractor.js';
 import {
   enterTypeLengthMode, exitTypeLengthMode, typeLengthHasBuffer,
   consumeKey as typeLengthConsumeKey, applyToEndpoint as typeLengthApply,
@@ -88,11 +87,20 @@ function _cacheObjectSnapPoints() {
     mode.ownPoints = collectSnapPoints(mode.targets, page);
     const statics = state.preferences.snapToMarkup === false ? []
       : collectSnapPoints(doc.annotations || [], page, _excludeSet());
-    if (state.preferences.snapToPdfContent) {
+    const c2d = doc.cursor2D;
+    const withCursor = !!(c2d && c2d.page === page);
+    // The drawing's points are counted before they are made: a dense sheet
+    // holds hundreds of thousands, which made every one an object only to
+    // drop the list past the limit.
+    const pdfCount = state.preferences.snapToPdfContent ? getCachedPdfSnapPointCount(page) : 0;
+    if (statics.length + pdfCount + (withCursor ? 1 : 0) > _OBJ_SNAP_MAX_STATIC) {
+      mode.staticPoints = [];
+      return;
+    }
+    if (pdfCount) {
       for (const pt of getCachedPdfSnapPoints(page)) statics.push(pt);
     }
-    const c2d = doc.cursor2D;
-    if (c2d && c2d.page === page) statics.push({ x: c2d.x, y: c2d.y, type: 'endpoint', annotation: null });
+    if (withCursor) statics.push({ x: c2d.x, y: c2d.y, type: 'endpoint', annotation: null });
     mode.staticPoints = statics.length <= _OBJ_SNAP_MAX_STATIC ? statics : [];
   } catch (_) {
     mode.ownPoints = [];
@@ -122,43 +130,6 @@ let mode = null;
 function redraw() {
   if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
   else redrawAnnotations();
-}
-
-function getCanvasAndScale(e) {
-  const doc = getActiveDocument();
-  const scale = doc?.scale || 1.5;
-  if (doc?.viewMode === 'continuous') {
-    // Find the annotation-canvas under the pointer
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    const canvas = el && el.closest ? el.closest('.annotation-canvas') : null;
-    if (canvas) return { canvas, scale };
-    return { canvas: null, scale };
-  }
-  return { canvas: annotationCanvas, scale };
-}
-
-// Shared with g-rotate-mode.js — ONE pointer→app-space mapping for all
-// interactive sessions (single-page viewport transform + continuous mode).
-export function pointerToAppCoords(e) {
-  const { canvas, scale } = getCanvasAndScale(e);
-  if (!canvas) return null;
-  // Doorlopend: canvas is een viewport-uitsnede; pagina-oorsprong = container.
-  const meetEl = (getActiveDocument()?.viewMode === 'continuous'
-    && canvas.closest && canvas.closest('.canvas-container-cont')) || canvas;
-  const rect = meetEl.getBoundingClientRect();
-  const vp = window.__pdfViewport;
-  const doc = getActiveDocument();
-  // Met een gedraaide weergave (#200) van het scherm terug naar de pagina.
-  if (vp && vp.active && doc?.viewMode !== 'continuous') {
-    return viewportNaarPagina(vp, e.clientX - rect.left, e.clientY - rect.top);
-  }
-  const pagina = parseInt(canvas.dataset?.page ?? meetEl.dataset?.page, 10) || doc?.currentPage || 1;
-  // Enkelpagina bij diepe zoom: het annotatiecanvas is een uitsnede vanaf
-  // (clipX, clipY) CSS-px (doorlopend meet al tegen de paginacontainer).
-  const geknipt = meetEl === canvas && doc?.viewMode !== 'continuous';
-  const clipX = geknipt ? parseFloat(canvas.dataset?.clipX) || 0 : 0;
-  const clipY = geknipt ? parseFloat(canvas.dataset?.clipY) || 0 : 0;
-  return weergaveNaarPagina(pagina, (e.clientX - rect.left + clipX) / scale, (e.clientY - rect.top + clipY) / scale, doc);
 }
 
 // IDENTITY-SAFE target resolution. Some UI flows replace annotation objects
@@ -613,6 +584,7 @@ function verwerkMuis() {
 }
 
 function trackMouse(e) {
+  trackPointer(e);
   _wachtendeMuis = e;
   _wachtendeMuisT = performance.now();
   if (!_muisFrame && typeof requestAnimationFrame === 'function') {
@@ -632,5 +604,7 @@ let trackingInstalled = false;
 export function installGMoveMouseTracker() {
   if (trackingInstalled) return;
   trackingInstalled = true;
+  window.addEventListener("blur", () => trackPointer(null));
+  document.addEventListener("mouseleave", () => trackPointer(null));
   document.addEventListener('mousemove', trackMouse, true);
 }

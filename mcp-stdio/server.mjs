@@ -21,20 +21,24 @@
  * only, add-on tools come with the running app), says so to the client, and
  * returns an actionable message for tool calls — see brug.mjs.
  *
- * The server is on by default; check it in the app: Settings > General > AI link (MCP).
+ * The server is off until the user turns it on in the app: Settings > AI link.
+ * Each time it starts the app writes a new token to a file only the same
+ * user can read; this bridge reads it for every request and sends it along
+ * (see brug.mjs tokenBestand). No configuration is needed for that.
  * Developers can also start it with `OPS_ENABLE_MCP=1 <app> --mcp-server`
  * (all tools, including test tools) or `npm run tauri -- dev -- -- --mcp-server`.
  *
  * Config (env):
  *   OPS_MCP_PORT / MCP_PORT   target port (default 9223)
- *   OPS_MCP_HOST              target host (default 127.0.0.1)
+ *   OPS_MCP_HOST              target host (default 127.0.0.1); the token is only sent to this computer
+ *   OPS_MCP_TOKEN_FILE        the app's token file, when it is not in the default place
  *
  * Run `node server.mjs --probe` to check the app is reachable.
  */
 
 import readline from 'node:readline';
-import { readFileSync } from 'node:fs';
-import { maakBrug } from './brug.mjs';
+import { readFileSync, statSync } from 'node:fs';
+import { isLokaleHost, leesToken, maakBrug, tokenBestand } from './brug.mjs';
 
 const PORT = process.env.OPS_MCP_PORT || process.env.MCP_PORT || '9223';
 const HOST = process.env.OPS_MCP_HOST || '127.0.0.1';
@@ -48,6 +52,10 @@ function leesJson(naam, standaard) {
   }
 }
 
+const TOKEN_BESTAND = tokenBestand(PORT);
+const UID = typeof process.getuid === 'function' ? process.getuid() : null;
+const token = () => leesToken(TOKEN_BESTAND, readFileSync, { stat: statSync, uid: UID });
+
 const TOOLS = leesJson('tools.json', []);
 const VERSIE = leesJson('package.json', {}).version || '0.0.0';
 
@@ -56,9 +64,14 @@ if (process.argv.includes('--probe')) {
   try {
     const res = await fetch(ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      // As in brug.mjs: the token is sent to this computer only.
+      headers: { 'content-type': 'application/json', ...(token() && isLokaleHost(HOST) ? { authorization: `Bearer ${token()}` } : {}) },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
+    if (res.status === 401) {
+      console.error(`[oculith-draw mcp bridge] FAIL — ${ENDPOINT} refused the token in ${TOKEN_BESTAND || '(no home folder)'}`);
+      process.exit(1);
+    }
     const n = JSON.parse(await res.text())?.result?.tools?.length ?? 0;
     console.error(`[oculith-draw mcp bridge] OK — ${n} tools available at ${ENDPOINT}`);
     process.exit(0);
@@ -68,7 +81,7 @@ if (process.argv.includes('--probe')) {
   }
 }
 
-const verwerk = maakBrug({ endpoint: ENDPOINT, tools: TOOLS, versie: VERSIE });
+const verwerk = maakBrug({ endpoint: ENDPOINT, tools: TOOLS, versie: VERSIE, token });
 
 console.error(`[oculith-draw mcp bridge] ready — proxying stdio ⇄ ${ENDPOINT}`);
 

@@ -27,6 +27,7 @@
 // annotation (getMeasureScale) and the formatters from measurement.js. An
 // uncalibrated scale keeps page units and the "Scale not set" warning.
 
+import { DISPLAY_UNITS } from './measure-precision.js';
 import { nettoVlakOppervlak } from './vlak-ringen.js';
 import {
   normalizeRaceway, racewayGeometry, racewayLabel, fittingsText, bendsText, NEC_MAX_BENDS,
@@ -519,11 +520,14 @@ export function validScaleChoice(choice) {
 /** The JSON stored in /OPS_MeasureExtra, or null when there is nothing to store. */
 export function measureExtrasToJson(ann) {
   const scaleChoice = BASE_MEASURE_TYPES.includes(ann?.type) ? validScaleChoice(ann.measureScaleChoice) : null;
-  if (!hasMeasureExtras(ann) && !scaleChoice) return null;
+  const display = BASE_MEASURE_TYPES.includes(ann?.type) && DISPLAY_UNITS.includes(ann.measureDisplayUnit)
+    && ann.measureDisplayUnit !== 'auto' ? ann.measureDisplayUnit : undefined;
+  if (!hasMeasureExtras(ann) && !scaleChoice && !display) return null;
   const data = {
     v: 1,
     // The scale chosen for a measurement that crosses scales.
     scale: scaleChoice || undefined,
+    display,
     kind: validKind(ann) || undefined,
     depth: positive(ann.measureDepth) ?? undefined,
     depthUnit: DEPTH_UNITS.includes(ann.measureDepthUnit) ? ann.measureDepthUnit : undefined,
@@ -585,6 +589,7 @@ export function measureExtrasFromJson(type, json) {
   try { d = JSON.parse(json); } catch { return null; }
   if (!d || typeof d !== 'object' || d.v !== 1) return null;
   const props = {};
+  if (d.display !== 'auto' && DISPLAY_UNITS.includes(d.display)) props.measureDisplayUnit = d.display;
   const scaleChoice = validScaleChoice(d.scale);
   if (scaleChoice) props.measureScaleChoice = scaleChoice;
   if (d.kind && KIND_BASE[d.kind] === type) props.measureKind = d.kind;

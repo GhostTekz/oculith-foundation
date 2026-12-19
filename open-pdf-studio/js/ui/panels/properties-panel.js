@@ -43,6 +43,33 @@ export function hideProperties(options) {
   if (options?.redraw !== false) redraw();
 }
 
+// Selection and undo refresh the property fields in the background. Only an
+// explicit Properties command should bring the panel in front of another tab.
+export async function openMarkupProperties(annotation) {
+  const doc = getActiveDocument();
+  if (!doc) return;
+  if (annotation) {
+    doc.selectedAnnotations = [annotation];
+    doc.selectedAnnotation = doc.selectedAnnotations[0];
+  }
+  if (doc.selectedAnnotations?.length > 1) showMultiSelectionProperties();
+  else {
+    const single = doc.selectedAnnotations?.[0] || doc.selectedAnnotation;
+    if (single) showProperties(single);
+    else hideProperties();
+  }
+  if (isTabletLayout()) {
+    const tablet = await import('../../solid/stores/tabletSelection.js');
+    tablet.openTabletProperties();
+    return;
+  }
+  const panels = await import('../../solid/components/panels/panelActions.js');
+  if (doc !== getActiveDocument()) return;
+  setPanelVisible(true);
+  setPanelCollapsed(false);
+  panels.activatePanel('properties');
+}
+
 // Collapse the host that shows the Properties panel (the panel hosts own
 // the Properties panel's place, size and collapse).
 export function closePropertiesPanel() {
@@ -59,18 +86,8 @@ export function togglePropertiesPanel() {
     import('../../solid/stores/tabletSelection.js').then((m) => m.toggleTabletProperties());
     return;
   }
-  const opening = !isPanelShown('properties');
-  if (opening) {
-    setPanelVisible(true);
-    setPanelCollapsed(false);
-    const _togDoc = getActiveDocument();
-    if (_togDoc?.selectedAnnotation) {
-      showProperties(_togDoc.selectedAnnotation);
-    } else {
-      hideProperties();
-    }
-  }
-  import('../../solid/components/panels/panelActions.js').then(m => m.togglePanel('properties'));
+  if (isPanelShown('properties')) return closePropertiesPanel();
+  return openMarkupProperties();
 }
 
 // Initialize panel — restore visibility from saved preferences

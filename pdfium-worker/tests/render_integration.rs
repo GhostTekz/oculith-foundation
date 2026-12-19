@@ -4,6 +4,12 @@ use std::process::{Command, Stdio};
 #[test]
 #[ignore] // requires built pdfium-worker.exe + a test PDF
 fn render_via_worker_subprocess_matches_in_proc() {
+    // Run with PDFIUM_WORKER_TEST_PDF=<a PDF>; without it nothing is checked.
+    let Some(pdf) = std::env::var("PDFIUM_WORKER_TEST_PDF").ok().filter(|p| !p.is_empty()) else {
+        eprintln!("SKIPPED, nothing checked: set PDFIUM_WORKER_TEST_PDF to the PDF to render.");
+        return;
+    };
+
     // 1. Spawn the worker binary
     let mut child = Command::new(env!("CARGO_BIN_EXE_pdfium-worker"))
         .arg("99") // slot 99 — separate SHM file from real workers
@@ -22,8 +28,8 @@ fn render_via_worker_subprocess_matches_in_proc() {
     reader.read_line(&mut ready_line).expect("read ready");
     assert!(ready_line.contains("\"op\":\"ready\""));
 
-    // 3. Send a render request — use a known test PDF
-    let req = r#"{"op":"render","id":1,"path":"C:/Users/rickd/Documents/GitHub/open-pdf-studio/test pdf-bestanden/Originele bestanden/Tekst.pdf","page_index":0,"scale":1.0,"rotation":0}"#;
+    // 3. Send a render request for the given PDF
+    let req = serde_json::json!({ "op": "render", "id": 1, "path": pdf, "page_index": 0, "scale": 1.0, "rotation": 0 }).to_string();
     writeln!(stdin, "{}", req).expect("write request");
 
     // 4. Read response

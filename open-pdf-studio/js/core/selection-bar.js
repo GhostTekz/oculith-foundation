@@ -171,7 +171,12 @@ export function sharedColorProp(types, propOfType) {
 
 // ── Number fields in the Properties pane: - and + beside the field ──────────
 
-const decimals = (n) => { const s = String(n); const i = s.indexOf('.'); return i < 0 ? 0 : s.length - i - 1; };
+// The decimals a number is written with, also one written as 1.5e-7 (8).
+const decimals = (n) => {
+  const [mantissa, exponent] = String(n).toLowerCase().split('e');
+  const i = mantissa.indexOf('.');
+  return Math.max(0, (i < 0 ? 0 : mantissa.length - i - 1) - Number(exponent || 0));
+};
 
 /**
  * A number field's value after a tap on - (dir -1) or +. `step` 'any' or
@@ -189,6 +194,60 @@ export function stepValue(value, dir, { step, min, max } = {}) {
   // As many decimals as the value and the step have (float dust removed),
   // never fewer: a stored 12.3456789 steps to 13.3456789, not 13.345679.
   return Number(Math.min(hi, Math.max(lo, next)).toFixed(Math.min(places, 15)));
+}
+
+/**
+ * `base` moved `n` steps (n < 0 down): one sum from the base, never a chain
+ * of single steps, so float dust cannot add up, with the decimals of the
+ * base and the step and within min and max.
+ */
+export function stepFrom(base, n, { step, min, max } = {}) {
+  const s = Number(step) > 0 ? Number(step) : 1;
+  const lo = min === '' || min == null || !Number.isFinite(Number(min)) ? -Infinity : Number(min);
+  const hi = max === '' || max == null || !Number.isFinite(Number(max)) ? Infinity : Number(max);
+  const b = typeof base === 'number' ? base : Number.parseFloat(String(base ?? '').replace(',', '.'));
+  if (!Number.isFinite(b)) return null;
+  // toFixed takes up to 100 places: a base of 1e-7 keeps its seventh decimal.
+  const places = Math.min(Math.max(decimals(s), decimals(b)), 100);
+  return Number(Math.min(hi, Math.max(lo, b + n * s)).toFixed(places));
+}
+
+/**
+ * One tap on - or + beside a number field. The steps count from where the
+ * stepping began: `run` holds that field text (`base`), the exact stored
+ * value behind it when the field shows a rounded one (`exact`), and the
+ * count `n`. A tap gives { run, next }: what to write into the field. Back
+ * at zero steps `next` is the text the field began with, which the store
+ * answers by putting back what was stored then (propertiesStore.js), so
+ * ten + and ten - leave the stored value as it was, bit for bit. From an
+ * empty ("automatic") field + counts from the minimum and - does nothing.
+ * `null`: the tap changes nothing (a limit, or below automatic).
+ *
+ * @param {object|null} run the run so far, or null
+ * @param {{shown:string, exact?:number|null, dir:number, step?, min?, max?}} tap
+ *   `shown`: the field's text now; `exact`: the stored value in the field's
+ *   unit when the store knows it, else null
+ */
+export function stepField(run, { shown, exact = null, dir, step, min, max }) {
+  const opts = { step, min, max };
+  const now = exact != null ? exact : shown;
+  if (!run || run.last !== now) run = { base: shown, exact, n: 0, last: now };
+  const n = run.n + dir;
+  const at = (k) => {
+    if (k === 0) return run.base;
+    if (String(run.base).trim() === '') {
+      if (k < 0) return null;
+      const lo = Number.isFinite(Number.parseFloat(min)) ? Number.parseFloat(min) : 0;
+      return String(stepFrom(lo, k, opts));
+    }
+    const v = stepFrom(run.exact != null ? run.exact : run.base, k, opts);
+    return v == null ? null : String(v);
+  };
+  const next = at(n);
+  if (next == null) return null;
+  // At a limit the count stays, so the way back is as many taps as the way there.
+  if (n !== 0 && run.n !== 0 && next === at(run.n)) return null;
+  return { run: { ...run, n }, next };
 }
 
 /** The Properties pane's dock for a window width in dp (window size classes). */

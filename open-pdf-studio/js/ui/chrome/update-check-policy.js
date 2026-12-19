@@ -14,6 +14,37 @@ export function updaterConfigured(env = import.meta.env) {
 }
 
 /**
+ * What the desktop does with an update the updater found, given the native
+ * answer about that release (`update_release_gate`: a release can be
+ * withdrawn, or rolled out to a share of installs first):
+ * 'offer' it; 'none' (withdrawn, or not this install's turn: the same as no
+ * update); or 'later' (the release's values could not be read now, so it is
+ * not offered this time). Anything unexpected is 'later', never 'offer'.
+ */
+export function offerAfterGate(gate) {
+  switch (gate?.state) {
+    case 'open': return 'offer';
+    case 'held':
+    case 'notYet': return 'none';
+    default: return 'later';
+  }
+}
+
+/**
+ * What the native side is asked about an update the updater found
+ * (`update_release_gate`): its version, whether the person asked (`manual`),
+ * and whether the release says that it has a control file. The release
+ * workflow writes `"control": 1` into the updater's `latest.json` for a
+ * release with one; the updater hands that file over as `rawJson`. For such
+ * a release a control file that is missing is not permission: it is being
+ * replaced, or was lost, and the answer is "retry". A release from before
+ * control files has no mark and is offered as it always was.
+ */
+export function gateRequest(update, manual) {
+  return { version: String(update?.version ?? ''), manual: manual === true, declared: update?.rawJson?.control === 1 };
+}
+
+/**
  * Whether the startup check runs. A profile saved before the preference
  * existed has no value for it and keeps the default (on).
  */

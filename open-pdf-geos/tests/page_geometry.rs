@@ -266,3 +266,250 @@ fn polygonize_donut_linework_locks_observed_faces() {
     assert_ne!(faces[1].shell.first(), faces[1].shell.last());
     assert_ne!(faces[0].holes[0].first(), faces[0].holes[0].last());
 }
+
+#[test]
+fn an_island_inside_a_cavity_is_counted() {
+    // Outer 12 by 10, cavity 8 by 6, island 2 by 2: 120 - 48 + 4 = 76.
+    // Uniting every part and then removing every hole gave 72: the cavity
+    // took the island with it.
+    let outer = vec![(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)];
+    let cavity = vec![(2.0, 2.0), (10.0, 2.0), (10.0, 8.0), (2.0, 8.0)];
+    let island = vec![(4.0, 3.0), (6.0, 3.0), (6.0, 5.0), (4.0, 5.0)];
+    let area = net_area(&[outer.clone(), island.clone()], &[cavity.clone()]).unwrap();
+    near(area, 76.0, 1e-9);
+    assert!((area - 72.0).abs() > 1e-9, "the island was lost");
+    // The order the rings arrive in does not matter.
+    near(net_area(&[island, outer], &[cavity]).unwrap(), 76.0, 1e-9);
+}
+
+#[test]
+fn an_explicit_exterior_cut_removes_nothing() {
+    // A ring handed in as a hole but lying outside every part: 12*10 = 120.
+    let outer = vec![(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)];
+    let outside = vec![(20.0, 0.0), (24.0, 0.0), (24.0, 3.0), (20.0, 3.0)];
+    near(net_area(&[outer], &[outside]).unwrap(), 120.0, 1e-9);
+}
+
+/// The little of JSON the shared case file uses, so the crate needs no
+/// parser dependency for one test.
+#[derive(Debug)]
+enum Json {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    List(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+impl Json {
+    fn get(&self, key: &str) -> Option<&Json> {
+        match self {
+            Json::Object(entries) => entries.iter().find(|(name, _)| name == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+    fn number(&self) -> Option<f64> {
+        match self {
+            Json::Number(value) => Some(*value),
+            _ => None,
+        }
+    }
+    fn list(&self) -> &[Json] {
+        match self {
+            Json::List(items) => items,
+            other => panic!("expected a list, found {other:?}"),
+        }
+    }
+    fn text(&self) -> &str {
+        match self {
+            Json::Text(text) => text,
+            other => panic!("expected text, found {other:?}"),
+        }
+    }
+}
+
+struct JsonReader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl JsonReader<'_> {
+    fn skip(&mut self) {
+        while self.at < self.bytes.len() && self.bytes[self.at].is_ascii_whitespace() {
+            self.at += 1;
+        }
+    }
+    fn expect(&mut self, byte: u8) {
+        self.skip();
+        assert_eq!(self.bytes[self.at], byte, "at byte {}", self.at);
+        self.at += 1;
+    }
+    fn string(&mut self) -> String {
+        self.expect(b'"');
+        let mut out = Vec::new();
+        loop {
+            let byte = self.bytes[self.at];
+            self.at += 1;
+            match byte {
+                b'"' => break,
+                b'\\' => {
+                    let escaped = self.bytes[self.at];
+                    self.at += 1;
+                    out.push(match escaped {
+                        b'n' => b'\n',
+                        b't' => b'\t',
+                        other => other,
+                    });
+                }
+                other => out.push(other),
+            }
+        }
+        String::from_utf8(out).unwrap()
+    }
+    fn value(&mut self) -> Json {
+        self.skip();
+        match self.bytes[self.at] {
+            b'{' => {
+                self.at += 1;
+                let mut entries = Vec::new();
+                loop {
+                    self.skip();
+                    if self.bytes[self.at] == b'}' {
+                        self.at += 1;
+                        break;
+                    }
+                    let key = self.string();
+                    self.expect(b':');
+                    entries.push((key, self.value()));
+                    self.skip();
+                    if self.bytes[self.at] == b',' {
+                        self.at += 1;
+                    }
+                }
+                Json::Object(entries)
+            }
+            b'[' => {
+                self.at += 1;
+                let mut items = Vec::new();
+                loop {
+                    self.skip();
+                    if self.bytes[self.at] == b']' {
+                        self.at += 1;
+                        break;
+                    }
+                    items.push(self.value());
+                    self.skip();
+                    if self.bytes[self.at] == b',' {
+                        self.at += 1;
+                    }
+                }
+                Json::List(items)
+            }
+            b'"' => Json::Text(self.string()),
+            b't' => {
+                self.at += 4;
+                Json::Bool(true)
+            }
+            b'f' => {
+                self.at += 5;
+                Json::Bool(false)
+            }
+            b'n' => {
+                self.at += 4;
+                Json::Null
+            }
+            _ => {
+                let start = self.at;
+                while self.at < self.bytes.len()
+                    && matches!(
+                        self.bytes[self.at],
+                        b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'
+                    )
+                {
+                    self.at += 1;
+                }
+                let text = std::str::from_utf8(&self.bytes[start..self.at]).unwrap();
+                Json::Number(text.parse().unwrap_or_else(|_| panic!("number {text:?}")))
+            }
+        }
+    }
+}
+
+/// The cases the editor's built-in routine is tested on
+/// (`open-pdf-studio/js/annotations/area-region.test.mjs`), with the roles
+/// recorded in the file: even depth is a part, odd depth a hole.
+#[test]
+fn the_shared_cases_give_their_worked_answers() {
+    let text = include_str!("area-cases.json");
+    let file = JsonReader {
+        bytes: text.as_bytes(),
+        at: 0,
+    }
+    .value();
+    let tolerance = file.get("tolerance").and_then(Json::number).unwrap();
+    assert_eq!(tolerance, 1e-9);
+    let cases = file.get("cases").unwrap().list();
+    assert!(cases.len() >= 5);
+    let mut seen = Vec::new();
+    for case in cases {
+        let name = case.get("name").unwrap().text();
+        let depths: Vec<f64> = case
+            .get("depths")
+            .unwrap()
+            .list()
+            .iter()
+            .map(|depth| depth.number().unwrap())
+            .collect();
+        let mut parts = Vec::new();
+        let mut holes = Vec::new();
+        for (index, ring) in case.get("rings").unwrap().list().iter().enumerate() {
+            let points: Vec<(f64, f64)> = ring
+                .list()
+                .iter()
+                .map(|point| {
+                    let pair = point.list();
+                    (pair[0].number().unwrap(), pair[1].number().unwrap())
+                })
+                .collect();
+            if depths[index] as u64 % 2 == 0 {
+                parts.push(points);
+            } else {
+                holes.push(points);
+            }
+        }
+        let expected = case.get("expected").and_then(Json::number).unwrap();
+        let area = net_area(&parts, &holes).unwrap();
+        assert!(
+            (area - expected).abs() <= tolerance,
+            "{name}: {area} is outside {expected} ± {tolerance}"
+        );
+        // A target just outside the bound fails, and so do the earlier answers.
+        assert!(
+            (area - (expected + 2.0 * tolerance)).abs() > tolerance,
+            "{name}: control"
+        );
+        for wrong in ["ringSum", "flatUnion"] {
+            if let Some(value) = case.get(wrong).and_then(Json::number) {
+                assert!(
+                    (area - value).abs() > tolerance,
+                    "{name}: {wrong} {value} is not the answer"
+                );
+            }
+        }
+        seen.push((name.to_string(), expected));
+    }
+    // The five takeoff cases are in the file with their worked answers.
+    for (name, expected) in [
+        ("enclosed hole", 108.0),
+        ("second region apart", 132.0),
+        ("overlapping parts", 150.0),
+        ("bow tie", 8.0),
+        ("island in a cavity", 76.0),
+    ] {
+        assert!(
+            seen.iter().any(|(n, e)| n == name && *e == expected),
+            "{name} = {expected} is missing from the case file"
+        );
+    }
+}

@@ -4,8 +4,10 @@ import PrefSelect from '../preferences/PrefSelect.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { multiplyScale, multiplySelection, multiplyTargets } from '../../../tools/multiply.js';
+import {
+  appliedOffsetPoints, offsetField, switchedOffsetField, typedOffsetField, typedOffsetNumber as num,
+} from '../../../tools/multiply-entry.js';
 
-const num = (v) => Number(String(v ?? '').trim().replace(',', '.'));
 const round = (v) => Math.round(v * 1000) / 1000;
 
 /**
@@ -21,31 +23,44 @@ export default function MultiplyDialog() {
   const units = [{ value: 'pt', label: 'pt' }];
   if (scale.calibrated && scale.unit && scale.unit !== 'pt') units.unshift({ value: scale.unit, label: scale.unit });
   const [unit, setUnit] = createSignal(units[0].value);
-  const perUnit = () => (unit() === 'pt' ? 1 : scale.pixelsPerUnit);
+  const perUnitOf = (u) => (u === 'pt' ? 1 : scale.pixelsPerUnit);
+  const perUnit = () => perUnitOf(unit());
   const [count, setCount] = createSignal('1');
   // Default: side by side, one selection width apart.
-  const [dx, setDx] = createSignal(String(round((scale.bounds?.width || 20) / perUnit())));
-  const [dy, setDy] = createSignal('0');
+  // The fields (multiply-entry.js): a unit switch converts what is typed
+  // without rounding it, and switching back gives the typed text again.
+  const [dxField, setDxField] = createSignal(offsetField(round((scale.bounds?.width || 20) / perUnit())));
+  const [dyField, setDyField] = createSignal(offsetField('0'));
+  const dx = () => dxField().text;
+  const dy = () => dyField().text;
+  const setDx = (text) => setDxField(typedOffsetField(dxField(), text));
+  const setDy = (text) => setDyField(typedOffsetField(dyField(), text));
 
   const changeUnit = (u) => {
-    const before = perUnit();
+    const from = { unit: unit(), perUnit: perUnit() };
+    const to = { unit: u, perUnit: perUnitOf(u) };
     setUnit(u);
-    const k = before / perUnit();
-    if (Number.isFinite(num(dx()))) setDx(String(round(num(dx()) * k)));
-    if (Number.isFinite(num(dy()))) setDy(String(round(num(dy()) * k)));
+    setDxField(switchedOffsetField(dxField(), from, to));
+    setDyField(switchedOffsetField(dyField(), from, to));
   };
+
+  // The page points Copy applies (multiply-entry.js): text that is no plain
+  // number applies nothing.
+  const appliedDx = () => appliedOffsetPoints(dxField(), unit(), perUnit());
+  const appliedDy = () => appliedOffsetPoints(dyField(), unit(), perUnit());
 
   const valid = createMemo(() => {
     const n = num(count());
     return selectionCount > 0 && Number.isInteger(n) && n >= 1 && n <= 500
-      && Number.isFinite(num(dx())) && Number.isFinite(num(dy())) && (num(dx()) !== 0 || num(dy()) !== 0);
+      && Number.isFinite(appliedDx()) && Number.isFinite(appliedDy()) && (appliedDx() !== 0 || appliedDy() !== 0);
   });
 
   const close = () => closeDialog('multiply');
   const ok = () => {
     if (!valid()) return;
     close();
-    multiplySelection({ count: num(count()), dx: num(dx()) * perUnit(), dy: num(dy()) * perUnit() });
+    multiplySelection({ count: num(count()),
+      dx: appliedDx(), dy: appliedDy() });
   };
 
   return (

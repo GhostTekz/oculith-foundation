@@ -190,7 +190,10 @@ test('the Properties opacity field: typed 12.5, then Enter or leaving it, shows 
   const combo = readFileSync(new URL('../components/preferences/PrefComboBox.jsx', import.meta.url), 'utf8');
   const section = readFileSync(new URL('../components/properties-panel/AppearanceSection.jsx', import.meta.url), 'utf8');
   assert.match(combo, /const shownAfter = \(val\) => shownAfterCommit\(val, props\.value\?\.\(\), props\.showStored\);/);
-  assert.equal((combo.match(/e\.target\.value = shownAfter\(val\);/g) || []).length, 2, 'on Enter and on blur');
+  // Leaving the field and Enter (which leaves it) both end in the one commit.
+  assert.equal((combo.match(/el\.value = shownAfter\(val\);/g) || []).length, 1, 'in the one commit');
+  assert.match(combo, /function handleBlur\(e\) \{\s*if \(isDisabled\(\)\) return;\s*commit\(e\.target\);/, 'on blur');
+  assert.match(combo, /if \(e\.key === 'Enter'\) \{[\s\S]{0,260}e\.target\.blur\(\);/, 'on Enter');
   assert.match(section, /updateAnnotProp\('opacity', val\)\}[\s\S]{0,160}showStored/);
 });
 

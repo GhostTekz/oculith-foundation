@@ -1,6 +1,6 @@
 # Add-on tools for the AI link
 
-The editor's AI link (MCP, **Preferences ▸ AI link**) offers the editor's own tools. An installed add-on can add its own tools to it through a versioned hook. The editor lists them next to the built-in tools, checks every call, asks the user before any tool that changes something, and keeps a log of the session's calls.
+The editor's AI link (MCP, **Preferences ▸ AI link**) offers the editor's own tools. It is off until the user turns it on. An installed add-on can add its own tools to it through a versioned hook. The editor lists them next to the built-in tools, checks every call, asks the user before any tool that changes something, and keeps a log of the session's calls. [Who may call, and what is asked](#who-may-call-and-what-is-asked) below gives the rules for every route.
 
 The hook is the host module `js/mcp/addon-tools.js`. An add-on reaches it through the [plug-in interface](ADDONS.md) (`js/plugin/host.js`) like any other host module.
 
@@ -58,16 +58,59 @@ The registered descriptors (without handlers) are sent to the native MCP server 
 
 The tests in `js/mcp/addon-tools.test.mjs`, `js/mcp/addon-tools-undo.test.mjs` and `src-tauri/src/mcp_addon_tools.rs` cover registration, schemas, approval, undo grouping, results, images and listing.
 
-## Asking before the editor's own tools change something
+## Who may call, and what is asked
 
-The AI link also answers on **`/mcp/ask`** (`http://127.0.0.1:<port>/mcp/ask`): the same tools, but every editor tool that is not read-only (its `readOnlyHint` is false) shows the same approval card first, and add-on calls carry the card's owner (below). Read-only tools run without asking. A client the user wants to confirm each change points there.
+**Off by default.** The AI link listens only while **Preferences ▸ AI link ▸ Allow AI assistants to operate this app** is on. While it is off nothing is bound to the port. A profile saved while the link was still on by default is turned off once, on the first start of a version with this rule; a profile with a port the user changed keeps its setting, and whatever the user chooses afterwards stays.
 
-Two native commands give an add-on the same list and calls in process, without the AI link being on: `mcp_local_tools` (the public `tools/list`, add-on tools included) and `mcp_local_call { name, arguments }` (one call, on the asking path: the user approves every change first, add-on tools included, on a card owned by `assistant`; the result is the MCP result `{ content, isError }`, with an add-on tool's images as image content). An in-app chat that an add-on brings uses these, so its model gets exactly the AI link's tools, with the same checks, approvals and log.
+**This computer only.** The link binds `127.0.0.1` and refuses a request whose `Host` is not `127.0.0.1` or `localhost` on its port, or whose `Origin` is not local (a web page in a browser cannot use it).
+
+**A token on every request.** Each time the link starts it makes a new random token (32 bytes) and refuses every request, whatever the method, that does not carry it as `Authorization: Bearer <token>` (HTTP 401; the comparison takes the same time for a right and a wrong guess). The link reads a request's body only after these checks; it takes one JSON-RPC request per call (`Content-Type: application/json`) and refuses a batch whole. The token is written to a file only the user who runs the app can read, and removed when the link is turned off and when the app closes (a file an app that was killed left behind is removed at the next start, unless its port still answers):
+
+| System | Token file |
+|---|---|
+| Linux | `$XDG_STATE_HOME/oculith-draw/ai-link-<port>.token`, or `~/.local/state/oculith-draw/ai-link-<port>.token` |
+| macOS | `~/Library/Application Support/oculith-draw/ai-link-<port>.token` |
+| Windows | `%LOCALAPPDATA%\oculith-draw\ai-link-<port>.token` |
+
+On Linux and macOS a folder that does not exist yet is created with mode 0700 and the file with mode 0600; a folder that exists is never changed and must already be closed to group and others, or the link does not start. On Windows the file relies on the access rules of the user's own local application data folder. `OPS_MCP_TOKEN_FILE` names another file, for the app and the bridge alike. If the file cannot be written the link does not start, and **Preferences ▸ AI link** shows why.
+
+The bundled stdio bridge (`mcp-stdio/server.mjs`) reads the file for every request, so a client that starts the bridge needs no setting for the token and keeps working after the app restarts. On Linux and macOS the bridge uses the file only when it belongs to the user the bridge runs as and no one else can read it, and it sends the token only to this computer: with `OPS_MCP_HOST` set to another host it sends nothing. **AI connections** links every client it knows through the bridge for that reason, and never writes the token into a client's settings file. An entry an earlier version wrote that points a client straight at the address shows as **Needs repair**; **Repair** replaces it. A client that talks to the address itself has to read the token file and send the header.
+
+**The user approves every change.** On both routes of the link, `/mcp` and `/mcp/ask`, the editor shows the approval card before it runs:
+
+- every built-in tool that is not read-only (its `readOnlyHint` is false): creating, changing and deleting markups and layers, undo and redo, closing a tab, saving, replacing text, CAD import and export, merging, printing to a file or a printer, setting the scale, running an app command, and clicks, drags and keys sent to the window;
+- every call, read-only or not, that names a file in `path` or `paths` which the app has not been given yet. Only after the user approves does that file enter the app's file scope; a refused call opens, reads and admits nothing;
+- every add-on tool that writes (the card of the hook, as above).
+
+Read-only tools on what is already open (listing and reading markups, page text, the take-off, tabs, the view, a screenshot of the view) run without asking. A refused or unanswered card returns a tool error that says nothing was changed. Turning the link off denies the cards it still had waiting, and a call whose card is approved after that is not run.
+
+**What the card shows.** The files a call names come first, each path whole (wrapped, never shortened), with a mark on those the app has not been given yet. The other arguments follow on one line: each is shown whole (a long value cut at 80 characters) or not at all, and the line ends with how many are not shown. A read-only tool that asks only because of a new file has its own card ("wants to open a file").
+
+**Always for this session.** It lasts until the app closes or the user withdraws it in the tool log, and there is no setting or request that turns the approval off. It is narrower than a tool name:
+
+- It holds for one tool as asked by one caller: the entrance (`link`, `addon-route`, `local`) and the owner of the card. An approval given to an in-app chat does not cover an outside client, nor the other way round.
+- A call that names a file the app has not been given always shows its card, and that card has no Always.
+- These built-in tools never offer it, because one approval would cover any later file, printer, command or keystroke: `app_open_pdf`, `app_new_blank_pdf`, `app_save_pdf`, `app_merge_pdf`, `app_import_cad`, `app_export_cad`, `app_print_to_pdf`, `app_print`, `app_run_command`, `app_click_element`, `app_mouse_move`, `app_mouse_click`, `app_mouse_drag`, `app_scroll`, `app_key`, `app_type`. The tools that keep it change only the open document (markups, layers, undo and redo, the scale, text, drawn elements, closing a tab).
+
+The two routes differ only in who shows the card: `/mcp/ask` names the owner `assistant` (below), `/mcp` leaves the card to the editor's own floating card.
+
+**In process, for an add-on's own chat.** Two native commands give an add-on the same list and calls without the AI link being on: `mcp_local_tools` (the public `tools/list`, add-on tools included) and `mcp_local_call { name, arguments }` (one call: the user approves every change first, add-on tools included, on a card owned by `assistant`; the result is the MCP result `{ content, isError }`, with an add-on tool's images as image content). An in-app chat that an add-on brings uses these, so its model gets exactly the AI link's tools, with the same checks, approvals and log. No port is involved.
+
+**A route for agents an add-on starts.** `mcp_addon_route` opens a second server for a command-line agent that an add-on's chat starts: `127.0.0.1` on a free port the system picks, the same `Host` and `Origin` rule, the same approval on both routes with cards owned by `assistant`. It does not turn the AI link of the settings on or change it.
+
+- `{ on: true }` opens the route, or joins the open one, and answers `{ active, port, token, handle, holders }` with a new `handle`: one per agent turn. `{ on: true, handle }` renews a handle and opens nothing.
+- `{ on: false, handle }` releases that handle. The route closes when the last handle is released, so two chats do not close each other's port. Without a handle it closes for everyone.
+- With no request and no renewal for 12 minutes the route closes by itself, so a page that reloaded and lost its handle cannot leave it open. It also closes with the app.
+
+This route hands out a token but does not refuse a request without it yet (`ADDON_ROUTE_REQUIRES_TOKEN` in `src-tauri/src/mcp_koppeling.rs`); it becomes mandatory once the program that starts the agents sends it. Until then a program on the same computer could, while a turn has the route open, call the read-only tools on that port, and could ask for a change: the card that then appears looks like one from the user's own agent, so read what it says before approving.
+
+**The development route.** Starting the app with `--mcp-server` (a debug build, or a release build with `OPS_ENABLE_MCP=1` in the environment) serves every tool, test tools included, on `/mcp` without the approval card and without a token: automated tests drive the app through it. It is never started from the settings.
 
 The approval card and its rules are the hook's:
 
-- `requestToolApproval({ tool, title, args, owner })` shows the card for one of the editor's tools and resolves to `{ approved, decision }`; the decision goes in the session log like an add-on call, and **Always for this session** applies as well. The editor's bridge calls it for the asking path (`mcp:approve`); an add-on does not need to.
-- `callAddonTool(name, args, { owner })`: a card can name its `owner` (a short string). The asking path names `assistant`.
+- `requestToolApproval({ tool, title, args, owner, route, paths, newPaths, always, kind })` shows the card for one of the editor's tools and resolves to `{ approved, decision }`; the decision goes in the session log like an add-on call, and **Always for this session** applies as described above (`always: false` leaves it off the card, `paths` and `newPaths` are shown whole, `kind: 'access'` is the card for opening a new file).
+- `denyApprovals(predicate)` denies the waiting cards the predicate picks; the editor uses it when the AI link is turned off. The editor's bridge calls it for every route that asks (`mcp:approve`); an add-on does not need to.
+- `callAddonTool(name, args, { owner })`: a card can name its `owner` (a short string). `/mcp/ask`, `mcp_local_call` and the add-on route name `assistant`.
 - `setInlineApprovals(predicate)`: a panel that shows some cards itself (an add-on's chat panel, next to the step that asked) claims them with `predicate(card)`; the floating cards leave those out, and the panel answers them with `answerApproval(id, decision)`. Pass `null` to give them back, and call `notifyApprovals()` when the panel is shown or hidden. A predicate that throws claims nothing.
 
 ## Sections in the AI connections panel

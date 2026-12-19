@@ -67,11 +67,68 @@ pub struct AppState {
     pub poort: u16,
     /// Tools an installed add-on registered (see mcp_addon_tools.rs).
     pub addons: Arc<AddonRegister>,
-    /// Ask the user in the app before every tool that changes something:
-    /// the `/mcp/ask` endpoint and the app's own assistant (`mcp_local_call`).
-    /// Add-on tools always ask (js/mcp/addon-tools.js); this adds the
-    /// built-in tools that are not read-only.
-    pub vraag: bool,
+    /// Ask the user in the app before every built-in tool that changes
+    /// something or names a file the app has not been given yet (see
+    /// `needs_approval`). On for every server a user can reach from the
+    /// settings and for an in-app assistant; off only on the development
+    /// route (start flag), which drives the app in automated tests. Add-on
+    /// tools always ask for a write themselves (js/mcp/addon-tools.js).
+    pub ask: bool,
+    /// Who shows the approval card: `Some("assistant")` for the in-app
+    /// assistant and `/mcp/ask` (an add-on's chat panel may show the card
+    /// itself), `None` for the app's own floating card.
+    pub card_owner: Option<&'static str>,
+    /// The secret every HTTP request must carry (`Authorization: Bearer`).
+    /// `None` only where no HTTP client is involved (in-process calls) or on
+    /// the development route.
+    pub token: Option<Arc<str>>,
+    /// Which entrance this is, for the approval card and its session
+    /// approvals: "link" (the settings' server), "addon-route", "local" (in
+    /// process) or "dev".
+    pub route: &'static str,
+    /// Open while the server may still act. A server that is being closed
+    /// (the setting turned off, the route released) runs nothing more, also
+    /// not a call whose approval card was still open.
+    pub gate: Option<Arc<RouteGate>>,
+    /// Tests answer the approval card here instead of in a WebView.
+    #[cfg(test)]
+    pub test_approval: Option<Arc<TestApproval>>,
+}
+
+/// Whether a server may still act, and when it last had a request.
+pub struct RouteGate {
+    open: std::sync::atomic::AtomicBool,
+    last: std::sync::Mutex<std::time::Instant>,
+}
+
+impl RouteGate {
+    pub fn new() -> Arc<Self> {
+        Arc::new(RouteGate {
+            open: std::sync::atomic::AtomicBool::new(true),
+            last: std::sync::Mutex::new(std::time::Instant::now()),
+        })
+    }
+    pub fn is_open(&self) -> bool {
+        self.open.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    pub fn close(&self) {
+        self.open.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    pub fn touch(&self) {
+        *self.last.lock().unwrap() = std::time::Instant::now();
+    }
+    pub fn idle(&self) -> Duration {
+        self.last.lock().unwrap().elapsed()
+    }
+}
+
+/// The approval card of a test: the answer it gives and the tools it was
+/// asked about.
+#[cfg(test)]
+pub struct TestApproval {
+    pub approve: bool,
+    pub asked: std::sync::Mutex<Vec<String>>,
+    pub requests: std::sync::Mutex<Vec<Value>>,
 }
 
 impl AppState {
@@ -84,8 +141,162 @@ impl AppState {
             profiel,
             poort,
             addons: mcp_addon_tools::globaal(),
-            vraag: false,
+            // Only the development profile runs without the approval card.
+            ask: profiel == Profiel::Publiek,
+            card_owner: None,
+            token: None,
+            route: if profiel == Profiel::Publiek { "link" } else { "dev" },
+            gate: None,
+            #[cfg(test)]
+            test_approval: None,
         }
+    }
+
+    /// The same server with a token every request must carry.
+    pub fn with_token(self, token: &str) -> Self {
+        AppState { token: Some(Arc::from(token)), ..self }
+    }
+}
+
+/// A new random token: 32 bytes from `rand`'s thread generator (a
+/// cryptographic generator seeded from the operating system), as hex.
+pub fn new_token() -> String {
+    let bytes: [u8; 32] = rand::random();
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Compares without stopping at the first difference, so the time taken
+/// says nothing about how much of a guess was right.
+pub fn same_token(given: &[u8], expected: &[u8]) -> bool {
+    let mut diff = given.len() ^ expected.len();
+    for (i, e) in expected.iter().enumerate() {
+        diff |= usize::from(given.get(i).copied().unwrap_or(0) ^ e);
+    }
+    diff == 0
+}
+
+/// Does the request carry this server's token (`Authorization: Bearer ...`)?
+/// A server without a token accepts every request.
+pub fn token_accepted(headers: &axum::http::HeaderMap, expected: Option<&str>) -> bool {
+    let Some(expected) = expected else { return true };
+    let given = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer ").or_else(|| v.strip_prefix("bearer ")))
+        .map(str::trim)
+        .unwrap_or("");
+    !expected.is_empty() && same_token(given.as_bytes(), expected.as_bytes())
+}
+
+/// Where the token of the server on `port` is kept for local clients of the
+/// same user (the bundled stdio bridge reads it; see mcp-stdio/brug.mjs,
+/// which must name the same file). `OPS_MCP_TOKEN_FILE` overrides it.
+pub fn token_file(port: u16) -> Option<PathBuf> {
+    token_file_from(port, |name| std::env::var_os(name), cfg!(windows), cfg!(target_os = "macos"))
+}
+
+/// `token_file` with the environment and platform as arguments.
+pub fn token_file_from(
+    port: u16,
+    env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    windows: bool,
+    macos: bool,
+) -> Option<PathBuf> {
+    let set = |name: &str| env(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(file) = set("OPS_MCP_TOKEN_FILE") {
+        return Some(file);
+    }
+    let base = if windows {
+        set("LOCALAPPDATA")?
+    } else if macos {
+        set("HOME")?.join("Library").join("Application Support")
+    } else {
+        match set("XDG_STATE_HOME").filter(|p| p.is_absolute()) {
+            Some(state) => state,
+            None => set("HOME")?.join(".local").join("state"),
+        }
+    };
+    Some(base.join("oculith-draw").join(format!("ai-link-{port}.token")))
+}
+
+/// Writes the token where only this user can read it. A folder that does
+/// not exist yet is made with owner-only access; a folder that exists is
+/// left as it is and must already be closed to everyone else (it is never
+/// changed: `OPS_MCP_TOKEN_FILE` can name a file in any folder). The file is
+/// created new with mode 0600. On Windows the user's local application data
+/// folder is private already.
+pub fn write_token_file(file: &std::path::Path, token: &str) -> Result<(), String> {
+    use std::io::Write;
+    let dir = file.parent().ok_or_else(|| "token file has no folder".to_string())?;
+    let fail = |e: std::io::Error| format!("{}: {e}", file.display());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        match std::fs::metadata(dir) {
+            Ok(held) => {
+                if !held.is_dir() || held.mode() & 0o077 != 0 {
+                    return Err(format!(
+                        "{}: the folder for the AI link token must be open to its owner only (mode 700)",
+                        dir.display()
+                    ));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(fail)?;
+            }
+            Err(e) => return Err(fail(e)),
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(dir).map_err(fail)?;
+    // Never write through whatever is there (a link, a file someone else
+    // can read): remove it and create the file new.
+    match std::fs::remove_file(file) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(fail(e)),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut out = options.open(file).map_err(fail)?;
+    out.write_all(token.as_bytes()).map_err(fail)?;
+    out.sync_all().map_err(fail)
+}
+
+/// Removes token files in `dir` whose port nothing listens on any more (an
+/// app that was killed leaves its file). A port that answers is another
+/// running app's: its file stays. Returns how many were removed.
+pub async fn sweep_stale_token_files(dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(port) = name.to_str()
+            .and_then(|n| n.strip_prefix("ai-link-"))
+            .and_then(|n| n.strip_suffix(".token"))
+            .and_then(|n| n.parse::<u16>().ok()) else { continue };
+        let addr = SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
+        let listening = matches!(
+            tokio::time::timeout(Duration::from_millis(300), tokio::net::TcpStream::connect(addr)).await,
+            Ok(Ok(_))
+        );
+        if !listening && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Removes the token file when it still holds this token (a newer server
+/// on the same port has written its own by then).
+pub fn remove_token_file(file: &std::path::Path, token: &str) {
+    if std::fs::read_to_string(file).is_ok_and(|held| held == token) {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -1277,9 +1488,22 @@ async fn handle_tools_call(state: &AppState, params: &Value) -> Result<Value, (i
     if let Some(tool) = state.addons.tool(name) {
         return tool_addon_call(state, &tool, &arguments).await;
     }
-    if state.vraag && vraagt_toestemming(name) {
-        if let Some(geweigerd) = vraag_toestemming(state, name, &arguments).await? {
-            return Ok(geweigerd);
+    // Paths the client names enter the file scope only on a loopback server
+    // (never for the in-process assistant, port 0), and only after the user
+    // approved the call where approval applies.
+    let new_paths = if state.poort != 0 { unadmitted_paths(state, &arguments) } else { Vec::new() };
+    if needs_approval(state.ask, name, !new_paths.is_empty()) {
+        if let Some(declined) = ask_approval(state, name, &arguments, &new_paths).await? {
+            return Ok(declined);
+        }
+    }
+    // The server was closed meanwhile (also while a card was open): nothing runs.
+    if state.gate.as_ref().is_some_and(|gate| !gate.is_open()) {
+        return Ok(declined_result("The AI link was turned off in the app; nothing was changed."));
+    }
+    if state.poort != 0 {
+        if let Some(app) = state.app_handle.as_ref() {
+            admit_client_paths(app, &arguments);
         }
     }
     match name {
@@ -1401,29 +1625,113 @@ async fn tool_set_window_size(state: &AppState, arguments: &Value) -> Result<Val
 }
 
 /// Does this built-in tool change something (it is not read-only)? On an
-/// asking server the user approves it in the app first.
-pub fn vraagt_toestemming(naam: &str) -> bool {
-    meta(naam).map_or(true, |m| !m.alleen_lezen)
+/// asking server the user approves it in the app first. A tool the table
+/// does not know asks.
+pub fn changes_something(name: &str) -> bool {
+    meta(name).map_or(true, |m| !m.alleen_lezen)
+}
+
+/// Must the user approve this call first? On an asking server: every tool
+/// that changes something, and every call that names a file the app has not
+/// been given yet (reading it would widen what the client can reach).
+pub fn needs_approval(ask: bool, name: &str, names_new_path: bool) -> bool {
+    ask && (changes_something(name) || names_new_path)
+}
+
+/// May the card offer "Always for this session" for this built-in tool?
+/// Not for a tool that writes a file, prints, runs an app command or sends
+/// input to the window: one approval there would cover any later file,
+/// printer, command or keystroke. A tool the table does not know is not
+/// offered it either. What is left changes the open document in the app,
+/// where every step can be undone.
+pub fn always_offered(name: &str) -> bool {
+    const EACH_TIME: &[&str] = &[
+        // Reads or writes files.
+        "app_open_pdf", "app_new_blank_pdf", "app_save_pdf", "app_merge_pdf", "app_import_cad",
+        "app_export_cad", "app_print_to_pdf",
+        // Prints.
+        "app_print",
+        // Runs any command of the app.
+        "app_run_command",
+        // Drives the window.
+        "app_click_element", "app_mouse_move", "app_mouse_click", "app_mouse_drag", "app_scroll",
+        "app_key", "app_type",
+    ];
+    meta(name).is_some_and(|m| !m.alleen_ontwikkeling) && !EACH_TIME.contains(&name)
+}
+
+/// What the approval card is told about a call. The paths go separately
+/// from the arguments, so the card shows them first and whole; `always`
+/// says whether "Always for this session" may be offered (never for a call
+/// that names a file the app has not been given); `kind` is "access" when a
+/// read-only tool asks only because of such a file.
+pub fn approval_request(state: &AppState, name: &str, arguments: &Value, new_paths: &[String]) -> Value {
+    json!({
+        "tool": name,
+        "title": meta(name).map_or(name, |m| m.titel),
+        "arguments": arguments,
+        "owner": state.card_owner,
+        "route": state.route,
+        "paths": client_paths(arguments),
+        "newPaths": new_paths,
+        "always": always_offered(name) && new_paths.is_empty(),
+        "kind": if changes_something(name) { "change" } else { "access" },
+    })
+}
+
+/// The app's answer to an approval request: approved only when it says so.
+/// A refusal, no answer in time, or anything else counts as declined.
+pub fn approved_in(answer: &Value) -> bool {
+    answer["content"][0]["text"].as_str()
+        .and_then(|t| serde_json::from_str::<Value>(t).ok())
+        .map_or(false, |v| v["approved"] == true)
+}
+
+fn declined_result(message: &str) -> Value {
+    json!({
+        "content": [{ "type": "text", "text": json!({ "ok": false, "declined": true, "error": message }).to_string() }],
+        "isError": true,
+    })
+}
+
+/// The paths in `arguments` that `allowed` does not hold yet.
+pub fn paths_outside(arguments: &Value, allowed: impl Fn(&std::path::Path) -> bool) -> Vec<String> {
+    client_paths(arguments).into_iter().filter(|p| !allowed(std::path::Path::new(p))).collect()
+}
+
+/// The client-named paths that are not in the app's file scope yet. Without
+/// a running app (unit tests) no path counts as admitted.
+fn unadmitted_paths(state: &AppState, arguments: &Value) -> Vec<String> {
+    use tauri_plugin_fs::FsExt;
+    match state.app_handle.as_ref() {
+        Some(app) => paths_outside(arguments, |p| app.fs_scope().is_allowed(p)),
+        None => paths_outside(arguments, |_| false),
+    }
 }
 
 /// Ask the user in the app (the add-on tools' approval card, see
 /// js/mcp/addon-tools.js requestToolApproval). `None` when approved,
 /// otherwise the tool result that tells the client it was declined.
-async fn vraag_toestemming(state: &AppState, naam: &str, arguments: &Value) -> Result<Option<Value>, (i32, String)> {
-    let titel = meta(naam).map_or(naam, |m| m.titel);
-    let verzoek = json!({ "tool": naam, "title": titel, "arguments": arguments, "owner": "assistant" });
-    let antwoord = tool_app_request(state, "mcp:approve", &verzoek, Duration::from_secs(330)).await?;
-    let akkoord = antwoord["content"][0]["text"].as_str()
-        .and_then(|t| serde_json::from_str::<Value>(t).ok())
-        .map_or(false, |v| v["approved"] == true);
-    if akkoord {
+async fn ask_approval(state: &AppState, name: &str, arguments: &Value, new_paths: &[String]) -> Result<Option<Value>, (i32, String)> {
+    let request = approval_request(state, name, arguments, new_paths);
+    #[cfg(test)]
+    let answered = state.test_approval.as_ref().map(|card| {
+        card.asked.lock().unwrap().push(name.to_string());
+        card.requests.lock().unwrap().push(request.clone());
+        card.approve
+    });
+    #[cfg(not(test))]
+    let answered: Option<bool> = None;
+    let approved = match answered {
+        Some(approved) => approved,
+        None => approved_in(&tool_app_request(state, "mcp:approve", &request, Duration::from_secs(330)).await?),
+    };
+    if approved {
         return Ok(None);
     }
-    Ok(Some(json!({
-        "content": [{ "type": "text", "text": json!({ "ok": false, "declined": true,
-            "error": "The user declined this action in the app (or did not answer in time); nothing was changed." }).to_string() }],
-        "isError": true,
-    })))
+    Ok(Some(declined_result(
+        "The user declined this action in the app (or did not answer in time); nothing was changed.",
+    )))
 }
 
 /// The bridge request for an add-on tool: the WebView validates the
@@ -1437,8 +1745,9 @@ pub fn addon_verzoek(tool: &AddonTool, arguments: &Value) -> (&'static str, Valu
 
 async fn tool_addon_call(state: &AppState, tool: &AddonTool, arguments: &Value) -> Result<Value, (i32, String)> {
     let (event, mut payload, limiet) = addon_verzoek(tool, arguments);
-    // On an asking server the approval card belongs to the app's assistant.
-    if state.vraag { payload["owner"] = json!("assistant"); }
+    // The approval card of a write belongs to whoever shows this server's cards.
+    if let Some(owner) = state.card_owner { payload["owner"] = json!(owner); }
+    payload["route"] = json!(state.route);
     let app = state.app_handle.as_ref().ok_or_else(|| (
         jsonrpc_error::INTERNAL_ERROR,
         "AppHandle unavailable — MCP server not started from inside Tauri::setup()".to_string(),
@@ -1516,12 +1825,8 @@ async fn tool_app_request(
             jsonrpc_error::INTERNAL_ERROR,
             "AppHandle unavailable — MCP server not started from inside Tauri::setup()".to_string(),
         ))?;
-    // An external client (the loopback server, never the app's own
-    // assistant, which runs on port 0) names files by path: they enter the
-    // fs scope here, natively, exactly as given (`path`, `paths`).
-    if state.poort != 0 {
-        admit_client_paths(app, arguments);
-    }
+    // The files a client names by path entered the fs scope in
+    // `handle_tools_call`, after the user's approval.
     let bridge = app.state::<McpAppBridge>();
     let response = mcp_app_bridge::request(app, &bridge, event_name, arguments.clone(), timeout)
         .await
@@ -1891,10 +2196,10 @@ pub fn mcp_local_tools() -> Value {
 }
 
 /// Call one tool of that list for the app's own assistant, in process. The
-/// user approves every tool that changes something (see `vraag`).
+/// user approves every tool that changes something (see `AppState::ask`).
 #[tauri::command]
 pub async fn mcp_local_call(app: AppHandle, name: String, arguments: Value) -> Result<Value, String> {
-    let state = AppState { vraag: true, ..AppState::nieuw(Profiel::Publiek, 0, Some(app)) };
+    let state = AppState { ask: true, card_owner: Some("assistant"), route: "local", ..AppState::nieuw(Profiel::Publiek, 0, Some(app)) };
     if !aanroepbaar(&state, &name) {
         return Err(format!("tool '{name}' is not available"));
     }
@@ -1928,27 +2233,51 @@ pub fn verzoek_toegestaan(headers: &axum::http::HeaderMap, poort: u16) -> bool {
     true
 }
 
-/// Axum POST handler for `/mcp`. Parses the JSON-RPC envelope and dispatches
-/// on the `method` field.
+/// Axum POST handler for `/mcp`. Checks who is asking first (local client,
+/// token), and only then reads the body: the JSON-RPC envelope is parsed
+/// and dispatched on its `method` field.
 async fn mcp_handler(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    Json(body): Json<Value>,
+    body: axum::body::Bytes,
 ) -> impl IntoResponse {
+    let refuse = |status: StatusCode, code: i32, message: &str| (status, Json(rpc_error(Value::Null, code, message)));
+
+    if !verzoek_toegestaan(&headers, state.poort) {
+        return refuse(StatusCode::FORBIDDEN, jsonrpc_error::INVALID_REQUEST, "only local clients may use this server");
+    }
+    if !token_accepted(&headers, state.token.as_deref()) {
+        return refuse(
+            StatusCode::UNAUTHORIZED,
+            jsonrpc_error::INVALID_REQUEST,
+            "missing or wrong AI link token: send it as 'Authorization: Bearer <token>'",
+        );
+    }
+    if let Some(gate) = state.gate.as_ref() {
+        if !gate.is_open() {
+            return refuse(StatusCode::SERVICE_UNAVAILABLE, jsonrpc_error::INVALID_REQUEST, "the AI link is closing");
+        }
+        gate.touch();
+    }
+    // Only JSON: a web page cannot send this content type without asking first.
+    let json_body = headers.get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("application/json"));
+    if !json_body {
+        return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, jsonrpc_error::INVALID_REQUEST, "send the request as application/json");
+    }
+    let body: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(_) => return refuse(StatusCode::BAD_REQUEST, jsonrpc_error::PARSE_ERROR, "the request body is not JSON"),
+    };
+    // One request per call: a batch (an array) is refused whole, nothing in it runs.
+    if !body.is_object() {
+        return refuse(StatusCode::OK, jsonrpc_error::INVALID_REQUEST, "send one JSON-RPC request object, not a batch");
+    }
+
     // Pull out the request id; default to null so error responses are still
     // well-formed if the client omitted it.
     let id = body.get("id").cloned().unwrap_or(Value::Null);
-
-    if !verzoek_toegestaan(&headers, state.poort) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(rpc_error(
-                id,
-                jsonrpc_error::INVALID_REQUEST,
-                "only local clients may use this server",
-            )),
-        );
-    }
 
     let method = match body.get("method").and_then(|v| v.as_str()) {
         Some(m) => m,
@@ -1995,6 +2324,9 @@ async fn mcp_handler(
         ),
     };
 
+    if let Some(gate) = state.gate.as_ref() {
+        gate.touch();
+    }
     (StatusCode::OK, Json(response))
 }
 
@@ -2015,27 +2347,40 @@ pub async fn start(
         );
     }
 
+    // The development route drives the app in automated tests: no approval
+    // card and no token. It exists only with the start flag (and
+    // OPS_ENABLE_MCP=1 in a release build), never from the settings.
     let state = AppState {
         test_pdfs_dir: Arc::new(test_pdfs_dir),
-        app_handle,
-        profiel: Profiel::Ontwikkeling,
-        poort: port,
-        addons: mcp_addon_tools::globaal(),
-        vraag: false,
+        ..AppState::nieuw(Profiel::Ontwikkeling, port, app_handle)
     };
 
-    let addr: SocketAddr = format!("127.0.0.1:{port}")
-        .parse()
-        .map_err(|e: std::net::AddrParseError| format!("bad addr: {e}"))?;
-
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let listener = bind_loopback(port)
         .await
-        .map_err(|e| format!("bind {addr}: {e}"))?;
+        .map_err(|e| format!("bind 127.0.0.1:{port}: {e}"))?;
 
     eprintln!("MCP server listening on http://127.0.0.1:{port}/mcp");
     crate::mcp_koppeling::markeer_startvlag(port);
 
     serveer(listener, state, None).await
+}
+
+/// Binds the server's port on the loopback address only: nothing outside
+/// this computer can connect.
+pub async fn bind_loopback(port: u16) -> std::io::Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port))).await
+}
+
+/// The two routes of a server. `/mcp` follows the server's own `ask`;
+/// `/mcp/ask` always asks, also on the development route, and its approval
+/// cards belong to the in-app assistant (which points the command-line
+/// agents it starts here). Both check the same token.
+pub fn router(state: AppState) -> Router {
+    let asking = AppState { ask: true, card_owner: Some("assistant"), ..state.clone() };
+    Router::new()
+        .route("/mcp", post(mcp_handler))
+        .with_state(state)
+        .merge(Router::new().route("/mcp/ask", post(mcp_handler)).with_state(asking))
 }
 
 /// Serveert `/mcp` op een al gebonden listener. Met `stop` stopt de server
@@ -2045,14 +2390,7 @@ pub async fn serveer(
     state: AppState,
     stop: Option<tokio::sync::oneshot::Receiver<()>>,
 ) -> Result<(), String> {
-    // `/mcp/ask`: the same tools, but the user approves in the app every
-    // tool that changes something (the app's assistant points the
-    // command-line agents it starts here).
-    let vragend = AppState { vraag: true, ..state.clone() };
-    let app = Router::new()
-        .route("/mcp", post(mcp_handler))
-        .with_state(state)
-        .merge(Router::new().route("/mcp/ask", post(mcp_handler)).with_state(vragend));
+    let app = router(state);
     let serve = axum::serve(listener, app);
     match stop {
         Some(rx) => serve.with_graceful_shutdown(async { let _ = rx.await; }).await,
@@ -2345,7 +2683,12 @@ mod tests {
             profiel: Profiel::Ontwikkeling,
             poort: 9223,
             addons: Arc::new(AddonRegister::new()),
-            vraag: false,
+            ask: false,
+            card_owner: None,
+            token: None,
+            route: "link",
+            gate: None,
+            test_approval: None,
         };
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -2420,7 +2763,7 @@ mod tests {
         pdfs.sort_by_key(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(u64::MAX));
         let smallest = pdfs.first().expect("no pdfs in corpus").clone();
 
-        let state = AppState { test_pdfs_dir: std::sync::Arc::new(corpus), app_handle: None, profiel: Profiel::Ontwikkeling, poort: 9223, addons: Arc::new(AddonRegister::new()), vraag: false };
+        let state = AppState { test_pdfs_dir: std::sync::Arc::new(corpus), app_handle: None, profiel: Profiel::Ontwikkeling, poort: 9223, addons: Arc::new(AddonRegister::new()), ask: false, card_owner: None, token: None, route: "dev", gate: None, test_approval: None };
         let args = serde_json::json!({
             "path": smallest.to_string_lossy(),
             "page_index": 0,
@@ -2474,7 +2817,12 @@ mod tests {
             profiel: Profiel::Ontwikkeling,
             poort: 9223,
             addons: Arc::new(AddonRegister::new()),
-            vraag: false,
+            ask: false,
+            card_owner: None,
+            token: None,
+            route: "link",
+            gate: None,
+            test_approval: None,
         };
         let args = serde_json::json!({ "path": pdf.to_string_lossy() });
         let result = tool_get_pdf_metadata(&state, &args).await.expect("metadata ok");
@@ -2527,7 +2875,7 @@ mod tests {
             .expect("no pdfs in corpus")
             .clone();
 
-        let state = AppState { test_pdfs_dir: std::sync::Arc::new(corpus), app_handle: None, profiel: Profiel::Ontwikkeling, poort: 9223, addons: Arc::new(AddonRegister::new()), vraag: false };
+        let state = AppState { test_pdfs_dir: std::sync::Arc::new(corpus), app_handle: None, profiel: Profiel::Ontwikkeling, poort: 9223, addons: Arc::new(AddonRegister::new()), ask: false, card_owner: None, token: None, route: "dev", gate: None, test_approval: None };
         let args = serde_json::json!({
             "path": smallest.to_string_lossy(),
             "width": 200
@@ -2654,7 +3002,12 @@ mod tests {
             profiel: Profiel::Ontwikkeling,
             poort: 9223,
             addons: Arc::new(AddonRegister::new()),
-            vraag: false,
+            ask: false,
+            card_owner: None,
+            token: None,
+            route: "link",
+            gate: None,
+            test_approval: None,
         };
         for (name, args) in [
             ("app_mouse_move",  serde_json::json!({"x": 100, "y": 100})),
@@ -2690,7 +3043,12 @@ mod tests {
             profiel,
             poort: 9223,
             addons,
-            vraag: false,
+            ask: false,
+            card_owner: None,
+            token: None,
+            route: "link",
+            gate: None,
+            test_approval: None,
         }
     }
 
@@ -2714,22 +3072,390 @@ mod tests {
     }
 
     #[test]
-    fn een_vragende_server_vraagt_voor_elk_gereedschap_dat_iets_wijzigt() {
+    fn every_tool_that_changes_something_asks() {
         for m in crate::mcp_tool_meta::TOOLS {
-            assert_eq!(vraagt_toestemming(m.naam), !m.alleen_lezen, "{}", m.naam);
+            assert_eq!(changes_something(m.naam), !m.alleen_lezen, "{}", m.naam);
+            assert_eq!(needs_approval(true, m.naam, false), !m.alleen_lezen, "{}", m.naam);
+            assert!(needs_approval(true, m.naam, true), "{} with a new path asks", m.naam);
+            assert!(!needs_approval(false, m.naam, true), "{} on the development route", m.naam);
         }
-        assert!(vraagt_toestemming("app_create_annotation"));
-        assert!(!vraagt_toestemming("app_list_annotations"));
-        assert!(vraagt_toestemming("app_unknown_future_tool"), "unknown tools ask");
+        assert!(changes_something("app_create_annotation"));
+        assert!(!changes_something("app_list_annotations"));
+        assert!(changes_something("app_unknown_future_tool"), "unknown tools ask");
+    }
+
+    #[test]
+    fn only_the_development_route_runs_without_asking() {
+        assert!(AppState::nieuw(Profiel::Publiek, 9223, None).ask);
+        assert!(!AppState::nieuw(Profiel::Ontwikkeling, 9223, None).ask);
+    }
+
+    fn card(approve: bool) -> Arc<TestApproval> {
+        Arc::new(TestApproval { approve, asked: std::sync::Mutex::new(Vec::new()), requests: std::sync::Mutex::new(Vec::new()) })
+    }
+
+    /// A public server as the settings start it, with a test approval card.
+    fn public_state(approval: &Arc<TestApproval>) -> AppState {
+        AppState {
+            ask: true,
+            test_approval: Some(approval.clone()),
+            ..state_met(Arc::new(AddonRegister::new()), Profiel::Publiek)
+        }
+    }
+
+    fn declined(result: &Value) -> bool {
+        result["isError"] == true
+            && serde_json::from_str::<Value>(result["content"][0]["text"].as_str().unwrap()).unwrap()["declined"] == true
     }
 
     #[tokio::test]
-    async fn een_vragende_server_vraagt_eerst_de_app() {
+    async fn an_asking_server_asks_the_app_first() {
         // Without the app the approval request itself fails: nothing runs.
-        let state = AppState { vraag: true, ..state_met(Arc::new(AddonRegister::new()), Profiel::Publiek) };
+        let state = AppState { ask: true, ..state_met(Arc::new(AddonRegister::new()), Profiel::Publiek) };
         let (_, msg) = handle_tools_call(&state, &json!({ "name": "app_delete_annotation", "arguments": { "id": "a" } }))
             .await.unwrap_err();
         assert!(msg.contains("AppHandle unavailable"), "{msg}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_change_does_nothing() {
+        let no = card(false);
+        let state = public_state(&no);
+        for tool in ["app_save_pdf", "app_print", "app_export_cad", "app_delete_annotation", "app_run_command"] {
+            let result = handle_tools_call(&state, &json!({ "name": tool, "arguments": {} })).await
+                .expect("a refusal is a tool result, the tool is never dispatched");
+            assert!(declined(&result), "{tool}: {result}");
+        }
+        assert_eq!(no.asked.lock().unwrap().len(), 5);
+
+        // Approved, the call goes on to the app (absent in this test).
+        let yes = card(true);
+        let (_, msg) = handle_tools_call(&public_state(&yes), &json!({ "name": "app_save_pdf", "arguments": {} }))
+            .await.unwrap_err();
+        assert!(msg.contains("AppHandle unavailable"), "{msg}");
+        assert_eq!(*yes.asked.lock().unwrap(), ["app_save_pdf"]);
+    }
+
+    #[tokio::test]
+    async fn a_read_only_tool_runs_without_asking() {
+        let no = card(false);
+        let state = public_state(&no);
+        // Not declined: the call reaches the app (absent in this test).
+        let (_, msg) = handle_tools_call(&state, &json!({ "name": "app_list_annotations", "arguments": {} }))
+            .await.unwrap_err();
+        assert!(msg.contains("AppHandle unavailable"), "{msg}");
+        assert!(no.asked.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_path_outside_the_scope_needs_approval() {
+        let arguments = json!({ "path": "/a/known.pdf", "paths": ["/a/new.pdf", "/b/new.pdf"] });
+        assert_eq!(paths_outside(&arguments, |p| p == std::path::Path::new("/a/known.pdf")), ["/a/new.pdf", "/b/new.pdf"]);
+        assert!(paths_outside(&json!({ "page": 1 }), |_| false).is_empty());
+
+        // `app_open_pdf` is read-only, but the file it names is new to the app.
+        let no = card(false);
+        let state = public_state(&no);
+        let result = handle_tools_call(&state, &json!({ "name": "app_open_pdf", "arguments": { "path": "/a/new.pdf" } }))
+            .await.unwrap();
+        assert!(declined(&result), "{result}");
+        assert_eq!(*no.asked.lock().unwrap(), ["app_open_pdf"]);
+
+        // The in-process assistant (port 0) never admits a path, so a path
+        // alone asks for nothing there.
+        let quiet = card(false);
+        let in_process = AppState { poort: 0, ..public_state(&quiet) };
+        let _ = handle_tools_call(&in_process, &json!({ "name": "app_open_pdf", "arguments": { "path": "/a/new.pdf" } })).await;
+        assert!(quiet.asked.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn always_is_not_offered_where_one_approval_would_cover_too_much() {
+        for tool in ["app_save_pdf", "app_open_pdf", "app_new_blank_pdf", "app_merge_pdf", "app_import_cad", "app_export_cad",
+            "app_print_to_pdf", "app_print", "app_run_command", "app_click_element", "app_mouse_move", "app_mouse_click",
+            "app_mouse_drag", "app_scroll", "app_key", "app_type"] {
+            assert!(crate::mcp_tool_meta::meta(tool).is_some(), "{tool} exists");
+            assert!(!always_offered(tool), "{tool}");
+        }
+        for tool in ["app_create_annotation", "app_update_annotation", "app_delete_annotation", "app_set_layer", "app_undo"] {
+            assert!(always_offered(tool), "{tool}");
+        }
+        assert!(!always_offered("app_unknown_future_tool"));
+        assert!(!always_offered("app_clear_caches"), "a development tool");
+        // Every public tool that changes something is in one group or the other on purpose:
+        // the ones that keep Always change only the open document.
+        let keeps: Vec<&str> = crate::mcp_tool_meta::TOOLS.iter()
+            .filter(|m| !m.alleen_lezen && !m.alleen_ontwikkeling && always_offered(m.naam)).map(|m| m.naam).collect();
+        assert_eq!(keeps, ["app_create_annotation", "app_create_layer", "app_snippet_cut", "app_snippet_paste",
+            "app_place_schedule", "app_structural_layout", "app_symbol_scale", "app_update_annotation", "app_set_layer",
+            "app_delete_annotation", "app_undo", "app_redo", "app_close_tab", "app_replace_text", "app_set_measure_scale",
+            "app_snippet_flatten", "app_titleblock", "app_floorplan", "app_facade_element"]);
+    }
+
+    #[tokio::test]
+    async fn the_card_is_given_every_path_whole_and_apart_from_the_arguments() {
+        // A client hides the path behind padding keys and a long folder name.
+        let long_path = format!("/{}/secret.pdf", "d".repeat(300));
+        let mut arguments = serde_json::Map::new();
+        for i in 0..40 {
+            arguments.insert(format!("a_padding_{i:02}"), json!("x".repeat(80)));
+        }
+        arguments.insert("path".into(), json!(long_path));
+        arguments.insert("paths".into(), json!(["/b/other.pdf"]));
+        let approval = card(false);
+        let state = public_state(&approval);
+        let result = handle_tools_call(&state, &json!({ "name": "app_save_pdf", "arguments": arguments })).await.unwrap();
+        assert!(declined(&result));
+        let request = approval.requests.lock().unwrap()[0].clone();
+        assert_eq!(request["paths"], json!([long_path, "/b/other.pdf"]));
+        assert_eq!(request["newPaths"], json!([long_path, "/b/other.pdf"]));
+        assert!(request["paths"][0].as_str().unwrap().ends_with("/secret.pdf"), "the file name is there");
+        assert_eq!(request["always"], false);
+        assert_eq!(request["kind"], "change");
+        assert_eq!(request["route"], "link");
+        assert_eq!(request["owner"], Value::Null);
+
+        // A read-only tool that asks only for a new file says so, and gets no Always.
+        let state = public_state(&approval);
+        let _ = handle_tools_call(&state, &json!({ "name": "app_open_pdf", "arguments": { "path": "/a/new.pdf" } })).await;
+        let request = approval.requests.lock().unwrap()[1].clone();
+        assert_eq!((&request["kind"], &request["always"]), (&json!("access"), &json!(false)));
+
+        // A tool that keeps Always loses it for a call that names a new file.
+        assert_eq!(approval_request(&state, "app_delete_annotation", &json!({ "id": "a" }), &[])["always"], true);
+        assert_eq!(approval_request(&state, "app_delete_annotation", &json!({ "path": "/x" }), &["/x".to_string()])["always"], false);
+    }
+
+    #[test]
+    fn only_an_explicit_yes_is_an_approval() {
+        let answer = |v: Value| json!({ "content": [{ "type": "text", "text": v.to_string() }], "isError": false });
+        assert!(approved_in(&answer(json!({ "approved": true, "decision": "approve" }))));
+        assert!(!approved_in(&answer(json!({ "approved": false, "decision": "timeout" }))), "no answer in time is a refusal");
+        assert!(!approved_in(&answer(json!({ "approved": false, "decision": "deny" }))));
+        assert!(!approved_in(&answer(json!({ "approved": "true" }))));
+        assert!(!approved_in(&answer(json!({ "error": "no window" }))));
+        assert!(!approved_in(&json!({ "content": [] })));
+        assert!(!approved_in(&Value::Null));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_was_closed_runs_nothing_even_after_an_approval() {
+        // The card was approved after the link was turned off.
+        let yes = card(true);
+        let gate = RouteGate::new();
+        let state = AppState { gate: Some(gate.clone()), ..public_state(&yes) };
+        gate.close();
+        let result = handle_tools_call(&state, &json!({ "name": "app_save_pdf", "arguments": {} })).await
+            .expect("declined, not dispatched");
+        assert!(declined(&result), "{result}");
+        assert!(result["content"][0]["text"].as_str().unwrap().contains("turned off"));
+        // A read-only call is not run either.
+        assert!(declined(&handle_tools_call(&state, &json!({ "name": "app_list_tabs", "arguments": {} })).await.unwrap()));
+        // And the closing server answers no new request.
+        let (status, _) = post(&state, axum::http::HeaderMap::new(), json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn the_body_is_json_one_request_and_read_only_after_the_checks() {
+        let token = new_token();
+        let approval = card(true);
+        let state = public_state(&approval).with_token(&token);
+        let raw = |headers: axum::http::HeaderMap, body: &'static str| {
+            let state = state.clone();
+            async move {
+                let response = mcp_handler(State(state), headers, axum::body::Bytes::from_static(body.as_bytes())).await.into_response();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+            }
+        };
+        let json_type = |mut h: axum::http::HeaderMap| { h.insert("content-type", "application/json; charset=utf-8".parse().unwrap()); h };
+        // Without the token, a body that is not even JSON gets the token answer: it was not read.
+        assert_eq!(raw(json_type(axum::http::HeaderMap::new()), "not json").await.0, StatusCode::UNAUTHORIZED);
+        // With it: not JSON, the wrong content type, and a batch are each refused.
+        assert_eq!(raw(json_type(bearer(&token)), "not json").await.0, StatusCode::BAD_REQUEST);
+        let mut form = bearer(&token);
+        form.insert("content-type", "text/plain".parse().unwrap());
+        assert_eq!(raw(form, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        assert_eq!(raw(bearer(&token), r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await.0, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+        let (status, batch) = raw(json_type(bearer(&token)),
+            r#"[{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"app_save_pdf"}},{"jsonrpc":"2.0","id":2,"method":"tools/list"}]"#).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(batch["error"]["message"].as_str().unwrap().contains("batch"), "{batch}");
+        assert!(batch.get("result").is_none());
+        assert!(approval.asked.lock().unwrap().is_empty(), "nothing in the batch was asked or run");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_exists_is_never_changed_and_must_be_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ai-link-folder-test-{}", new_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // As OPS_MCP_TOKEN_FILE=<a folder others can read>/x would be.
+        let refused = write_token_file(&dir.join("x"), "token").unwrap_err();
+        assert!(refused.contains("owner only"), "{refused}");
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o755, "the folder is left as it was");
+        assert!(!dir.join("x").exists());
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        write_token_file(&dir.join("x"), "token").unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn bearer(token: &str) -> axum::http::HeaderMap {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        h
+    }
+
+    async fn post(state: &AppState, headers: axum::http::HeaderMap, body: Value) -> (StatusCode, Value) {
+        let mut headers = headers;
+        if !headers.contains_key("content-type") {
+            headers.insert("content-type", "application/json".parse().unwrap());
+        }
+        let response = mcp_handler(State(state.clone()), headers, axum::body::Bytes::from(body.to_string())).await.into_response();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[test]
+    fn tokens_are_random_and_compared_in_full() {
+        let (a, b) = (new_token(), new_token());
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
+        assert!(same_token(a.as_bytes(), a.as_bytes()));
+        assert!(!same_token(b.as_bytes(), a.as_bytes()));
+        assert!(!same_token(&a.as_bytes()[..63], a.as_bytes()), "a prefix is not the token");
+        assert!(!same_token(format!("{a}0").as_bytes(), a.as_bytes()), "a longer value is not the token");
+        assert!(!same_token(b"", a.as_bytes()));
+        assert!(token_accepted(&axum::http::HeaderMap::new(), None), "a server without a token");
+        assert!(!token_accepted(&bearer(""), Some("")), "an empty token never matches");
+    }
+
+    #[tokio::test]
+    async fn a_request_without_the_token_is_refused() {
+        let token = new_token();
+        let state = public_state(&card(true)).with_token(&token);
+        let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+
+        let (status, body) = post(&state, axum::http::HeaderMap::new(), list.clone()).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert!(body["error"]["message"].as_str().unwrap().contains("token"), "{body}");
+        assert!(body.get("result").is_none());
+
+        // Every method, a tool call included, is refused before anything runs.
+        for method in ["initialize", "tools/call", "notifications/initialized"] {
+            let (status, _) = post(&state, axum::http::HeaderMap::new(),
+                json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": { "name": "app_save_pdf" } })).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{method}");
+        }
+
+        let (status, body) = post(&state, bearer(&token), list).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(body["result"]["tools"].as_array().is_some_and(|t| !t.is_empty()));
+    }
+
+    #[tokio::test]
+    async fn a_wrong_token_is_refused() {
+        let token = new_token();
+        let approval = card(true);
+        let state = public_state(&approval).with_token(&token);
+        let call = json!({ "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+            "params": { "name": "app_save_pdf", "arguments": {} } });
+        let mut basic = axum::http::HeaderMap::new();
+        basic.insert("authorization", format!("Basic {token}").parse().unwrap());
+        for headers in [bearer(&new_token()), bearer(&token[..63]), bearer(&format!("{token}0")), bearer(""), basic] {
+            let (status, body) = post(&state, headers, call.clone()).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+            assert_eq!(body["id"], Value::Null, "the body is not read before the token is accepted");
+        }
+        assert!(approval.asked.lock().unwrap().is_empty(), "nothing was asked or run");
+
+        // The token does not replace the local-client check.
+        let mut elsewhere = bearer(&token);
+        elsewhere.insert("origin", "https://evil.example".parse().unwrap());
+        assert_eq!(post(&state, elsewhere, call).await.0, StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn both_routes_of_a_public_server_ask_and_check_the_token() {
+        let token = new_token();
+        let approval = card(false);
+        let state = public_state(&approval).with_token(&token);
+        let listener = bind_loopback(0).await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        assert!(addr.ip().is_loopback());
+        let state = AppState { poort: addr.port(), ..state };
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(serveer(listener, state, Some(stopped)));
+
+        let client = reqwest::Client::new();
+        let save = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": { "name": "app_save_pdf", "arguments": {} } }).to_string();
+        for route in ["mcp", "mcp/ask"] {
+            let url = format!("http://{addr}/{route}");
+            let send = |auth: Option<&str>| {
+                let mut request = client.post(&url).header("content-type", "application/json").body(save.clone());
+                if let Some(auth) = auth { request = request.header("authorization", format!("Bearer {auth}")); }
+                request.send()
+            };
+            assert_eq!(send(None).await.unwrap().status(), 401, "{route} without a token");
+            // Over the socket too: another host name (DNS rebinding) and a web origin are refused.
+            let named = client.post(&url).header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}")).header("host", "evil.example").body(save.clone()).send().await.unwrap();
+            assert_eq!(named.status(), 403, "{route} under another host name");
+            let origin = client.post(&url).header("content-type", "application/json")
+                .header("authorization", format!("Bearer {token}")).header("origin", "https://evil.example").body(save.clone()).send().await.unwrap();
+            assert_eq!(origin.status(), 403, "{route} from a web page");
+            assert_eq!(send(Some("0000")).await.unwrap().status(), 401, "{route} with a wrong token");
+            let answer: Value = serde_json::from_str(&send(Some(&token)).await.unwrap().text().await.unwrap()).unwrap();
+            assert!(declined(&answer["result"]), "{route}: {answer}");
+        }
+        assert_eq!(*approval.asked.lock().unwrap(), ["app_save_pdf", "app_save_pdf"]);
+        let _ = stop.send(());
+        server.await.unwrap().unwrap();
+    }
+
+    #[test]
+    fn the_token_file_is_private_and_found_per_platform() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |name: &str| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| std::ffi::OsString::from(v))
+        };
+        let file = |p: Option<PathBuf>| p.map(|p| p.to_string_lossy().replace('\\', "/"));
+        assert_eq!(file(token_file_from(9223, env(&[("HOME", "/home/u")]), false, false)).as_deref(),
+            Some("/home/u/.local/state/oculith-draw/ai-link-9223.token"));
+        assert_eq!(file(token_file_from(9300, env(&[("HOME", "/home/u"), ("XDG_STATE_HOME", "/s")]), false, false)).as_deref(),
+            Some("/s/oculith-draw/ai-link-9300.token"));
+        assert_eq!(file(token_file_from(9223, env(&[("HOME", "/home/u"), ("XDG_STATE_HOME", "relative")]), false, false)).as_deref(),
+            Some("/home/u/.local/state/oculith-draw/ai-link-9223.token"));
+        assert_eq!(file(token_file_from(9223, env(&[("HOME", "/Users/u")]), false, true)).as_deref(),
+            Some("/Users/u/Library/Application Support/oculith-draw/ai-link-9223.token"));
+        assert_eq!(file(token_file_from(9223, env(&[("LOCALAPPDATA", "C:/Users/u/AppData/Local")]), true, false)).as_deref(),
+            Some("C:/Users/u/AppData/Local/oculith-draw/ai-link-9223.token"));
+        assert_eq!(file(token_file_from(9223, env(&[("OPS_MCP_TOKEN_FILE", "/x/t"), ("HOME", "/home/u")]), false, false)).as_deref(),
+            Some("/x/t"));
+        assert_eq!(token_file_from(9223, env(&[]), false, false), None, "no home folder: no file, the server does not start");
+
+        let dir = std::env::temp_dir().join(format!("ai-link-token-test-{}", new_token()));
+        let path = dir.join("nested").join("ai-link-1.token");
+        write_token_file(&path, "first").unwrap();
+        write_token_file(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        }
+        remove_token_file(&path, "first");
+        assert!(path.exists(), "another server's token stays");
+        remove_token_file(&path, "second");
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

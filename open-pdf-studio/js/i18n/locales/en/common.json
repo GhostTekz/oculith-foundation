@@ -1832,6 +1832,11 @@
     "decrease": "{{name}}: less",
     "increase": "{{name}}: more"
   },
+  "numberField": {
+    "outOfRange": "Enter a value from {{min}} to {{max}}. Nothing was changed.",
+    "notANumber": "Not a number. Nothing was changed.",
+    "refused": "This value cannot be stored. Nothing was changed."
+  },
   "tabletSelection": {
     "title": "Selection",
     "color": "Colour",
@@ -1872,6 +1877,9 @@
     "originFirst": "Point 1",
     "originCursor": "2D cursor",
     "coordHint": "In {{unit}}: x to the right, y down. A typed value is stored exactly.",
+    "lengthInvalid": "Not a length. Type a number, feet and inches (12' 6\"), or a length with its unit (3.2 m).",
+    "numberInvalid": "Not a number. Nothing was changed.",
+    "coordInvalid": "Not a coordinate. Nothing was changed.",
     "nothingSelected": "Tap a markup to see its properties."
   },
   "selfUpdate": {
@@ -2256,6 +2264,31 @@
     "nearest": "Nearest",
     "grid": "Grid",
     "polar": "Polar"
+  },
+  "valueChange": {
+    "summary_one": "{{count}} area was recalculated. It shows the value it had until you acknowledge it. Save to keep the new value.",
+    "summary_other": "{{count}} areas were recalculated. Each shows the value it had until you acknowledge it. Save to keep the new values.",
+    "step": "{{index}} of {{count}}: {{from}} is now {{to}}. {{reason}}",
+    "note": "Value changed from {{value}}",
+    "totals_one": "Totals include {{count}} recalculated area that has not been acknowledged.",
+    "totals_other": "Totals include {{count}} recalculated areas that have not been acknowledged.",
+    "drawnSelfCrossing": "This outline crosses itself. The area counts every part it encloses.",
+    "polygonBox": "Regular polygon areas are now the polygon, not its bounding box.",
+    "approximate": "This outline could not be measured exactly. Its area is marked ≈ and may count overlapping parts twice. Simplify the outline for an exact area.",
+    "invalid": "This outline has a point that is not on the page, so it has no area. Redraw it.",
+    "row": "Value recalculated, not acknowledged",
+    "review": "Review",
+    "next": "Next",
+    "previous": "Previous",
+    "acknowledge": "Acknowledge",
+    "acknowledgeAll": "Acknowledge all",
+    "reason": {
+      "overlapUnion": "Overlapping parts were counted twice.",
+      "selfCrossing": "The outline crosses itself, and part of it was left out.",
+      "nestedIsland": "An island inside a cut-out was left out.",
+      "ringRoles": "A part and a cut-out were mixed up.",
+      "curveStale": "The stored value was not the area of the outline in the file."
+    }
   },
   "toolSetSharing": {
     "manage": "Manage Tool Sets…",

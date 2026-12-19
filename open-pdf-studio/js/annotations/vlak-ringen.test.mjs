@@ -121,11 +121,13 @@ test('twee delen naast elkaar tellen op (vroeger: 0)', () => {
   assert.equal(nettoVlakOppervlak(GROOT, [rechthoek(150, 0, 100, 100)]), 2 * 100 * 100);
 });
 
-test('overlappende delen tellen elk hun eigen oppervlak mee', () => {
-  // Vastgelegde keuze: losse delen worden opgeteld, een gedeelde overlap telt
-  // dus één keer per deel. Voor een exacte oppervlakte laat je delen elkaar
-  // niet overlappen.
-  assert.equal(nettoVlakOppervlak(GROOT, [rechthoek(80, 80, 100, 100)]), 2 * 100 * 100);
+test('overlapping parts count their shared overlap once', () => {
+  // Two 100 by 100 parts sharing a 20 by 20 corner cover 100*100 + 100*100
+  // - 20*20 = 19600. This test used to assert 20000 (each part's own area).
+  const opp = nettoVlakOppervlak(GROOT, [rechthoek(80, 80, 100, 100)]);
+  assert.ok(Math.abs(opp - 19600) <= 1e-9, String(opp));
+  assert.ok(Math.abs(opp - 20000) > 1e-9, 'the sum of the two parts is not the answer');
+  assert.ok(Math.abs(opp - (19600 + 2e-9)) > 1e-9, 'a target just outside the bound fails');
 });
 
 test('een gat in een tweede deel trekt van dat deel af', () => {

@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import i18next from '../../i18n/config.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { goToPage } from '../../pdf/renderer.js';
@@ -82,15 +83,17 @@ function getBorderStyleLabel(style) {
   return BORDER_STYLE_LABELS[style] || style || '';
 }
 
-async function scanAllLinks(pdfDoc) {
+async function scanAllLinks(pdfDoc, current) {
   const links = [];
   const numPages = pdfDoc.numPages;
 
   for (let i = 1; i <= numPages; i++) {
+    if (!current()) return [];
     const page = await pdfDoc.getPage(i);
     const annotations = await page.getAnnotations();
 
     for (const annot of annotations) {
+      if (!current()) return [];
       if (annot.subtype !== 'Link') continue;
 
       const linkInfo = {
@@ -258,7 +261,7 @@ export async function navigateToLink(index) {
         const dest = await pdfDoc.getDestination(link.destName);
         if (dest && Array.isArray(dest) && dest[0]) {
           const pageIndex = await pdfDoc.getPageIndex(dest[0]);
-          goToPage(pageIndex + 1);
+          if (getActiveDocument() === activeDoc && activeDoc.pdfDoc === pdfDoc) goToPage(pageIndex + 1);
         }
       } catch (e) {
         console.warn('Failed to resolve named destination:', e);
@@ -353,8 +356,9 @@ export async function exportLinksToCSV() {
 
 // --- Main update ---
 
-export async function updateLinksList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateLinksList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     allLinks = [];
     selectedLinkIndex = -1;
@@ -366,6 +370,7 @@ export async function updateLinksList() {
     return;
   }
 
+  allLinks = [];
   setGroups([]);
   setEmptyMessage(i18next.t('loading'));
   setCountText(i18next.t('leftPanel.linksCount', { count: 0 }));
@@ -374,9 +379,12 @@ export async function updateLinksList() {
   updateToolbarState();
 
   try {
-    allLinks = await scanAllLinks(activeDoc.pdfDoc);
+    const found = await scanAllLinks(activeDoc.pdfDoc, current);
+    if (!current()) return;
+    allLinks = found;
     filterLinks('all');
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load links:', e);
     allLinks = [];
     setGroups([]);

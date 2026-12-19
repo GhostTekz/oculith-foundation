@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import { pdfjsRecord } from '../../pdf/pdfjs-record.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
@@ -16,8 +17,9 @@ function getFieldTypeLabel(type) {
   return labels[type] || type || 'Unknown';
 }
 
-export async function updateFormFieldsList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateFormFieldsList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     setGroups([]);
     setCountText(i18next.t('leftPanel.fieldsCount', { count: 0 }));
@@ -25,6 +27,8 @@ export async function updateFormFieldsList() {
     return;
   }
 
+  setGroups([]);
+  setCountText('');
   setEmptyMessage(i18next.t('loading'));
 
   try {
@@ -38,6 +42,7 @@ export async function updateFormFieldsList() {
     }
 
     const fields = pdfjsRecord(await pdfDoc.getFieldObjects());
+    if (!current()) return;
 
     if (!fields || Object.keys(fields).length === 0) {
       setGroups([]);
@@ -108,6 +113,7 @@ export async function updateFormFieldsList() {
     setGroups(groupsArray);
     setCountText(i18next.t('leftPanel.fieldsCount', { count: totalCount }));
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load form fields:', e);
     setGroups([]);
     setCountText(i18next.t('leftPanel.fieldsCount', { count: 0 }));

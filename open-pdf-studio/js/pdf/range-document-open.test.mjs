@@ -265,3 +265,34 @@ test('a large set opened by range lists its first sheets from the early small re
   for (const p of [1, 2, 3]) assert.deepEqual(pageModels(doc, p), reference[p], `sheet ${p} as PDF.js lists it`);
   assert.equal(doc._pagesNeedingColorUpdate.size, 0, 'no sheet waits for markup data');
 });
+
+test('a tab closed during range preparation cannot start a late pdf-lib worker', async (t) => {
+  const { forgetPdfLibReads } = await import('./pdf-lib-session.js');
+  const lib = await PDFDocument.create();
+  lib.addPage();
+  const bytes = await lib.save({ useObjectStreams: false });
+  const reader = { length: bytes.length, read: async (a, b) => bytes.slice(a, b) };
+  const doc = editorDoc('range-replace.pdf', { pdfDoc: { numPages: 1 }, _rangeSource: reader });
+  sent.length = 0;
+  const pending = L.pdfLibCatalog(doc);
+  const old = doc._pdfLibSource;
+  t.after(() => {
+    old.session?.close({ now: true });
+    forgetPdfLibReads(doc, { now: true });
+  });
+  assert.equal(old.session, null, 'the range read has not started a worker yet');
+  forgetPdfLibReads(doc, { now: true });
+  const stale = await pending;
+  assert.equal(sent.length, 0, 'no worker parsed a closed document');
+  assert.equal(stale, null);
+  assert.equal(doc._pdfLibSource, null);
+
+  // A new read may use the same range data. Its own worker stays warm for unread sheets.
+  assert.ok(await L.pdfLibCatalog(doc));
+  assert.equal(sent.length, 1);
+  const session = doc._pdfLibSource.session;
+  assert.equal(session.canIdle(0), false);
+  forgetPdfLibReads(doc, { now: true });
+  assert.equal(session.worker, null);
+  assert.equal(session.canIdle(0), true, 'a detached session never renews an idle timer');
+});

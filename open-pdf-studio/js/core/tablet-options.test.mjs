@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  stripWithRecent, placePopover, stepPreset, canStep, valueLabel, tabletFieldOrder, TABLET_FIELD_ORDER,
+  stripWithRecent, placePopover, stepPreset, stepPresetRun, canStep, valueLabel, tabletFieldOrder, TABLET_FIELD_ORDER,
   fitOptionsRow, ROW_MORE_ROOM_DP,
 } from './tablet-options.js';
 import { readFileSync } from 'node:fs';
@@ -180,4 +180,28 @@ test('the widths the row is drawn at: no Font caption on a tablet, the narrow li
   assert.match(css, /html\.tablet-ui \.properties-toolbar\.ptb-tablet\.ptb-wraps \{\s+padding-right: calc\(var\(--tt\) \+ 8px\);/u);
   assert.equal(ROW_MORE_ROOM_DP, TOUCH_TARGET_DP + 8);
   assert.match(css, /html\.tablet-ui \.properties-toolbar :is\(button, select, input:not\(\[type=checkbox\]\):not\(\[type=radio\]\), \.pref-combo, \.ptb-combo\) \{\s+min-height: var\(--tt\);\s+min-width: var\(--tt\);/u);
+});
+
+test('- after + on the presets gives a value between two presets back', () => {
+  const widths = [0.5, 1, 2, 3, 4, 6, 8, 12];
+  const drive = (value, dirs) => { let run = null; for (const d of dirs) { const t = stepPresetRun(run, value, d, widths, 1); run = t.run; value = t.next; } return value; };
+  assert.equal(drive(2.5, [1]), 3);
+  assert.equal(drive(2.5, [1, -1]), 2.5, 'not 2');
+  assert.equal(drive(2.5, [-1, 1]), 2.5, 'not 3');
+  assert.equal(drive(2.5, [1, 1, 1, -1, -1, -1]), 2.5);
+  assert.equal(drive(0.35, [-1, -1, 1]), 0.5, 'below the ladder: the base is its lowest rung');
+  assert.equal(drive(2, [1, -1]), 2);
+  assert.equal(drive('mixed', [1]), 1);
+  // A value set elsewhere in between starts a new run.
+  let t = stepPresetRun(null, 2.5, 1, widths, 1);
+  t = stepPresetRun(t.run, 6, -1, widths, 1);
+  assert.equal(t.next, 4);
+  assert.equal(t.back, false);
+  // `back`: the tap that takes a run that moved to the value it began with.
+  let u = stepPresetRun(null, 2.5, 1, widths, 1);
+  assert.equal(u.back, false);
+  u = stepPresetRun(u.run, 3, -1, widths, 1);
+  assert.deepEqual([u.next, u.back], [2.5, true]);
+  u = stepPresetRun(null, 3, -1, widths, 1);
+  assert.equal(u.back, false, 'a first tap is never a return');
 });

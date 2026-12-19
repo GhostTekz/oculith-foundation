@@ -1,3 +1,4 @@
+import { batch } from 'solid-js';
 import { state, createDocument, getActiveDocument, findDocumentByPath, clearSelection } from '../../core/state.js';
 import { appVersion } from '../../core/app-version.js';
 import { edition } from '../../editions/active.js';
@@ -6,7 +7,7 @@ import { renderPage, renderContinuous, clearPdfView } from '../../pdf/renderer.j
 import { hideFormFieldsBar } from '../../pdf/form-layer.js';
 import { redrawAnnotations, redrawContinuous, updateQuickAccessButtons } from '../../annotations/rendering.js';
 import { updateAllStatus } from './status-bar.js';
-import { generateThumbnails, clearThumbnails, clearThumbnailCache, refreshActiveTab, refreshAllTabs, saveThumbnailScrollPosition } from '../panels/left-panel.js';
+import { clearDocumentPanels, generateThumbnails, clearThumbnails, clearThumbnailCache, refreshActiveTab, refreshAllTabs, saveThumbnailScrollPosition } from '../panels/left-panel.js';
 import { cancelAnnotationLoading, hidePdfABar } from '../../pdf/loader.js';
 import { savePDF, unlockIfUnused } from '../../pdf/saver.js';
 import { unlockFile, lockFile, fileExists, setWindowTitle, renameBeside } from '../../core/platform.js';
@@ -97,7 +98,11 @@ export function switchToTab(index) {
   import('../../solid/stores/propertiesStore.js').then(m => m.storeHideProperties());
 
   // Switch active document
+  if (currentDoc !== state.documents[index]) {
+    state.textSelection = { hasSelection: false, selectedText: '', pageNum: null };
+  }
   state.activeDocumentIndex = index;
+  clearDocumentPanels();
 
   // Update tab bar UI
   updateTabBar();
@@ -172,6 +177,7 @@ export function switchToTab(index) {
     // timer could undo the jump).
     if (pdfContainer && newDoc.scrollPosition && !readerRestorePending) {
       setTimeout(() => {
+        if (getActiveDocument() !== newDoc) return;
         pdfContainer.scrollLeft = newDoc.scrollPosition.x;
         pdfContainer.scrollTop = newDoc.scrollPosition.y;
       }, 50);
@@ -240,7 +246,11 @@ export async function closeTab(index, force = false, dialogAction = null) {
       }
       // Met `dialogAction` (MCP-brug, tests) kan niemand een vraag over
       // handtekeningen beantwoorden; die keuze is dan al gemaakt.
-      const saved = await savePDF(null, { zonderHandtekeningVraag: !!dialogAction }, doc);
+      // The same holds for a file that changed on disk since it was opened:
+      // without anyone to ask, it is not written over and the tab stays open.
+      const saved = dialogAction
+        ? await savePDF(null, { zonderHandtekeningVraag: true, changedOnDisk: 'refuse' }, doc).catch(() => false)
+        : await savePDF(null, {}, doc);
       if (!saved) {
         // Save failed or was cancelled: terug naar het tabblad van de gebruiker.
         if (vorigActief) {
@@ -301,8 +311,15 @@ export async function closeTab(index, force = false, dialogAction = null) {
   // Clear thumbnail cache for this document
   clearThumbnailCache(doc.id);
 
-  // Remove the document
-  state.documents.splice(index, 1);
+  // Splice and index form one change. Observers must never see the
+  // neighbour that briefly occupies the old index.
+  const refresh = !!vorigActief || index <= state.activeDocumentIndex;
+  batch(() => {
+    state.documents.splice(index, 1);
+    if (!state.documents.length) state.activeDocumentIndex = -1;
+    else if (vorigActief) state.activeDocumentIndex = actiefNaSluiten(state.documents, index, vorigActief);
+    else if (refresh) state.activeDocumentIndex = Math.max(0, state.activeDocumentIndex - 1);
+  });
   // Listeners drop what they kept for this document (core/document-lifecycle.js).
   documentClosed(doc, state.documents);
 
@@ -327,21 +344,14 @@ export async function closeTab(index, force = false, dialogAction = null) {
     .then(({ ruimKnipselBronnenOp }) => ruimKnipselBronnenOp(state.documents))
     .catch(() => {});
 
-  // Adjust active index
   if (state.documents.length === 0) {
-    state.activeDocumentIndex = -1;
     clearPdfView();
     clearThumbnails();
     refreshAllTabs();
     updateWindowTitle();
     import('../../search/find-bar.js').then(m => m.closeFindBar());
     import('../../pdf/handtekeningen/verificatie.js').then(m => m.toonBalkVoorActiefDocument());
-  } else if (vorigActief) {
-    state.activeDocumentIndex = actiefNaSluiten(state.documents, index, vorigActief);
-    switchToTab(state.activeDocumentIndex);
-  } else if (index <= state.activeDocumentIndex) {
-    // If closing current or earlier tab, adjust index
-    state.activeDocumentIndex = Math.max(0, state.activeDocumentIndex - 1);
+  } else if (refresh) {
     switchToTab(state.activeDocumentIndex);
   }
 

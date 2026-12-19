@@ -466,7 +466,8 @@ test('what is downloaded and how it is checked is as it was', () => {
   const order = ['mobile_update_check', 'mobile_update_download', 'mobile_update_install'].map((c) => PAGE.indexOf(`invoke('${c}'`));
   assert.ok(order.every((i) => i > 0));
   const run = PAGE.slice(PAGE.indexOf('async function checkAndDownload'), PAGE.indexOf('export async function checkForAndroidUpdate'));
-  assert.ok(run.indexOf("invoke('mobile_update_check')") < run.indexOf('await download()'));
+  assert.ok(run.indexOf("invoke('mobile_update_check'") > 0);
+  assert.ok(run.indexOf("invoke('mobile_update_check'") < run.indexOf('await download()'));
   assert.ok(run.indexOf('await download()') < run.indexOf('await install()'));
   // The install still hands over only a file whose sum is the signed one.
   assert.match(RUST, /if sha != manifest\.sha256\.to_ascii_lowercase\(\) \{\s*return Err\("the downloaded APK does not match the manifest"\.into\(\)\);/);
@@ -506,4 +507,62 @@ test("the updater's lines in the system log hold the step and the update's own f
     'update: status $status: $message',
   ]);
   assert.match(read(`${KOTLIN}UpdateStatusReceiver.kt`), /const val TAG = "OcuUpdate"/);
+});
+
+// A release that is withdrawn (hold) or rolled out in stages (rollout):
+// decided natively from the signed manifest, told as "upToDate" with
+// `withheld` saying why.
+const HELD = { configured: true, state: 'upToDate', version: '2026.68.45', current: '2026.68.44', withheld: 'hold' };
+const STAGED = { ...HELD, withheld: 'rollout' };
+
+test('a withdrawn release and one that is not this tablet\'s turn show nothing, at start or asked for', () => {
+  for (const result of [HELD, STAGED]) {
+    const quiet = play([{ type: 'check', manual: false }, { type: 'checked', result }]);
+    assert.equal(quiet.phase, 'idle', result.withheld);
+    assert.equal(view(quiet), null, 'no banner');
+    assert.equal(canInstall(quiet), false);
+    const asked = play([{ type: 'check', manual: true }, { type: 'checked', result }]);
+    assert.equal(asked.phase, 'idle');
+    assert.equal(view(asked), null, 'the banner of the check goes; Help says "up to date"');
+  }
+});
+
+test('an update downloaded before its release was withdrawn is no longer installable after the next check', () => {
+  const f = play([{ type: 'check', manual: false }, { type: 'checked', result: HELD }], ready());
+  assert.equal(f.ready, '');
+  assert.equal(canInstall(f), false);
+  assert.equal(view(f), null);
+});
+
+test('in the rollout share, the normal steps show: download, ready, install', () => {
+  const f = play([{ type: 'check', manual: false }, { type: 'checked', result: AVAILABLE }, { type: 'downloaded', version: '2026.68.45' }]);
+  assert.equal(textKey(f), 'selfUpdate.ready');
+  assert.equal(canInstall(f), true);
+});
+
+test('withdrawn or replaced while it waited for a save: the install drops it and the banner goes without a failure', () => {
+  let f = flowReduce(ready(), { type: 'install' });
+  assert.equal(f.phase, 'installing');
+  f = flowReduce(f, { type: 'withdrawn' });
+  assert.equal(f.phase, 'idle');
+  assert.equal(f.ready, '');
+  assert.equal(f.failure, null);
+  assert.equal(view(f), null);
+  assert.equal(canInstall(f), false, 'Try again cannot install it');
+  assert.equal(running(f), false, 'the next check starts');
+  assert.equal(checkCall(f, false, false), 'start');
+  // Only an install that is being handed over can be dropped this way.
+  assert.equal(flowReduce(ready(), { type: 'withdrawn' }).phase, 'ready');
+  const done = committed();
+  assert.equal(flowReduce(done, { type: 'withdrawn' }), done, 'the installer has it already');
+});
+
+test('the page passes on who asked, and drops an install the native side calls withdrawn', () => {
+  const page = readFileSync(new URL('./self-update.js', import.meta.url), 'utf8');
+  assert.match(page, /invoke\('mobile_update_check', \{ manual: !!manual \}\)/);
+  assert.match(page, /r\?\.state === 'withdrawn'[\s\S]{0,200}step\(\{ type: 'withdrawn' \}\)/);
+  assert.match(page, /askedCheckAgain\(r\) \? checkForAndroidUpdate\(\{ manual: true \}\) : r/);
+  const native = readFileSync(new URL('../../src-tauri/src/mobile_update.rs', import.meta.url), 'utf8');
+  assert.match(native, /pub async fn mobile_update_check\(app: tauri::AppHandle, manual: Option<bool>\)/);
+  assert.match(native, /"state": "withdrawn"/);
 });

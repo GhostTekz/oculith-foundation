@@ -10,8 +10,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  source-and-editor:
+  # Decides whether the Rust side is compiled and tested. A pull request that
+  # changes only frontend files or documentation skips it.
+  changes:
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.native.outputs.required }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -50,6 +55,12 @@ jobs:
           fi
           echo "required=$required" >> "$GITHUB_OUTPUT"
           echo "Native compile: $required ($reason)"
+
+  source-and-editor:
+    needs: changes
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: 26
@@ -82,14 +93,100 @@ jobs:
         timeout-minutes: 10
         run: CHROMIUM_PATH="$(command -v google-chrome)" node scripts/addon-multi-smoke.mjs
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.native.outputs.required == 'true'
+        if: needs.changes.outputs.native == 'true'
       - name: Native dependencies
-        if: steps.native.outputs.required == 'true'
+        if: needs.changes.outputs.native == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake nasm libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libtesseract-dev libleptonica-dev pkg-config
       - name: Native compile
-        if: steps.native.outputs.required == 'true'
+        if: needs.changes.outputs.native == 'true'
         run: |
           cargo build -p pdfium-worker --locked
           cargo check -p open-pdf-studio --no-default-features --locked
+
+  # Every unit test of the editor (scripts/unit-testlijst.txt): markup and
+  # measurement geometry, calibration, save and reopen through real PDF bytes.
+  unit-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: open-pdf-studio
+    steps:
+      - name: Preserve source bytes (Windows)
+        if: runner.os == 'Windows'
+        working-directory: .
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Dependencies
+        run: npm ci --ignore-scripts
+      # The OCR save tests embed the bundled font, which is downloaded.
+      - name: OCR runtime
+        run: npm run prepare:ocr-runtime
+      - name: Unit tests
+        timeout-minutes: 25
+        run: npm run test:unit
+
+  # Every Rust test in the workspace: page geometry (GEOS), the PDFium worker,
+  # CAD exchange, the renderer and the desktop shell. scripts/rust-tests.mjs
+  # runs one crate at a time and fails where a test would otherwise pass
+  # without checking anything; scripts/rust-test-exceptions.txt is the tracked
+  # list of what does not run.
+  rust-tests:
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      GEOS_PREFIX: ${{ github.workspace }}/.geos
+    defaults:
+      run:
+        working-directory: open-pdf-studio
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake nasm libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libtesseract-dev libleptonica-dev pkg-config bzip2
+      - name: Restore compiled dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-tests-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      # Ubuntu 22.04 packages GEOS 3.10; the stored areas were worked out with
+      # 3.14.1, so that release is built from source once and kept.
+      - name: Restore GEOS
+        uses: actions/cache@v4
+        with:
+          path: .geos
+          key: geos-${{ runner.os }}-ubuntu22.04-${{ hashFiles('open-pdf-studio/scripts/provide-geos.sh') }}
+      - name: Provide GEOS
+        run: bash scripts/provide-geos.sh "$GEOS_PREFIX"
+      - name: Test the workspace crates
+        timeout-minutes: 30
+        run: node scripts/rust-tests.mjs
+      # The desktop shell embeds the built frontend and copies the worker next
+      # to itself at build time, so both exist before its tests compile.
+      - name: Build the frontend and the worker for the desktop shell
+        run: |
+          npm ci --ignore-scripts
+          npx vite build --logLevel error
+          cargo build -p pdfium-worker --locked
+      - name: Test the desktop shell crate
+        timeout-minutes: 60
+        run: node scripts/rust-tests.mjs --app --only=open-pdf-studio

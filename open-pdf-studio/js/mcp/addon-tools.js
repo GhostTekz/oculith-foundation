@@ -380,16 +380,42 @@ function holdsDocumentText(v, depth = 0) {
   return Object.values(v).some((x) => holdsDocumentText(x, depth + 1));
 }
 
-/** A short, one-line description of the arguments for the card and the log. */
-export function summarizeArguments(args, max = 400) {
-  if (!args || typeof args !== 'object') return '';
-  const parts = Object.entries(args).map(([k, v]) => {
-    let s = typeof v === 'string' ? v : JSON.stringify(v);
+/**
+ * A short, one-line description of the arguments for the card and the log.
+ * An argument is shown whole (its value cut at 80 characters) or not at all,
+ * and the line says how many are not shown: a caller cannot push an
+ * argument off the card unnoticed by sending many others before it.
+ */
+export function summarizeArguments(args, max = 400, skip = []) {
+  return describeArguments(args, max, skip).text;
+}
+
+/** `summarizeArguments` with the number of arguments left out: { text, hidden }. */
+export function describeArguments(args, max = 400, skip = []) {
+  if (!args || typeof args !== 'object') return { text: '', hidden: 0 };
+  const entries = Object.entries(args).filter(([k]) => !skip.includes(k));
+  const shown = [];
+  let length = 0;
+  for (const [k, v] of entries) {
+    let s = typeof v === 'string' ? v : JSON.stringify(v) ?? String(v);
     if (s.length > 80) s = `${s.slice(0, 77)}...`;
-    return `${k}: ${s}`;
-  });
-  const all = parts.join(', ');
-  return all.length > max ? `${all.slice(0, max - 3)}...` : all;
+    const part = `${String(k).slice(0, 60)}: ${s}`;
+    // Room is kept for the count of what is left out.
+    if (length + part.length + 2 > max - 30) break;
+    shown.push(part);
+    length += part.length + 2;
+  }
+  const hidden = entries.length - shown.length;
+  const text = shown.join(', ');
+  return { text: hidden ? `${text}${text ? ', ' : ''}(+${hidden} more not shown)` : text, hidden };
+}
+
+/** The file paths of an approval request, each whole: [{ path, isNew }]. */
+function cardPaths(paths, newPaths) {
+  const list = (v) => (Array.isArray(v) ? v.filter((p) => typeof p === 'string' && p) : []);
+  const fresh = new Set(list(newPaths));
+  const all = [...new Set([...list(paths), ...fresh])];
+  return all.map((path) => ({ path, isNew: fresh.has(path) }));
 }
 
 // ── Approval ───────────────────────────────────────────────────────────────
@@ -405,10 +431,23 @@ export function answerApproval(id, decision) {
   if (i === -1) return false;
   const [card] = pending.splice(i, 1);
   clearTimeout(card.timer);
-  if (decision === 'always') allowedThisSession.add(card.tool);
+  // A card that does not offer Always takes it as an approval of this call only.
+  if (decision === 'always' && !card.always) decision = 'approve';
+  if (decision === 'always') allowedThisSession.add(card.sessionKey);
   card.resolve(decision === 'approve' || decision === 'always' ? decision : 'deny');
   notify();
   return true;
+}
+
+/**
+ * Deny the waiting cards `predicate(card)` picks (all of them without one):
+ * the AI link was turned off, so what it asked must not run any more.
+ * Returns how many were denied.
+ */
+export function denyApprovals(predicate = null) {
+  const ids = pendingApprovals().filter((card) => { try { return predicate ? !!predicate(card) : true; } catch { return false; } }).map((c) => c.id);
+  for (const id of ids) answerApproval(id, 'deny');
+  return ids.length;
 }
 
 /**
@@ -433,17 +472,45 @@ export function resetSessionApprovals() {
   allowedThisSession.clear();
   notify();
 }
-export function sessionApprovals() { return [...allowedThisSession]; }
+/** The tools with an "Always for this session" approval (each named once). */
+export function sessionApprovals() { return [...new Set([...allowedThisSession].map((key) => key.split('\u0000')[2]))]; }
 
-function askUser(entry, args, owner = null) {
-  if (allowedThisSession.has(entry.name)) return Promise.resolve('session');
+/**
+ * "Always for this session" holds for one tool as asked by one caller: the
+ * route it came in on and the owner of its card. An approval given to the
+ * in-app assistant does not cover an outside client, and the other way round.
+ */
+function sessionKeyOf(name, owner, route) {
+  return [route || '', owner || '', name].join('\u0000');
+}
+
+/**
+ * `ask` (all optional) describes the request beyond the tool and arguments:
+ * - route: which entrance asked ('link', 'addon-route', 'local', ...)
+ * - paths / newPaths: the files the call names, and those of them the app
+ *   has not been given yet; shown first and whole on the card
+ * - always: false when "Always for this session" must not be offered
+ * - kind: 'access' when the tool only reads but would open a new file
+ * A call that names a new file always shows its card, whatever was approved before.
+ */
+function askUser(entry, args, owner = null, ask = {}) {
+  const ownerName = typeof owner === 'string' ? owner.slice(0, 40) : null;
+  const route = typeof ask.route === 'string' ? ask.route.slice(0, 40) : null;
+  const paths = cardPaths(ask.paths, ask.newPaths);
+  const always = ask.always !== false && !paths.some((p) => p.isNew);
+  const sessionKey = sessionKeyOf(entry.name, ownerName, route);
+  if (always && allowedThisSession.has(sessionKey)) return Promise.resolve('session');
   let summary = null;
   try { summary = entry.summarize ? String(entry.summarize(args) ?? '').slice(0, 300) || null : null; } catch { summary = null; }
   return new Promise((resolve) => {
     const id = nextId++;
+    // The paths have their own place on the card, so they are left out of the line.
+    const described = describeArguments(args, 400, paths.length ? ['path', 'paths'] : []);
     const card = {
       id, tool: entry.name, title: entry.title, addonId: entry.addonId, summary,
-      args: summarizeArguments(args), at: deps.now(), owner: typeof owner === 'string' ? owner.slice(0, 40) : null,
+      args: described.text, hidden: described.hidden, paths, always, route,
+      kind: ask.kind === 'access' ? 'access' : 'change',
+      at: deps.now(), owner: ownerName, sessionKey,
       resolve, timer: null,
     };
     card.timer = setTimeout(() => {
@@ -491,7 +558,7 @@ async function runWrite(entry, args) {
  * { ok: false, error }. `images` ([{ mimeType, data }], base64) are the
  * images the tool returned; the MCP server sends them as image content.
  */
-export async function callAddonTool(name, args = {}, { owner = null } = {}) {
+export async function callAddonTool(name, args = {}, { owner = null, route = null } = {}) {
   const started = deps.now();
   const entry = tools.get(name);
   const base = { id: nextId++, at: new Date(started).toISOString(), tool: String(name).slice(0, 80) };
@@ -509,7 +576,7 @@ export async function callAddonTool(name, args = {}, { owner = null } = {}) {
 
   let decision = 'read';
   if (entry.writes) {
-    decision = await askUser(entry, argsIn, owner);
+    decision = await askUser(entry, argsIn, owner, { route });
     if (decision === 'deny' || decision === 'timeout') {
       record({ ...info, decision, ok: false, error: null, ms: deps.now() - started });
       return fail(decision === 'deny'
@@ -564,11 +631,13 @@ export async function callAddonTool(name, args = {}, { owner = null } = {}) {
  * { approved, decision } and logs the decision like an add-on call; the
  * tool itself runs afterwards in the editor.
  */
-export async function requestToolApproval({ tool, title, args = {}, owner = null } = {}) {
+export async function requestToolApproval({ tool, title, args = {}, owner = null, route = null, paths = [], newPaths = [], always = true, kind = 'change' } = {}) {
   const name = String(tool ?? '').slice(0, 80);
   const started = deps.now();
   const entry = { name, title: String(title || name).slice(0, 80), addonId: null, summarize: null };
-  const decision = name ? await askUser(entry, args && typeof args === 'object' ? args : {}, owner) : 'deny';
+  const decision = name
+    ? await askUser(entry, args && typeof args === 'object' ? args : {}, owner, { route, paths, newPaths, always, kind })
+    : 'deny';
   const approved = decision === 'approve' || decision === 'always' || decision === 'session';
   record({ id: nextId++, at: new Date(started).toISOString(), tool: name, addonId: null, title: entry.title, writes: true,
     args: summarizeArguments(args), decision, ok: approved, error: null, ms: deps.now() - started });

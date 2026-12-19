@@ -5,6 +5,7 @@ import { registerAllTools } from '../tools/tools/index.js';
 import { initKeyboardHandlers } from '../tools/keyboard-handlers.js';
 import { installeerMiddelmuisPan } from '../tools/middelmuis-pan.js';
 import { installPenTouchInput } from '../input/pen-touch-input.js';
+import { installTouchFocusRelease } from '../input/touch-focus.js';
 import { loadPDFIfNeeded } from '../pdf/loader.js';
 import { cacheWebFile, isTauri } from '../core/platform.js';
 import { openGesleepteBestanden } from './setup/gesleept-bestand.js';
@@ -162,6 +163,8 @@ export function setupEventListeners() {
   installPenTouchInput();
   // The Android back button and gesture step back one level (android-back.js).
   import('../input/android-back.js').then((m) => m.installAndroidBack()).catch(() => {});
+  // A finger or pen tap leaves no focus on the button it pressed (touch-focus.js).
+  installTouchFocusRelease();
 
   // Catch pointerup outside canvas to stop stuck drawing/shape state
   document.addEventListener('pointerup', handlePointerUp);

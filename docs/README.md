@@ -68,6 +68,10 @@ The map of the window: menu bar, toolbars, panel hosts, profiles, and the Pages 
 
 How to build the app on Linux, Windows and macOS. It lists the tools and system libraries you need, the npm commands for a native build and a frontend-only build, the checks to run, the optional GEOS geometry feature, and where the build outputs go.
 
+### [Releasing](RELEASING.md)
+
+For the maintainer who publishes: how a new release reaches installs in stages, how to withdraw a bad release without a new build, how to ship the earlier code again, and what users of a bad build can do.
+
 ### [Credits](CREDITS.md)
 
 The open-source projects Oculith Draw is built on. First among them is Open PDF Studio by the OpenAEC Foundation, the upstream editor. The page names each project, what it is used for and its licence, and points to the full notices that ship with the app.

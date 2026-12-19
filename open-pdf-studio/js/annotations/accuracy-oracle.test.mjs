@@ -4,6 +4,8 @@
 
 import assert from 'node:assert/strict';
 import test, { describe } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
 
 register('../core/app-test-hooks.mjs', import.meta.url);
@@ -183,7 +185,10 @@ describe('accuracy oracle', { concurrency: false }, () => {
     assert.ok(Math.abs((left.pixels + right.pixels) - 2.01) > TOL, 'the gap is not bridged');
   });
 
-  test('a bowtie keeps shoelace 0 and a stubbed engine total of 0.5 is stored uncalibrated', () => {
+  test('a bowtie covers both of its triangles: 0.5, with no engine', () => {
+    // (0,0) (1,1) (1,0) (0,1): two triangles of base 1 and height 0.5, so
+    // 2 * 0.25 = 0.5. This test used to assert 0 (the lobes cancel in a
+    // signed shoelace) and relied on a native engine to correct it.
     openDocument();
     const bowtie = [
       { x: 0, y: 0 },
@@ -191,30 +196,60 @@ describe('accuracy oracle', { concurrency: false }, () => {
       { x: 1, y: 0 },
       { x: 0, y: 1 },
     ];
-    const shoelace = calculateArea(bowtie, undefined, 1);
-    near(shoelace.pixels, 0, 'shoelace');
-    near(shoelace.value, 0, 'shoelace value');
+    const area = calculateArea(bowtie, undefined, 1);
+    near(area.pixels, 0.5, 'page points squared');
+    near(area.value, 0.5, 'uncalibrated value');
+    assert.ok(Math.abs(area.pixels - 0) > TOL, 'the cancelling shoelace is not the answer');
+    assert.ok(Math.abs(area.pixels - (0.5 + 2 * TOL)) > TOL, 'a target just outside the bound fails');
     assert.equal(getMeasureScale(1, 0.5, 0.5).pixelsPerUnit, 1);
-    const ann = { type: 'measureArea', page: 1, points: bowtie };
-    assert.equal(writeEngineArea(ann, 0.5), true);
-    near(ann.measureValue, 0.5, 'engine page points divided by the uncalibrated scale');
-    assert.equal(ann.measureUnit, 'pt²');
-    assert.equal(ann.measureText, 'Scale not set · 0.5 pt²');
+    assert.equal(formatMeasurement(area), 'Scale not set · 0.5 pt²');
+    // The same total offered by an engine changes nothing.
+    const ann = { type: 'measureArea', page: 1, points: bowtie, measureValue: 0.5, measureUnit: 'pt²' };
+    assert.equal(writeEngineArea(ann, 0.5), false);
   });
 
-  test('a store that already read the shoelace shows the engine area', async () => {
+  test('the takeoff cases read their worked answers in ft² at 1:48', () => {
+    // 1/4" = 1'-0": 18 page points per foot, so a case drawn in feet is
+    // scaled by 18 and its area by 324. Declared bound: coordinates are at
+    // most 24 ft = 432 pt with at most 12 vertices, so the arithmetic is
+    // within 8 * 2^-52 * 12 * 432^2 = 4e-9 pt², 1.3e-11 ft². 1e-9 ft² is used.
+    const FT2 = 1e-9;
+    const file = JSON.parse(readFileSync(
+      fileURLToPath(new URL('../../../open-pdf-geos/tests/area-cases.json', import.meta.url)), 'utf8'));
+    const named = Object.fromEntries(file.cases.map((c) => [c.name, c]));
+    const want = {
+      'enclosed hole': 108,
+      'second region apart': 132,
+      'overlapping parts': 150,
+      'bow tie': 8,
+      'island in a cavity': 76,
+    };
+    openDocument({ measureScale: quarterInchScale() });
+    for (const [name, ft2] of Object.entries(want)) {
+      const [outer, ...extra] = named[name].rings
+        .map((r) => r.map(([x, y]) => ({ x: 100 + x * PT_PER_FT, y: 100 + y * PT_PER_FT })));
+      const area = calculateArea(outer, extra, 1);
+      assert.equal(area.unit, 'ft²');
+      assert.equal(area.calibrated, true);
+      assert.ok(Math.abs(area.value - ft2) <= FT2, `${name}: ${area.value} != ${ft2}`);
+      assert.ok(Math.abs(area.pixels - ft2 * 324) <= FT2 * 324, `${name}: raw ${area.pixels}`);
+      assert.ok(Math.abs(area.value - (ft2 + 2 * FT2)) > FT2, `${name}: a target just outside the bound fails`);
+    }
+  });
+
+  test('a replacement total written after a store read the first one is shown', async () => {
     openDocument();
     const { createMutable } = await import('solid-js/store');
     const { createRenderEffect, createRoot } = await import('solid-js');
-    const bowtie = [
+    const outline = [
       { x: 0, y: 0 },
-      { x: 1, y: 1 },
       { x: 1, y: 0 },
+      { x: 1, y: 1 },
       { x: 0, y: 1 },
     ];
     const ann = {
-      type: 'measureArea', page: 1, points: bowtie,
-      measureValue: 0, measureUnit: 'pt²', measureText: 'Scale not set · 0 pt²',
+      type: 'measureArea', page: 1, points: outline,
+      measureValue: 1, measureUnit: 'pt²', measureText: 'Scale not set · 1 pt²',
     };
     const doc = createMutable({ annotations: [ann] });
     createRoot((dispose) => {
@@ -222,7 +257,8 @@ describe('accuracy oracle', { concurrency: false }, () => {
       createRenderEffect(() => {
         seen = doc.annotations[0].measureValue;
       });
-      assert.equal(seen, 0);
+      assert.equal(seen, 1);
+      // The writer an engine uses when the built-in boolean could not finish.
       assert.equal(writeEngineArea(ann, 0.5), true);
       assert.equal(doc.annotations[0].measureValue, 0.5);
       assert.equal(doc.annotations[0].measureUnit, 'pt²');
@@ -264,5 +300,132 @@ describe('accuracy oracle', { concurrency: false }, () => {
     assert.equal(raw.calibrated, false);
     assert.equal(getMeasureScale(1, 90, 0).calibrated, false);
     assert.equal(formatMeasurement(raw), 'Scale not set · 180 pt');
+  });
+});
+
+// ── Curved area edges ──────────────────────────────────────────────────
+//
+// An arc edge of an area is a quadratic Bézier (arc-points.js): its control
+// point lies on the perpendicular through the middle of the chord, at
+// bulge × chord from it. It is not a circular arc, and `bulge` is not the
+// tan(angle / 4) of CAD files. The closed form for that curve, worked by
+// hand and independent of the code: the area between a quadratic Bézier and
+// its chord is two thirds of the triangle chord-control point, so
+//
+//   segment = (2/3) × (1/2) × chord × (bulge × chord) = bulge × chord² / 3
+//
+// On a 10 ft chord a bulge of 0.3 is 10 ft² exactly. The area is measured
+// over 16 straight steps per arc, which falls short of the segment by
+// exactly 1/16² of it (each step is a chord of a parabola); that shortfall
+// is the declared tolerance, per arc edge. A 15-step measurement would fall
+// outside it, and so does the circular arc of the same rise.
+describe('accuracy oracle: curved area edges', { concurrency: false }, () => {
+  const SIDE_FT = 10;
+  const SIDE = SIDE_FT * 18;
+  const STEPS = 16;
+  const segmentFt2 = (bulge, chordFt = SIDE_FT) => (bulge * chordFt * chordFt) / 3;
+  const arcTolFt2 = (...segments) => segments.reduce((sum, s) => sum + Math.abs(s) / (STEPS * STEPS), 0) + 1e-9;
+  const within = (actual, expected, tol) => Math.abs(actual - expected) <= tol;
+  // A 10 ft square, drawn as ring(): the edge into point 1 runs along y = 0
+  // and a positive bulge on it bends into the square (less area).
+  const square = (arcs = {}) => ring(0, 0, SIDE, SIDE).map((p, i) => (i in arcs ? { ...p, arc: true, ...arcs[i] } : p));
+  const areaFt2 = (points, holes) => {
+    openDocument({ measureScale: quarterInchScale() });
+    const area = calculateArea(points, holes, 1);
+    assert.equal(area.unit, 'ft²');
+    assert.equal(area.calibrated, true);
+    return area.value;
+  };
+
+  test('the curve is the quadratic Bézier: it stands bulge × chord / 2 off the middle of the chord', async () => {
+    const { arcControlPoint, expandArcPoints } = await import('./arc-points.js');
+    const a = { x: 0, y: 0 };
+    const b = { x: SIDE, y: 0, arc: true, bulge: 0.3 };
+    const control = arcControlPoint(a, b);
+    near(control.x, SIDE / 2, 'control x');
+    near(control.y, 0.3 * SIDE, 'control offset = bulge × chord');
+    const steps = expandArcPoints([a, b]);
+    assert.equal(steps.length, 1 + STEPS);
+    near(steps[STEPS / 2].x, SIDE / 2, 'middle x');
+    near(steps[STEPS / 2].y, (0.3 * SIDE) / 2, 'rise = bulge × chord / 2: 1.5 ft on a 10 ft chord');
+    // A circle through the same three points would stand 20.69 pt off the
+    // chord a quarter of the way along (radius 163.5 pt); the curve stands
+    // 3/4 of its rise there, 20.25 pt.
+    near(steps[STEPS / 4].y, 0.75 * 27, 'a parabola, not a circle');
+  });
+
+  test('bulge 0.3 into and out of a 10 ft square: 90 and 110 ft²', () => {
+    const seg = segmentFt2(0.3);
+    assert.equal(seg, 10);
+    const tol = arcTolFt2(seg);
+    const inward = areaFt2(square({ 1: { bulge: 0.3 } }));
+    const outward = areaFt2(square({ 1: { bulge: -0.3 } }));
+    assert.ok(within(inward, 90, tol), `inward ${inward}`);
+    assert.ok(within(outward, 110, tol), `outward ${outward}`);
+    // The 16 steps cut the segment short by 1/256 of it, to the last digits.
+    near(inward, 90 + seg / 256, 'inward, 16 steps');
+    near(outward, 110 - seg / 256, 'outward, 16 steps');
+    // Failing controls: 15 steps, the straight square, and the circular arc
+    // of the same 1.5 ft rise (segment 10.18 ft²) are all outside tolerance.
+    assert.equal(within(90 + seg / (15 * 15), 90, tol), false, '15 steps');
+    assert.equal(within(100, 90, tol), false, 'the straight square');
+    const radius = (25 + 1.5 * 1.5) / (2 * 1.5);
+    const angle = 2 * Math.asin(5 / radius);
+    const circular = (radius * radius * (angle - Math.sin(angle))) / 2;
+    assert.ok(Math.abs(circular - 10.1778) < 1e-3, `circular segment ${circular}`);
+    assert.equal(within(110 - seg / 256, 100 + circular, tol), false, 'the circular arc of the same rise');
+  });
+
+  test('a deep arc (bulge 1) and a shallow one (bulge 0.03)', () => {
+    const deep = segmentFt2(1);
+    const shallow = segmentFt2(0.03);
+    near(shallow, 1, 'shallow segment, ft²');
+    const deepArea = areaFt2(square({ 1: { bulge: -1 } }));
+    const shallowArea = areaFt2(square({ 1: { bulge: 0.03 } }));
+    assert.ok(within(deepArea, 100 + 100 / 3, arcTolFt2(deep)), `deep ${deepArea}`);
+    assert.ok(within(shallowArea, 99, arcTolFt2(shallow)), `shallow ${shallowArea}`);
+    assert.equal(within(deepArea, 100 + 100 / 3 + 2 * arcTolFt2(deep), arcTolFt2(deep)), false);
+    assert.equal(within(shallowArea, 99 - 2 * arcTolFt2(shallow), arcTolFt2(shallow)), false);
+  });
+
+  test('bulge 0 is a straight edge: the square stays 100 ft²', () => {
+    // Read as "no bulge" before, a bulge of 0 measured as 0.3: 90.04 ft².
+    const area = areaFt2(square({ 1: { bulge: 0 } }));
+    near(area, 100, 'bulge 0');
+    assert.equal(Math.abs(area - (90 + 10 / 256)) <= TOL, false, 'not the 0.3 arc');
+    near(areaFt2(square({ 0: { bulge: 0 }, 2: { bulge: 0 } })), 100, 'closing edge and another, bulge 0');
+    near(areaFt2(square({ 1: { bulge: -0 } })), 100, 'minus zero');
+  });
+
+  test('an arc point without a bulge takes the default 0.3', () => {
+    const tol = arcTolFt2(10);
+    for (const missing of [{}, { bulge: undefined }, { bulge: null }, { bulge: NaN }]) {
+      const area = areaFt2(square({ 1: missing }));
+      assert.ok(within(area, 90, tol), `${JSON.stringify(missing)}: ${area}`);
+    }
+  });
+
+  test('straight and curved edges in one closed shape, the closing edge curved: 125 ft²', () => {
+    // Edge into point 1 bulges out (-0.3: +10 ft²), into point 3 bends in
+    // (0.15: -5 ft²), the closing edge into point 0 bulges out (-0.6:
+    // +20 ft²); the edge into point 2 is straight.
+    const segments = [segmentFt2(-0.3), segmentFt2(0.15), segmentFt2(-0.6)];
+    assert.deepEqual(segments, [-10, 5, -20]);
+    const tol = arcTolFt2(...segments);
+    const area = areaFt2(square({ 1: { bulge: -0.3 }, 3: { bulge: 0.15 }, 0: { bulge: -0.6 } }));
+    assert.ok(within(area, 125, tol), `mixed ${area}`);
+    near(area, 125 - (10 - 5 + 20) / 256, 'mixed, 16 steps');
+    assert.equal(within(area, 125 + 2 * tol, tol), false);
+    assert.equal(within(area, 125 - 2 * tol, tol), false);
+  });
+
+  test('a 4 ft square hole with one edge bulged out of it takes 17.6 ft² from the area', () => {
+    const hole = ring(3 * 18, 3 * 18, 4 * 18, 4 * 18);
+    hole[1] = { ...hole[1], arc: true, bulge: -0.3 };
+    const seg = segmentFt2(0.3, 4);
+    near(seg, 1.6, 'hole segment, ft²');
+    const area = areaFt2(square(), [hole]);
+    assert.ok(within(area, 100 - 17.6, arcTolFt2(seg)), `net ${area}`);
+    assert.equal(within(area, 100 - 16, arcTolFt2(seg)), false, 'the straight hole');
   });
 });

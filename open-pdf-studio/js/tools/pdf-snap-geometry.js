@@ -220,14 +220,18 @@ export class PackedGeometry {
     let e = cache.get(i);
     if (!e) {
       if (cache.size >= OBJECT_CACHE_LIMIT) cache.clear();
-      const o = i * 4;
-      const pen = this.epen[i] >= 0 ? this.pens[this.epen[i]] : null;
-      e = pen
-        ? { x1: this.ec[o], y1: this.ec[o + 1], x2: this.ec[o + 2], y2: this.ec[o + 3], paint: pen.paint, w: pen.w, c: pen.c, d: pen.d }
-        : { x1: this.ec[o], y1: this.ec[o + 1], x2: this.ec[o + 2], y2: this.ec[o + 3] };
+      e = this._makeEdge(i);
       cache.set(i, e);
     }
     return e;
+  }
+
+  _makeEdge(i) {
+    const o = i * 4;
+    const pen = this.epen[i] >= 0 ? this.pens[this.epen[i]] : null;
+    return pen
+      ? { x1: this.ec[o], y1: this.ec[o + 1], x2: this.ec[o + 2], y2: this.ec[o + 3], paint: pen.paint, w: pen.w, c: pen.c, d: pen.d }
+      : { x1: this.ec[o], y1: this.ec[o + 1], x2: this.ec[o + 2], y2: this.ec[o + 3] };
   }
 
   /** Every point as an object, in drawing order (made once, then kept). */
@@ -239,6 +243,19 @@ export class PackedGeometry {
       this._pointObjects = null;
     }
     return this._allPoints;
+  }
+
+  /**
+   * Every edge as an object, in drawing order, for one pass over the whole
+   * page: the list is not kept with the geometry (allEdges keeps its list as
+   * long as the page's geometry is kept). The same objects as allEdges when
+   * that list was made already.
+   */
+  edgeList() {
+    if (this._allEdges) return this._allEdges;
+    const out = new Array(this.edgeCount);
+    for (let i = 0; i < this.edgeCount; i++) out[i] = this._makeEdge(i);
+    return out;
   }
 
   /** Every edge as an object, in drawing order (made once, then kept). */

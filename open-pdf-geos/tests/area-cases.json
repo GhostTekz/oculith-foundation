@@ -1,0 +1,94 @@
+{
+  "about": "Net-area cases with independently worked answers, read by the Rust tests (page_geometry.rs) and the JavaScript tests (area-region.test.mjs) so both routines are held to the same numbers. Coordinates and areas are in page units. 'rings' are the drawn rings, outer first. 'depths' is each ring's nesting depth (rings enclosing it); even is a part, odd a cut-out. 'expected' is worked by hand in 'working'. 'ringSum' is what adding parts and subtracting cut-outs ring by ring gives; 'flatUnion' is what uniting every part and then removing every cut-out gives. Both are recorded only where they are wrong. 'earlier' is what the editor's earlier ring classifier (even-odd enclosure, two copies of a ring each nested in the other) made of the case, where that differs from 'ringSum'.",
+  "tolerance": 1e-9,
+  "cases": [
+    {
+      "name": "enclosed hole",
+      "rings": [[[0, 0], [12, 0], [12, 10], [0, 10]], [[4, 3], [8, 3], [8, 6], [4, 6]]],
+      "depths": [0, 1],
+      "expected": 108,
+      "working": "12*10 - 4*3"
+    },
+    {
+      "name": "second region apart",
+      "rings": [[[0, 0], [12, 0], [12, 10], [0, 10]], [[20, 0], [24, 0], [24, 3], [20, 3]]],
+      "depths": [0, 0],
+      "expected": 132,
+      "working": "12*10 + 4*3"
+    },
+    {
+      "name": "overlapping parts",
+      "rings": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[5, 0], [15, 0], [15, 10], [5, 10]]],
+      "depths": [0, 0],
+      "expected": 150,
+      "working": "10*10 + 10*10 - 5*10",
+      "ringSum": 200
+    },
+    {
+      "name": "bow tie",
+      "rings": [[[0, 0], [4, 4], [0, 4], [4, 0]]],
+      "depths": [0],
+      "expected": 8,
+      "working": "two triangles of base 4 and height 2: 2 * (4*2/2)",
+      "ringSum": 0
+    },
+    {
+      "name": "island in a cavity",
+      "rings": [[[0, 0], [12, 0], [12, 10], [0, 10]], [[2, 2], [10, 2], [10, 8], [2, 8]], [[4, 3], [6, 3], [6, 5], [4, 5]]],
+      "depths": [0, 1, 2],
+      "expected": 76,
+      "working": "12*10 - 8*6 + 2*2",
+      "flatUnion": 72
+    },
+    {
+      "name": "parts sharing an edge",
+      "rings": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[10, 0], [20, 0], [20, 10], [10, 10]]],
+      "depths": [0, 0],
+      "expected": 200,
+      "working": "10*10 + 10*10, no overlap"
+    },
+    {
+      "name": "cut-out across two overlapping parts",
+      "rings": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[8, 0], [18, 0], [18, 10], [8, 10]], [[2, 2], [9, 2], [9, 4], [2, 4]]],
+      "depths": [0, 0, 1],
+      "expected": 166,
+      "working": "union 18*10 = 180, minus the 7*2 cut-out that lies inside the first part",
+      "ringSum": 186
+    },
+    {
+      "name": "five-pointed star drawn in one stroke",
+      "rings": [[[0, 10], [5.877852522924732, -8.090169943749475], [-9.510565162951535, 3.090169943749474], [9.510565162951535, 3.090169943749474], [-5.877852522924732, -8.090169943749475]]],
+      "depths": [0],
+      "expected": 112.25699414489635,
+      "working": "ten-pointed outline with the centre filled (non-zero rule): 5 * R * r * sin(36 deg), R = 10, r = R * sin(18 deg) / cos(36 deg)",
+      "ringSum": 146.9463130731183
+    },
+    {
+      "name": "cut-out at the centre of a five-pointed star",
+      "rings": [[[0, 10], [5.877852522924732, -8.090169943749475], [-9.510565162951535, 3.090169943749474], [9.510565162951535, 3.090169943749474], [-5.877852522924732, -8.090169943749475]], [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]],
+      "depths": [0, 1],
+      "expected": 111.25699414489635,
+      "working": "the star drawn in one stroke is filled at its centre (non-zero rule), so a 1*1 square there lies inside it and is a cut-out: 112.25699414489635 - 1. A ring-by-ring even-odd test puts the centre outside the star and reads the square as a second part",
+      "ringSum": 145.9463130731183,
+      "earlier": 147.9463130731183
+    },
+    {
+      "name": "the same cut-out entered twice",
+      "rings": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[2, 2], [4, 2], [4, 4], [2, 4]], [[2, 2], [4, 2], [4, 4], [2, 4]]],
+      "depths": [0, 1, 1],
+      "expected": 96,
+      "working": "10*10 minus one 2*2 cut-out; the second copy removes nothing more. Two copies do not nest in each other",
+      "ringSum": 92,
+      "earlier": 108
+    },
+    {
+      "name": "the same part entered twice",
+      "rings": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[20, 0], [30, 0], [30, 10], [20, 10]], [[20, 0], [30, 0], [30, 10], [20, 10]]],
+      "depths": [0, 0, 0],
+      "expected": 200,
+      "working": "10*10 plus one 10*10 part apart from it; the second copy adds nothing more",
+      "ringSum": 300,
+      "earlier": 0
+    }
+  ]
+}

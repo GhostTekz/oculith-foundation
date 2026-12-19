@@ -32,14 +32,13 @@ import { getToolChestSets, canEditToolSet } from '../../tools/tool-chest-presets
 import { toolChestAddTarget, suggestedToolName, addToToolChest, selectionToolChestTarget, addSelectionToToolChest } from '../stores/toolChestAdd.js';
 import { selectionIsOneGroup } from '../../tools/tool-chest-groups.js';
 import { copyStyleFromSelection, pasteStyleToSelection, copiedStyle } from '../stores/stylePresetsStore.js';
-import { panelMode, getCurrentAnnotation, storeShowMultiSelection } from '../stores/propertiesStore.js';
+import { panelMode, getCurrentAnnotation } from '../stores/propertiesStore.js';
 import { getAnnotationDisplayName } from '../../utils/helpers.js';
 
 import { state, getActiveDocument, clearSelection, isSelected } from '../../core/state.js';
 import { tabletLayout } from '../stores/tabletStore.js';
-import { openTabletProperties } from '../stores/tabletSelection.js';
 import { statusKey, statusOptions, statusSet as validStatusSet, applyStatusChange } from '../../annotations/markup-status.js';
-import { showProperties, hideProperties } from '../../ui/panels/properties-panel.js';
+import { openMarkupProperties, showProperties, hideProperties } from '../../ui/panels/properties-panel.js';
 import { selecteerRuimteVanTag } from '../../plattegrond/ruimte-selectie.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
 import { copyAnnotation, copyAnnotations, pasteFromClipboard, pasteAnnotationsInPlace, duplicateAnnotation } from '../../annotations/clipboard.js';
@@ -139,7 +138,7 @@ function MenuItem(props) {
   return (
     <button
       type="button"
-      class={`context-menu-item${props.disabled ? ' disabled' : ''}${props.checkbox ? ' context-menu-checkbox' : ''}${props.checked ? ' checked' : ''}`}
+      class={`context-menu-item${props.pinToBottom ? ' menu-properties' : ''}${props.disabled ? ' disabled' : ''}${props.checkbox ? ' context-menu-checkbox' : ''}${props.checked ? ' checked' : ''}`}
       role={props.checkbox ? 'menuitemcheckbox' : 'menuitem'}
       aria-checked={props.checkbox ? Boolean(props.checked) : undefined}
       aria-disabled={props.disabled ? true : undefined}
@@ -162,14 +161,33 @@ function Separator() {
   return <div class="context-menu-separator" role="separator" />;
 }
 
+// A scrollable menu clips absolutely positioned children. Place open
+// flyouts against their parent row in viewport coordinates instead.
+function placeFlyouts(menu) {
+  if (!menu?.classList.contains('menu-scroll')) return;
+  for (const flyout of menu.querySelectorAll('.context-menu-submenu-content')) {
+    const width = flyout.offsetWidth;
+    if (!width) continue;
+    const row = flyout.parentElement.getBoundingClientRect();
+    const left = row.right + width <= window.innerWidth ? row.right - 1 : row.left - width + 1;
+    const top = Math.min(row.top - 5, window.innerHeight - flyout.offsetHeight - 4);
+    flyout.style.setProperty('--flyout-x', Math.max(0, left) + 'px');
+    flyout.style.setProperty('--flyout-y', Math.max(0, top) + 'px');
+  }
+}
+
 function Submenu(props) {
   const [open, setOpen] = createSignal(false);
   let submenuRef;
+  const show = () => {
+    setOpen(true);
+    placeFlyouts(submenuRef.closest('.context-menu'));
+  };
   return (
     <div ref={submenuRef} class={`context-menu-item context-menu-submenu${props.disabled ? ' disabled' : ''}`}
       title={props.title} role="menuitem" tabIndex={props.disabled ? -1 : 0} aria-disabled={Boolean(props.disabled)}
       aria-haspopup="menu" aria-expanded={open()}
-      onMouseEnter={() => setOpen(true)}
+      onMouseEnter={show}
       onMouseLeave={() => { if (!submenuRef.contains(document.activeElement)) setOpen(false); }}
       onClick={(e) => {
         // A tap (finger or pen, no hover) opens the submenu; a click on one
@@ -177,10 +195,10 @@ function Submenu(props) {
         if (props.disabled) return;
         const inner = e.target.closest('.context-menu-submenu-content');
         if (inner && submenuRef.contains(inner)) return;
-        setOpen(true);
+        show();
         submenuRef.focus();
       }}
-      onFocusIn={() => setOpen(true)}
+      onFocusIn={show}
       onFocusOut={(e) => { if (!submenuRef.contains(e.relatedTarget)) setOpen(false); }}>
       <span class="context-menu-icon" innerHTML={props.icon || ''} />
       <span class="context-menu-label">{props.label}</span>
@@ -808,7 +826,7 @@ function AnnotationMenuContent() {
       <LayerSubmenu annotations={() => (ann() ? [ann()] : [])} />
       <ArrangeSubmenu count={() => (ann() ? 1 : 0)} disabled={isLocked()}
         run={(id) => { const a = ann(); if (a) runCommand(id, [a]); }}>
-        <MenuItem icon={transformIcon} label={t('annotation.transform')} onClick={() => showProperties(ann())} />
+        <MenuItem icon={transformIcon} label={t('annotation.transform')} onClick={() => openMarkupProperties(ann())} />
         <MenuItem icon={duplicateIcon} label={tCommon('duplicate')} onClick={() => {
           const _d = getActiveDocument();
           const _a = ann();
@@ -1026,14 +1044,7 @@ function AnnotationMenuContent() {
 
       <Separator />
 
-      <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => {
-        // The menu's markup becomes the selection; a tablet opens its Properties pane.
-        const _d = getActiveDocument();
-        const _a = ann();
-        if (tabletLayout && _d && _a && !_d.selectedAnnotations?.includes(_a)) _d.selectedAnnotations = [_a];
-        showProperties(_a);
-        if (tabletLayout) openTabletProperties();
-      }} />
+      <MenuItem pinToBottom icon={propertiesIcon} label={t('annotation.properties')} onClick={() => openMarkupProperties(ann())} />
     </>
   );
 }
@@ -1158,11 +1169,7 @@ function MultiAnnotationMenuContent() {
 
       <Separator />
 
-      <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => {
-        const _d = getActiveDocument();
-        if (_d?.selectedAnnotations?.length > 1) storeShowMultiSelection([..._d.selectedAnnotations]);
-        if (tabletLayout) openTabletProperties();
-      }} />
+      <MenuItem pinToBottom icon={propertiesIcon} label={t('annotation.properties')} onClick={() => openMarkupProperties()} />
     </>
   );
 }
@@ -1551,10 +1558,7 @@ function MarkupStyleMenuContent() {
         onClick={() => pasteStyleToSelection()} />
       <AddToToolChestSubmenu annotation={single} />
       <Separator />
-      <MenuItem icon={propertiesIcon} label={t('annotation.properties')} onClick={() => {
-        if (single()) showProperties(single());
-        else if (panelMode() === 'multi' && selected().length > 1) storeShowMultiSelection(selected());
-      }} />
+      <MenuItem pinToBottom icon={propertiesIcon} label={t('annotation.properties')} onClick={() => openMarkupProperties(single())} />
     </>
   );
 }
@@ -1679,6 +1683,7 @@ export default function ContextMenu() {
         menuRef.style.left = `${pos.x}px`;
         menuRef.style.top = `${pos.y}px`;
 
+        menuRef.scrollTop = 0;
         const rect = menuRef.getBoundingClientRect();
         if (rect.right > window.innerWidth) {
           menuRef.style.left = `${Math.max(0, window.innerWidth - rect.width - 10)}px`;
@@ -1763,9 +1768,10 @@ export default function ContextMenu() {
     <div
       ref={menuRef}
       class="context-menu"
-      classList={{ visible: visible() }}
+      classList={{ visible: visible(), 'menu-scroll': !tabletLayout }}
       role="menu"
       tabIndex={-1}
+      onScroll={() => placeFlyouts(menuRef)}
       onKeyDown={handleMenuKeyDown}
       onFocusOut={(e) => { if (!menuRef.contains(e.relatedTarget)) hideMenu(); }}
       onContextMenu={(e) => e.preventDefault()}

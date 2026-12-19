@@ -94,7 +94,8 @@ export default function DynamicFillBar() {
         <label style={{ display: 'flex', 'align-items': 'center', gap: '4px' }} title={t('dynamicFill.gapTitle')}>
           {t('dynamicFill.gap')}
           <input data-df="gap" type="number" min="0" max={MAX_GAP} step="1" style={{ ...field, width: '52px' }}
-            value={o().gap} onChange={(e) => setOptions({ gap: e.currentTarget.value })} />
+            value={o().gap}
+            onChange={(e) => { setOptions({ gap: e.currentTarget.value }); e.currentTarget.value = String(o().gap); }} />
           {t('pt')}
         </label>
         <span style={sep} />
@@ -135,7 +136,7 @@ export default function DynamicFillBar() {
                 <span style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
                   <input data-df="minWeight" type="number" min="0" max={MAX_MIN_WEIGHT} step="0.05"
                     style={{ ...field, width: '56px' }} value={o().minWeight}
-                    onChange={(e) => setOptions({ minWeight: e.currentTarget.value })} />{t('pt')}
+                    onChange={(e) => { setOptions({ minWeight: e.currentTarget.value }); e.currentTarget.value = String(o().minWeight); }} />{t('pt')}
                 </span></label>
               <label style={{ ...row, 'justify-content': 'flex-start' }} title={t('dynamicFill.hideMarkupsTitle')}>
                 <input data-df="hideMarkups" type="checkbox" checked={o().hideMarkups}

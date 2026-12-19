@@ -4,7 +4,7 @@ import { state, getActiveDocument } from '../../core/state.js';
 import { getMeasureScale } from '../../annotations/measurement.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { savePreferences } from '../../core/preferences.js';
-import { klemMaat } from '../../annotations/minimummaat.js';
+import { enteredSize } from '../../core/box-size-entry.js';
 import { paginaRectNaarClient } from '../../pdf/weergave-ruimte.js';
 
 // Temporary width/height "dimensions" for a selected rectangle — two small
@@ -71,18 +71,24 @@ export default function BoxSizeOverlay() {
   const timer = setInterval(() => { if (selectedBox()) { reposition(); } }, 250);
   onCleanup(() => clearInterval(timer));
 
+  // The rules of the tablet pane's Box Size (core/box-size-entry.js): Enter
+  // on the text as shown stores nothing (six digits are shown, more are
+  // stored), a length is read whole by the shared reader (12' 6" is 12.5 ft,
+  // never 12), and text that is no length is marked and changes nothing.
+  const [problem, setProblem] = createSignal(null);
   function commit(which, raw) {
     const ann = selectedBox();
     if (!ann || ann.locked) return;
-    const v = parseFloat(String(raw).replace(',', '.'));
-    if (!isFinite(v) || v <= 0) { refreshValues(); return; }
-    const { ppu: k } = ppu(ann);
-    // Elke positieve waarde mag; alleen de technische ondergrens geldt.
-    const px = klemMaat(v * k);
-    updateAnnotProp(which, px); // undo + redraw via the standard pipeline
+    const { ppu: k, unit: u } = ppu(ann);
+    const entry = enteredSize(raw, { stored: ann[which], k, unit: u });
+    if (entry.kind === 'invalid') { setProblem(which); return; }
+    setProblem(null);
+    if (entry.kind === 'store') updateAnnotProp(which, entry.value); // undo + redraw via the standard pipeline
     refreshValues();
     reposition();
   }
+  const fieldStyle = (which) => (problem() === which
+    ? { ...inputStyle, 'border-color': 'var(--ox-danger)', background: 'var(--ox-danger-soft)' } : inputStyle);
 
   // Select the field's text on the focusing click so a new value can be typed
   // immediately. WebView2/Chromium otherwise collapses the selection on mouseup;
@@ -122,20 +128,20 @@ export default function BoxSizeOverlay() {
           onClick={() => { state.preferences.showBoxSizeOverlay = false; savePreferences(); setPos(null); }}>×</button>
         <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
           <span style={{ width: '14px', 'font-weight': 600 }}>{t('boxWidthAbbr')}</span>
-          <input style={inputStyle} value={wVal()}
+          <input style={fieldStyle('width')} value={wVal()} aria-invalid={problem() === 'width' ? 'true' : undefined}
             onFocus={onDimFocus} onMouseUp={onDimMouseUp}
-            onInput={(e) => setWVal(e.target.value)}
+            onInput={(e) => { setProblem(null); setWVal(e.target.value); }}
             onKeyDown={(e) => { if (e.key === 'Enter') commit('width', wVal()); e.stopPropagation(); }}
-            onBlur={() => refreshValues()} />
+            onBlur={() => { setProblem(null); refreshValues(); }} />
           <span>{unit()}</span>
         </div>
         <div style={{ display: 'flex', 'align-items': 'center', gap: '4px' }}>
           <span style={{ width: '14px', 'font-weight': 600 }}>{t('boxHeightAbbr')}</span>
-          <input style={inputStyle} value={hVal()}
+          <input style={fieldStyle('height')} value={hVal()} aria-invalid={problem() === 'height' ? 'true' : undefined}
             onFocus={onDimFocus} onMouseUp={onDimMouseUp}
-            onInput={(e) => setHVal(e.target.value)}
+            onInput={(e) => { setProblem(null); setHVal(e.target.value); }}
             onKeyDown={(e) => { if (e.key === 'Enter') commit('height', hVal()); e.stopPropagation(); }}
-            onBlur={() => refreshValues()} />
+            onBlur={() => { setProblem(null); refreshValues(); }} />
           <span>{unit()}</span>
         </div>
       </div>

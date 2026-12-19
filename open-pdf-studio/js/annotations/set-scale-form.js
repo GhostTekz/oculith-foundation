@@ -7,7 +7,7 @@
 import { SCALE_UNITS } from './scale-entry.js';
 import {
   builtInPreset, equationFromScale, fieldText, isImperialUnit, matchingPreset,
-  paperLengthFromPoints, parseScaleEquation, presetEquation, scaleDataFromEquation,
+  paperLengthFromPoints, parseScaleEquation, presetEquation, scaleDataFromEquation, equationHasThousandsGroup,
 } from './scale-presets.js';
 import { defaultPrecision, validPrecision } from './measure-precision.js';
 import { parsePageRange } from './page-range.js';
@@ -151,6 +151,23 @@ export function referencePaperValue(form) {
 }
 
 /**
+ * The form after the paper unit changes. A picked distance (Calibrate) is a
+ * length on the sheet: while the paper field still shows it, it is converted
+ * to the new unit (2 in becomes 50.8 mm) and stays the exact picked length.
+ * Keeping the number made the scale 25.4 times off between inches and
+ * millimetres. A paper length the user typed keeps its number: there the
+ * unit is part of what is being typed, with the ratio shown beside it.
+ */
+export function changePaperUnit(form, unit) {
+  if (!SCALE_UNITS.includes(unit)) return form;
+  if (referencePaperValue(form) == null) return { ...form, paperUnit: unit, fromReference: false };
+  const paper = paperLengthFromPoints(form.reference.pickedPt, unit);
+  const paperText = fieldText(Number(paper.toFixed(4)));
+  return { ...form, paperUnit: unit, paperText, fromReference: true,
+    reference: { ...form.reference, paperText, paperUnit: unit } };
+}
+
+/**
  * The form after the real unit changes. A built-in preset stays the same
  * scale when the unit is of its own system (1:100 in m is 1 mm = 0.1 m);
  * otherwise the typed number keeps its meaning in the new unit. A new unit
@@ -207,7 +224,17 @@ export function setScalePages(form, { pageNum, pageCount }) {
 }
 
 /**
+ * Why a form's equation is no scale: 'ambiguousNumber' for 1,000 typed where
+ * the decimal mark is a point (one thousand or one: refused, not guessed),
+ * else 'invalidEquation'.
+ */
+export function equationProblem(form, entry) {
+  return equationHasThousandsGroup(form.paperText, form.realText, entry) ? 'ambiguousNumber' : 'invalidEquation';
+}
+
+/**
  * What Apply commits: the page scale and its pages, or the error to show.
+ * `target.decimal`: the user's decimal mark (the device's when left out).
  * @param {SetScaleForm} form
  * @param {{pageNum:number, pageCount:number}} target
  * @returns {{scaleData:object, pages:'all'|number[]} | {error:string}}
@@ -215,8 +242,9 @@ export function setScalePages(form, { pageNum, pageCount }) {
 export function setScaleCommit(form, target) {
   const pages = setScalePages(form, target);
   if (pages.error) return pages;
-  const typed = parseScaleEquation(form.paperText, form.paperUnit, form.realText, form.realUnit);
-  if (!typed) return { error: 'invalidEquation' };
+  const entry = target.decimal ? { decimal: target.decimal } : undefined;
+  const typed = parseScaleEquation(form.paperText, form.paperUnit, form.realText, form.realUnit, entry);
+  if (!typed) return { error: equationProblem(form, entry) };
   const exactPaper = referencePaperValue(form);
   const eq = exactPaper ? { ...typed, paperValue: exactPaper } : typed;
   const precision = validPrecision(form.precision, eq.realUnit) ? form.precision : defaultPrecision(eq.realUnit);

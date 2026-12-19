@@ -36,7 +36,7 @@ export default function VisualSearchSection() {
   const { t } = useTranslation('common');
   const [category, setCategory] = createSignal(null);
   const categoryId = () => category() || activeCountCategoryId();
-  const searching = () => status() === 'searching';
+  const searching = () => templateHere() && status() === 'searching';
   const pages = () => new Set(visibleResults().map((r) => r.page)).size;
   // Template and results belong to the document they came from.
   const activeKey = () => docKey(getActiveDocument());
@@ -44,6 +44,7 @@ export default function VisualSearchSection() {
   const resultsHere = () => results().length > 0 && resultsDocId() === activeKey();
 
   const message = () => {
+    if (!templateHere() && status() !== 'picking') return t('visualSearch.pickHint');
     const m = lastMessage();
     if (m) return t(`visualSearch.${m.key}`, { count: m.count });
     if (status() === 'picking') return t('visualSearch.picking');
@@ -62,16 +63,16 @@ export default function VisualSearchSection() {
     <section class="vs-section" aria-label={t('visualSearch.title')}>
       <div class="vs-head">{t('visualSearch.title')}</div>
       <div class="vs-pick">
-        <Show when={template()}>
+        <Show when={templateHere() && template()}>
           {(tpl) => <Thumb thumb={tpl().thumb} class="vs-template" />}
         </Show>
         <div class="vs-pick-text">
-          <Show when={template()}>
+          <Show when={templateHere() && template()}>
             {(tpl) => <span>{t('visualSearch.template', { page: tpl().page })}</span>}
           </Show>
           <button type="button" class="vs-btn" disabled={searching() || status() === 'picking'}
             onClick={() => session().then((m) => m.pickSymbol())}>
-            {template() ? t('visualSearch.repick') : t('visualSearch.pick')}
+            {templateHere() ? t('visualSearch.repick') : t('visualSearch.pick')}
           </button>
         </div>
       </div>

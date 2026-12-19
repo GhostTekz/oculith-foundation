@@ -1,9 +1,11 @@
 import { SYMBOL_DEF_KEY, registerSymbolFromPdf } from '../../symbols/symbol-in-pdf.js';
 import { PHOTO_CALLOUT_KEY, parseCalloutRecord } from '../../annotations/photo-callout.js';
 import { EXACT_VALUES_KEY, readExactValues } from '../exact-values.js';
+import { VALUE_CHANGE_KEY, readValueChange, AREA_RULE_KEY, readAreaRule, OUTLINE_NOTE_KEY, readOutlineNote } from '../value-change-pdf.js';
 import { ISSUE_KEY, ISSUE_JSON_MAX, parseIssueJson } from '../../annotations/issue-pin.js';
 import { parseEditorDom } from '../../text/editor-dom-parse.js';
 import { PDFName, PDFDict, PDFArray, PDFHexString, PDFString } from 'pdf-lib';
+import { CURVE_KEY, readAreaCurve, coordinateStep } from '../saver/area-arcs.js';
 import { pdfNum, pdfColorToHex, mapPdfFontName, inflateBytes } from './pdf-helpers.js';
 import { fillAlphaAtFirstFill } from './ap-fill-alpha.js';
 import { leesKnipselBronnen, leesKnipselVelden } from './vector-snippet-load.js';
@@ -605,6 +607,17 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         const exact = readExactValues(context.lookup(exactRaw) || exactRaw);
         if (exact) colors.exactValues = exact;
       }
+      // A value recalculated by a correctness fix (annotations/value-change.js).
+      const changeRaw = annotDict.get(PDFName.of(VALUE_CHANGE_KEY));
+      if (changeRaw) {
+        const change = readValueChange(context.lookup(changeRaw) || changeRaw);
+        if (change) colors.valueChange = change;
+      }
+      const ruleRaw = annotDict.get(PDFName.of(AREA_RULE_KEY));
+      if (ruleRaw) {
+        const vouched = readAreaRule(context.lookup(ruleRaw) || ruleRaw);
+        if (vouched !== null) colors.areaVouch = vouched;
+      }
 
       // Read /OPS_Precision (our custom decimal precision for measurement annotations)
       const opsPrecRaw = annotDict.get(PDFName.of('OPS_Precision'));
@@ -1058,6 +1071,9 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
         const holesArr = context.lookup(opsHolesRaw) || opsHolesRaw;
         if (holesArr && typeof holesArr.size === 'function') {
           const holes = [];
+          // The place of each ring kept in the file's array: the arc arrays
+          // count every ring of the file, a dropped one as well.
+          const holeFileIndex = [];
           for (let hi = 0; hi < holesArr.size(); hi++) {
             const holeRaw = context.lookup(holesArr.get(hi)) || holesArr.get(hi);
             if (holeRaw && typeof holeRaw.size === 'function') {
@@ -1069,10 +1085,10 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
                   holePoints.push({ x: hx, y: hy });
                 }
               }
-              if (holePoints.length >= 3) holes.push(holePoints);
+              if (holePoints.length >= 3) { holes.push(holePoints); holeFileIndex.push(hi); }
             }
           }
-          if (holes.length > 0) colors.holes = holes;
+          if (holes.length > 0) { colors.holes = holes; colors.holeFileIndex = holeFileIndex; }
         }
       }
 
@@ -1214,6 +1230,38 @@ export async function extractAnnotationColors(pageNum, pdfDoc, {
           }
           colors.opsHoleArcBulges = out;
         }
+      }
+
+      // The curved rings of a measured area (/OPS_CurveV1, saver/area-arcs.js).
+      const curveRaw = annotDict.get(PDFName.of(CURVE_KEY));
+      if (curveRaw) {
+        const curve = readAreaCurve(context.lookup(curveRaw) || curveRaw);
+        if (curve) {
+          colors.opsCurve = curve;
+          // The decimals /Vertices and /OPS_Holes are written with: when the
+          // curve no longer fits them, the bound of their rounding (area-arcs.js).
+          const flat = [];
+          const collect = (obj) => {
+            const arr = obj ? (context.lookup(obj) || obj) : null;
+            if (!arr || typeof arr.size !== 'function') return;
+            for (let i = 0; i < arr.size(); i++) {
+              const v = context.lookup(arr.get(i)) || arr.get(i);
+              if (v && typeof v.size === 'function') collect(v);
+              else flat.push(pdfNum(v));
+            }
+          };
+          collect(annotDict.get(PDFName.of('Vertices')));
+          collect(annotDict.get(PDFName.of('OPS_Holes')));
+          const step = flat.length && flat.every((x) => typeof x === 'number') ? coordinateStep(flat) : null;
+          if (step) colors.polygonStep = step;
+        }
+      }
+      // A measured area whose number was measured over another outline
+      // (annotations/area-rule.js), as an earlier save of this editor noted it.
+      const outlineRaw = annotDict.get(PDFName.of(OUTLINE_NOTE_KEY));
+      if (outlineRaw) {
+        const outlineNote = readOutlineNote(context.lookup(outlineRaw) || outlineRaw);
+        if (outlineNote) colors.outlineNote = outlineNote;
       }
 
       // /NM of every markup: the model keeps it and the saver writes it back

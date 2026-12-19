@@ -6,7 +6,7 @@ import { getActiveDocument, clearSelection, addToSelection } from '../../../core
 import { invalidateScaleRegionCache } from '../../../annotations/scale-region.js';
 import { followsScale, recalculateAllMeasurements } from '../../../annotations/measurement.js';
 import { redrawAnnotations, redrawContinuous } from '../../../annotations/rendering.js';
-import { pointsToPaperMm, scaleStringFromMeasurement } from '../../../annotations/scale-from-measurement.js';
+import { pointsToPaperMm, measuredScaleChoice, chosenScaleString } from '../../../annotations/scale-from-measurement.js';
 import { showProperties } from '../../../ui/panels/properties-panel.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { cloneAnnotation } from '../../../annotations/factory.js';
@@ -21,7 +21,9 @@ function redraw() {
 /**
  * Small follow-up dialog for the "Meet op tekening" flow: after the user
  * picked two points on the drawing, asks what the measured distance really
- * is (value + unit) and derives the 1:N scale from it.
+ * is (value + unit) and derives the 1:N scale from it. The exact scale is
+ * stored, so the picked distance reads the typed length afterwards; a round
+ * ratio close to it is offered as a tick box and never applied on its own.
  *
  * props.data:
  *   - pixelDistance: measured distance in app-space units (PDF points)
@@ -43,10 +45,15 @@ export default function MeasuredLengthDialog(props) {
 
   const paperMm = pointsToPaperMm(pixelDistance);
 
-  const computedScale = createMemo(() => {
+  const [useRound, setUseRound] = createSignal(false);
+
+  const choice = createMemo(() => {
     const v = parseFloat(String(value()).replace(',', '.'));
-    return scaleStringFromMeasurement(pixelDistance, v, unit());
+    return measuredScaleChoice(pixelDistance, v, unit());
   });
+  const computedScale = () => chosenScaleString(choice(), useRound());
+  // What the picked distance reads at the round ratio, for the tick box.
+  const roundReads = () => String(Number(choice().round.reads.toPrecision(6)));
 
   function reopenScaleRegionDialog(initial) {
     openDialog('scale-region', {
@@ -127,12 +134,12 @@ export default function MeasuredLengthDialog(props) {
           <label>{t('scaleRegion.measureQuestion') || 'What is the real length of this distance?'}</label>
           <div style="display:flex;gap:6px">
             <input type="number" class="ribbon-input" min="0" step="any"
-              value={value()} onInput={e => setValue(e.target.value)}
+              value={value()} onInput={e => { setValue(e.target.value); setUseRound(false); }}
               placeholder="1000"
               style="flex:1;box-sizing:border-box" autofocus />
             <PrefSelect
               value={unit}
-              setValue={setUnit}
+              setValue={(u) => { setUnit(u); setUseRound(false); }}
               options={[
                 { value: 'mm', label: 'mm' },
                 { value: 'cm', label: 'cm' },
@@ -148,8 +155,17 @@ export default function MeasuredLengthDialog(props) {
         <Show when={computedScale()}>
           <div class="ai-form-field">
             <label>{t('scaleRegion.computedScale') || 'Calculated scale'}</label>
-            <div style="padding:2px 0;font-weight:600">{computedScale()}</div>
+            <div style="padding:2px 0;font-weight:600">{useRound() && choice().round ? choice().round.scaleString : choice().shown}</div>
           </div>
+          <Show when={choice().round}>
+            <label class="measured-length-round">
+              <input type="checkbox" checked={useRound()} onChange={e => setUseRound(e.currentTarget.checked)} />
+              <span>{t('scaleRegion.useRound', {
+                scale: choice().round.scaleString, length: roundReads(), unit: unit(),
+                defaultValue: 'Use {{scale}} instead. This distance then reads {{length}} {{unit}}.',
+              })}</span>
+            </label>
+          </Show>
         </Show>
       </div>
     </Dialog>

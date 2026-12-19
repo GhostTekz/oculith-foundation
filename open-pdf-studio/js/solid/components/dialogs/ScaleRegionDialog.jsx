@@ -46,6 +46,10 @@ export default function ScaleRegionDialog(props) {
   const startForm = initialViewportForm(data, initialSnapshot,
     paginaOfDocumentSchaal(getActiveDocument(), pageNum), userPresets());
   const [form, setFormRaw] = createSignal(startForm);
+  // The form as the dialog first opened on this viewport (carried through a
+  // Calibrate pick): while the equation still shows it, Apply keeps the
+  // stored scale bit for bit (viewportValuesFromForm).
+  const openedForm = data.openedForm || (data.isNew || data.initial ? null : startForm);
   // A new viewport gets a free default name, so Apply works right away;
   // an empty name is refused (see handleApply).
   const defaultName = () => standaardViewportNaam(getActiveDocument(), pageNum,
@@ -68,6 +72,7 @@ export default function ScaleRegionDialog(props) {
   function handleCalibrate() {
     const reopen = (extra = {}) => openDialog('scale-region', {
       annotationId: data.annotationId, pageNum: data.pageNum, isNew: data.isNew, snapshot: initialSnapshot,
+      openedForm,
       initial: { label: label(), form: { ...form(), fromReference: false } }, ...extra,
     });
     closeDialog('scale-region');
@@ -78,7 +83,8 @@ export default function ScaleRegionDialog(props) {
   }
 
   function handleApply() {
-    const values = viewportValuesFromForm(form(), label());
+    const values = viewportValuesFromForm(form(), label(),
+      openedForm && initialSnapshot ? { region: initialSnapshot, form: openedForm } : null);
     if (values.error) { setError(tScale(`setScale.${values.error}`)); return; }
     const result = pasViewportToe(data.annotationId, values, { isNew: data.isNew, snapshot: initialSnapshot });
     if (!result.ok) {

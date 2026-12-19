@@ -1,13 +1,16 @@
-// Ask the desktop geometry engine for a stored area, a polygonal takeoff,
-// or a committed offset copy. The engine unions parts and subtracts holes,
-// so an overlap is counted once. A missing command, a thrown error, or a
-// split offset leaves the JavaScript figure already stored on the annotation.
+// The desktop geometry engine, where a build links it: a committed offset
+// copy, and a second opinion on an area only when the built-in polygon
+// boolean could not finish (area-region.js `exact: false`). Every other
+// area is measured by the built-in routine alone, on every platform, so a
+// build with the engine and a build without it store the same number. A
+// missing command, a thrown error, or a split offset leaves the built-in
+// figure already stored on the annotation.
 
 import { expandArcPoints, hasArcPoints } from './arc-points.js';
-import { writeEngineArea } from './measurement.js';
+import { writeEngineArea, settleCommittedArea } from './measurement.js';
 import { $RAW } from 'solid-js/store';
 import { state } from '../core/state.js';
-import { ringenIndelen, vlakRingen } from './vlak-ringen.js';
+import { ringenIndelen, vlakRegion, vlakRingen } from './vlak-ringen.js';
 import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 const TAKEOFF_TYPES = new Set(['filledArea', 'polygon', 'cloudPolyline']);
@@ -62,12 +65,41 @@ export function shapeRings(annotation) {
 }
 
 /**
- * Replace the stored area when the engine returns a different page-point
- * total. `invoke` is the desktop command caller. Returns false when the
- * stored shoelace figure should stay.
+ * Whether the built-in routine measured this outline exactly. The engine is
+ * asked only when it did not.
  */
-export async function refineMeasureArea(annotation, invoke, doc = documentHolding(annotation)) {
+function builtInExact(points, holes) {
+  return vlakRegion(points, holes).exact;
+}
+
+// An edit was committed: measure each area in full (while the pointer moved
+// a heavy outline showed its quick sum), and say so when one could not be
+// measured exactly. Its label carries the mark either way.
+function settleAreas(list) {
+  let worst = null;
+  for (const annotation of list) {
+    if (annotation.type !== 'measureArea' || annotation.extMeasure) continue;
+    let now = null;
+    try { now = settleCommittedArea(annotation); } catch { now = null; }
+    if (now === 'invalid' || (now && !worst)) worst = now;
+  }
+  if (worst) {
+    void import('./value-change-notice.js').then((m) => m.announceAreaState(worst)).catch(() => {});
+  }
+}
+
+/**
+ * Replace the stored area with the engine's page-point total when the
+ * built-in boolean could not finish for this outline. `invoke` is the
+ * desktop command caller; `exact` is the built-in verdict (tests pass it).
+ * Returns false when the stored figure stays.
+ */
+export async function refineMeasureArea(annotation, invoke, doc = documentHolding(annotation),
+  exact = builtInExact(annotation?.points, annotation?.holes)) {
   if (!annotation || annotation.type !== 'measureArea' || annotation.extMeasure || typeof invoke !== 'function') return false;
+  if (exact) return false;
+  // An outline with a point at infinity has no area for any engine.
+  if (vlakRegion(annotation.points, annotation.holes).invalid) return false;
   const rings = classifiedRings(annotation.points, annotation.holes);
   if (rings.parts.length === 0) return false;
   const asked = JSON.stringify(rings);
@@ -95,11 +127,18 @@ export function writeEnginePixels(annotation, pixels) {
   return true;
 }
 
-/** Ask for the net area of a drawn polygon. Rectangles, circles, and ellipses stay formulas. */
-export async function refineShapeArea(annotation, invoke) {
+/**
+ * Ask for the net area of a drawn polygon the built-in boolean could not
+ * finish. Rectangles, circles, and ellipses stay formulas.
+ */
+export async function refineShapeArea(annotation, invoke, exact = undefined) {
   if (!isTakeoffShape(annotation) || typeof invoke !== 'function') return false;
   const rings = shapeRings(annotation);
   if (!rings || rings.parts.length === 0) return false;
+  const measured = exact ?? (Array.isArray(annotation.points) && annotation.points.length >= 3
+    ? builtInExact(annotation.points, annotation.holes)
+    : true);
+  if (measured) return false;
   let pixels;
   try {
     pixels = await invoke('geos_net_area', rings);
@@ -216,6 +255,7 @@ function publish(changed) {
 export function scheduleAreaRefine(annotations) {
   const invoke = globalThis.window?.__TAURI__?.core?.invoke;
   const list = (Array.isArray(annotations) ? annotations : [annotations]).filter(Boolean);
+  settleAreas(list);
   if (typeof invoke !== 'function') {
     list.forEach((annotation) => {
       if (annotation.offsetPending) clearOffsetRequest(annotation);

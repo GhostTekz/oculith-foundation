@@ -12,6 +12,32 @@ export function parseScaleString(s) {
   return denom;
 }
 
+/**
+ * "1:N" for a denominator, exactly: the shortest decimal that reads back as
+ * the same number (parseScaleString(exactScaleString(n)) === n), so a
+ * calibrated scale is stored as calibrated and not as a rounded ratio.
+ * Null for a number a plain decimal cannot carry (not positive, not finite,
+ * or so large or small that it prints with an exponent).
+ * @param {number} denominator
+ * @returns {string|null}
+ */
+export function exactScaleString(denominator) {
+  const n = Number(denominator);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  const text = String(n);
+  return /^\d+(?:\.\d+)?$/.test(text) ? `1:${text}` : null;
+}
+
+/**
+ * A stored scale string for reading only (the viewport badge, the viewport
+ * list): six significant digits, "1:98.4252" for 1:98.4251968503937. Never
+ * written back.
+ */
+export function shownScaleString(scaleString) {
+  const n = parseScaleString(scaleString);
+  return n ? `1:${Number(n.toPrecision(6))}` : String(scaleString ?? '');
+}
+
 // Inches per unit, the one table every scale path reads (scale-entry.js too).
 export const INCHES_PER_UNIT = Object.freeze({ mm: 1 / 25.4, cm: 1 / 2.54, m: 1 / 0.0254, in: 1, ft: 12 });
 

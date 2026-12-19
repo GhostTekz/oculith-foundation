@@ -15,44 +15,47 @@ export const DEFAULT_PORT = 9223;
 
 export const mcpUrl = (port) => `http://127.0.0.1:${Number(port) || DEFAULT_PORT}/mcp`;
 
+/** How a client starts the bundled bridge (mcp-stdio/server.mjs) with Node.js. */
+const bridgeEntry = ({ port, bridge }) => ({
+  command: bridge?.node || 'node',
+  args: [bridge?.script || '<app>/mcp-stdio/server.mjs'],
+  env: { OPS_MCP_PORT: String(Number(port) || DEFAULT_PORT) },
+});
+
 /**
  * The clients the panel links. `container` is the JSON object path that
  * holds MCP servers; `table` the TOML table path. `entry(ctx)` is the value
  * written for this app.
- * - stdio: the client starts the bundled bridge (mcp-stdio/server.mjs) with
- *   Node.js; the bridge forwards to the running app on OPS_MCP_PORT.
- * - http: the client talks to the app's endpoint directly.
+ *
+ * Every client starts the bundled bridge, which forwards to the running app
+ * on OPS_MCP_PORT. The AI link accepts a request only with its token, which
+ * is new each time the link starts; the bridge reads it from the app's token
+ * file for every request, so nothing secret is written into a client's
+ * settings and a link keeps working after the app restarts. An entry that
+ * points a client straight at the address (`url`, written by earlier
+ * versions) no longer connects: it shows as stale and Repair replaces it.
  */
 export const CLIENTS = [
+  { id: 'claude-desktop', label: 'Claude Desktop', format: 'json', container: ['mcpServers'], transport: 'stdio', entry: bridgeEntry },
   {
-    id: 'claude-desktop', label: 'Claude Desktop', format: 'json', container: ['mcpServers'], transport: 'stdio',
-    entry: ({ port, bridge }) => ({
-      command: bridge?.node || 'node',
-      args: [bridge?.script || '<app>/mcp-stdio/server.mjs'],
-      env: { OPS_MCP_PORT: String(Number(port) || DEFAULT_PORT) },
-    }),
+    id: 'claude-code', label: 'Claude Code', format: 'json', container: ['mcpServers'], transport: 'stdio',
+    entry: (ctx) => ({ type: 'stdio', ...bridgeEntry(ctx) }),
   },
   {
-    id: 'claude-code', label: 'Claude Code', format: 'json', container: ['mcpServers'], transport: 'http',
-    entry: ({ port }) => ({ type: 'http', url: mcpUrl(port) }),
+    id: 'vscode', label: 'VS Code (GitHub Copilot)', format: 'json', container: ['servers'], transport: 'stdio',
+    entry: (ctx) => ({ type: 'stdio', ...bridgeEntry(ctx) }),
   },
-  {
-    id: 'vscode', label: 'VS Code (GitHub Copilot)', format: 'json', container: ['servers'], transport: 'http',
-    entry: ({ port }) => ({ type: 'http', url: mcpUrl(port) }),
-  },
-  {
-    id: 'cursor', label: 'Cursor', format: 'json', container: ['mcpServers'], transport: 'http',
-    entry: ({ port }) => ({ url: mcpUrl(port) }),
-  },
-  {
-    id: 'codex', label: 'OpenAI Codex CLI', format: 'toml', table: ['mcp_servers'], transport: 'http',
-    entry: ({ port }) => ({ url: mcpUrl(port) }),
-  },
+  { id: 'cursor', label: 'Cursor', format: 'json', container: ['mcpServers'], transport: 'stdio', entry: bridgeEntry },
+  { id: 'codex', label: 'OpenAI Codex CLI', format: 'toml', table: ['mcp_servers'], transport: 'stdio', entry: bridgeEntry },
   {
     // OpenCode 2 keeps servers under mcp.servers; an older entry directly
-    // under "mcp" (deprecated) is recognised, and replaced on Repair.
-    id: 'opencode', label: 'OpenCode', format: 'json', container: ['mcp', 'servers'], legacyContainer: ['mcp'], transport: 'http',
-    entry: ({ port }) => ({ type: 'remote', url: mcpUrl(port) }),
+    // under "mcp" (deprecated) is recognised, and replaced on Repair. A
+    // local server is one command line with its environment.
+    id: 'opencode', label: 'OpenCode', format: 'json', container: ['mcp', 'servers'], legacyContainer: ['mcp'], transport: 'stdio',
+    entry: (ctx) => {
+      const e = bridgeEntry(ctx);
+      return { type: 'local', command: [e.command, ...e.args], environment: e.env };
+    },
   },
 ];
 
@@ -385,13 +388,26 @@ export function tomlTableValues(text, path) {
     const m = /^\s*([A-Za-z0-9_-]+|"[^"]*")\s*=\s*(.+?)\s*(#.*)?$/.exec(line);
     if (!m) continue;
     const key = m[1].replace(/^"|"$/g, '');
+    const inline = /^\{(.*)\}$/.exec(m[2]);
+    if (inline) { out[key] = tomlInlineStrings(inline[1]); continue; }
     try { out[key] = JSON.parse(m[2].replace(/^'(.*)'$/, (_, s) => JSON.stringify(s))); } catch { out[key] = m[2]; }
   }
   return out;
 }
 
+/** The string members of an inline table body (`A = "x", B = "y"`). */
+function tomlInlineStrings(body) {
+  const out = {};
+  for (const m of body.matchAll(/([A-Za-z0-9_-]+|"[^"]*")\s*=\s*("(?:[^"\\]|\\.)*")/g)) {
+    try { out[m[1].replace(/^"|"$/g, '')] = JSON.parse(m[2]); } catch { /* not a plain string */ }
+  }
+  return out;
+}
+
 const tomlKey = (k) => (/^[A-Za-z0-9_-]+$/.test(k) ? k : JSON.stringify(k));
-const tomlValue = (v) => (Array.isArray(v) ? `[${v.map(tomlValue).join(', ')}]` : typeof v === 'string' ? JSON.stringify(v) : String(v));
+const tomlValue = (v) => (Array.isArray(v) ? `[${v.map(tomlValue).join(', ')}]`
+  : v && typeof v === 'object' ? `{ ${Object.entries(v).map(([k, x]) => `${tomlKey(k)} = ${tomlValue(x)}`).join(', ')} }`
+  : typeof v === 'string' ? JSON.stringify(v) : String(v));
 
 function tomlBlock(path, values) {
   const head = `[${path.map(tomlKey).join('.')}]`;
@@ -525,23 +541,30 @@ export function readEntry(client, text) {
 function entryMatches(client, entry, ctx) {
   const want = client.entry(ctx);
   if (!entry || typeof entry !== 'object') return false;
-  if (client.transport === 'stdio') {
-    const port = entry.env?.OPS_MCP_PORT ?? entry.env?.MCP_PORT ?? String(DEFAULT_PORT);
-    if (String(port) !== want.env.OPS_MCP_PORT) return false;
-    if (ctx.bridge?.script) {
-      const script = Array.isArray(entry.args) ? entry.args[entry.args.length - 1] : null;
-      return script === ctx.bridge.script;
-    }
-    return true;
-  }
-  return entry.url === want.url && (want.type === undefined || entry.type === want.type);
+  // Straight at the address: that needs the link's token, which a settings
+  // file cannot hold (it is new each time the link starts).
+  if (entry.url !== undefined) return false;
+  if (want.type !== undefined && entry.type !== want.type) return false;
+  const has = bridgeOf(entry);
+  if (has.port !== bridgeOf(want).port) return false;
+  return ctx.bridge?.script ? has.script === ctx.bridge.script : true;
+}
+
+/** The bridge script and port an entry starts, in either spelling (command + args + env, or one command line + environment). */
+function bridgeOf(entry) {
+  const line = Array.isArray(entry.command) ? entry.command.slice(1) : entry.args;
+  const env = entry.env ?? entry.environment;
+  return {
+    script: Array.isArray(line) && line.length ? line[line.length - 1] : null,
+    port: String(env?.OPS_MCP_PORT ?? env?.MCP_PORT ?? DEFAULT_PORT),
+  };
 }
 
 /**
  * The state of one client for the panel:
  * { state: 'error' | 'unlinked' | 'linked' | 'stale', message?, entry? }.
- * 'stale': our entry is there but points at another port (or bridge path),
- * so Repair is offered.
+ * 'stale': our entry is there but points at another port or bridge path, or
+ * straight at the address (an earlier version's entry), so Repair is offered.
  */
 export function clientStatus(client, scan, ctx) {
   const file = scan?.file || {};
@@ -567,9 +590,10 @@ function guard(scan) {
   return null;
 }
 
-function plan(client, scan, after) {
+function plan(client, scan, after, extra = {}) {
   const before = baseText(scan);
   return {
+    ...extra,
     ok: true,
     client: client.id,
     path: scan.path,
@@ -587,13 +611,19 @@ export function planConnect(clientId, scan, ctx) {
   if (!client) return { ok: false, error: `Unknown client ${clientId}` };
   const refused = guard(scan);
   if (refused) return { ok: false, error: refused };
-  if (client.transport === 'stdio') {
+  {
     if (!ctx.bridge?.script) return { ok: false, error: 'The bundled bridge (mcp-stdio/server.mjs) was not found in this installation.' };
     if (!ctx.bridge?.node) return { ok: false, error: 'Node.js 18 or later is needed on PATH for this client. Install it, then press Connect again.' };
   }
   const entry = client.entry(ctx);
   const before = baseText(scan);
   try {
+    // Replacing an entry that points at an address (an earlier version's, or
+    // one the user wrote): keep a dated copy of the file, also when the
+    // one-time .bak is there already.
+    let replaced;
+    try { replaced = readEntry(client, before).entry; } catch { replaced = undefined; }
+    const keepCopy = !!replaced && typeof replaced === 'object' && replaced.url !== undefined;
     let after;
     if (client.format === 'toml') {
       if (tomlForeignDefinition(before, client.table, SERVER_NAME)) {
@@ -605,7 +635,7 @@ export function planConnect(clientId, scan, ctx) {
       if (client.legacyContainer && readEntry(client, before).legacy) after = jsonRemove(after, client.legacyContainer, SERVER_NAME);
       after = jsonSet(after, client.container, SERVER_NAME, entry);
     }
-    return plan(client, scan, after);
+    return plan(client, scan, after, { keepCopy });
   } catch (e) {
     return { ok: false, error: e.message };
   }
@@ -639,12 +669,13 @@ export function planDisconnect(clientId, scan) {
 export function snippets(ctx) {
   const url = mcpUrl(ctx.port);
   const bridge = ctx.bridge?.script || '<app>/mcp-stdio/server.mjs';
+  const port = String(Number(ctx.port) || DEFAULT_PORT);
+  const quoted = /[\s"]/.test(bridge) ? JSON.stringify(bridge) : bridge;
   return {
     url,
-    http: JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: 'http', url } } }, null, 2),
-    stdio: JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: 'node', args: [bridge], env: { OPS_MCP_PORT: String(Number(ctx.port) || DEFAULT_PORT) } } } }, null, 2),
-    claudeCli: `claude mcp add --transport http --scope user ${SERVER_NAME} ${url}`,
-    codexCli: `codex mcp add ${SERVER_NAME} --url ${url}`,
+    stdio: JSON.stringify({ mcpServers: { [SERVER_NAME]: { command: 'node', args: [bridge], env: { OPS_MCP_PORT: port } } } }, null, 2),
+    claudeCli: `claude mcp add --scope user --env OPS_MCP_PORT=${port} ${SERVER_NAME} -- node ${quoted}`,
+    codexCli: `codex mcp add --env OPS_MCP_PORT=${port} ${SERVER_NAME} -- node ${quoted}`,
   };
 }
 

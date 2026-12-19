@@ -18,6 +18,8 @@ const scan = (text, extra = {}) => ({
   path: '/home/u/settings',
   file: text === null ? { exists: false, text: null, error: null } : { exists: true, text, error: null, ...extra },
 });
+// What each client is given: the bundled bridge, never the address itself.
+const bridged = (port = 9223, bridge = BRIDGE) => ({ command: bridge.node, args: [bridge.script], env: { OPS_MCP_PORT: String(port) } });
 const assertJson = (text) => assert.doesNotThrow(() => parseJsonc(text), text);
 
 test('every client has an id, label and a container or table', () => {
@@ -29,13 +31,51 @@ test('connect on a missing or empty file creates the minimal settings', () => {
   for (const text of [null, '', '  \n']) {
     const p = planConnect('vscode', scan(text), ctx());
     assert.equal(p.ok, true);
-    assert.deepEqual(JSON.parse(p.after), { servers: { [SERVER_NAME]: { type: 'http', url: 'http://127.0.0.1:9223/mcp' } } });
+    assert.deepEqual(JSON.parse(p.after), { servers: { [SERVER_NAME]: { type: 'stdio', ...bridged() } } });
     assert.equal(p.expected, text === null ? null : text);
   }
   const codex = planConnect('codex', scan(null), ctx(9300));
-  assert.equal(codex.after, '[mcp_servers.oculith-draw]\nurl = "http://127.0.0.1:9300/mcp"\n');
+  assert.equal(codex.after, '[mcp_servers.oculith-draw]\ncommand = "/usr/bin/node"\nargs = ["/opt/app/mcp-stdio/server.mjs"]\nenv = { OPS_MCP_PORT = "9300" }\n');
   const oc = planConnect('opencode', scan(null), ctx());
-  assert.deepEqual(JSON.parse(oc.after), { mcp: { servers: { [SERVER_NAME]: { type: 'remote', url: mcpUrl(9223) } } } });
+  assert.deepEqual(JSON.parse(oc.after), { mcp: { servers: { [SERVER_NAME]: { type: 'local', command: [BRIDGE.node, BRIDGE.script], environment: { OPS_MCP_PORT: '9223' } } } } });
+});
+
+test('no client is pointed straight at the address: the token is new each start and is never written to a settings file', () => {
+  for (const c of CLIENTS) {
+    const p = planConnect(c.id, scan(null), ctx());
+    assert.equal(p.ok, true, c.id);
+    assert.doesNotMatch(p.after, /127\.0\.0\.1|\/mcp"|Bearer|token/i, c.id);
+    assert.match(p.after, /server\.mjs/, c.id);
+    assert.equal(clientStatus(c, scan(p.after), ctx()).state, 'linked', c.id);
+    assert.equal(clientStatus(c, scan(p.after), ctx(9300)).state, 'stale', c.id);
+    // Without Node.js or the bridge there is nothing to link with.
+    assert.match(planConnect(c.id, scan(null), ctx(9223, { script: BRIDGE.script, node: null })).error, /Node\.js/, c.id);
+  }
+});
+
+test('an entry an earlier version wrote (the address itself) is stale and Repair replaces it with the bridge', () => {
+  const old = {
+    'claude-code': '{ "mcpServers": { "oculith-draw": { "type": "http", "url": "http://127.0.0.1:9223/mcp" } } }',
+    vscode: '{ "servers": { "oculith-draw": { "type": "http", "url": "http://127.0.0.1:9223/mcp" } } }',
+    cursor: '{ "mcpServers": { "oculith-draw": { "url": "http://127.0.0.1:9223/mcp" } } }',
+    codex: '[mcp_servers.oculith-draw]\nurl = "http://127.0.0.1:9223/mcp"\n',
+    opencode: '{ "mcp": { "servers": { "oculith-draw": { "type": "remote", "url": "http://127.0.0.1:9223/mcp" } } } }',
+  };
+  for (const [id, text] of Object.entries(old)) {
+    const c = clientById(id);
+    assert.equal(clientStatus(c, scan(text), ctx()).state, 'stale', id);
+    const p = planConnect(id, scan(text), ctx());
+    assert.equal(p.ok, true, id);
+    assert.doesNotMatch(p.after, /127\.0\.0\.1/, id);
+    assert.equal(clientStatus(c, scan(p.after), ctx()).state, 'linked', id);
+    // The file being replaced is kept as a dated copy, also when a .bak exists.
+    assert.equal(p.keepCopy, true, id);
+  }
+  // A new entry, or a Repair of a bridge entry to another port, needs no dated copy.
+  assert.equal(planConnect('cursor', scan(null), ctx()).keepCopy, false);
+  const linked = planConnect('cursor', scan(null), ctx()).after;
+  assert.equal(planConnect('cursor', scan(linked), ctx(9300)).keepCopy, false);
+  assert.equal(planConnect('codex', scan('model = "m"\n'), ctx()).keepCopy, false);
 });
 
 test('connect keeps other servers, keys, comments and indentation', () => {
@@ -52,7 +92,8 @@ test('connect keeps other servers, keys, comments and indentation', () => {
   const p = planConnect('cursor', scan(text), ctx());
   assert.equal(p.ok, true);
   assert.ok(p.after.includes('// my servers') && p.after.includes('/* keep */') && p.after.includes('"theme": "dark",'));
-  assert.ok(p.after.includes(`        "${SERVER_NAME}": {\n            "url": "http://127.0.0.1:9223/mcp"\n        }`), p.after);
+  assert.ok(p.after.includes(`        "${SERVER_NAME}": {\n            "command": "/usr/bin/node",\n`), p.after);
+  assert.deepEqual(jsonGet(p.after, ['mcpServers'], SERVER_NAME), bridged());
   assert.deepEqual(jsonGet(p.after, ['mcpServers'], 'other'), { command: 'x' });
   assert.match(p.diff, /^\+\s+"oculith-draw"/m);
   // Only the comma after the last member is added to an existing line.
@@ -63,7 +104,7 @@ test('connect keeps other servers, keys, comments and indentation', () => {
 test('connect adds the container when the file has other keys only', () => {
   const text = '{\n  "numStartups": 4,\n  "projects": {}\n}\n';
   const p = planConnect('claude-code', scan(text), ctx());
-  assert.deepEqual(JSON.parse(p.after), { numStartups: 4, projects: {}, mcpServers: { [SERVER_NAME]: { type: 'http', url: mcpUrl(9223) } } });
+  assert.deepEqual(JSON.parse(p.after), { numStartups: 4, projects: {}, mcpServers: { [SERVER_NAME]: { type: 'stdio', ...bridged() } } });
   assert.ok(p.after.startsWith('{\n  "numStartups": 4,\n  "projects": {},\n  "mcpServers": {'));
 });
 
@@ -132,7 +173,10 @@ test('Windows paths are written as escaped JSON and TOML strings', () => {
   assert.equal(clientStatus(clientById('claude-desktop'), scan(p.after), ctx(9223, win)).state, 'linked');
   // CRLF files stay CRLF.
   const crlf = planConnect('codex', scan('model = "m"\r\n'), ctx());
-  assert.equal(crlf.after, 'model = "m"\r\n\r\n[mcp_servers.oculith-draw]\r\nurl = "http://127.0.0.1:9223/mcp"\r\n');
+  assert.equal(crlf.after, 'model = "m"\r\n\r\n[mcp_servers.oculith-draw]\r\ncommand = "/usr/bin/node"\r\nargs = ["/opt/app/mcp-stdio/server.mjs"]\r\nenv = { OPS_MCP_PORT = "9223" }\r\n');
+  const winCodex = planConnect('codex', scan(null), ctx(9223, win));
+  assert.ok(winCodex.after.includes('args = ["C:\\\\Program Files\\\\Oculith Draw\\\\mcp-stdio\\\\server.mjs"]'), winCodex.after);
+  assert.equal(clientStatus(clientById('codex'), scan(winCodex.after), ctx(9223, win)).state, 'linked');
   assert.ok(snippets(ctx(9223, win)).stdio.includes('C:\\\\Program Files'));
 });
 
@@ -160,7 +204,8 @@ test('Codex TOML: other tables kept, our table replaced with its sub-tables, for
   const p = planConnect('codex', scan(text), ctx());
   assert.equal(p.after, [
     '# Codex settings', 'model = "gpt-5"', '', '[mcp_servers.other]', 'command = "x"', '',
-    '[mcp_servers.oculith-draw]', 'url = "http://127.0.0.1:9223/mcp"', '', '[profiles.local]', 'model = "m"', '',
+    '[mcp_servers.oculith-draw]', 'command = "/usr/bin/node"', 'args = ["/opt/app/mcp-stdio/server.mjs"]', 'env = { OPS_MCP_PORT = "9223" }',
+    '', '[profiles.local]', 'model = "m"', '',
   ].join('\n'));
   assert.equal(clientStatus(codex, scan(p.after), ctx()).state, 'linked');
   assert.equal(clientStatus(codex, scan(p.after), ctx(9300)).state, 'stale');
@@ -247,7 +292,10 @@ test('the diff shows only the changed lines with context', () => {
 test('snippets for other clients', () => {
   const s = snippets(ctx(9400));
   assert.equal(s.url, 'http://127.0.0.1:9400/mcp');
-  assert.equal(s.claudeCli, 'claude mcp add --transport http --scope user oculith-draw http://127.0.0.1:9400/mcp');
+  assert.equal(s.claudeCli, 'claude mcp add --scope user --env OPS_MCP_PORT=9400 oculith-draw -- node /opt/app/mcp-stdio/server.mjs');
+  assert.equal(s.codexCli, 'codex mcp add --env OPS_MCP_PORT=9400 oculith-draw -- node /opt/app/mcp-stdio/server.mjs');
+  assert.equal(s.http, undefined, 'no settings that point a client at the address without the token');
+  assert.match(snippets(ctx(9400, { script: '/opt/my app/server.mjs', node: '/n' })).claudeCli, / -- node "\/opt\/my app\/server\.mjs"$/);
   assert.equal(JSON.parse(s.stdio).mcpServers[SERVER_NAME].env.OPS_MCP_PORT, '9400');
 });
 

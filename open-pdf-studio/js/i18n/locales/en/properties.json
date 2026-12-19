@@ -233,6 +233,7 @@
     "measureQuestion": "What is the real length of this distance?",
     "measuredOnPaper": "Measured on paper",
     "computedScale": "Calculated scale",
+    "useRound": "Use {{scale}} instead. This distance then reads {{length}} {{unit}}.",
     "invalidScale": "Enter a scale as 1:N (e.g. 1:75) or 1/4\" = 1'-0\"."
   },
   "measurements": {

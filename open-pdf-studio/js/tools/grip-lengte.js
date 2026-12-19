@@ -8,7 +8,7 @@
  * gesleepte punt dan komt te liggen. Alle coördinaten zijn paginacoördinaten.
  */
 
-import { parseCoordBuffer, beperkEindpunt } from './coord-invoer.js';
+import { parseCoordBuffer, beperkEindpunt, lengteInEenheid } from './coord-invoer.js';
 
 const LIJN_TYPES = new Set(['line', 'arrow']);
 
@@ -54,13 +54,27 @@ export function pixelsPerEenheidVoor(ann, schaalPxPerEenheid) {
 }
 
 /**
+ * The unit a typed value is in: the dimension line's own unit when it has
+ * its own scale (millimetres when it names none, as its value is shown), else the unit of the scale at the fixed point (`schaal`:
+ * getMeasureScale()), and null on a page without a scale. A feet-inch
+ * length (12' 6") needs it to become a number (coord-invoer.js lengteInEenheid).
+ */
+export function eenheidVoor(ann, schaal) {
+  if (ann?.type === 'measureDistance' && ann.measureScale > 0) return ann.measureUnit || 'mm';
+  return schaal && schaal.calibrated !== false ? (schaal.unit || null) : null;
+}
+
+/**
  * Nieuwe positie van het gesleepte punt voor de getypte buffer, of null als
  * de invoer (nog) niets bepaalt. `richting` is het huidige (gesnapte /
  * orthogonale) sleeppunt; valt dat samen met het vaste punt, dan geldt
  * `terugval` (bijv. het oorspronkelijke eindpunt) als richting.
+ * `eenheid` (eenheidVoor) turns a typed feet-inch length into the unit the
+ * value is in: without it 12' 6" set nothing and the drag ended wherever
+ * the pointer was.
  */
-export function nieuwEindpuntVoorInvoer(buffer, vast, richting, pxPerEenheid, terugval = null) {
-  const r = parseCoordBuffer(buffer);
+export function nieuwEindpuntVoorInvoer(buffer, vast, richting, pxPerEenheid, terugval = null, eenheid = null) {
+  const r = lengteInEenheid(parseCoordBuffer(buffer), eenheid);
   let rx = richting.x, ry = richting.y;
   if (terugval && rx === vast.x && ry === vast.y) { rx = terugval.x; ry = terugval.y; }
   const p = beperkEindpunt(r, vast.x, vast.y, rx, ry, pxPerEenheid);

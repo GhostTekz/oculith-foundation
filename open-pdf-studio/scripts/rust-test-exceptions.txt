@@ -1,0 +1,18 @@
+# Rust tests that scripts/rust-tests.mjs does not count as a plain pass or fail.
+# One entry per line: kind, platform (linux, windows, macos or all), package,
+# test, then the reason. Every entry is a debt: fix the cause and delete the line.
+#
+# known-failing  A test that fails today. It is left out of the main run, then
+#                run on its own. The job reports it as a warning while it fails
+#                and turns red when it passes (or no longer exists), so this
+#                list cannot outlive the fault.
+# private-input  A test file under <package>/tests/ that reads a drawing from a
+#                path on one developer's disk. It is compiled, never run: it
+#                either fails on every other machine or returns early and
+#                passes without checking anything. Give it a fixture in the
+#                repository, or delete it, and remove the line.
+
+# The store looks a referenced image up by the name as written. A drawing made
+# on Windows that names KAART.png does not find kaart.png on a case-sensitive
+# file system, so the image is left out of the import on Linux.
+known-failing linux open-pdf-cad import::image::tests::the_store_reads_each_file_once_and_names_what_is_wrong  image lookup is case-sensitive on Linux
