@@ -27,11 +27,15 @@
 //! installatieprogramma (`nsis/hooks.nsh` levert `nsis/install-printer.ps1`
 //! en `nsis/uninstall-printer.ps1` mee) en in de app zelf
 //! (`install_virtual_printer` / `remove_virtual_printer`). De bestanden in
-//! `nsis/` en `scripts/` zijn de uitvoer van deze module; een test bewaakt dat
-//! ze gelijk blijven. Opnieuw schrijven na een wijziging hier:
-//! `OPDS_SCHRIJF_SCRIPTS=1` zetten en de test
-//! `print_formulieren::tests::scriptbestanden_zijn_de_uitvoer_van_deze_module`
-//! draaien.
+//! `nsis/` en `scripts/` zijn de uitvoer van deze module; twee tests bewaken
+//! dat ze gelijk blijven. Opnieuw schrijven na een wijziging hier:
+//! `OPDS_SCHRIJF_SCRIPTS=1` zetten en de tests `print_formulieren::tests::`
+//! `scriptbestanden_zijn_de_uitvoer_van_deze_module` en
+//! `installer_scripts_are_the_output_of_this_module` draaien.
+//!
+//! The installer's scripts (`nsis/`) are part of this source tree only where
+//! the installer carries the printer; the Foundation export leaves `nsis/`
+//! out, and there the installer test is marked ignored instead of run.
 //!
 //! Alleen tekst: deze module roept zelf niets van Windows aan en is op elk
 //! platform te testen.
@@ -962,11 +966,23 @@ mod tests {
         }
     }
 
-    #[test]
-    fn scriptbestanden_zijn_de_uitvoer_van_deze_module() {
+    /// Scripts the installer carries (`nsis/hooks.nsh` runs them).
+    fn is_installer_script(path: &str) -> bool {
+        path.starts_with("nsis/")
+    }
+
+    /// Compares the files on disk with `scriptbestanden()`, either the
+    /// installer's scripts or the others, and returns the paths it checked.
+    /// With `OPDS_SCHRIJF_SCRIPTS` set it writes them instead.
+    fn compare_script_files(installer: bool) -> Vec<&'static str> {
         let basis = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let schrijven = std::env::var_os("OPDS_SCHRIJF_SCRIPTS").is_some();
+        let mut checked = Vec::new();
         for (pad, verwacht) in scriptbestanden() {
+            if is_installer_script(pad) != installer {
+                continue;
+            }
+            checked.push(pad);
             let bestand = basis.join(pad);
             if schrijven {
                 std::fs::write(&bestand, &verwacht).unwrap_or_else(|e| panic!("{}: {e}", bestand.display()));
@@ -980,5 +996,20 @@ mod tests {
                 bestand.display()
             );
         }
+        checked
+    }
+
+    #[test]
+    fn scriptbestanden_zijn_de_uitvoer_van_deze_module() {
+        assert_eq!(compare_script_files(false), vec!["../scripts/open-pdf-printer-forms.ps1"]);
+    }
+
+    // The installer's printer scripts exist wherever the installer carries
+    // the printer, and a missing one fails here. The Foundation installer
+    // does not (its export leaves nsis/ out), so this test is ignored there.
+    #[test]
+    #[ignore = "not part of this edition: its installer carries no printer scripts (nsis/ is not exported)"]
+    fn installer_scripts_are_the_output_of_this_module() {
+        assert_eq!(compare_script_files(true), vec!["nsis/install-printer.ps1", "nsis/uninstall-printer.ps1"]);
     }
 }
