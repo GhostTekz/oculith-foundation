@@ -19,6 +19,17 @@ export function hasUnsavedWork(documents, activeElement = null) {
   return !!(activeElement && (activeElement.isContentEditable || activeElement.closest?.('[contenteditable="true"]')));
 }
 
+/**
+ * A check asked for by hand that joined the quiet check at start is told
+ * that check's outcome. When the quiet check left a newer version for later
+ * because of the rollout share (`withheld: 'rollout'`), the person's own
+ * check has to be made: asked for, it takes the version at once. A held
+ * release (`withheld: 'hold'`) stays not offered.
+ */
+export function askedCheckAgain(result) {
+  return result?.state === 'upToDate' && result?.withheld === 'rollout';
+}
+
 // The one line a release carries when nobody wrote notes for it: the
 // product, the version and the build it was made from.
 const BUILD_LINE = /^[^\n]{1,120} \d+\.\d+\.\d+ from [0-9a-f]{7,64}\.?$/iu;

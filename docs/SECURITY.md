@@ -23,8 +23,12 @@ example:
 - a PDF, add-on file, tool set or other imported file that makes the app run
   code, write outside the place the user chose, or crash in a way that loses
   data;
-- the local AI link (MCP) accepting a call from another computer, or a change
-  without the approval the [add-on tools](ADDON-TOOLS.md) page describes;
+- the local AI link (MCP) listening while it is off in Preferences, accepting
+  a call from another computer or a call without its token, or making a
+  change or reading a file the app was not given without the approval the
+  [add-on tools](ADDON-TOOLS.md#who-may-call-and-what-is-asked) page
+  describes (that page also names the two routes that work differently: the
+  development route, and the route for agents an add-on starts);
 - the update check accepting an update that is not signed with the release
   key.
 

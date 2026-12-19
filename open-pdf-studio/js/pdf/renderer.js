@@ -3440,13 +3440,15 @@ export function clearPdfView() {
 // Tests the full rendering pipeline and reports what engine is used.
 if (typeof window !== 'undefined') {
   window.__testRender = async function(filePath) {
-    const testPath = filePath || String.raw`C:\3BM\50_projecten\3_3BM_bouwtechniek\3059 Woonhuis Benedenkerkseweg 87 Stolwijk\20_post_IN\01 27-03-2026 beginstukken\begane grond do 3 constructie verwerkt_50.pdf`;
+    const testPath = filePath || getActiveDocument()?.filePath;
     console.log('=== Render Self-Test ===');
     console.log('Path:', testPath);
     console.log('isTauri():', isTauri());
 
     // Step 1: Test Rust render command directly
-    if (isTauri()) {
+    if (!testPath) {
+      console.log('No path: pass a PDF path or open a document first.');
+    } else if (isTauri()) {
       try {
         console.log('Testing invoke("render_pdf_page")...');
         const t0 = performance.now();
@@ -3502,8 +3504,9 @@ if (typeof window !== 'undefined') {
   };
 
   window.__testRustDirect = async function(filePath) {
-    const testPath = filePath || String.raw`C:\3BM\50_projecten\3_3BM_bouwtechniek\3059 Woonhuis Benedenkerkseweg 87 Stolwijk\20_post_IN\01 27-03-2026 beginstukken\begane grond do 3 constructie verwerkt_50.pdf`;
+    const testPath = filePath || getActiveDocument()?.filePath;
     if (!isTauri()) { console.log('Not in Tauri'); return; }
+    if (!testPath) { console.log('No path: pass a PDF path or open a document first.'); return; }
     try {
       console.log('Invoking render_pdf_page directly...');
       const t0 = performance.now();

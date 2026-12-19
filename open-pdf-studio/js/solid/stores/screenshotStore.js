@@ -20,6 +20,11 @@ export function startScreenshot(container, completeFn, cancelFn) {
 export function endScreenshot() {
   setActive(false);
   setSelectionRect(null);
+  // The callbacks are read before the overlay ends; kept, they would hold
+  // what the caller's closure holds (its document) until the next capture.
+  setOnComplete(null);
+  setOnCancel(null);
+  setContainerEl(null);
 }
 
 export {

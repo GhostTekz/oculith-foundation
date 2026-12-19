@@ -15,6 +15,7 @@ import { drawArrowheadOnCanvas, applyBorderStyle, drawDimensionLineEnding } from
 import { catmullRomSpline } from '../tools/tools/spline-tool.js';
 import { catmullRomToBezier, splineArrowEndTangent } from './spline-arrow-geometry.js';
 import { drawDimension, drawMeasureAreaShape, drawCentroidLabel, drawMeasurePerimeterShape } from './rendering/measurements.js';
+import { drawValueChangeNote } from './rendering/value-change-note.js';
 import { drawSegmentLabels, drawCentroidMarker } from './rendering/measure-extras-draw.js';
 import { drawCustomCaption } from './rendering/custom-caption-draw.js';
 import { drawRaceway } from './rendering/raceway-draw.js';
@@ -57,6 +58,7 @@ import { documentGeometryToken } from './markup-rtree.js';
 import { pageSlots } from './page-buckets.js';
 import { bitmapVoor, bijNieuweTegel } from './vector-snippet-preview.js';
 import { invalidateScaleRegionCache, pixelsPerUnitFor, getRegionScaleFactor } from './scale-region.js';
+import { shownScaleString } from './scale-string.js';
 import { metSchaalBronnen } from './schaal-bronnen.js';
 import { geldigeSchaal, paginaOfDocumentSchaal } from './schaal-op-punt.js';
 import { drawSnapIndicator } from '../tools/snap-engine.js';
@@ -1209,6 +1211,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       }
       ctx.setLineDash([]);
       ctx.restore();
+      drawValueChangeNote(ctx, annotation);
       break;
 
     case 'cloud': {
@@ -1264,6 +1267,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
         buildCloudPolylinePath(ctx, annotation.points, true);
         ctx.stroke();
       }
+      drawValueChangeNote(ctx, annotation);
       break;
 
     case 'comment': {
@@ -2382,6 +2386,9 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       if (annotation.measureText && annotation.measureShowLabel !== false) {
         drawCentroidLabel(ctx, annotation.points, annotation.measureText, strokeColor, annotation);
       }
+      // Recalculated on open and not yet acknowledged: the value it had,
+      // under the label (value-change.js). Shown even when the label is hidden.
+      drawValueChangeNote(ctx, annotation);
       drawCentroidMarker(ctx, annotation, strokeColor);
       break;
     }
@@ -2423,6 +2430,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
         undefined,
         annHasStroke
       );
+      drawValueChangeNote(ctx, annotation);
       break;
     }
 
@@ -2533,7 +2541,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       const ppu = pixelsPerUnitFor(scaleStr, unitStr);
       const labelStr = annotation.label || '';
       const badgeText = (labelStr ? `${labelStr} · ` : '') +
-        (ppu ? `${scaleStr} [${unitStr}]` : 'Scale not set');
+        (ppu ? `${shownScaleString(scaleStr)} [${unitStr}]` : 'Scale not set');
       const fontPx = 11 / srZoom;
       ctx.font = `${fontPx}px sans-serif`;
       const pad = 4 / srZoom;

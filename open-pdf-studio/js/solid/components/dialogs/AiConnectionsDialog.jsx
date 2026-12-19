@@ -43,6 +43,8 @@ export function AiConnectionsBody() {
   const [scan, setScan] = createSignal(null);
   const [scanError, setScanError] = createSignal('');
   const [runningPort, setRunningPort] = createSignal(null);
+  // Known to be off (the status answered and nothing listens): say so, with where to turn it on.
+  const [linkOff, setLinkOff] = createSignal(false);
   const [plan, setPlan] = createSignal(null);
   const [notice, setNotice] = createSignal(null); // { ok, text }
   const [busy, setBusy] = createSignal(false);
@@ -64,6 +66,7 @@ export function AiConnectionsBody() {
     setScanError('');
     const st = await mcpStatus();
     setRunningPort(st?.actief && st.poort ? st.poort : null);
+    setLinkOff(!!st && !st.actief);
     try {
       setScan(await invoke('ai_connections_scan'));
     } catch (e) {
@@ -85,7 +88,7 @@ export function AiConnectionsBody() {
     if (!p) return;
     setBusy(true);
     try {
-      const r = await invoke('ai_connection_write', { client: p.client, text: p.after, expected: p.expected });
+      const r = await invoke('ai_connection_write', { client: p.client, text: p.after, expected: p.expected, keepCopy: p.keepCopy === true });
       setPlan(null);
       const written = r?.backup ? k('writtenWithBackup', { path: r.path, backup: r.backup }) : k('written', { path: r?.path || p.path });
       setNotice({ ok: true, text: p.note ? `${written} ${p.note}` : written });
@@ -129,6 +132,7 @@ export function AiConnectionsBody() {
           <button class="pref-btn pref-btn-secondary" id="ai-conn-refresh" onClick={refresh} disabled={busy()}>{k('refresh')}</button>
         </div>
         <Show when={!isTauri()}><div class="ai-conn-msg ai-conn-err">{k('desktopOnly')}</div></Show>
+        <Show when={isTauri() && linkOff()}><div class="ai-conn-msg ai-conn-warn" id="ai-conn-link-off" role="status">{k('linkOff')}</div></Show>
         <Show when={scanError()}><div class="ai-conn-msg ai-conn-err">{scanError()}</div></Show>
 
         <div class="ai-conn-row">
@@ -198,7 +202,7 @@ export function AiConnectionsBody() {
           <summary>{k('otherClients')}</summary>
           <div class="ai-conn-sub">{k('otherHint')}</div>
           <For each={[
-            ['url', k('snippetUrl')], ['http', k('snippetHttp')], ['stdio', k('snippetStdio')],
+            ['url', k('snippetUrl')], ['stdio', k('snippetStdio')],
             ['claudeCli', k('snippetClaudeCli')], ['codexCli', k('snippetCodexCli')],
           ]}>{([key, label]) => (
             <div class="ai-conn-snippet">

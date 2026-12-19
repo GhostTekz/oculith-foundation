@@ -8,8 +8,11 @@
 // escape closure>. With paint = true an open flood is remembered and a later
 // paint point inside it returns { status: 'open' } at once.
 // inside(edges, loop, existing, opts) → Promise<regions>.
+// `edges` is an array of segment objects or a page's packed boundary
+// segments (packed-segments.js); the worker gets the same numbers from both.
 
 import { findFillRegion, regionsInsideLoop } from './fill-region.js';
+import { isPackedSegments, segmentObjects } from './packed-segments.js';
 
 let worker = null;
 let failed = false;
@@ -46,8 +49,12 @@ function keyFor(w, edges) {
   let key = keys.get(edges);
   if (key) return key;
   key = `p${nextId++}`;
-  const buf = new Float64Array(edges.length * 4);
-  edges.forEach((s, i) => { buf[4 * i] = s.x1; buf[4 * i + 1] = s.y1; buf[4 * i + 2] = s.x2; buf[4 * i + 3] = s.y2; });
+  let buf;
+  if (isPackedSegments(edges)) buf = edges.buffer();
+  else {
+    buf = new Float64Array(edges.length * 4);
+    edges.forEach((s, i) => { buf[4 * i] = s.x1; buf[4 * i + 1] = s.y1; buf[4 * i + 2] = s.x2; buf[4 * i + 3] = s.y2; });
+  }
   w.postMessage({ op: 'edges', key, buf }, [buf.buffer]);
   keys.set(edges, key);
   return key;
@@ -59,7 +66,7 @@ function fillHere(edges, seed, opts, paint) {
   if (paint && lastEscape?.edges === edges && lastEscape.gap === opts.gap && lastEscape.test(seed.x, seed.y)) {
     return { status: 'open' };
   }
-  const r = findFillRegion(edges, seed, opts);
+  const r = findFillRegion(segmentObjects(edges), seed, opts);
   lastEscape = r.status === 'open' && r.escape ? { edges, gap: opts.gap, test: r.escape } : null;
   const { escape, ...rest } = r;
   void escape;
@@ -90,7 +97,7 @@ export function inside(edges, loop, existing = [], opts = {}) {
   const o = plainOpts(opts);
   const ex = existing.map((r) => ({ outer: r.outer, holes: r.holes }));
   return call({ op: 'inside', loop: loop.map((p) => ({ x: p.x, y: p.y })), existing: ex, opts: o }, edges,
-    () => regionsInsideLoop(edges, loop, ex, o).map(({ escape, ...r }) => { void escape; return r; }));
+    () => regionsInsideLoop(segmentObjects(edges), loop, ex, o).map(({ escape, ...r }) => { void escape; return r; }));
 }
 
 /** For tests: whether fills run in a worker. */

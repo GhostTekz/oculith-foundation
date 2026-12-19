@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { startupCheckAllowed, hasUnsavedWork, readyBanner, releaseNotes, notesToShow } from './self-update-policy.js';
+import { startupCheckAllowed, hasUnsavedWork, readyBanner, releaseNotes, notesToShow, askedCheckAgain } from './self-update-policy.js';
 import { WHATS_NEW } from './whats-new-notes.js';
 
 test('the startup check follows the update-check setting (off: no request)', () => {
@@ -100,4 +100,14 @@ test('the notes this version ships: at most five short plain sentences, English 
   assert.match(flow, /notesToShow\(n\.notes, WHATS_NEW, i18next\.language\)/);
   const css = readFileSync(new URL('../../styles/dialogs.css', import.meta.url), 'utf8');
   assert.match(css, /\.message-dialog-body p \{[^}]*white-space: pre-line;/);
+});
+
+test('a check asked for while the quiet check ran is made again only when the rollout share held the update back', () => {
+  const base = { configured: true, state: 'upToDate', version: '2026.68.45', current: '2026.68.44' };
+  assert.equal(askedCheckAgain({ ...base, withheld: 'rollout' }), true);
+  assert.equal(askedCheckAgain({ ...base, withheld: 'hold' }), false, 'a withdrawn release is offered to nobody');
+  assert.equal(askedCheckAgain(base), false, 'really up to date');
+  assert.equal(askedCheckAgain({ ...base, state: 'available' }), false);
+  assert.equal(askedCheckAgain({ state: 'refused', reason: 'x' }), false);
+  assert.equal(askedCheckAgain(undefined), false);
 });

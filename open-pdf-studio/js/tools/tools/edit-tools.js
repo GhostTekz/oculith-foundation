@@ -10,6 +10,7 @@ import { updateStatusMessage } from '../../ui/chrome/status-bar.js';
 import i18next from '../../i18n/config.js';
 import { addLassoPoint } from '../lasso-geometry.js';
 import { offsetPathOf, offsetGeometry, offsetSide, offsetDistanceToPoints } from '../offset-geometry.js';
+import { offsetPrefill } from '../offset-entry.js';
 import { setEditToolOverlay, clearEditToolOverlay } from '../edit-tool-overlay.js';
 import { lassoSelection, offsetScaleOf, createOffsetCopy } from '../edit-tools-core.js';
 
@@ -116,7 +117,8 @@ export const lassoTool = {
 // The tool then waits for the next markup and keeps the last distance.
 
 const _offset = { phase: 'pick', source: null, distancePt: null, preview: null, hinted: false };
-let _lastOffsetValue = null;
+// The last distance typed, with the unit it was typed in (offsetPrefill).
+let _lastOffset = null;
 
 function resetOffset() {
   _offset.phase = 'pick';
@@ -131,7 +133,8 @@ export function confirmOffsetDistance(value) {
   const src = _offset.source;
   const pt = src ? offsetDistanceToPoints(value, offsetScaleOf(src)) : null;
   if (!pt) { resetOffset(); return false; }
-  _lastOffsetValue = Number(value);
+  const scale = offsetScaleOf(src);
+  _lastOffset = { value: Number(value), unit: scale.unit, calibrated: scale.calibrated };
   _offset.distancePt = pt;
   _offset.phase = 'side';
   status('offset.side');
@@ -143,8 +146,8 @@ export function cancelOffsetDistance() {
   status('offset.pick');
 }
 
-/** Last distance typed (for the dialog default), or null. */
-export const lastOffsetValue = () => _lastOffsetValue;
+/** Last distance typed, for a sheet with this scale (the dialog default), or null. */
+export const lastOffsetValue = (scale) => (scale ? offsetPrefill(_lastOffset, scale) : (_lastOffset?.value ?? null));
 
 function offsetPreview(ctx) {
   const src = _offset.source;
@@ -192,7 +195,7 @@ export const offsetTool = {
     ctx.redraw?.();
     const scale = offsetScaleOf(src);
     import('../../solid/stores/dialogStore.js').then((m) => m.openDialog('offset', {
-      unit: scale.unit, calibrated: scale.calibrated, value: _lastOffsetValue,
+      unit: scale.unit, calibrated: scale.calibrated, value: offsetPrefill(_lastOffset, scale),
     }));
   },
 

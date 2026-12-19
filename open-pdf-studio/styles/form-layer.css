@@ -275,6 +275,23 @@
   color: #e81123;
 }
 
+/* Recalculated values (ValueChangeBar.jsx): its actions sit at the end,
+   there is no close button, and on a narrow window the text wraps above them. */
+.pdfa-bar.value-change-bar {
+  padding-right: 12px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.pdfa-bar.value-change-bar .value-change-text {
+  min-width: 220px;
+}
+
+.tablet-workspace .pdfa-bar.value-change-bar .pdfa-bar-action {
+  min-height: 36px;
+  padding: 8px 14px;
+}
+
 /* Notification bar */
 .notification-bar {
   display: flex;

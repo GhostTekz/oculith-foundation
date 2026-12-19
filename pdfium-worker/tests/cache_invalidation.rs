@@ -78,6 +78,15 @@ fn same_path_same_size_same_mtime_reloads_after_invalidation() {
     if cfg!(target_os = "linux") {
         command.current_dir(&lib_dir);
     }
+    // On Windows the worker is told where the bundled pdfium.dll is; without
+    // this it cannot load the library and never reports ready.
+    if cfg!(target_os = "windows") {
+        let arch = if cfg!(target_arch = "aarch64") { "win-arm64" } else { "win-x64" };
+        command.env(
+            "OCUDRAW_PDFIUM_DIR",
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../open-pdf-studio/src-tauri/binaries").join(arch),
+        );
+    }
     let mut child = command.spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());

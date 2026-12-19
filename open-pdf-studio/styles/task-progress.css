@@ -1,0 +1,147 @@
+/* The progress card of long work (js/solid/components/TaskProgress.jsx).
+   Oculith tokens only; the bars fill, nothing else moves. Fits a 260 px panel. */
+
+.ox-task {
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--ox-sp-1);
+  width: 100%;
+  min-width: 0;
+  padding: var(--ox-sp-2) var(--ox-sp-3) var(--ox-sp-2);
+  background: var(--ox-surface-2);
+  border: 1px solid var(--ox-line-2);
+  border-top: 2px solid var(--ox-accent);
+  border-radius: var(--ox-r-md);
+  box-shadow: var(--ox-shadow-2);
+  color: var(--ox-text);
+  font-family: var(--ox-font);
+  font-size: var(--ox-fs-sm);
+  line-height: var(--ox-lh-tight);
+  cursor: default;
+  user-select: none;
+}
+.ox-task:focus-visible { outline: none; box-shadow: var(--ox-focus-ring), var(--ox-shadow-2); }
+.ox-task-failed { border-top-color: var(--ox-danger); }
+.ox-task[data-task-ended="stopped"] { border-top-color: var(--ox-warn); }
+.ox-task[data-task-ended="done"] { border-top-color: var(--ox-ok); }
+
+.ox-task-head { display: flex; align-items: center; gap: var(--ox-sp-2); min-width: 0; }
+.ox-task-mark { flex: 0 0 auto; width: 20px; height: 20px; object-fit: contain; }
+.ox-task-names { display: grid; flex: 1 1 auto; min-width: 0; gap: 1px; }
+.ox-task-brand {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-family: var(--ox-font-mono); font-size: var(--ox-fs-2xs); letter-spacing: var(--ox-tracking-caps);
+  text-transform: uppercase; color: var(--ox-text-3);
+}
+.ox-task-title {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--ox-fs-md); font-weight: var(--ox-fw-medium); color: var(--ox-text);
+}
+.ox-task-btn {
+  flex: 0 0 auto;
+  height: var(--ox-control-sm);
+  padding: 0 var(--ox-sp-2);
+  border: 1px solid var(--ox-line-control);
+  border-radius: var(--ox-r-sm);
+  background: var(--ox-surface-1);
+  color: var(--ox-text);
+  font: inherit;
+  font-size: var(--ox-fs-sm);
+  cursor: default;
+}
+.ox-task-btn:hover:not(:disabled) { background: var(--ox-surface-3); }
+.ox-task-cancel:hover:not(:disabled) { background: var(--ox-danger-soft); border-color: var(--ox-danger); color: var(--ox-danger-ink); }
+.ox-task-btn:focus-visible { outline: none; box-shadow: var(--ox-focus-ring); }
+.ox-task-btn:disabled { color: var(--ox-text-disabled); }
+
+/* The bars: the whole of the work, and the step running (thinner). */
+.ox-task-bar {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--ox-r-xs);
+  background: var(--ox-chart-track, var(--ox-surface-4));
+}
+.ox-task-bar-step { height: 3px; }
+.ox-task-fill {
+  position: absolute; inset: 0;
+  background: var(--ox-accent);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform var(--ox-dur-slow) linear;
+}
+.ox-task-bar-step .ox-task-fill { background: var(--ox-accent-hi); }
+/* No total known: a short band crossing the track at an even pace. */
+.ox-task-bar-any .ox-task-fill {
+  right: auto; width: 30%;
+  transform: translateX(-100%);
+  transition: none;
+  animation: ox-task-cross 1.6s linear infinite;
+}
+@keyframes ox-task-cross { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) {
+  .ox-task-fill { transition: none; }
+  .ox-task-bar-any .ox-task-fill { animation: none; width: 100%; opacity: .35; transform: none; }
+}
+
+.ox-task-line { display: flex; align-items: baseline; gap: var(--ox-sp-2); min-width: 0; color: var(--ox-text-2); }
+.ox-task-where { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ox-task-pct { flex: 0 0 auto; font-family: var(--ox-font-mono); font-variant-numeric: tabular-nums; color: var(--ox-text); }
+.ox-task-detail { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ox-text-3); }
+.ox-task-failed .ox-task-detail { color: var(--ox-danger-ink); white-space: normal; }
+.ox-task-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--ox-sp-2); min-width: 0; }
+.ox-task-time { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--ox-font-mono); font-size: var(--ox-fs-2xs); font-variant-numeric: tabular-nums; color: var(--ox-text-3); }
+.ox-task-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* At the foot of a panel. */
+.ox-task-panel {
+  flex: 0 0 auto;
+  display: grid;
+  gap: var(--ox-sp-2);
+  padding: var(--ox-sp-2);
+  border-top: 1px solid var(--ox-line-2);
+  background: var(--ox-surface-1);
+  min-width: 0;
+}
+.ox-task-panel .ox-task { box-shadow: none; }
+
+/* The drawing area's corner: the drawing stays usable around it. */
+.ox-task-corner {
+  position: absolute;
+  right: var(--ox-sp-3);
+  /* Above the navigation bar at the foot of the drawing area. */
+  bottom: calc(var(--ox-control-lg) + var(--ox-sp-3));
+  z-index: var(--ox-z-toast);
+  display: grid;
+  gap: var(--ox-sp-2);
+  width: min(320px, calc(100% - 2 * var(--ox-sp-3)));
+  pointer-events: none;
+}
+.ox-task-corner .ox-task { pointer-events: auto; }
+
+/* Work the user waits on: a centred card over the app. */
+.ox-task-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--ox-sp-3);
+  background: var(--ox-scrim);
+}
+.ox-task-lg {
+  width: min(420px, calc(100vw - 2 * var(--ox-sp-4)));
+  gap: var(--ox-sp-2);
+  padding: var(--ox-sp-4);
+  box-shadow: var(--ox-shadow-3);
+}
+.ox-task-lg .ox-task-head { padding-bottom: var(--ox-sp-1); }
+.ox-task-lg .ox-task-mark { width: 36px; height: 36px; }
+.ox-task-lg .ox-task-title { font-size: var(--ox-fs-lg); }
+.ox-task-lg .ox-task-bar { height: 8px; }
+.ox-task-lg .ox-task-bar-step { height: 4px; }
+
+/* The editor's wait (LoadingOverlay.jsx): the window takes no input, and
+   nothing is drawn until the progress card shows. */
+.loading-overlay.ox-task-block { background: transparent; }

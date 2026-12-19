@@ -5,6 +5,7 @@
 import { totalBarLengthM } from '../annotations/stavenreeks.js';
 import { documentName } from '../core/document-name.js';
 import { nettoVlakOppervlak } from '../annotations/vlak-ringen.js';
+import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 // --- Vertaalhaak -----------------------------------------------------------
 // Deze module blijft puur: hij kent i18next niet. De UI-laag injecteert via
@@ -154,6 +155,12 @@ function pixelArea(el) {
   const pts = Array.isArray(el.points) ? el.points : null;
   if (pts && pts.length >= 3) return nettoVlakOppervlak(pts, el.holes);
   const w = Math.abs(el.width || 0), h = Math.abs(el.height || 0);
+  // A regular polygon is kept as its box: measure the polygon drawn in it,
+  // not the box around it.
+  if (el.type === 'polygon' && w > 0 && h > 0 && Number.isFinite(el.x) && Number.isFinite(el.y)) {
+    const ring = veelhoekGrondvorm(el);
+    if (ring.length >= 3) return nettoVlakOppervlak(ring, undefined);
+  }
   if (w > 0 && h > 0) {
     return (el.type === 'circle' || el.type === 'ellipse')
       ? Math.PI * (w / 2) * (h / 2)

@@ -247,6 +247,8 @@ export interface Preferences {
   // AI-koppeling: lokale MCP-server voor AI-assistenten (Claude Desktop e.d.)
   mcpEnabled: boolean;
   mcpPort: number;
+  /** Saved since the AI link became off by default (core/mcp-standaard.js). */
+  mcpOffByDefault: boolean;
 
   // Display
   showHandles: boolean;

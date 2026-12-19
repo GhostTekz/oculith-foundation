@@ -276,6 +276,8 @@
     "installing": "Installing...",
     "restarting": "Restarting application...",
     "updateFailed": "Update failed:",
+    "withdrawn": "This update is no longer offered. Nothing was installed.",
+    "notConfirmed": "The update could not be confirmed with the release just now. Nothing was installed. Try again later.",
     "skipThisVersion": "Skip This Version",
     "remindMeLater": "Remind Me Later"
   },
@@ -308,6 +310,9 @@
   "stampPicker": {
     "title": "Select Stamp",
     "customFromImage": "Custom Stamp from Image..."
+  },
+  "viewportScale": {
+    "invalid": "Enter a length on paper and a real distance, both above zero. Nothing was changed."
   },
   "setScale": {
     "title": "Set Scale",
@@ -342,6 +347,8 @@
     "detected": "Scale found in the drawing",
     "notDetected": "No scale found in the drawing",
     "invalidEquation": "Enter a positive length on both sides (mm, cm, m, in or ft; feet-inches such as 10'-6\").",
+    "ambiguousNumber": "A comma between digits can mean thousands or a decimal. Type 1000 or 1.0, not 1,000.",
+    "scaleOutOfRange": "This scale is too large or too small to store as 1:N.",
     "clear": "Clear Scale"
   },
   "scaleCheck": {
@@ -503,6 +510,7 @@
     "failed": "Saving the IFC report failed: {{error}}"
   },
   "styleType": {
+    "invalidNumber": "Enter a number above zero. Nothing was changed.",
     "lineTypes": "Line types",
     "arrowTypes": "Arrow types",
     "dimensionTypes": "Dimension types",
@@ -1239,6 +1247,10 @@
     "failed": "Tools from the add-on \"{{id}}\" are missing: {{message}}",
     "cardHeading": "AI assistant wants to make a change",
     "cardWrites": "This changes the document or writes a file. It is one undo step.",
+    "cardHeadingAccess": "AI assistant wants to open a file",
+    "cardAccess": "This gives the assistant access to this file: the app has not opened it before. Nothing is changed.",
+    "cardPaths": "Files:",
+    "cardNewPath": "(new to the app)",
     "approve": "Approve",
     "deny": "Deny",
     "always": "Always for this session",
@@ -1252,13 +1264,14 @@
     "desktopOnly": "AI connections need the desktop app.",
     "test": "Test connection",
     "testOk": "The AI link answers: {{tools}} tools at {{url}}.",
-    "testFailed": "No answer from the AI link: {{error}}. Check Settings ▸ General ▸ AI link (MCP).",
-    "staleNotice": "{{count}} client(s) point at another port or app location. Repair links them to port {{port}}.",
+    "testFailed": "No answer from the AI link: {{error}}. Check that it is on: Settings ▸ AI link ▸ Allow AI assistants to operate this app.",
+    "linkOff": "The AI link is off, so linked clients cannot reach this app. Turn it on above (Allow AI assistants to operate this app) and save the settings.",
+    "staleNotice": "{{count}} client(s) are linked the earlier way (straight to the address), or to another port or app location. Repair links them to port {{port}} through the bundled bridge.",
     "client": "Client",
     "status": "Status",
     "settingsFile": "Settings file",
     "stateLinked": "Linked (port {{port}})",
-    "stateStale": "Linked to another port",
+    "stateStale": "Needs repair",
     "stateNotLinked": "Installed, not linked",
     "stateNotDetected": "Not detected",
     "stateError": "Cannot edit",
@@ -1279,9 +1292,8 @@
     "refresh": "Refresh",
     "close": "Close",
     "otherClients": "Other clients",
-    "otherHint": "For a client not listed above: point it at the address, or paste one of these settings.",
-    "snippetUrl": "Address (streamable HTTP)",
-    "snippetHttp": "JSON, HTTP",
+    "otherHint": "For a client not listed above: paste the bridge settings below. A client that talks to the address itself must send the AI link's token with every request (Authorization: Bearer); the token is new each time the link starts and is kept in a file only your user account can read. See the AI tools documentation.",
+    "snippetUrl": "Address (HTTP; needs the token)",
     "snippetStdio": "JSON, stdio bridge (needs Node.js)",
     "snippetClaudeCli": "Claude Code command",
     "snippetCodexCli": "Codex command"
@@ -1297,5 +1309,30 @@
     "summary": "Calibrated on two points: {{known}}.",
     "summaryBy": "Calibrated on two points: {{known}}, by {{who}}.",
     "lastCheck": "Last check: {{diff}}."
+  },
+  "changedOnDisk": {
+    "title": "File changed on disk",
+    "changed": "\"{{name}}\" was changed by another program or person since it was opened here.",
+    "missing": "\"{{name}}\" is no longer where it was opened from. It was moved, renamed or deleted.",
+    "notAFile": "\"{{name}}\" is no longer a file: something else now has its name.",
+    "unreadable": "\"{{name}}\" was written by another program while it was open here. The version this window opened can no longer be read, so your changes cannot be saved, to this file or to a copy.",
+    "unreadableKeep": "To keep your markups, choose Cancel and export them first (Export Annotations (XFDF)). Then reload the file and import them.",
+    "nothingSaved": "Nothing was saved.",
+    "unsavedCount_one": "This window has {{count}} unsaved change.",
+    "unsavedCount_other": "This window has {{count}} unsaved changes.",
+    "unsavedUnknown": "This window has unsaved changes.",
+    "saveCopy": "Save a copy…",
+    "saveCopyHint": "Saves your version under a new name; this window then continues on the copy. The file on disk stays as it is.",
+    "reload": "Reload from disk",
+    "reloadHint": "Opens the version on disk and discards the unsaved changes in this window.",
+    "overwrite": "Overwrite anyway",
+    "overwriteHint": "Replaces the version on disk with yours. What the other program or person saved is lost.",
+    "saveHereAgain": "Save here again",
+    "saveHereAgainHint": "Writes your version back under the original name.",
+    "reloadQuestion": "Reload \"{{name}}\" from disk?",
+    "reloadLoses": "Reloading discards them. This cannot be undone.",
+    "discardAndReload": "Discard and reload",
+    "back": "Back",
+    "copyWord": "copy"
   }
 }

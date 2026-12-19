@@ -23,6 +23,12 @@ async function sourceOf(doc) {
   const { getCachedPdfBytes } = await import('./loader.js');
   const bytes = getCachedPdfBytes(doc.filePath);
   if (!bytes?.length) return null;
+  return memorySourceOf(bytes);
+}
+
+// Not inside sourceOf: a function made in an async function keeps that
+// function's scope, the document included, for as long as the source lives.
+function memorySourceOf(bytes) {
   if (!memorySources.has(bytes)) {
     memorySources.set(bytes, { length: bytes.length, read: async (a, b) => bytes.subarray(a, Math.min(bytes.length, b)) });
   }

@@ -14,6 +14,7 @@ import { cleanStampDesign, stampDesignText } from '../../annotations/stamp-templ
 import { STAVENREEKS_DEFAULTS } from '../../annotations/stavenreeks.js';
 import { knipselUitExtra } from './vector-snippet-load.js';
 import { hatchUitExtra } from '../saver/hatch-meta.js';
+import { applyOuterArcs, holeArc, measuredAreaRings } from '../saver/area-arcs.js';
 import { wandJoinUitExtra } from '../saver/wand-join-meta.js';
 import { wolkVakUitHoeken, wolkVakUitZeshoek } from '../saver/veelhoek-grondvorm.js';
 import { vlakOmhullende } from '../../annotations/vlak-ringen.js';
@@ -127,6 +128,18 @@ export async function convertPdfAnnotation(annot, pageNum, viewport, stampImageM
   // Exact geometry and colours as saved (exact-values.js): a page-space
   // round trip may drop the last bits of a coordinate, and /C gives lower case.
   const result = applyExactValues(decorated || loaded, extraVoorAnnotatie(annotColorMap, annot)?.exactValues);
+  // A value a correctness fix recalculated, with whether it was acknowledged
+  // (annotations/value-change.js).
+  const valueChange = extraVoorAnnotatie(annotColorMap, annot)?.valueChange;
+  if (result && valueChange) result.valueChange = valueChange;
+  // The value its file says today's area rule made (/OPS_AreaRuleV1).
+  const areaVouch = extraVoorAnnotatie(annotColorMap, annot)?.areaVouch;
+  if (result && Number.isFinite(areaVouch)) result.areaVouch = areaVouch;
+  // A measured area whose number the file shows was measured over another
+  // outline (annotations/area-rule.js unsettledOutline). A curve kept in the
+  // file that no longer fits its polygon was noted where the rings were read.
+  const outlineNote = extraVoorAnnotatie(annotColorMap, annot)?.outlineNote;
+  if (result && result.type === 'measureArea' && outlineNote && !result.outlineNote) result.outlineNote = outlineNote;
   // The markup's id as the file gives it (durable-markup-id.js): its
   // /OPS_MarkupIdV1, else an id its own data names, else a valid /NM. The
   // page's uniqueness pass (convert-page.js) settles duplicates.
@@ -1117,16 +1130,7 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
         if (extraColors.opsSubtype === 'filledArea') {
           // Re-attach arc/bulge metadata to the outer points so rendering and
           // hit-testing reproduce the original curves.
-          if (extraColors.opsArcFlags && extraColors.opsArcFlags.length === polyPoints.length) {
-            for (let i = 0; i < polyPoints.length; i++) {
-              if (extraColors.opsArcFlags[i]) {
-                polyPoints[i].arc = true;
-                polyPoints[i].bulge = (extraColors.opsArcBulges && extraColors.opsArcBulges[i] != null)
-                  ? extraColors.opsArcBulges[i]
-                  : 0.3;
-              }
-            }
-          }
+          applyOuterArcs(polyPoints, extraColors);
           const faProps = {
             ...baseProps,
             type: 'filledArea',
@@ -1141,21 +1145,10 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
             ...hatchUitExtra(extraColors),
           };
           if (extraColors.holes && extraColors.holes.length > 0) {
-            const holeArcFlags = extraColors.opsHoleArcFlags || [];
-            const holeArcBulges = extraColors.opsHoleArcBulges || [];
-            faProps.holes = extraColors.holes.map((hole, hi) => {
-              const flags = holeArcFlags[hi];
-              const bulges = holeArcBulges[hi];
-              return hole.map((pt, pi) => {
-                const [hx, hy] = convertPoint(pt.x, pt.y);
-                const out = { x: hx, y: hy };
-                if (flags && flags[pi]) {
-                  out.arc = true;
-                  out.bulge = (bulges && bulges[pi] != null) ? bulges[pi] : 0.3;
-                }
-                return out;
-              });
-            });
+            faProps.holes = extraColors.holes.map((hole, hi) => hole.map((pt, pi) => {
+              const [hx, hy] = convertPoint(pt.x, pt.y);
+              return { x: hx, y: hy, ...holeArc(extraColors, hi, pi) };
+            }));
           }
           if (faProps.holes) {
             // Het omhullende vak over ALLE ringen: een tweede deel kan naast
@@ -1178,24 +1171,25 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
                               (extraColors.hasMeasure && !extraColors.opsSubtype) ||
                               annot.it === 'PolygonDimension';
         if (isMeasureArea) {
-          // Extra ringen uit onze eigen /OPS_Holes (PDF- naar app-coordinaten).
-          const maHoles = (extraColors.holes && extraColors.holes.length > 0)
-            ? extraColors.holes.map(hole => hole.map(pt => {
-                const [hx, hy] = convertPoint(pt.x, pt.y);
-                return { x: hx, y: hy };
-              }))
-            : null;
+          // The rings of the area, before anything is computed from them:
+          // the curved model of /OPS_CurveV1 when the shape in /Vertices and
+          // our own /OPS_Holes is still its straight steps, else that shape
+          // as the file holds it (saver/area-arcs.js). A file without arc
+          // keys keeps its straight edges.
+          const maRings = measuredAreaRings(polyPoints, extraColors, convertPoint);
+          const maPoints = maRings.points;
+          const maHoles = maRings.holes;
           let maText = (annot.contentsObj && annot.contentsObj.str) || annot.contents || baseProps.subject || '';
           if (!maText) {
             // Zonder opgeslagen tekst zelf rekenen - inclusief de extra ringen,
             // anders staat er de oppervlakte van alleen de buitenring (#457).
-            const area = calculateArea(polyPoints, maHoles || undefined, pageNum);
+            const area = calculateArea(maPoints, maHoles || undefined, pageNum);
             maText = formatMeasurement(area);
           }
           const maProps = {
             ...baseProps,
             type: 'measureArea',
-            points: polyPoints,
+            points: maPoints,
             color: colorArrayToHex(annot.color, '#ff0000'),
             strokeColor: colorArrayToHex(annot.color, '#ff0000'),
             fillColor: extraColors.ic || 'none',
@@ -1218,6 +1212,12 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
           if (extraColors.opsFontSize > 0) maProps.fontSize = extraColors.opsFontSize;
           if (Number.isFinite(extraColors.opsMeasureValue)) maProps.measureValue = extraColors.opsMeasureValue;
           if (maHoles) maProps.holes = maHoles;
+          // The kept curve no longer fits the polygon in the file: the number
+          // beside it may be the curve's (area-rule.js; checked on open).
+          if (maRings.stale && Number.isFinite(extraColors.opsMeasureValue)) {
+            maProps.outlineNote = { reason: 'curve-stale', value: extraColors.opsMeasureValue,
+              ...(maRings.slack > 0 ? { slack: maRings.slack } : {}) };
+          }
           Object.assign(maProps, randloosUitExtra(extraColors)); // zonder rand (#431)
           // Ruimtevlak van een plattegrond: verborgen label, zaadpunt en naam.
           Object.assign(maProps, plattegrondUitExtra(extraColors, convertPoint));

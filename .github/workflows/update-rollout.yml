@@ -1,0 +1,109 @@
+name: Update rollout
+
+# Withdraw a published release, or change the share of installs that take it,
+# without a new build. Installed apps read two signed values with each update
+# check: "hold" (nobody installs the release) and "rollout" (the share of
+# installs, 0 to 100, that take it by themselves). This workflow rewrites them
+# in the release's update-android.json and update-desktop.json, signs the
+# files again with the manifest key and replaces those assets. The installers
+# and the APK are not touched. See docs/RELEASING.md.
+#
+# A share of 0 is not a stop (a check that a person asks for still takes the
+# release): hold is. The signed files are kept with the run (artifact
+# "update-rollout-signed"). If a run fails half way, its log ends with the
+# command that repairs the release; "repair" here does the same.
+#
+# Run it by hand (Actions ▸ Update rollout ▸ Run workflow):
+#   tag      the release, for example v2026.69.412. Installed apps read the
+#            latest release only.
+#   rollout  0 to 100; leave empty to keep the present share.
+#   hold     keep, true (withdraw the release) or false (offer it again).
+#   dry_run  show what would change and upload nothing.
+#   repair   rebuild files that are missing or do not fit their signature;
+#            needs rollout and hold (true or false) both stated.
+# Secret, by name: secrets.OCULITH_UPDATE_MANIFEST_KEY, the Ed25519 manifest
+# key (PEM) that the release workflow signs the same files with.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v2026.69.412
+        required: true
+        type: string
+      rollout:
+        description: Share of installs, 0 to 100 (empty keeps it)
+        required: false
+        type: string
+        default: ''
+      hold:
+        description: Withdraw the release (true), offer it again (false), or keep
+        required: true
+        type: choice
+        options: [keep, 'true', 'false']
+        default: keep
+      dry_run:
+        description: Show the change, upload nothing
+        required: false
+        type: boolean
+        default: false
+      repair:
+        description: Rebuild missing or unsigned files (state rollout and hold)
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: update-rollout
+  cancel-in-progress: false
+
+jobs:
+  rollout:
+    if: github.repository == 'GhostTekz/oculith-foundation'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            open-pdf-studio/scripts/android-update-manifest.mjs
+            open-pdf-studio/scripts/update-rollout.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - name: Change the release's hold and rollout share
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OCULITH_UPDATE_MANIFEST_KEY: ${{ secrets.OCULITH_UPDATE_MANIFEST_KEY }}
+          TAG: ${{ inputs.tag }}
+          ROLLOUT: ${{ inputs.rollout }}
+          HOLD: ${{ inputs.hold }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPAIR: ${{ inputs.repair }}
+          # The public half, as the apps carry it: another key is refused.
+          OCULITH_UPDATE_PUBKEY: ${{ vars.OCULITH_UPDATE_PUBKEY }}
+        run: |
+          set -euo pipefail
+          test -n "$OCULITH_UPDATE_MANIFEST_KEY" || { echo "The manifest key secret is not set." >&2; exit 1; }
+          args=(--tag "$TAG" --repo "$GITHUB_REPOSITORY")
+          [ -z "$ROLLOUT" ] || args+=(--rollout "$ROLLOUT")
+          [ "$HOLD" = keep ] || args+=(--hold "$HOLD")
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          [ "$REPAIR" != true ] || args+=(--repair)
+          [ -z "$OCULITH_UPDATE_PUBKEY" ] || args+=(--pubkey "$OCULITH_UPDATE_PUBKEY")
+          args+=(--keep update-rollout-signed)
+          key="$RUNNER_TEMP/manifest-key.pem"; printf '%s\n' "$OCULITH_UPDATE_MANIFEST_KEY" > "$key"
+          trap 'rm -f "$key"' EXIT
+          node open-pdf-studio/scripts/update-rollout.mjs "${args[@]}" --key "$key"
+      # What was signed, also when the upload failed: the files are public
+      # (they are the release's assets) and show what the run meant to publish.
+      - name: Keep the signed files with the run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-rollout-signed
+          path: update-rollout-signed/
+          if-no-files-found: ignore
+          retention-days: 30

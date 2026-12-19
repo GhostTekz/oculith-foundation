@@ -89,11 +89,11 @@ try {
 
   // Claude Code: other servers kept, a one-time backup.
   const before = await readFile(P['claude-code'], 'utf8');
-  await applyOn('claude-code', 'connect', new RegExp(`\\+.*"url": "http://127.0.0.1:${mcpPort}/mcp"`));
+  await applyOn('claude-code', 'connect', new RegExp(`\\+.*"OPS_MCP_PORT": "${mcpPort}"`));
   await panel.locator('tr[data-client="claude-code"][data-state="linked"]').waitFor();
   const cc = JSON.parse(await readFile(P['claude-code'], 'utf8'));
   assert.deepEqual(cc.mcpServers.other, { type: 'http', url: 'http://127.0.0.1:7000/mcp' });
-  assert.deepEqual(cc.mcpServers[SERVER_NAME], { type: 'http', url: `http://127.0.0.1:${mcpPort}/mcp` });
+  assert.deepEqual(cc.mcpServers[SERVER_NAME], { type: 'stdio', command: '/usr/bin/node', args: [bridgeScript], env: { OPS_MCP_PORT: String(mcpPort) } });
   assert.equal(cc.numStartups, 3);
   assert.equal(await readFile(`${P['claude-code']}.bak`, 'utf8'), before);
   assert.match(await panel.locator('#ai-conn-notice').textContent(), /\.bak/);
@@ -115,12 +115,12 @@ try {
 
   // Codex (TOML) and OpenCode (JSONC: the comment survives).
   await applyOn('codex', 'connect', /\+\[mcp_servers\.oculith-draw\]/);
-  assert.equal(await readFile(P.codex, 'utf8'), `# my codex\nmodel = "gpt-5"\n\n[mcp_servers.other]\ncommand = "x"\n\n[mcp_servers.oculith-draw]\nurl = "http://127.0.0.1:${mcpPort}/mcp"\n`);
+  assert.equal(await readFile(P.codex, 'utf8'), `# my codex\nmodel = "gpt-5"\n\n[mcp_servers.other]\ncommand = "x"\n\n[mcp_servers.oculith-draw]\ncommand = "/usr/bin/node"\nargs = [${JSON.stringify(bridgeScript)}]\nenv = { OPS_MCP_PORT = "${mcpPort}" }\n`);
   await applyOn('opencode', 'connect');
   const oc = await readFile(P.opencode, 'utf8');
   assert.ok(oc.includes('// keep this comment'), oc);
   assert.deepEqual(parseJsonc(oc).root && JSON.parse(oc.replace(/\/\/.*\n/, '\n').replace(/,(\s*[}\]])/g, '$1')).mcp.servers[SERVER_NAME],
-    { type: 'remote', url: `http://127.0.0.1:${mcpPort}/mcp` });
+    { type: 'local', command: ['/usr/bin/node', bridgeScript], environment: { OPS_MCP_PORT: String(mcpPort) } });
   await panel.locator('tr[data-client="opencode"][data-state="linked"]').waitFor();
 
   // A file changed behind the panel's back is refused, not overwritten.

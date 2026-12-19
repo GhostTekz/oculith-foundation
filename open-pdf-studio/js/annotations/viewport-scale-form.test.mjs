@@ -97,6 +97,7 @@ test('Calibrate comes back with the picked paper length and the label', () => {
 
 test('a calibrated ratio keeps enough digits', () => {
   assert.equal(viewportScaleString(48), '1:48');
-  assert.equal(viewportScaleString(53.4217391), '1:53.421739');
+  // The ratio as it is, not cut to eight digits (which this test asserted).
+  assert.equal(viewportScaleString(53.4217391), '1:53.4217391');
   assert.equal(viewportScaleString(0), '');
 });

@@ -97,25 +97,18 @@
   background: var(--theme-bg, #f5f5f5);
 }
 
-/* Modal "bump" animation when clicking outside */
-@keyframes modal-header-flash {
-  0%   { filter: brightness(1); }
-  40%  { filter: brightness(1.15); }
-  100% { filter: brightness(1); }
-}
-
-@keyframes modal-shadow-pulse {
-  0%   { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
-  40%  { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); }
-  100% { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); }
-}
-
+/* A press outside a modal: it stays open and answers with an accent ring and
+   a tinted header for half a second (Dialog.jsx BUMP_MS, on a timer: no
+   animation, so it shows the same with reduced motion), so a tap on the
+   backdrop is never swallowed silently. (A brightness and shadow pulse of
+   150 ms could not be seen on the dark tablet theme.) The desktop also plays
+   the alert sound, a tablet gives a haptic tick (Dialog.jsx triggerBump). */
 .modal-dialog.bump {
-  animation: modal-shadow-pulse 150ms ease-out;
+  box-shadow: 0 0 0 3px var(--ox-accent), var(--ox-shadow-3);
 }
 
 .modal-dialog.bump > .modal-header {
-  animation: modal-header-flash 150ms ease-out;
+  background: var(--ox-accent-soft);
 }
 
 /* ===== Per-Dialog Overrides ===== */
@@ -496,6 +489,12 @@
 .pref-combo.disabled {
   opacity: 0.5;
   pointer-events: none;
+}
+
+/* Typed text that is no number: marked, nothing stored. */
+.pref-combo:has(.pref-combo-input[aria-invalid="true"]) {
+  border-color: var(--ox-danger);
+  background: var(--ox-danger-soft);
 }
 
 .pref-combo input[type="text"].pref-combo-input,
@@ -3702,6 +3701,33 @@
   margin-top: 6px;
 }
 
+/* A scale or length field whose text is no usable value: the field marked,
+   the reason under it, nothing stored. */
+.modal-dialog input.ribbon-input[aria-invalid="true"],
+.set-scale-input[aria-invalid="true"],
+.ste-field[aria-invalid="true"] {
+  border-color: var(--ox-danger);
+  background: var(--ox-danger-soft);
+}
+.scale-entry-problem {
+  max-width: 340px;
+  margin-top: var(--ox-sp-1);
+  font-size: var(--ox-fs-sm);
+  color: var(--ox-danger-ink);
+}
+
+/* Real length: the round ratio near the exact one, offered and never applied
+   on its own. */
+.measured-length-round {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--ox-sp-2);
+  max-width: 340px;
+  margin-top: var(--ox-sp-1);
+  font-size: var(--ox-fs-sm);
+  color: var(--ox-text-2);
+}
+
 .scale-dialog-footer {
   display: flex;
   justify-content: flex-end;
@@ -4288,6 +4314,17 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 }
 .addon-tool-card-summary { margin-top: 4px; }
 .addon-tool-card-args { margin-top: 4px; white-space: normal; max-height: 48px; }
+/* The files a call names: each one whole, wrapped, never cut. Many files scroll. */
+.addon-tool-card-paths { margin-top: 4px; max-height: 40vh; overflow-y: auto; }
+.addon-tool-card-paths-head { color: var(--ox-text-2); }
+.addon-tool-card-path {
+  font-family: var(--ox-font-mono);
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.addon-tool-card-new { font-family: var(--ox-font); color: var(--ox-warn-ink); white-space: nowrap; }
 .addon-tool-card-note { margin-top: 6px; color: var(--ox-text-2); }
 .addon-tool-card-actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
 .addon-tool-card-actions .pref-btn { padding: 3px 9px; }
@@ -4704,3 +4741,16 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
   margin: 0; padding: 12px 16px; max-height: 60vh; overflow: auto;
   white-space: pre-wrap; font-size: 12px; line-height: 1.45; color: var(--theme-text);
 }
+
+/* A save that found the file changed on disk (ChangedOnDiskDialog.jsx). */
+.changed-on-disk-dialog { width: 460px; max-width: calc(100vw - 24px); }
+.changed-on-disk-body { color: var(--theme-text, var(--ox-text)); line-height: var(--ox-lh); }
+.changed-on-disk-body p { margin: 0 0 var(--ox-sp-2); }
+.changed-on-disk-lead { font-weight: 600; overflow-wrap: anywhere; }
+.changed-on-disk-choices { margin: var(--ox-sp-3) 0 0; }
+.changed-on-disk-choices dt { font-weight: 600; }
+.changed-on-disk-choices dd { margin: 0 0 var(--ox-sp-2); color: var(--theme-text-secondary, var(--ox-text-2)); }
+/* The dangerous choice: in the danger colour, never the filled default. */
+.pref-btn.changed-on-disk-danger { color: var(--ox-danger-ink); border-color: var(--ox-danger); }
+.pref-btn.changed-on-disk-danger:hover:not(:disabled) { background: var(--ox-danger-soft); border-color: var(--ox-danger); }
+html.tablet-ui .changed-on-disk-dialog .modal-footer .pref-btn { min-height: var(--touch-target, 48px); min-width: 96px; }

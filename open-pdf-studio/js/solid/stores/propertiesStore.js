@@ -1,5 +1,7 @@
 import { createSignal, batch, untrack } from 'solid-js';
-import { typedNumber } from '../../core/typed-number.js';
+import { typedNumber, entryDecimalMark } from '../../core/typed-number.js';
+import { viewportRatioCommit } from '../../annotations/legacy-viewport-scale.js';
+import { isThousandsGroup } from '../../core/typed-decimal.js';
 import { documentFileRows } from '../../core/document-name.js';
 import { DRAFTING_RULE_TYPES, effectiveDraftingLineWidth } from '../../annotations/drafting-rules.js';
 import { createStore } from 'solid-js/store';
@@ -43,8 +45,8 @@ import { createDefaultPaneelTypen } from '../../annotations/systeem-typen.js';
 import {
   getSysteemTypeById, getSysteemTypenData, updateSysteemType,
 } from '../../annotations/systeem-typen-registry.js';
-import { recalculateAllMeasurements, calculateArea, calculatePerimeter, calculateDistance, formatMeasurement, formatDimensionText, getMeasureScale, refreshMeasureExtras } from '../../annotations/measurement.js';
-import { setMeasureExtraProp, effectiveCaption, measureKindType } from '../../annotations/measure-extras.js';
+import { setMarkupDisplayUnit, recalculateAllMeasurements, calculateArea, calculatePerimeter, calculateDistance, formatMeasurement, formatDimensionText, getMeasureScale, refreshMeasureExtras } from '../../annotations/measurement.js';
+import { BASE_MEASURE_TYPES, setMeasureExtraProp, effectiveCaption, measureKindType } from '../../annotations/measure-extras.js';
 import { fittingsText, runQuantitiesText } from '../../annotations/raceway.js';
 import {
   isRuimteVlak, isRuimteTag, ruimteVanTag, tagWeergaveParams, tagWijziging,
@@ -183,6 +185,8 @@ const [annotProps, setAnnotProps] = createStore({
   measureScale: 0,
   extScaleLabel: '',
   measureUnit: '',
+  measureDisplayUnit: 'auto',
+  allMeasurements: false,
   measurePrecision: 2,
   measureName: '',
   dimType: '',
@@ -374,6 +378,7 @@ export function storeShowProperties(annotation) {
   if (_corrDoc && isFoldedChild(annotation, _corrDoc.annotations)) {
     annotation = _corrDoc.annotations.find(a => a.id === annotation.inReplyTo) || annotation;
   }
+  if (entryRun && (entryRun.ids.length !== 1 || entryRun.ids[0] !== annotation?.id)) entryRun = null;
   currentAnnotation = annotation;
   // Fire plugin selection-listeners (separate from property-panel-registry):
   // gives plugins a direct channel to react to selection without scraping DOM.
@@ -461,6 +466,8 @@ export function storeShowProperties(annotation) {
     measureScale: annotation.measureScale || 0,
     extScaleLabel: extSchaalLabel(annotation),
     measureUnit: annotation.measureUnit || '',
+    measureDisplayUnit: annotation.measureDisplayUnit || 'auto',
+    allMeasurements: false,
     measurePrecision: annotation.measurePrecision !== undefined ? annotation.measurePrecision : 2,
     measureName: annotation.measureName || '',
     dimType: annotation.dimType || '',
@@ -636,6 +643,7 @@ export function storeShowProperties(annotation) {
 
 // Hide properties (deselect annotation, show doc info)
 export function storeHideProperties() {
+  entryRun = null;
   currentAnnotation = null;
   bumpSelection();
   fireSelectionChange(null);
@@ -692,6 +700,7 @@ function sharedValue(selected, getter, fallback) {
 // Show multi-selection properties
 export function storeShowMultiSelection(selected) {
   if (!selected || selected.length < 2) return;
+  if (entryRun && (entryRun.ids.length !== selected.length || selected.some((a, i) => a.id !== entryRun.ids[i]))) entryRun = null;
   currentAnnotation = null;
   // Multi-selection clears single-select listeners (plugins react to single).
   fireSelectionChange(null);
@@ -747,6 +756,8 @@ export function storeShowMultiSelection(selected) {
     // Geen ID bij een meervoudige selectie (anders bleef dat van de vorige staan).
     id: '',
     type: sharedType,
+    measureDisplayUnit: sharedValue(selected, a => a.measureDisplayUnit || 'auto', 'mixed'),
+    allMeasurements: selected.every(a => BASE_MEASURE_TYPES.includes(a.type)),
     typeDisplay: sharedType
       ? `${getTypeDisplayName(sharedType)} (${selected.length})`
       : i18next.t('multiSelect', { count: selected.length, ns: 'properties' }),
@@ -1235,6 +1246,7 @@ function applyPropToAnnotation(ann, key, value) {
     }
     case 'rotation': ann.rotation = Math.max(-360, Math.min(360, typedNumber(value) || 0)); break;
     case 'measureScale': ann.measureScale = parseFloat(value) || 0; recomputeMeasureText(ann); break;
+    case 'measureDisplayUnit': setMarkupDisplayUnit(ann, value); break;
     case 'measureUnit': ann.measureUnit = value; recomputeMeasureText(ann); break;
     case 'measurePrecision': ann.measurePrecision = parseInt(value); recomputeMeasureText(ann); break;
     case 'measureDepth': case 'measureDepthUnit': case 'measureSlopeMode': case 'measureSlope':
@@ -1321,11 +1333,12 @@ function applyPropToAnnotation(ann, key, value) {
       break;
     case 'viewportName': ann.name = value; break;
     case 'viewportScaleRatio': {
-      const ratio = parseInt(value);
-      if (ratio > 0) {
-        ann.scaleRatio = `1:${ratio}`;
-        ann.pixelsPerUnit = 72 / (25.4 * ratio);
-        ann.unit = 'mm';
+      // Read whole, in the viewport's own unit (legacy-viewport-scale.js).
+      const ratio = viewportRatioCommit(ann, value);
+      if (ratio.kind === 'store') {
+        ann.scaleRatio = ratio.scaleRatio;
+        ann.pixelsPerUnit = ratio.pixelsPerUnit;
+        ann.unit = ratio.unit;
       }
       break;
     }
@@ -1376,7 +1389,7 @@ function applyMeasureExtraProp(ann, key, value) {
 // Recompute measurement text for a measurement annotation
 function recomputeMeasureText(ann) {
   if (!ann || !ann.type?.startsWith('measure')) return;
-  if (herrekenExtMaat(ann)) return; // bestandsmeting: the file's eigen schaal
+  if (herrekenExtMaat(ann, state.preferences?.measureDisplayUnit)) return; // bestandsmeting: the file's eigen schaal
   if (ann.type === 'measureDistance' && ann.measureScale) {
     const prec = ann.measurePrecision !== undefined ? ann.measurePrecision : 2;
     const unit = ann.measureUnit || 'mm';
@@ -1452,8 +1465,239 @@ function shownProp(key, value) {
 // One field change is one reactive update: the change writes the field, the
 // modification time and sometimes more, and every write on its own reran
 // everything that watches the annotation (#491).
+// ── Exact entry ─────────────────────────────────────────────────────────────
+// A number field may show less than is stored (an image 123.456789 pt wide
+// shows 123.46, an opacity of 0.333 shows 33). What is shown must never
+// become what is stored unless the user changed it:
+//  - text that is what the field shows NOW writes nothing;
+//  - a typed value is always the typed value, read in the context in force
+//    now (the scale, the unit). Nothing stored earlier is ever put back
+//    because the same text was shown before;
+//  - only the - and + of the tablet pane may go back to where they began:
+//    a run of steps (stepperWrite) remembers what each step wrote over, and
+//    the step back to zero puts exactly that back, field for field, also a
+//    value that was not set at all.
+// A run belongs to one field of one selection in one context. It ends when
+// another markup is selected (also the same one again), when the field is
+// left, when a value is typed, when anything else changes what the field
+// wrote, and when the scale, unit or mode the field's text is read in changes.
+const EXACT_ENTRY_KEYS = new Set([
+  'opacity', 'lineWidth', 'fontSize', 'textFontSize', 'headSize', 'hatchScale', 'hatchAngle', 'rotation',
+  'lineSpacing', 'imageWidth', 'imageHeight', 'imageRotation', 'cropLeft', 'cropTop', 'cropRight', 'cropBottom',
+  'measureScale', 'measureDepth', 'measureSlope', 'scaleBarTotalUnits', 'scaleBarDivisions', 'scaleBarHeight',
+  'scaleRegionWidth', 'scaleRegionHeight', 'srCount', 'srDiameter', 'srBarLengthMm', 'srLegLength', 'srLineTail',
+  'srFontSize', 'dikteMm',
+]);
+const ENTRY_SKIP_FIELDS = new Set(['modifiedAt', 'modifiedBy']);
+let entryRun = null; // { ids, key, context, fields: Map<id, Map<field, {base, last}>> }
+let entryMode = null; // 'step' | 'return' while a - or + writes, else null (typed)
+let entryReturned = false;
+
+const entryText = (value) => (typeof value === 'number' || typeof value === 'string' ? String(value).trim() : null);
+const fieldJson = (v) => (v === undefined ? undefined : JSON.stringify(v));
+
+/** What a field's text is read in: when this changes, the same text means another value. */
+function entryContext(targets, key) {
+  return JSON.stringify(targets.map((a) => {
+    switch (key) {
+      case 'scaleRegionWidth': case 'scaleRegionHeight': return [a.scaleString, a.units, _scaleRegionPpu(a)];
+      case 'scaleBarTotalUnits': return [a.unit];
+      case 'measureScale': return [a.measureUnit];
+      case 'measureDepth': return [a.measureDepthUnit, a.measureUnit, a.measureScale];
+      case 'measureSlope': return [a.measureSlopeMode];
+      case 'imageWidth': case 'imageHeight': return [a.lockAspectRatio === true];
+      default: return [];
+    }
+  }));
+}
+
+/** The run of steps for this field of these markups, when nothing else has touched it. */
+function liveEntryRun(targets, key) {
+  const run = entryRun;
+  if (!run || run.key !== key || run.ids.length !== targets.length) return null;
+  if (run.context !== entryContext(targets, key)) return null;
+  for (let i = 0; i < targets.length; i++) {
+    if (targets[i].id !== run.ids[i]) return null;
+    for (const [field, was] of run.fields.get(targets[i].id) || []) {
+      if (fieldJson(targets[i][field]) !== was.last) return null;
+    }
+  }
+  return run;
+}
+
+/** Is this write the step that takes a live run back to where it began? */
+function isStepBack(targets, key) {
+  if (entryMode !== 'return' || !EXACT_ENTRY_KEYS.has(key)) return false;
+  return !!liveEntryRun(targets, key);
+}
+
+/** Is this text what the field shows now (nothing edited)? */
+function isShownUnchanged(key, value) {
+  const text = entryText(value);
+  if (text == null || !EXACT_ENTRY_KEYS.has(key)) return false;
+  const shown = entryText(annotProps[key]);
+  return shown != null && shown !== 'mixed' && shown === text;
+}
+
+/** Put back what the run's field wrote over, exactly. */
+function restoreEntryRun(targets) {
+  const run = entryRun;
+  for (const ann of targets) {
+    for (const [field, was] of run.fields.get(ann.id) || []) {
+      if (was.base === undefined) delete ann[field];
+      else ann[field] = JSON.parse(was.base);
+    }
+  }
+  entryRun = null;
+  entryReturned = true;
+}
+
+/**
+ * After a write: a step is added to its run (what it changed, kept so the
+ * run can be put back); a typed value ends any run.
+ */
+function noteEntryRun(targets, originals, key) {
+  if (entryMode !== 'step' || !EXACT_ENTRY_KEYS.has(key)) { entryRun = null; return; }
+  const context = entryContext(targets, key);
+  // The run this step continues: live before the write, in the same context after it.
+  const live = entryRun && entryRun.key === key && entryRun.context === context
+    && entryRun.ids.length === targets.length && targets.every((a, i) => {
+      if (a.id !== entryRun.ids[i]) return false;
+      for (const [field, was] of entryRun.fields.get(a.id) || []) if (fieldJson(originals[i]?.[field]) !== was.last) return false;
+      return true;
+    });
+  const run = live ? entryRun : { ids: targets.map(a => a.id), key, context, fields: new Map() };
+  targets.forEach((ann, i) => {
+    const before = originals[i] || {};
+    const fields = run.fields.get(ann.id) || new Map();
+    for (const field of new Set([...Object.keys(before), ...Object.keys(ann)])) {
+      if (ENTRY_SKIP_FIELDS.has(field)) continue;
+      const now = fieldJson(ann[field]);
+      const known = fields.get(field);
+      if (known) known.last = now;
+      else if (before[field] !== ann[field] && fieldJson(before[field]) !== now) {
+        fields.set(field, { base: fieldJson(before[field]), last: now });
+      }
+    }
+    run.fields.set(ann.id, fields);
+  });
+  entryRun = run;
+}
+
+/** The markups the pane edits now, as the run of steps sees them. */
+function entryTargetsNow() {
+  if (annotProps.multiCount > 0) return getActiveDocument()?.selectedAnnotations || [];
+  return currentAnnotation ? [currentAnnotation] : [];
+}
+
+/**
+ * A write made by a - or + button, as distinct from a typed value. `kind`
+ * 'step': the write is one step of a run; 'return': the write takes the run
+ * back to where it began, and what was stored then is put back exactly.
+ * Answers { returned }: whether a 'return' did put the stored value back
+ * (false: there was no live run, and the write was an ordinary typed value).
+ */
+export function stepperWrite(kind, write) {
+  const before = entryMode;
+  entryMode = kind;
+  entryReturned = false;
+  try { write(); } finally { entryMode = before; }
+  return { returned: entryReturned };
+}
+
+/** Can the step back to zero put the stored value back for this field now? */
+export function stepRunLive() {
+  return !!entryRun && !!liveEntryRun(entryTargetsNow(), entryRun.key);
+}
+
+/** End the run of steps (the field was left). */
+export function endStepRun() {
+  entryRun = null;
+}
+
+/**
+ * The stored value behind a number field that shows a rounded one, in the
+ * field's own unit, for the - and + of the tablet pane to count from. null:
+ * the field shows what is stored (or nothing is selected).
+ */
+export function exactShown(key) {
+  const a = currentAnnotation;
+  if (!a || annotProps.multiCount > 0 || PSEUDO_ENTRY_IDS.has(a.id)) return null;
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  // Hundredths of a stored fraction, without the dust of the multiplication.
+  const percent = (v) => (num(v) == null ? null : Number((v * 100).toPrecision(15)));
+  switch (key) {
+    case 'imageWidth': return a.type === 'image' ? num(a.width) : null;
+    case 'imageHeight': return a.type === 'image' ? num(a.height) : null;
+    case 'cropLeft': case 'cropTop': case 'cropRight': case 'cropBottom':
+      return a.type === 'image' ? percent(a[key] || 0) : null;
+    case 'scaleRegionWidth': case 'scaleRegionHeight': {
+      const ppu = a.type === 'scaleRegion' ? _scaleRegionPpu(a) : 0;
+      const side = num(key === 'scaleRegionWidth' ? a.width : a.height);
+      return ppu && side != null ? side / ppu : null;
+    }
+    default: return null;
+  }
+}
+const PSEUDO_ENTRY_IDS = new Set(['__tool-defaults__', '_pdfTextEdit']);
+
+// Text typed into a number field is a whole number text or it is nothing:
+// 12abc, 1e3 and 12' 6" are refused, never read in part. A decimal comma is
+// a point; a thousands group (1,234 where the region's mark is a point) is
+// refused, never read as 1.234. A point is always a decimal mark here: a
+// number field hands its text over with a point in every region.
+// An empty field means "automatic" (or no rotation) where the field has
+// that, else nothing.
+const TYPED_NUMBER = /^[+-]?(?:\d+(?:[.,]\d*)?|[.,]\d+)$/;
+const EMPTY_IS_AUTOMATIC = new Set(['measureScale', 'measureDepth', 'measureSlope', 'rotation']);
+// What a value must be to be stored at all, whoever sends it: an opacity of
+// 500 % or a line -3 pt wide is refused, not stored. (Opacity is kept in
+// whole percent: a typed 12.5 is stored as 12 % and its field then shows 12,
+// combo-shown.js.)
+const ENTRY_RANGE = {
+  opacity: { min: 0, max: 100 },
+  lineWidth: { min: 0 },
+  fontSize: { above: 0 }, textFontSize: { above: 0 }, srFontSize: { above: 0 },
+  headSize: { above: 0 }, hatchScale: { above: 0 }, lineSpacing: { above: 0 },
+  imageRotation: { min: -360, max: 360 },
+};
+
+/** The text of a number field as a plain number text, or null when it is none. */
+function typedNumberText(key, value) {
+  const text = value.trim();
+  if (text === '') return EMPTY_IS_AUTOMATIC.has(key) ? '' : null;
+  if (!TYPED_NUMBER.test(text)) return null;
+  if (entryDecimalMark() === '.' && isThousandsGroup(text, '.')) return null;
+  return text.replace(',', '.');
+}
+
+/** Is this number one the property can hold? */
+function inEntryRange(key, n) {
+  if (!Number.isFinite(n)) return false;
+  const r = ENTRY_RANGE[key];
+  if (!r) return true;
+  if (r.min != null && n < r.min) return false;
+  if (r.max != null && n > r.max) return false;
+  return !(r.above != null && !(n > r.above));
+}
+
+/**
+ * Write a property of the selection from the pane.
+ * @returns {boolean} false when the value was refused: text in a number
+ *   field that is no number, or a number the property cannot hold. Nothing
+ *   is stored then.
+ */
 export function updateAnnotProp(key, value) {
+  if (EXACT_ENTRY_KEYS.has(key) && (typeof value === 'string' || typeof value === 'number')) {
+    if (typeof value === 'string') {
+      const text = typedNumberText(key, value);
+      if (text == null) return false;
+      value = text;
+    }
+    if (value !== '' && !inEntryRange(key, Number(value))) return false;
+  }
   batch(() => applyAnnotProp(key, value));
+  return true;
 }
 
 function applyAnnotProp(key, value) {
@@ -1466,9 +1710,15 @@ function applyAnnotProp(key, value) {
     // Block all edits except lock toggle when any annotation is locked
     if (annotProps.locked !== false && key !== 'locked') return;
 
+    const backToBase = isStepBack(selected, key);
+    // A step back without a live run has nothing exact to put back: the
+    // text it carries is only what the field showed, so nothing is written.
+    if (!backToBase && ((entryMode === 'return' && EXACT_ENTRY_KEYS.has(key)) || isShownUnchanged(key, value))) return;
     const originals = selected.map(annotation => cloneAnnotation(annotation));
-    for (const ann of selected) applyPropToAnnotation(ann, key, value);
+    if (backToBase) restoreEntryRun(selected);
+    else for (const ann of selected) applyPropToAnnotation(ann, key, value);
     recordBulkPropertyChange(selected, originals, key);
+    if (!backToBase) noteEntryRun(selected, originals, key);
     setAnnotProps(key, shownProp(key, value));
     if (MIXED_FLAG[key]) setAnnotProps(MIXED_FLAG[key], false);
 
@@ -1565,6 +1815,13 @@ function applyAnnotProp(key, value) {
     }
   }
 
+  // Exact entry (above): the text the field shows now writes nothing; the
+  // step that takes a run of - and + back to zero puts back what was stored.
+  const entryTargets = [currentAnnotation];
+  const backToBase = isStepBack(entryTargets, key);
+  if (!backToBase && ((entryMode === 'return' && EXACT_ENTRY_KEYS.has(key)) || isShownUnchanged(key, value))) return;
+  const entryBefore = entryMode === 'step' && EXACT_ENTRY_KEYS.has(key) ? cloneAnnotation(currentAnnotation) : null;
+
   const scaleDependentKeys = new Set([
     'scaleBarUnit', 'scaleBarTotalUnits', 'scaleBarPixelsPerUnit',
     'viewportScaleRatio', 'viewportUnit',
@@ -1594,7 +1851,14 @@ function applyAnnotProp(key, value) {
   currentAnnotation.modifiedAt = new Date().toISOString();
 
   // Write to annotation object
-  switch (key) {
+  if (backToBase) {
+    restoreEntryRun(entryTargets);
+    if (scaleDependentKeys.has(key)) {
+      if (key.startsWith('scaleBar') && geldigeSchaal(currentAnnotation)) syncDocScale(currentAnnotation);
+      import('../../annotations/scale-region.js').then(m => m.invalidateScaleRegionCache());
+      recalculateAllMeasurements();
+    }
+  } else switch (key) {
     case 'subject': currentAnnotation.subject = value; break;
     case 'author': currentAnnotation.author = value; break;
     case 'locked': currentAnnotation.locked = value; break;
@@ -1694,7 +1958,7 @@ function applyAnnotProp(key, value) {
       }
       break;
     }
-    case 'imageRotation': currentAnnotation.rotation = parseInt(value) || 0; break;
+    case 'imageRotation': currentAnnotation.rotation = typedNumber(value) || 0; break;
     case 'linkedPath': currentAnnotation.linkedPath = value || undefined; break;
     case 'tintColor': currentAnnotation.tintColor = value || undefined; break;
     case 'lockAspectRatio': {
@@ -1727,6 +1991,7 @@ function applyAnnotProp(key, value) {
     case 'endHead': currentAnnotation.endHead = value; break;
     case 'headSize': currentAnnotation.headSize = typedNumber(value); break;
     case 'measureScale': currentAnnotation.measureScale = parseFloat(value) || 0; recomputeMeasureText(currentAnnotation); break;
+    case 'measureDisplayUnit': setMarkupDisplayUnit(currentAnnotation, value); break;
     case 'measureUnit': currentAnnotation.measureUnit = value; recomputeMeasureText(currentAnnotation); break;
     case 'measurePrecision': currentAnnotation.measurePrecision = parseInt(value); recomputeMeasureText(currentAnnotation); break;
     case 'measureDepth': case 'measureDepthUnit': case 'measureSlopeMode': case 'measureSlope':
@@ -1849,14 +2114,16 @@ function applyAnnotProp(key, value) {
     }
     case 'viewportName': currentAnnotation.name = value; break;
     case 'viewportScaleRatio': {
-      const vpRatio = parseInt(value);
-      if (vpRatio > 0) {
-        currentAnnotation.scaleRatio = `1:${vpRatio}`;
-        currentAnnotation.pixelsPerUnit = 72 / (25.4 * vpRatio);
-        currentAnnotation.unit = 'mm';
-        currentAnnotation.name = currentAnnotation.name || `1:${vpRatio}`;
-        setAnnotProps('viewportScaleRatio', `1:${vpRatio}`);
-        setAnnotProps('viewportUnit', 'mm');
+      // Read whole, in the viewport's own unit; the ratio it has already
+      // is no change (legacy-viewport-scale.js).
+      const vpRatio = viewportRatioCommit(currentAnnotation, value);
+      if (vpRatio.kind === 'store') {
+        currentAnnotation.scaleRatio = vpRatio.scaleRatio;
+        currentAnnotation.pixelsPerUnit = vpRatio.pixelsPerUnit;
+        currentAnnotation.unit = vpRatio.unit;
+        currentAnnotation.name = currentAnnotation.name || vpRatio.scaleRatio;
+        setAnnotProps('viewportScaleRatio', vpRatio.scaleRatio);
+        setAnnotProps('viewportUnit', vpRatio.unit);
         setAnnotProps('viewportCalibrated', true);
         recalculateAllMeasurements();
       }
@@ -1966,6 +2233,8 @@ function applyAnnotProp(key, value) {
       break;
     }
   }
+
+  if (!backToBase) noteEntryRun(entryTargets, [entryBefore], key);
 
   // Update store (skip custom fields — they read directly from annotation)
   // Skip dot-paths too: plugin-nested writes don't need to mirror into the

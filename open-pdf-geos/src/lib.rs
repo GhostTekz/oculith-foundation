@@ -27,6 +27,9 @@ const GEOM_MULTIPOINT: c_int = 4;
 const GEOM_MULTILINESTRING: c_int = 5;
 const GEOM_MULTIPOLYGON: c_int = 6;
 const GEOM_COLLECTION: c_int = 7;
+/// `GEOS_MAKE_VALID_STRUCTURE`: rings are fixed one by one, so a ring that
+/// crosses or overlaps itself covers every lobe it winds around.
+const MAKE_VALID_STRUCTURE: c_int = 1;
 
 extern "C" {
     fn GEOS_init_r() -> GeosHandle;
@@ -59,7 +62,18 @@ extern "C" {
     fn GEOSUnion_r(handle: GeosHandle, a: *const c_void, b: *const c_void) -> GeosGeom;
     fn GEOSUnaryUnion_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
     fn GEOSDifference_r(handle: GeosHandle, a: *const c_void, b: *const c_void) -> GeosGeom;
-    fn GEOSMakeValid_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSMakeValidParams_create_r(handle: GeosHandle) -> *mut c_void;
+    fn GEOSMakeValidParams_destroy_r(handle: GeosHandle, params: *mut c_void);
+    fn GEOSMakeValidParams_setMethod_r(
+        handle: GeosHandle,
+        params: *mut c_void,
+        method: c_int,
+    ) -> c_int;
+    fn GEOSMakeValidWithParams_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+        params: *const c_void,
+    ) -> GeosGeom;
     fn GEOSIntersection_r(handle: GeosHandle, a: *const c_void, b: *const c_void) -> GeosGeom;
     fn GEOSGeomGetX_r(handle: GeosHandle, geometry: *const c_void, x: *mut f64) -> c_int;
     fn GEOSGeomGetY_r(handle: GeosHandle, geometry: *const c_void, y: *mut f64) -> c_int;
@@ -224,13 +238,16 @@ pub struct AreaShape {
     pub holes: Vec<Vec<(f64, f64)>>,
 }
 
-/// Area of the union of `parts`, minus the union of `holes`, in page points squared.
+/// Net area of rings already classified as parts and holes, in page points squared.
 ///
-/// Parts that overlap are counted once. A hole that misses the parts removes
-/// nothing. A self-crossing ring is repaired before the area is read, so both
-/// lobes count and a cancelling shoelace of zero does not. This is the figure
-/// an area measurement asks for after the rings have been split into parts
-/// and holes.
+/// The region is built by nesting depth, outermost first: parts are united,
+/// the holes inside them are taken out, the parts inside those holes
+/// (islands) are put back, and so on. Parts that overlap are counted once. A
+/// hole that misses the parts removes nothing. A self-crossing ring is
+/// repaired before the area is read, so every lobe counts and a cancelling
+/// shoelace of zero does not. This is the same definition the editor's
+/// built-in routine uses; `tests/area-cases.json` holds both to one set of
+/// worked answers.
 pub fn net_area(parts: &[Vec<(f64, f64)>], holes: &[Vec<(f64, f64)>]) -> Result<f64, GeosError> {
     with_geos(|handle| {
         let combined = net_geometry(handle, parts, holes)?;
@@ -269,33 +286,73 @@ fn net_geometry(
     if parts.is_empty() {
         return Err(GeosError("a net area needs one part"));
     }
-    let mut combined = repaired_polygon(handle, &parts[0])?;
-    for part in &parts[1..] {
-        combined = overlay(
-            handle,
-            combined,
-            repaired_polygon(handle, part)?,
-            GEOSUnion_r,
-            "GEOSUnion_r failed",
-        )?;
+    // Every ring repaired, with its role. A hole is `true`.
+    let mut rings = Vec::with_capacity(parts.len() + holes.len());
+    for part in parts {
+        rings.push((repaired_polygon(handle, part)?, false));
     }
     for hole in holes {
-        combined = overlay(
-            handle,
-            combined,
-            repaired_polygon(handle, hole)?,
-            GEOSDifference_r,
-            "GEOSDifference_r failed",
-        )?;
+        rings.push((repaired_polygon(handle, hole)?, true));
     }
-    Ok(combined)
+    // Nesting depth: the number of other rings that cover this one. The
+    // role decides whether a ring adds or removes; the depth only decides
+    // the order, so an island is put back after its cavity was taken out.
+    let mut order = Vec::with_capacity(rings.len());
+    for (index, (ring, is_hole)) in rings.iter().enumerate() {
+        let mut depth = 0usize;
+        for (other_index, (other, _)) in rings.iter().enumerate() {
+            if other_index == index {
+                continue;
+            }
+            let flag = unsafe { GEOSCovers_r(handle, other.geometry, ring.geometry) };
+            if flag_bool(flag, "GEOSCovers_r failed")? {
+                depth += 1;
+            }
+        }
+        order.push((depth, *is_hole, index));
+    }
+    order.sort();
+    let mut slots: Vec<Option<Geom>> = rings.into_iter().map(|(ring, _)| Some(ring)).collect();
+    let mut combined: Option<Geom> = None;
+    for (_, is_hole, index) in order {
+        let ring = slots[index].take().expect("each ring is used once");
+        combined = match (combined, is_hole) {
+            (None, false) => Some(ring),
+            (None, true) => None,
+            (Some(region), false) => Some(overlay(
+                handle,
+                region,
+                ring,
+                GEOSUnion_r,
+                "GEOSUnion_r failed",
+            )?),
+            (Some(region), true) => Some(overlay(
+                handle,
+                region,
+                ring,
+                GEOSDifference_r,
+                "GEOSDifference_r failed",
+            )?),
+        };
+    }
+    combined.ok_or(GeosError("a net area needs one part"))
 }
 
 fn repaired_polygon(handle: GeosHandle, ring: &[(f64, f64)]) -> Result<Geom, GeosError> {
     let raw = polygon(handle, ring, None)?;
-    let fixed = unsafe { GEOSMakeValid_r(handle, raw.geometry) };
+    let params = unsafe { GEOSMakeValidParams_create_r(handle) };
+    if params.is_null() {
+        return Err(GeosError("GEOSMakeValidParams_create_r failed"));
+    }
+    let set = unsafe { GEOSMakeValidParams_setMethod_r(handle, params, MAKE_VALID_STRUCTURE) };
+    let fixed = if set == 1 {
+        unsafe { GEOSMakeValidWithParams_r(handle, raw.geometry, params) }
+    } else {
+        std::ptr::null_mut()
+    };
+    unsafe { GEOSMakeValidParams_destroy_r(handle, params) };
     if fixed.is_null() {
-        return Err(GeosError("GEOSMakeValid_r failed"));
+        return Err(GeosError("GEOSMakeValidWithParams_r failed"));
     }
     Ok(Geom {
         handle,

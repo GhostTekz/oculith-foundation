@@ -23,7 +23,8 @@
 // precision }).
 
 import { implicitPrecision, parsePrecision, formatFraction, formatFeetInches } from './measure-precision.js';
-import { parseFeetInchBuffer } from '../tools/coord-invoer.js';
+import { parseLengthInUnit } from './scale-entry.js';
+import { entryDecimalMark } from '../core/typed-number.js';
 
 export const MEASURED_POINT_TYPES = Object.freeze(['measureDistance', 'measurePerimeter', 'measureArea']);
 
@@ -139,22 +140,21 @@ export function formatCoord(value, unit, precision) {
 }
 
 /**
- * A typed coordinate in `unit`, or null. Decimal (point or comma, a minus
- * sign allowed), and in feet or inches also feet-inches (10'-6 1/2").
+ * A typed coordinate in `unit`, or null: a length as every length field of
+ * the properties reads it (scale-entry.js parseLengthInUnit: decimals, feet
+ * and inches, a length with another unit converted, 12 6 in feet), with a
+ * minus sign before the whole of it and 0 allowed. `decimal`: the user's
+ * decimal mark; a thousands group (1,234 where the mark is a point) is
+ * refused.
  */
-export function parseCoord(text, unit) {
+export function parseCoord(text, unit, { decimal = entryDecimalMark() } = {}) {
   let s = String(text ?? '').trim().replace(/−/g, '-');
   if (!s) return null;
   let sign = 1;
   if (s[0] === '-') { sign = -1; s = s.slice(1).trim(); } else if (s[0] === '+') s = s.slice(1).trim();
-  // A plain number, with the unit typed after it allowed.
-  const plain = s.replace(/\s*(mm|cm|m|ft|in|pt)$/i, '').replace(',', '.');
-  if (/^(\d+\.?\d*|\.\d+)$/.test(plain)) return sign * Number(plain);
-  if (unit === 'ft' || unit === 'in') {
-    const inches = parseFeetInchBuffer(s);
-    if (inches != null) return sign * (unit === 'ft' ? inches / 12 : inches);
-  }
-  return null;
+  if (!s || s[0] === '-' || s[0] === '+') return null;
+  const v = parseLengthInUnit(s, unit, { decimal, zero: true });
+  return v == null ? null : (sign * v) || 0;
 }
 
 /** A page point as a coordinate from `origin` in units of `k` points each. */

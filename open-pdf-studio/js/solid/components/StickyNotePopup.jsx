@@ -425,11 +425,15 @@ function StickyNotePopup(props) {
     }
   };
 
+  // The note is being typed while the focus is inside it (onFocusOut): a
+  // button tapped in it keeps the focus (data-keep-tap-focus,
+  // input/touch-focus.js), so the lock button does not end the typing.
   return (
     <>
     <div
       ref={popupRef}
       class="sticky-popup"
+      data-keep-tap-focus=""
       style={{
         left: `${shownPos().x}px`,
         top: `${shownPos().y}px`,

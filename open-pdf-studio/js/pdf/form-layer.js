@@ -54,7 +54,11 @@ const simpleLinkService = {
 export function resetAnnotationStorage(doc = getActiveDocument()) {
   getAnnotIdToFieldName(doc).clear();
   const storage = getAnnotationStorage(doc);
-  if (storage) storage.onSetModified = () => { doc.modified = true; };
+  if (storage) {
+    // Weakly: the storage belongs to the PDF.js document, which may outlive this tab.
+    const ref = new WeakRef(doc);
+    storage.onSetModified = () => { const d = ref.deref(); if (d) d.modified = true; };
+  }
   if (doc !== getActiveDocument()) return;
   initializedRadioGroups.clear();
   annotButtonValues.clear();

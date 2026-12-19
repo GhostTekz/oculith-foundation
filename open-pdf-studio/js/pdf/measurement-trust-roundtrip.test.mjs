@@ -229,3 +229,84 @@ test('a file saved before crossings were marked is relabelled when it is read', 
   assert.match(oldLine.measureText, /^1270(\.0+)? \(\?\)$/u);
   assert.equal(syncCrossingLabels(reopened), 0);
 });
+
+test('a selected dimension changes from feet to inches independently and keeps its choice in PDF', async () => {
+  const source = await PDFDocument.create();
+  source.addPage([612, 792]);
+  const props = await import('../solid/stores/propertiesStore.js');
+  const doc = openDocument([10, 50].map(y => createAnnotation({
+    type: 'measureDistance', page: 1, startX: 20, endX: 236, startY: y, endY: y,
+  })));
+  recalculateAllMeasurements();
+  setMeasureDisplay({ unit: 'ft' });
+  const [a, b] = doc.annotations;
+  const before = geometry(doc.annotations);
+  props.storeShowProperties(a);
+  props.updateAnnotProp('measureDisplayUnit', 'in');
+  assert.deepEqual([a.measureText, b.measureText], ['144"', '12.00 ft']);
+  assert.deepEqual([a.measureValue, a.measureUnit, a.measureScale], [12, 'ft', undefined]);
+  assert.equal(doc.pageScales[1].pixelsPerUnit, QUARTER_INCH.pixelsPerUnit);
+  assert.equal(geometry(doc.annotations), before);
+  const models = await reopen(await save(await source.save(), doc));
+  const first = models.find(m => m.measureDisplayUnit === 'in');
+  assert.ok(first);
+  assert.deepEqual([first.measureText, first.measureValue, first.measureUnit], ['144"', 12, 'ft']);
+  openDocument(models);
+  setMeasureDisplay({ unit: 'mm' });
+  assert.equal(first.measureText, '144"');
+  props.storeShowProperties(first);
+  props.updateAnnotProp('measureDisplayUnit', 'auto');
+  assert.equal(first.measureText, '3658 mm');
+  assert.equal(first.measureDisplayUnit, undefined);
+});
+
+test('switching the status bar unit preserves an explicit scale and skips page points', () => {
+  const doc = openDocument([
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 0, endX: 32, startY: 1, endY: 1,
+      measureValue: 8, measureUnit: 'ft', measureScale: 0.25, measureText: '8 ft' }),
+    createAnnotation({ type: 'measureDistance', page: 2, startX: 0, endX: 25, startY: 2, endY: 2,
+      measureValue: 25, measureUnit: 'pt', measureText: 'Scale not set · 25 pt' }),
+  ]);
+  const [a, b] = doc.annotations;
+  setMeasureDisplay({ unit: 'in' });
+  assert.deepEqual([a.measureText, a.measureScale, a.measureUnit, a.measureValue], ['96"', 0.25, 'ft', 8]);
+  assert.equal(b.measureText, 'Scale not set · 25 pt');
+  setMeasureDisplay({ unit: 'auto' });
+  assert.equal(a.measureText, '8.00 ft');
+});
+
+test('relabel saved file totals, rise/drop, and legacy geometry without rewriting quantities', () => {
+  const doc = openDocument([
+    createAnnotation({ type: 'measurePerimeter', page: 1, measureValue: 14, measureUnit: 'ft',
+      measureText: 'A1', points: [{ x: 0, y: 0 }, { x: 3, y: 0 }, { x: 3, y: 4 }],
+      extMeasure: { xFactor: 1, xUnit: '′', distance: { unit: 'ft' }, labelText: 'A1', riseDrop: 2 } }),
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 216, endY: 0,
+      measureText: '12 ft' }),
+  ]);
+  const [fileRun, legacy] = doc.annotations;
+  const stored = values(doc.annotations);
+  setMeasureDisplay({ unit: 'in' });
+  assert.equal(fileRun.measureText, 'A1\rL = 168"\rRise/Drop = 24"');
+  assert.equal(legacy.measureText, '144"');
+  assert.deepEqual(values(doc.annotations), stored);
+});
+
+test('an inch label follows endpoint edits and page scale recalculation', async () => {
+  const { refreshMeasuredValue } = await import('../annotations/transforms.js');
+  const props = await import('../solid/stores/propertiesStore.js');
+  const doc = openDocument([createAnnotation({
+    type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 126, endY: 0,
+  })]);
+  const line = doc.annotations[0];
+  recalculateAllMeasurements();
+  props.storeShowProperties(line);
+  props.updateAnnotProp('measureDisplayUnit', 'in');
+  assert.equal(line.measureText, '84"');
+  line.endX += 1.3125;
+  refreshMeasuredValue(line);
+  assert.equal(line.measureText, '84 7/8"');
+  recalculateAllMeasurements();
+  assert.equal(line.measureText, '84 7/8"');
+  assert.equal(line.measureUnit, 'ft');
+  assert.ok(Math.abs(line.measureValue * 12 - 84.875) < 1e-8);
+});

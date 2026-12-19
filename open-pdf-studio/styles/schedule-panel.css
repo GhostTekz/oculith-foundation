@@ -190,6 +190,13 @@
   flex-shrink: 0;
 }
 
+/* Totals that include areas recalculated on open (value-change.js). */
+.schedule-footer-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--ox-warn-ink);
+}
+
 /* Scrollbar */
 .schedule-body::-webkit-scrollbar { width: 6px; }
 .schedule-body::-webkit-scrollbar-track { background: transparent; }

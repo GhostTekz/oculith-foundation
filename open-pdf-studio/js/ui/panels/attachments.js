@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import { pdfjsRecord } from '../../pdf/pdfjs-record.js';
 import { documentName } from '../../core/document-name.js';
 import i18next from '../../i18n/config.js';
@@ -326,8 +327,9 @@ export async function handleFileDrop(e) {
 }
 
 // Load and display attachments from the active PDF document
-export async function updateAttachmentsList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateAttachmentsList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     currentAttachments = {};
     selectedKeyLocal = null;
@@ -339,12 +341,19 @@ export async function updateAttachmentsList() {
     return;
   }
 
+  currentAttachments = {};
+  selectedKeyLocal = null;
+  setSelectedKey(null);
+  setItems([]);
+  updateToolbarState();
+  setCountText('');
   try {
     const pdfDoc = activeDoc.pdfDoc;
     let attachments = null;
 
     if (typeof pdfDoc.getAttachments === 'function') {
       attachments = pdfjsRecord(await pdfDoc.getAttachments());
+      if (!current()) return;
     }
 
     if (!attachments || Object.keys(attachments).length === 0) {
@@ -398,6 +407,7 @@ export async function updateAttachmentsList() {
     setCountText(i18next.t('leftPanel.attachmentsCount', { count: keys.length }));
     setEmptyMessage('');
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load attachments:', e);
     currentAttachments = {};
     selectedKeyLocal = null;

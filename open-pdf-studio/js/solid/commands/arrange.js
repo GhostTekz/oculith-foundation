@@ -147,15 +147,7 @@ registerCommand({
 registerCommand({
   id: 'format.openProperties', label: 'common:commands.format.openProperties', icon: openPropertiesIcon, category: 'format',
   enabled: hasSelection, keywords: ['properties', 'panel'],
-  run: async () => {
-    const [{ setPanelVisible }, panel] = await Promise.all([
-      import('../stores/propertiesStore.js'), import('../../ui/panels/properties-panel.js'),
-    ]);
-    setPanelVisible(true);
-    const sel = selection();
-    if (sel.length === 1) panel.showProperties(sel[0]);
-    else if (sel.length > 1) panel.showMultiSelectionProperties();
-  },
+  run: () => import('../../ui/panels/properties-panel.js').then((panel) => panel.openMarkupProperties()),
 });
 registerCommand({
   id: 'format.hideMarkup', label: 'common:commands.format.hideMarkup', icon: hideAnnotationIcon, category: 'format',

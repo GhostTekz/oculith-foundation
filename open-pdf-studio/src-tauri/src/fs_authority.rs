@@ -805,9 +805,10 @@ const RESERVED_NAMES: [&str; 22] = [
     "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
 
-/// Extensions a new file next to an authorized one may have.
-const SIBLING_EXTENSIONS: [&str; 13] =
-    ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "svg", "docx", "odt", "xlsx", "pptx", "csv", "html"];
+/// Extensions a new file next to an authorized one may have (json: a
+/// record written beside an export, such as a package's release record).
+const SIBLING_EXTENSIONS: [&str; 14] =
+    ["pdf", "png", "jpg", "jpeg", "tif", "tiff", "svg", "docx", "odt", "xlsx", "pptx", "csv", "html", "json"];
 
 /// A bare file name that names the same file on every platform: no
 /// separators, no `:` (Windows streams), no device name, no trailing dot or
@@ -1320,6 +1321,7 @@ mod tests {
         let first = new_sibling(&source, "A-slip-sheet.pdf").unwrap();
         assert_eq!(first, root.join("A-slip-sheet.pdf"));
         assert_eq!(new_sibling(&source, "A.docx").unwrap(), root.join("A.docx"));
+        assert_eq!(new_sibling(&source, "A.prefab.json").unwrap(), root.join("A.prefab.json"));
         for name in [
             "B.pdf", "../x.pdf", "sub/x.pdf", r"sub\x.pdf", "..", "", "notes.txt", "key", "x.pdf:stream",
             "CON.pdf", "nul.pdf", "Com1.tar.pdf", "lpt9.pdf", "x.pdf.", "x.pdf ", " x.pdf", "a\u{1}.pdf",

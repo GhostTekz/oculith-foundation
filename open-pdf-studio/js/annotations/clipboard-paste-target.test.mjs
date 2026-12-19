@@ -122,3 +122,35 @@ test('Ctrl+V handlers capture the drawing before their await and pass it on', ()
   assert.equal((source.match(/if \(!pasteTargetCurrent\(pasteDoc\)\) return;/g) || []).length, 2,
     'both internal-markup fallbacks check the tab');
 });
+
+test('Paste places a visible arc and an entire batch at the pointer on the hovered sheet', async () => {
+  const { a } = twoTabs();
+  const { copyAnnotation, copyAnnotations, pasteAnnotation, pasteAnnotations } = await import('./clipboard.js');
+  const { trackPointer } = await import('../tools/page-pointer.js');
+  const before = document.elementFromPoint;
+  const rect = { left: 30, top: 60 };
+  const canvas = { dataset: { page: '2' }, getBoundingClientRect: () => rect,
+    closest: selector => selector === '.annotation-canvas' ? canvas : null };
+  a.viewMode = 'continuous';
+  a.pdfDoc.numPages = 2;
+  a.scale = 2;
+  document.elementFromPoint = () => canvas;
+  try {
+    const arc = { type: 'arc', page: 1, id: 'arc', centerX: 20, centerY: 20, radius: 10, startAngle: 0, endAngle: Math.PI };
+    trackPointer({ clientX: 230, clientY: 260 });
+    copyAnnotation(arc);
+    pasteAnnotation();
+    const first = a.annotations[0];
+    assert.deepEqual([first.page, first.centerX, first.centerY], [2, 100, 95]);
+    assert.notEqual(first.id, arc.id);
+    rect.top = 20; // scroll under a stationary cursor
+    copyAnnotations([arc, { ...arc, centerX: 60, id: 'other' }]);
+    pasteAnnotations();
+    assert.deepEqual(a.annotations.slice(1).map(x => [x.page, x.centerX, x.centerY]), [[2,80,115], [2,120,115]]);
+    assert.equal(arc.centerX, 20);
+    assert.equal(undoStackOf(a).length, 2);
+  } finally {
+    document.elementFromPoint = before;
+    trackPointer(null);
+  }
+});

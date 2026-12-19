@@ -154,6 +154,15 @@ export const BUNDLE_MARKERS = [
   ['fb4aa54364da67f1', 20],
   ['edd900d62fc91ac6', 12],
 ];
+export const MACHINE_NAMES = [
+  ['0ce95ce091a637be', 9],
+  ['bc29b436167a5e0a', 10],
+  ['3da0104abba7c2fe', 10],
+  ['0c3510d254d908b8', 9],
+  ['e272f7800e9a370c', 8],
+  ['947d075e987ae600', 6, 3],
+  ['5988e1fec0e99128', 7, 3],
+];
 
 const productTrace = termFinder(TRACE_TERMS);
 const pathTrace = termFinder(PATH_TERMS);
@@ -174,6 +183,21 @@ export function unapprovedPath(relative) {
 
 /** Whether `text` (a line or a file name) holds a private product trace. */
 export const hasProductTrace = (text) => productTrace(text);
+
+// A path into somebody's home folder says who built the tree and on what
+// machine. Paths in tests use one of these stand-in names instead.
+const STAND_IN_USERS = new Set(['a', 'u', 'x', 'ik', 'me', 'o', 'sam', 'user', 'iemand', 'person', 'reviewer']);
+const HOME_FOLDER = /\/(?:home|Users)\/([A-Za-z0-9_-]+)|[A-Za-z]:[\\/]+[Uu]sers[\\/]+([A-Za-z0-9_-]+)/g;
+const machineName = termFinder(MACHINE_NAMES);
+
+/** What `text` (a line or a file name) gives away about the machine it was written on, or ''. */
+export function personalTrace(text) {
+  const line = String(text);
+  for (const match of line.matchAll(HOME_FOLDER)) {
+    if (!STAND_IN_USERS.has((match[1] || match[2]).toLowerCase())) return 'home folder path';
+  }
+  return machineName(line) ? 'machine name' : '';
+}
 
 const generatedDirs = new Set([
   'open-pdf-studio/node_modules',
@@ -212,16 +236,21 @@ async function scanBundle(dir) {
 
 async function verifyPublicTree(expected) {
   const hits = [];
+  const personal = [];
   for (const relative of expected) {
-    if (traceExempt.test(relative)) continue;
-    if (productTrace(relative)) hits.push(`${relative}: file name`);
+    const exempt = traceExempt.test(relative);
+    if (!exempt && productTrace(relative)) hits.push(`${relative}: file name`);
+    if (personalTrace(relative)) personal.push(`${relative}: ${personalTrace(relative)} in the file name`);
     const bytes = await readFile(path.join(root, relative));
     if (bytes.includes(0)) continue;
     for (const [index, line] of bytes.toString('utf8').split('\n').entries()) {
-      if (productTrace(line)) hits.push(`${relative}:${index + 1}`);
+      if (!exempt && productTrace(line)) hits.push(`${relative}:${index + 1}`);
+      const found = personalTrace(line);
+      if (found) personal.push(`${relative}:${index + 1}: ${found}`);
     }
   }
   if (hits.length) throw new Error(`Private product traces in public source:\n${hits.slice(0, 100).join('\n')}`);
+  if (personal.length) throw new Error(`Home folder paths or machine names in public source:\n${personal.slice(0, 100).join('\n')}`);
 }
 
 async function verifyPublicSbom(state, pkg) {
@@ -314,7 +343,7 @@ export async function verifyCommunityExport({ bundle = false, published = false 
     || state.version !== pkg.version || manifest.version !== pkg.version
     || state.files !== manifest.files.filter((item) =>
       !item.path.startsWith('docs/') && !['.github/workflows/ci.yml',
-        '.github/workflows/installers.yml'].includes(item.path)
+        '.github/workflows/installers.yml', '.github/workflows/update-rollout.yml'].includes(item.path)
       && !generatedFiles.has(item.path)).length) {
     throw new Error('Invalid Community source identity.');
   }

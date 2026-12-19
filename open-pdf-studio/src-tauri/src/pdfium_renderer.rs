@@ -190,7 +190,9 @@ pub type DocMap<T> = crate::byte_lru::ByteLru<String, Arc<T>>;
 const PDFIUM_DOC_CACHE_MAX_DOCS: usize = 6;
 
 pub fn new_doc_map<T>() -> DocMap<T> {
-    crate::byte_lru::ByteLru::new(PDFIUM_DOC_CACHE_MAX_DOCS, usize::MAX)
+    // File-backed handles cost no source buffer. A layer-specific view
+    // keeps its whole backing PDF alive even after the byte cache evicts it.
+    crate::byte_lru::ByteLru::new(PDFIUM_DOC_CACHE_MAX_DOCS, 512 * 1024 * 1024)
 }
 
 impl Default for PdfiumDocCache {
@@ -201,8 +203,8 @@ impl Default for PdfiumDocCache {
 
 /// Insert a document, and close what the bound evicted off this thread:
 /// closing a PDFium document waits for the global FFI lock.
-fn insert_doc<T: Send + Sync + 'static>(map: &mut DocMap<T>, path: &str, handle: Arc<T>) {
-    let evicted = map.insert(path.to_string(), handle, 0);
+fn insert_doc<T: Send + Sync + 'static>(map: &mut DocMap<T>, path: &str, handle: Arc<T>, bytes: usize) {
+    let evicted = map.insert(path.to_string(), handle, bytes);
     if !evicted.is_empty() {
         std::thread::spawn(move || drop(evicted));
     }
@@ -228,7 +230,7 @@ pub fn get_or_load_pdfium_doc_with_bytes(
     if let Some(existing) = map.get(path) {
         return Ok(existing.clone());
     }
-    insert_doc(&mut map, path, handle.clone());
+    insert_doc(&mut map, path, handle.clone(), handle._bytes.as_ref().map_or(0, |b| b.len()));
     Ok(handle)
 }
 
@@ -242,7 +244,7 @@ pub fn get_or_load_pdfium_doc_for_render(
     pixmap_cache: &PixmapCacheState,
     generation: Option<u64>,
 ) -> Result<Arc<PdfiumDocumentHandle>, String> {
-    get_or_load_at_generation(path, &cache.0, &cache.1, pixmap_cache, generation, || {
+    get_or_load_at_generation(path, &cache.0, &cache.1, pixmap_cache, generation, bytes.len(), || {
         PdfiumDocumentHandle::load_from_bytes(bytes).map(Arc::new)
     })
 }
@@ -256,7 +258,7 @@ pub fn get_or_load_pdfium_file_for_render(
     pixmap_cache: &PixmapCacheState,
     generation: Option<u64>,
 ) -> Result<Arc<PdfiumDocumentHandle>, String> {
-    get_or_load_at_generation(path, &cache.0, &cache.1, pixmap_cache, generation, || {
+    get_or_load_at_generation(path, &cache.0, &cache.1, pixmap_cache, generation, 0, || {
         PdfiumDocumentHandle::load_from_file(Path::new(path)).map(Arc::new)
     })
 }
@@ -267,6 +269,7 @@ fn get_or_load_at_generation<T, F>(
     flight: &SingleFlight,
     pixmap_cache: &PixmapCacheState,
     generation: Option<u64>,
+    backing_bytes: usize,
     load: F,
 ) -> Result<Arc<T>, String>
 where
@@ -305,7 +308,7 @@ where
             if let Some(existing) = map.get(path) {
                 return Ok(existing.clone());
             }
-            insert_doc(&mut map, path, handle.clone());
+            insert_doc(&mut map, path, handle.clone(), backing_bytes);
         }
         Ok(handle)
     })
@@ -996,6 +999,7 @@ mod pixmap_cache_tests {
                 &SingleFlight::new(),
                 &render_pixmaps,
                 generation,
+                0,
                 || {
                     started_tx.send(()).unwrap();
                     resume_rx.recv().unwrap();
@@ -1018,6 +1022,7 @@ mod pixmap_cache_tests {
             &SingleFlight::new(),
             &pixmaps,
             current,
+            0,
             || Ok(Arc::new(2_u8)),
         )
         .unwrap();
@@ -1028,6 +1033,7 @@ mod pixmap_cache_tests {
             &SingleFlight::new(),
             &pixmaps,
             current,
+            0,
             || panic!("current document should be cached"),
         )
         .unwrap();
@@ -1048,7 +1054,7 @@ mod pixmap_cache_tests {
                 std::thread::spawn(move || {
                     let generation = p.snapshot_generation("set.pdf");
                     b.wait();
-                    get_or_load_at_generation("set.pdf", &d, &f, &p, generation, || {
+                    get_or_load_at_generation("set.pdf", &d, &f, &p, generation, 0, || {
                         l.fetch_add(1, Ordering::SeqCst);
                         std::thread::sleep(std::time::Duration::from_millis(30));
                         Ok(Arc::new(7_u32))
@@ -1072,7 +1078,7 @@ mod pixmap_cache_tests {
         let p = Arc::clone(&pixmaps);
         let d = Arc::clone(&documents);
         let selected = std::thread::spawn(move || {
-            get_or_load_at_generation("drawing.pdf", &d, &SingleFlight::new(), &p, None, || {
+            get_or_load_at_generation("drawing.pdf", &d, &SingleFlight::new(), &p, None, 0, || {
                 started_tx.send(()).unwrap();
                 resume_rx.recv().unwrap();
                 Ok(Arc::new(2_u8))

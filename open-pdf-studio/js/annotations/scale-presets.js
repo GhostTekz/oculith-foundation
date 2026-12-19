@@ -7,7 +7,9 @@
 // is L * 72 * inchesPerUnit(paper) points; the scale is that many points per
 // real length in the real unit.
 
-import { INCHES_PER_UNIT, SCALE_UNITS, parseLengthInput, formatRatio } from './scale-entry.js';
+import { INCHES_PER_UNIT, SCALE_UNITS, TENTH_MM, readLengthExact, formatRatio } from './scale-entry.js';
+import { addRatio, isThousandsGroup, ratioToDouble, readDecimal, scaleRatio } from '../core/typed-decimal.js';
+import { entryDecimalMark } from '../core/typed-number.js';
 
 const IMPERIAL = new Set(['in', 'ft']);
 export const isImperialUnit = (unit) => IMPERIAL.has(unit);
@@ -63,38 +65,66 @@ export function fieldText(value) {
 }
 
 const NUM = String.raw`(\d+(?:[.,]\d+)?|[.,]\d+)`;
-const toNumber = (s) => parseFloat(String(s).replace(',', '.'));
 // "1/4", "1 1/2", "1-1/2", "2", "0.25"
 const PLAIN = new RegExp(String.raw`^(?:${NUM})?(?:(?:^|\s+|-)(\d+)\/(\d+))?$`);
 
+const NUMBER_TOKEN = /\d[\d.,]*|[.,]\d+/g;
+
+/** Whether a number in the text is a thousands group for this decimal mark (1,000 where it is a point). */
+function hasThousandsGroup(text, decimal) {
+  if (decimal === 'either') return false;
+  return (String(text ?? '').match(NUMBER_TOKEN) || []).some((token) => isThousandsGroup(token, decimal));
+}
+
 /**
- * A length typed in one equation field, in that field's unit. Accepts plain
- * numbers and fractions ("1/4", "1 1/2"), any length parseLengthInput takes
- * (feet-inch such as 10'-6", or a number with its own unit), converted to
- * the field unit.
- * @param {string} text
- * @param {string} unit one of SCALE_UNITS
- * @returns {number|null}
+ * A length typed in one equation field as the fraction { n, d } of whole
+ * numbers it is in that field's unit, or null. Accepts plain numbers and
+ * fractions ("1/4", "1 1/2"), feet and inches (10'-6", 11/16") and a number
+ * with its own unit, converted to the field unit. The typed digits stay
+ * whole numbers (core/typed-decimal.js): nothing is rounded on the way.
+ * `decimal`: the mark typed numbers are read with (entryDecimalMark). A
+ * thousands group written with the other mark (1,000 where the mark is a
+ * point) is refused: read as a decimal it set a scale of 1 mm for one of
+ * 1000 mm. 0,125 is a decimal.
  */
-export function parseEquationLength(text, unit) {
+export function equationLengthExact(text, unit, { decimal = entryDecimalMark() } = {}) {
   if (!SCALE_UNITS.includes(unit)) return null;
   const s = String(text ?? '').trim();
-  if (!s) return null;
+  if (!s || hasThousandsGroup(s, decimal)) return null;
   const plain = s.match(PLAIN);
   if (plain && (plain[1] != null || plain[2] != null)) {
-    let value = plain[1] != null ? toNumber(plain[1]) : 0;
+    let value = plain[1] != null ? readDecimal(plain[1]) : { n: 0n, d: 1n };
     if (plain[2] != null) {
-      const den = Number(plain[3]);
-      if (!den) return null;
-      value += Number(plain[2]) / den;
+      if (!Number(plain[3])) return null;
+      value = addRatio(value, { n: BigInt(plain[2]), d: BigInt(plain[3]) });
     }
-    return Number.isFinite(value) && value > 0 ? value : null;
+    return value && value.n > 0n ? value : null;
   }
-  const parsed = parseLengthInput(s, unit);
-  if (!parsed) return null;
-  const value = parsed.value * INCHES_PER_UNIT[parsed.unit] / INCHES_PER_UNIT[unit];
+  // Feet and inches as Set Scale always read them (not the strict reading of
+  // the typed size fields).
+  const value = readLengthExact(s, unit, decimal, { strict: false });
+  return value && value.n > 0n ? value : null;
+}
+
+/**
+ * A length typed in one equation field, in that field's unit: the nearest
+ * double of equationLengthExact.
+ * @param {string} text
+ * @param {string} unit one of SCALE_UNITS
+ * @param {{decimal?:'.'|','|'either'}} [options]
+ * @returns {number|null}
+ */
+export function parseEquationLength(text, unit, options) {
+  const exact = equationLengthExact(text, unit, options);
+  if (!exact) return null;
+  const value = ratioToDouble(exact.n, exact.d);
   return Number.isFinite(value) && value > 0 ? value : null;
 }
+
+// The typed sides of an equation as fractions of whole numbers ride along
+// unlisted (`exact`): the equation prints, compares and is stored as before,
+// and its ratio can be worked out without rounding on the way.
+const withExact = (eq, exact) => (exact ? Object.defineProperty(eq, 'exact', { value: exact }) : eq);
 
 /**
  * Validate a scale equation. Units may mix systems (1 in = 8 ft, 1 mm = 0.1 m).
@@ -106,18 +136,29 @@ export function validEquation(eq) {
   const { paperValue, paperUnit, realValue, realUnit } = eq;
   if (!SCALE_UNITS.includes(paperUnit) || !SCALE_UNITS.includes(realUnit)) return null;
   if (!(Number.isFinite(paperValue) && paperValue > 0 && Number.isFinite(realValue) && realValue > 0)) return null;
-  return { paperValue, paperUnit, realValue, realUnit };
+  return withExact({ paperValue, paperUnit, realValue, realUnit }, eq.exact);
 }
 
 /**
  * Parse the four equation fields.
  * @returns {{paperValue:number, paperUnit:string, realValue:number, realUnit:string}|null}
  */
-export function parseScaleEquation(paperText, paperUnit, realText, realUnit) {
-  return validEquation({
-    paperValue: parseEquationLength(paperText, paperUnit), paperUnit,
-    realValue: parseEquationLength(realText, realUnit), realUnit,
-  });
+export function parseScaleEquation(paperText, paperUnit, realText, realUnit, options) {
+  const paper = equationLengthExact(paperText, paperUnit, options);
+  const real = equationLengthExact(realText, realUnit, options);
+  if (!paper || !real) return null;
+  return validEquation(withExact({
+    paperValue: ratioToDouble(paper.n, paper.d), paperUnit,
+    realValue: ratioToDouble(real.n, real.d), realUnit,
+  }, { paper, real }));
+}
+
+/**
+ * Whether a field of the equation holds a thousands group (1,000 where the
+ * decimal mark is a point): the reason to show instead of the general one.
+ */
+export function equationHasThousandsGroup(paperText, realText, { decimal = entryDecimalMark() } = {}) {
+  return hasThousandsGroup(paperText, decimal) || hasThousandsGroup(realText, decimal);
 }
 
 /** PDF points per real unit for an equation, or null. */
@@ -128,10 +169,21 @@ export function equationPixelsPerUnit(eq) {
   return Number.isFinite(ppu) && ppu > 0 ? ppu : null;
 }
 
-/** The 1:N denominator of an equation (both sides in the same length). */
+/**
+ * The 1:N denominator of an equation (both sides in the same length). For
+ * an equation whose two sides were typed it is worked out from the typed
+ * digits as whole numbers and rounded once: 1 cm = 1 m is 100, 3/32 in =
+ * 1 ft is 128, where doubles gave 100.00000000000001.
+ */
 export function equationRatio(eq) {
   const e = validEquation(eq);
   if (!e) return null;
+  if (e.exact) {
+    const { paper, real } = e.exact;
+    const r = scaleRatio({ n: real.n * paper.d, d: real.d * paper.n }, TENTH_MM[e.realUnit], TENTH_MM[e.paperUnit]);
+    const exact = ratioToDouble(r.n, r.d);
+    return Number.isFinite(exact) && exact > 0 ? exact : null;
+  }
   const n = (e.realValue * INCHES_PER_UNIT[e.realUnit]) / (e.paperValue * INCHES_PER_UNIT[e.paperUnit]);
   return Number.isFinite(n) && n > 0 ? n : null;
 }

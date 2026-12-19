@@ -31,7 +31,24 @@ test('a ring inside the outer ring is a hole, and a ring beside it is a part', (
   assert.equal(beside.holes.length, 0);
 });
 
-test('a missing geometry command leaves the shoelace area in place', async () => {
+test('the classifier assigns the roles the case file records, for every case', async () => {
+  const fs = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { nettoVlakOppervlak } = await import('./vlak-ringen.js');
+  const file = JSON.parse(fs.readFileSync(
+    fileURLToPath(new URL('../../../open-pdf-geos/tests/area-cases.json', import.meta.url)), 'utf8'));
+  for (const c of file.cases) {
+    const [outer, ...extra] = c.rings.map((ring) => ring.map(([x, y]) => ({ x, y })));
+    const sent = classifiedRings(outer, extra);
+    assert.deepEqual(sent.parts, c.rings.filter((_, i) => c.depths[i] % 2 === 0), `${c.name}: parts`);
+    assert.deepEqual(sent.holes, c.rings.filter((_, i) => c.depths[i] % 2 === 1), `${c.name}: cut-outs`);
+    const area = nettoVlakOppervlak(outer, extra);
+    assert.ok(Math.abs(area - c.expected) <= file.tolerance, `${c.name}: ${area} != ${c.expected}`);
+    assert.ok(Math.abs(area - (c.expected + 2 * file.tolerance)) > file.tolerance, `${c.name}: control`);
+  }
+});
+
+test('a missing geometry command leaves the stored area in place', async () => {
   openBarePage();
   const annotation = {
     type: 'measureArea',
@@ -44,13 +61,31 @@ test('a missing geometry command leaves the shoelace area in place', async () =>
   };
   const changed = await refineMeasureArea(annotation, () => {
     throw new Error('geometry engine is not linked');
-  });
+  }, undefined, false);
   assert.equal(changed, false);
   assert.equal(annotation.measureValue, 2);
   assert.equal(annotation.measureText, '2 px²');
 });
 
-test('an engine area replaces the stored total when the overlap was counted twice', async () => {
+test('an outline the built-in routine measured exactly is not sent to the engine', async () => {
+  openBarePage();
+  const annotation = {
+    type: 'measureArea',
+    page: 1,
+    points: square(0, 0, 1),
+    holes: [square(0.5, 0, 1)],
+    measureValue: 1.5,
+    measureUnit: 'px²',
+    measureText: '1.5 px²',
+  };
+  let asked = 0;
+  const changed = await refineMeasureArea(annotation, () => { asked += 1; return 7; });
+  assert.equal(changed, false);
+  assert.equal(asked, 0, 'a build with the engine stores the same number as one without');
+  assert.equal(annotation.measureValue, 1.5);
+});
+
+test('an engine area replaces the stored total when the built-in boolean could not finish', async () => {
   openBarePage();
   const annotation = {
     type: 'measureArea',
@@ -64,14 +99,14 @@ test('an engine area replaces the stored total when the overlap was counted twic
   const changed = await refineMeasureArea(annotation, (_command, rings) => {
     assert.equal(rings.parts.length, 2);
     assert.equal(rings.holes.length, 0);
-    return 1.5;
-  });
+    return 1.25;
+  }, undefined, false);
   assert.equal(changed, true);
-  assert.equal(annotation.measureValue, 1.5);
-  assert.match(annotation.measureText, /1\.5/);
+  assert.equal(annotation.measureValue, 1.25);
+  assert.match(annotation.measureText, /1\.25/);
 });
 
-test('a volume built on an overlapping area uses the engine total', async () => {
+test('a volume built on an area the engine measured uses the engine total', async () => {
   openBarePage();
   const annotation = {
     type: 'measureArea',
@@ -85,11 +120,11 @@ test('a volume built on an overlapping area uses the engine total', async () => 
     measureUnit: 'pt²',
     measureText: '2 pt²',
   };
-  const changed = await refineMeasureArea(annotation, () => 1.5);
+  const changed = await refineMeasureArea(annotation, () => 1.25, undefined, false);
   assert.equal(changed, true);
-  assert.equal(annotation.measureValue, 1.5);
-  assert.equal(annotation.measureVolumeValue, 3);
-  assert.match(annotation.measureText, /3/);
+  assert.equal(annotation.measureValue, 1.25);
+  assert.equal(annotation.measureVolumeValue, 2.5);
+  assert.match(annotation.measureText, /2\.5/);
 });
 
 test('scheduling does nothing when the desktop command is absent', () => {
@@ -105,7 +140,7 @@ test('scheduling does nothing when the desktop command is absent', () => {
   assert.equal(annotation.measureValue, 1);
 });
 
-test('a polygonal takeoff stores the engine area and a box keeps its formula', async () => {
+test('a polygonal takeoff stores an engine area only when asked, and a box keeps its formula', async () => {
   openBarePage();
   const { buildSchedule } = await import('../quantities/engine.js');
   const shape = {
@@ -117,9 +152,19 @@ test('a polygonal takeoff stores the engine area and a box keeps its formula', a
     assert.equal(rings.parts.length, 2);
     assert.equal(rings.holes.length, 0);
     return 1.5;
-  });
+  }, false);
   assert.equal(changed, true);
   assert.equal(shape.enginePixels, 1.5);
+  // The built-in routine gives the same union without the engine.
+  const builtIn = buildSchedule(
+    [{ type: 'filledArea', points: shape.points, holes: shape.holes, __pxPerUnit: 1, __unit: 'pt' }],
+    { categories: ['area'], fields: ['area'], itemize: true },
+  );
+  assert.equal(builtIn.groups[0].rows[0].vals.area, 1.5);
+  let asked = 0;
+  assert.equal(await refineShapeArea({ type: 'filledArea', points: shape.points, holes: shape.holes },
+    () => { asked += 1; return 9; }), false);
+  assert.equal(asked, 0);
   const scheduled = buildSchedule(
     [{ ...shape, __pxPerUnit: 1, __unit: 'pt' }],
     { categories: ['area'], fields: ['area'], itemize: true },
@@ -136,7 +181,7 @@ test('a polygonal takeoff stores the engine area and a box keeps its formula', a
   const untouched = { type: 'filledArea', points: square(0, 0, 1) };
   const kept = await refineShapeArea(untouched, () => {
     throw new Error('geometry engine is not linked');
-  });
+  }, false);
   assert.equal(kept, false);
   assert.equal(untouched.enginePixels, undefined);
 });
@@ -147,7 +192,7 @@ test('a regular polygon asks for the inscribed ring, not the bounding box', asyn
   await refineShapeArea(polygon, (_command, rings) => {
     sent = rings.parts[0];
     return 2;
-  });
+  }, false);
   assert.equal(sent.length, 4);
   assert.deepEqual(sent.map((point) => point.map((value) => Math.round(value * 1e6) / 1e6)), [
     [1, 0],
@@ -158,7 +203,20 @@ test('a regular polygon asks for the inscribed ring, not the bounding box', asyn
   assert.equal(polygon.enginePixels, 2);
 });
 
-test('a self-crossing area keeps the drawing scale when the shoelace total is zero', async () => {
+test('a regular polygon is scheduled as the polygon in its box without the engine', async () => {
+  const { buildSchedule } = await import('../quantities/engine.js');
+  // A diamond in a 2 by 2 box covers 2, not the 4 of the box. A hexagon in
+  // a 2 by 2 box covers 6/2 * sin(60 degrees) = 2.598076...
+  const area = (sides) => buildSchedule(
+    [{ type: 'polygon', x: 0, y: 0, width: 2, height: 2, sides, __pxPerUnit: 1, __unit: 'pt' }],
+    { categories: ['area'], fields: ['area'], itemize: true },
+  ).groups[0].rows[0].vals.area;
+  assert.ok(Math.abs(area(4) - 2) <= 1e-9, String(area(4)));
+  assert.ok(Math.abs(area(6) - 3 * Math.sin(Math.PI / 3)) <= 1e-9, String(area(6)));
+  assert.ok(Math.abs(area(4) - 4) > 1e-9, 'the box area is not the answer');
+});
+
+test('an engine total for a self-crossing area is stored at the drawing scale', async () => {
   openBarePage();
   state.documents[0].measureScale = { pixelsPerUnit: 10, unit: 'mm' };
   const annotation = {
@@ -174,7 +232,7 @@ test('a self-crossing area keeps the drawing scale when the shoelace total is ze
     measureUnit: 'mm²',
     measureText: '0',
   };
-  const changed = await refineMeasureArea(annotation, () => 1);
+  const changed = await refineMeasureArea(annotation, () => 1, undefined, false);
   assert.equal(changed, true);
   assert.ok(Math.abs(annotation.measureValue - 0.01) < 1e-12, String(annotation.measureValue));
   assert.equal(annotation.measureUnit, 'mm²');
@@ -256,18 +314,18 @@ function deferredEngine() {
 test('an engine area that arrives after a tab switch uses the scale of its own document', async () => {
   const { area } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke);
+  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
   state.activeDocumentIndex = 1;
-  engine.answer(150);
+  engine.answer(140);
   assert.equal(await refining, true);
   assert.equal(area.measureUnit, 'mm²');
-  assert.equal(area.measureValue, 150 / 4);
+  assert.equal(area.measureValue, 140 / 4);
 });
 
 test('an engine area for an outline edited meanwhile is not written', async () => {
   const { area } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke);
+  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
   area.points = square(0, 0, 20);
   engine.answer(150);
   assert.equal(await refining, false);
@@ -277,7 +335,7 @@ test('an engine area for an outline edited meanwhile is not written', async () =
 test('an engine area for a closed document is not written', async () => {
   const { area, other } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke);
+  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
   state.documents = [other];
   state.activeDocumentIndex = 0;
   engine.answer(150);

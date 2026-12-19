@@ -61,7 +61,9 @@ const deferredPoints = new Map(); // touch pointer id -> the pointerdown it held
 // Tools whose points snap to the drawing: a point of theirs is not placed
 // before the drawing's snap geometry around it is read (holdForGeometry).
 const SNAP_WAIT_TOOLS = new Set([...LOUPE_TOOLS, ...POINT_TOOLS, 'line', 'arrow']);
-let held = null;                   // { id, down, queue }: a pen or finger waiting for that geometry
+// Pens and fingers waiting for that geometry, oldest first:
+// { id, down, queue, lifted, ready, tool } (holdForGeometry).
+const held = [];
 let penPoint = null;               // { id, before }: a pen down that may place a point
 let keys = null;                   // keyboard-handlers.js, once loaded
 import('../tools/keyboard-handlers.js').then((m) => { keys = m; }).catch(() => {});
@@ -389,6 +391,7 @@ function fingerStrokeToGesture() {
   deferredPoints.clear();
   endLoupe();
   for (const [id, p] of touchDrawing) {
+    dropHeldContact(id); // nor does a finger held for the geometry (no stray stroke later)
     if (activeStroke === id) { cancelPointerGesture(); activeStroke = null; }
     touchDrawing.delete(id);
     touchOwned.add(id);
@@ -463,20 +466,161 @@ async function waitForSnapGeometry(need) {
   }
 }
 
+// The held pointers land in the order they went down: one whose geometry
+// comes first still waits for those before it, and a pointer that needs no
+// geometry waits too while others are held (it would land before them).
+// Only the newest can still be down: when another pointer goes down while
+// it is, it is dropped, as a stroke in progress would be (a second finger
+// makes a pinch, the pen wins over a finger). A pointer that goes to the
+// tools without waiting (mouse, pen eraser, Select more, a finger on the
+// selection) drops them all: a point placed before it must not land after.
+// So do Escape (cancelActiveStroke) and a change of tool: a held pointer
+// lands only into the tool it went down with. And only on the sheet it went
+// down on: once another drawing is shown (another tab, or this one loaded
+// again) or another page, it would mark a sheet the user never tapped. It
+// is dropped instead.
+//
+// A held pointer lands on the spot of the drawing it touched, not on its old
+// place on the screen: the view may have been panned, zoomed or turned
+// while the geometry was read. Each of its events keeps the page point it
+// was made at (the tools' own conversion, view rotation included); at
+// landing that point is taken back to the screen through the view as it is
+// then, and the event goes to the tool there, where it snaps as always, at
+// the zoom of that moment. With the view as it was, the events go out
+// exactly as they came in. An event whose page point could not be told when
+// it was made lands only while the view is as it was (viewKey); after a
+// change of view the whole pointer is dropped. So is a pointer that is
+// still down when the view has moved under it.
+
+/**
+ * The sheet under a pointer event: the drawing shown (the document and the
+ * PDF it holds, as the panels tell a drawing from the next: panel-read.js)
+ * and the page at the event's place.
+ */
+function sheetAt(e) {
+  const doc = getActiveDocument();
+  let page = null;
+  try { page = resolvePointerCoords(e)?.pageNum ?? null; } catch { /* no page there */ }
+  return { doc, pdf: doc?.pdfDoc, page };
+}
+
+/** Whether the sheet a held pointer went down on is still the one under it. */
+function onItsSheet(h) {
+  const now = sheetAt(h.down);
+  return !!now.pdf && now.doc === h.sheet.doc && now.pdf === h.sheet.pdf && now.page === h.sheet.page;
+}
+
+/** The page point of a pointer event, or null when there is none to tell. */
+function pagePointOf(e) {
+  let c;
+  try { c = resolvePointerCoords(e); } catch { return null; }
+  if (!c?.canvas || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return null;
+  return { x: c.x, y: c.y };
+}
+
+/**
+ * What the screen-to-page conversion reads of the view, for an event at
+ * `target`: zoom, turn, page, either view's offset and the place of the
+ * element the event went to. Two equal keys: the same view.
+ */
+function viewKey(target) {
+  const doc = getActiveDocument();
+  const vp = typeof window === 'undefined' ? null : window.__pdfViewport;
+  const r = typeof target?.getBoundingClientRect === 'function' ? target.getBoundingClientRect() : null;
+  return [doc?.viewMode, doc?.scale, doc?.viewRotation, doc?.currentPage,
+    vp?.active ? [vp.zoom, vp.offsetX, vp.offsetY].join(',') : '',
+    r ? [r.left, r.top, r.width, r.height].join(',') : ''].join('|');
+}
+
+/** A held pointer's event with the spot it was made at. */
+function heldEvent(type, e) {
+  const at = pagePointOf(e);
+  return { type, e, at, view: at ? null : viewKey(e.target) };
+}
+
+/**
+ * Where a held event goes to the tool now: `{}` at its own place (the view
+ * is as it was), `{ clientX, clientY, screenX, screenY }` where its page
+ * point is on the screen now, or null when that cannot be told.
+ */
+function landingPlace(q) {
+  const e = q.e;
+  if (!q.at) return q.view === viewKey(e.target) ? {} : null;
+  if (e.target?.isConnected === false) return null;
+  const now = pagePointOf(e);
+  if (!now) return null;
+  if (now.x === q.at.x && now.y === q.at.y) return {};
+  let to = null;
+  try { to = pageToClientNear({ x: e.clientX, y: e.clientY, target: e.target }, q.at.x, q.at.y); } catch { /* dropped */ }
+  if (!to || !Number.isFinite(to.x) || !Number.isFinite(to.y)) return null;
+  return { clientX: to.x, clientY: to.y, screenX: e.screenX + (to.x - e.clientX), screenY: e.screenY + (to.y - e.clientY) };
+}
+
 /** Hold a pointer's down (and what follows) until the geometry is read. */
-function holdForGeometry(e, need) {
+function holdForGeometry(e, need, { lifted = false } = {}) {
   block(e);
-  const h = { id: e.pointerId, down: e, queue: [] };
-  held = h;
-  void waitForSnapGeometry(need).then(() => {
-    if (held !== h) return; // cancelled meanwhile: no point
-    held = null;
-    if (!hasDoc()) return;
-    redispatch(h.down, 'pointerdown', { button: 0, buttons: 1 });
-    for (const q of h.queue) {
-      redispatch(q.e, q.type, q.type === 'pointermove' ? { button: -1, buttons: 1 } : { button: 0, buttons: 0 });
+  const down = heldEvent('pointerdown', e);
+  const h = { id: e.pointerId, down: e, at: down, queue: lifted ? [{ ...down, type: 'pointerup' }] : [], lifted, ready: !need,
+    tool: state.currentTool, sheet: sheetAt(e) };
+  held.push(h);
+  if (need) {
+    void waitForSnapGeometry(need).then(() => { h.ready = true; landHeld(); });
+  }
+}
+
+/** Replay the held pointers whose turn has come, oldest first. */
+function landHeld() {
+  while (held.length && held[0].ready) {
+    const h = held.shift();
+    if (state.currentTool !== h.tool) continue;
+    // Every event's place first: a pointer lands whole or not at all.
+    const downAt = onItsSheet(h) ? landingPlace(h.at) : null;
+    const places = downAt ? h.queue.map(landingPlace) : [];
+    // A pointer still down lands only under itself: with the view moved
+    // beneath it, what it does next would go to the tool far from its down.
+    const apart = !h.lifted && !!downAt && (downAt.clientX !== undefined || places.some((place) => place && place.clientX !== undefined));
+    if (!downAt || apart || places.some((place) => !place)) {
+      // The rest of a dropped pointer that is still down reaches no tool.
+      if (!h.lifted) { swallowed.add(h.id); if (penPoint?.id === h.id) penPoint = null; }
+      continue;
     }
-  });
+    // A pen still down: what its down places counts from now, not from
+    // when it touched (points held before it may have landed since).
+    if (!h.lifted && penPoint?.id === h.id && keys) penPoint.before = keys.pointsInProgress();
+    redispatch(h.down, 'pointerdown', { button: 0, buttons: 1, ...downAt });
+    for (const [i, q] of h.queue.entries()) {
+      redispatch(q.e, q.type, { ...(q.type === 'pointermove' ? { button: -1, buttons: 1 } : { button: 0, buttons: 0 }), ...places[i] });
+    }
+  }
+}
+
+/** The held pointer this pointer's events go to: the newest, while it is down. */
+function heldContact(id) {
+  const h = held[held.length - 1];
+  return h && !h.lifted && h.id === id ? h : null;
+}
+
+/** Drop a held pointer (it places nothing); those after it may land now. */
+function dropHeld(h) {
+  const i = held.indexOf(h);
+  if (i < 0) return;
+  held.splice(i, 1);
+  if (i === 0) landHeld();
+}
+
+function dropHeldContact(id) {
+  const h = heldContact(id);
+  if (h) dropHeld(h);
+}
+
+/** Another pointer goes down: a held pointer that is still down is dropped. */
+function dropHeldInProgress() {
+  const h = held[held.length - 1];
+  if (h && !h.lifted) dropHeld(h);
+}
+
+function dropAllHeld() {
+  held.length = 0;
 }
 
 // ── Loupe ───────────────────────────────────────────────────────────────────
@@ -576,7 +720,7 @@ function onPointerDown(e) {
     return;
   }
   if (role === 'mouse') {
-    if (onDrawingSurface(e.target)) activeStroke = e.pointerId;
+    if (onDrawingSurface(e.target)) { dropAllHeld(); activeStroke = e.pointerId; }
     return;
   }
   if (role === 'pen') {
@@ -584,7 +728,7 @@ function onPointerDown(e) {
     // The pen wins: a pan or pinch in progress ends, the fingers are ignored.
     if (gestures.count) { gestures.reset(); for (const id of touchOwned) swallowed.add(id); touchOwned.clear(); }
     if (touchDrawing.size) {
-      for (const id of touchDrawing.keys()) swallowed.add(id);
+      for (const id of touchDrawing.keys()) { swallowed.add(id); dropHeldContact(id); }
       if (activeStroke != null && touchDrawing.has(activeStroke)) { cancelPointerGesture(); activeStroke = null; }
       touchDrawing.clear();
     }
@@ -594,9 +738,10 @@ function onPointerDown(e) {
     swallowed.delete(e.pointerId);
     activeStroke = e.pointerId;
     penPoint = { id: e.pointerId, before: keys ? keys.pointsInProgress() : 0 };
-    if (penEraseMode(e) && hasDoc()) { startErase(e); return; }
+    if (penEraseMode(e) && hasDoc()) { dropAllHeld(); startErase(e); return; }
     // Select more: the pen's tap adds or takes out, as a finger's does.
     if (wantsPenSelectMore({ tablet, selectMore: selectMoreMode(), tool: state.currentTool, hasDoc: hasDoc() })) {
+      dropAllHeld();
       block(e);
       penSelectMore = penSelectMoreDown(getActiveDocument(), e, redispatch);
       return;
@@ -609,8 +754,9 @@ function onPointerDown(e) {
       if (LOUPE_TOOLS.has(state.currentTool)) startLoupe(e);
       else if (state.currentTool === 'select') startLoupe(e, true);
     }
+    dropHeldInProgress();
     const need = missingSnapGeometry(e);
-    if (need) holdForGeometry(e, need);
+    if (need || held.length) holdForGeometry(e, need);
     return;
   }
   // Touch.
@@ -629,6 +775,7 @@ function onPointerDown(e) {
   // A finger on the selected markup moves or resizes it (onSelectedMarkup).
   if (role === 'touch-navigate' && gestures.count === 0 && touchDrawing.size === 0 && hasDoc() && onSelectedMarkup(e)) {
     touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY, onSelection: { x: e.clientX, y: e.clientY, t: now() } });
+    dropAllHeld();
     activeStroke = e.pointerId;
     startLoupe(e, true); // shows once a measurement's grip is being dragged
     return; // reaches the select tool like a pen
@@ -645,7 +792,7 @@ function onPointerDown(e) {
     }
     activeStroke = e.pointerId;
     const need = missingSnapGeometry(e);
-    if (need) holdForGeometry(e, need);
+    if (need || held.length) holdForGeometry(e, need);
     return; // reaches the tools like a pen
   }
   if (touchDrawing.size) fingerStrokeToGesture();
@@ -663,9 +810,10 @@ function onPointerMove(e) {
   if (loupe && loupe.id === id) { loupe.x = e.clientX; loupe.y = e.clientY; }
   // A pen tap of Select more is a tap: its moves drag nothing.
   if (penSelectMore?.id === id) { block(e); return; }
-  if (held?.id === id) {
+  const h = heldContact(id);
+  if (h) {
     if (e.pointerType === 'pen') palm.pen('move', now());
-    held.queue.push({ type: 'pointermove', e });
+    h.queue.push(heldEvent('pointermove', e));
     block(e);
     if (loupe?.id === id) queueLoupe();
     return;
@@ -719,7 +867,8 @@ function onPointerUp(e) {
     setTimeout(() => followPenLink(penLink.x, penLink.y, target), 0);
   }
   if (loupe?.id === id) endLoupe();
-  if (held?.id === id) { held.queue.push({ type: 'pointerup', e }); block(e); }
+  const h = heldContact(id);
+  if (h) { h.queue.push(heldEvent('pointerup', e)); h.lifted = true; block(e); }
   if (e.pointerType === 'pen') { palm.pen('up', now()); clearInkPrediction(); penUpAt = { x: e.clientX, y: e.clientY }; penGoneSoon(); }
   if (swallowed.has(id)) { swallowed.delete(id); block(e); if (activeStroke === id) activeStroke = null; return; }
   if (e.pointerType === 'pen') {
@@ -753,16 +902,16 @@ function onPointerUp(e) {
     touchDrawing.delete(id);
     if (deferredPoints.has(id)) {
       // The finger lifted alone: now its point, where it lifted (once the
-      // drawing's snap geometry there is read).
+      // drawing's snap geometry there is read, and after the points held
+      // before it).
       deferredPoints.delete(id);
       block(e);
-      const place = () => {
+      const need = missingSnapGeometry(e);
+      if (need || held.length) holdForGeometry(e, need, { lifted: true });
+      else {
         redispatch(e, 'pointerdown', { button: 0, buttons: 1 });
         redispatch(e, 'pointerup', { button: 0, buttons: 0 });
-      };
-      const need = missingSnapGeometry(e);
-      if (need) void waitForSnapGeometry(need).then(() => { if (hasDoc()) place(); });
-      else place();
+      }
     }
   }
   if (penPoint?.id === id) penPoint = null;
@@ -773,7 +922,13 @@ function onPointerCancel(e) {
   if (synthetic.has(e)) return;
   const id = e.pointerId;
   if (loupe?.id === id) endLoupe();
-  if (held?.id === id) { held = null; block(e); } // the point never went down
+  const h = heldContact(id);
+  if (h) {
+    // Its down never reached the tool, so it placed no point to take back.
+    if (penPoint?.id === id) penPoint = null;
+    dropHeld(h);
+    block(e);
+  }
   if (e.pointerType === 'pen') { palm.pen('cancel', now()); clearInkPrediction(); penLinkTap.cancel(); }
   if (penSelectMore?.id === id) {
     penSelectMore = null;
@@ -842,13 +997,13 @@ function onPenMoveBubble(e) {
  * pointer. Returns false when no pointer is drawing on the surface.
  */
 export function cancelActiveStroke() {
+  dropAllHeld(); // taps already lifted but still waiting for the geometry too
   if (activeStroke == null) return false;
   const id = activeStroke;
   activeStroke = null;
   swallowed.add(id);
   touchDrawing.delete(id);
   if (loupe?.id === id) endLoupe();
-  if (held?.id === id) held = null;
   clearInkPrediction();
   if (eraseOverride?.id === id) endErase();
   else cancelPointerGesture();

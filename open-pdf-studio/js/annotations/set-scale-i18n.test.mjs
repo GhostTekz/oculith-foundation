@@ -31,7 +31,7 @@ test('every Set Scale key used in the code exists', () => {
     .map(read).join('\n');
   const used = new Set([...sources.matchAll(/'setScale\.([\w.]+)'/gu)].map(m => m[1]));
   // Error keys come from set-scale-form.js.
-  for (const key of ['invalidEquation', 'range.empty', 'range.syntax', 'range.outOfRange']) used.add(key);
+  for (const key of ['invalidEquation', 'ambiguousNumber', 'scaleOutOfRange', 'range.empty', 'range.syntax', 'range.outOfRange']) used.add(key);
   assert.ok(used.size > 20);
   for (const key of used) assert.ok(key in en, `setScale.${key}`);
 });

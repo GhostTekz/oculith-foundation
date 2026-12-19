@@ -6,6 +6,8 @@
 // Fills live on one page at a time. Boundary lines only steer the fill; they
 // never reach the PDF and are cleared after Apply.
 
+import { isThousandsGroup } from '../../core/typed-decimal.js';
+import { entryDecimalMark } from '../../core/typed-number.js';
 import { createSignal } from 'solid-js';
 import { state, getActiveDocument } from '../../core/state.js';
 import {
@@ -13,6 +15,7 @@ import {
 } from './fill-region.js';
 import * as engine from './fill-engine.js';
 import { exactClosedFace } from './fill-exact.js';
+import { PackedBoundarySegments, isPackedSegments, withExtraSegments } from './packed-segments.js';
 
 export const DYNAMIC_FILL_MODES = Object.freeze(['fill', 'boundary']);
 export const MAX_GAP = 200;
@@ -22,6 +25,21 @@ export const DEFAULT_BOUNDARY_COLOR = '#e8590c';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const clampWeight = (v) => Math.max(0, Math.min(MAX_MIN_WEIGHT, Number(v) || 0));
+
+/**
+ * A typed setting (the gap, the minimum line weight): the number, or `kept`
+ * when the text is none. An emptied field stored 0 before, and the setting
+ * the user had was gone.
+ */
+export function typedSetting(value, kept) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : kept;
+  const s = String(value ?? '').trim();
+  // 1,000 where the decimal mark is a point is no number here either.
+  const mark = entryDecimalMark();
+  if (mark !== 'either' && isThousandsGroup(s, mark)) return kept;
+  const point = s.replace(',', '.');
+  return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(point) ? Number(point) : kept;
+}
 const colour = (v, fallback) => (typeof v === 'string' && HEX.test(v) ? v.toLowerCase() : fallback);
 
 const prefs = () => state.preferences || {};
@@ -99,6 +117,8 @@ export function toggleOutput(id) {
 export function setOptions(patch) {
   const { output, ...rest } = patch;
   const next = { ...options(), ...rest };
+  next.gap = typedSetting(next.gap, options().gap);
+  next.minWeight = typedSetting(next.minWeight, options().minWeight);
   if (output !== undefined) next.outputs = [output];
   next.outputs = normaliseOutputs(next.outputs);
   if (!DYNAMIC_FILL_MODES.includes(next.mode)) next.mode = 'fill';
@@ -151,8 +171,8 @@ function boundarySegments() {
  * the click.
  * additive 'paint' (dragging with the button held): add it; a point inside
  * an existing fill does nothing.
- * `loadEdges(page)` resolves to the page's vector segments (injected for
- * tests).
+ * `loadEdges(page)` resolves to the page's vector segments, or the page's
+ * packed snap geometry (injected for tests).
  */
 export async function fillAt(page, x, y, additive, loadEdges = defaultLoadEdges) {
   bindTo(page);
@@ -178,7 +198,7 @@ export async function fillAt(page, x, y, additive, loadEdges = defaultLoadEdges)
   }
   if (token !== requestToken || session.page !== page) return { status: 'stale' };
   if (!edges) { sync('extractFailed'); return { status: 'extractFailed' }; }
-  if (!edges.length) { sync('noVector'); return { status: 'noVector' }; }
+  if (!edgeCount(edges)) { sync('noVector'); return { status: 'noVector' }; }
   edges = weighted(edges);
   const boundaries = boundarySegments();
   const { gap } = options();
@@ -202,7 +222,8 @@ export async function fillAt(page, x, y, additive, loadEdges = defaultLoadEdges)
     const flood = result;
     try {
       const invoke = globalThis.window?.__TAURI__?.core?.invoke;
-      result = await exactClosedFace(edges.concat(boundaries), { x, y }, flood, invoke);
+      const lines = isPackedSegments(edges) ? withExtraSegments(edges, boundaries) : edges.concat(boundaries);
+      result = await exactClosedFace(lines, { x, y }, flood, invoke);
     } catch {
       result = flood;
     }
@@ -229,7 +250,7 @@ export async function fillInside(page, loop, loadEdges = defaultLoadEdges) {
     const loaded = await loadEdges(page);
     if (token !== requestToken || session.page !== page) return 0;
     if (!loaded) { sync('extractFailed'); return 0; }
-    if (!loaded.length) { sync('noVector'); return 0; }
+    if (!edgeCount(loaded)) { sync('noVector'); return 0; }
     const edges = weighted(loaded);
     const boundaries = boundarySegments();
     const { gap } = options();
@@ -246,19 +267,28 @@ export async function fillInside(page, loop, loadEdges = defaultLoadEdges) {
   }
 }
 
+// The page's kept snap geometry, packed (pdf-snap-geometry.js): its edges
+// are read from the packed numbers (packed-segments.js), not made objects.
 async function defaultLoadEdges(page) {
   const m = await import('../pdf-snap-extractor.js');
   const geometry = await m.ensurePdfVectorGeometry(page);
-  return geometry ? geometry.edges : null;
+  if (!geometry) return null;
+  return isPackedGeometry(geometry) ? geometry : geometry.edges;
 }
 
+const isPackedGeometry = (g) => !Array.isArray(g) && g?.ec instanceof Float64Array && g.epen instanceof Int32Array;
+
+/** The number of edges a loadEdges result holds (an array or a packed geometry). */
+const edgeCount = (loaded) => (isPackedGeometry(loaded) ? loaded.edgeCount : loaded.length);
+
 // The page's boundary segments for the current line-weight setting; the
-// same array while nothing changes, so the gap-bridge cache holds.
+// same array (or packed list) while nothing changes, so the gap-bridge cache
+// and the worker's copy hold.
 let weightCache = { src: null, min: -1, out: null };
 function weighted(edges) {
   const min = options().minWeight;
   if (weightCache.src !== edges || weightCache.min !== min) {
-    weightCache = { src: edges, min, out: weightedSegments(edges, min) };
+    weightCache = { src: edges, min, out: isPackedGeometry(edges) ? new PackedBoundarySegments(edges, min) : weightedSegments(edges, min) };
   }
   return weightCache.out;
 }

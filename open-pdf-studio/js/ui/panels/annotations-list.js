@@ -37,6 +37,7 @@ import {
   groupPathOf, correctionGroupIds, membersOfGroup, groupLevel, addToGroup, groupTotals, groupTotalsText, categoryEyeState, toggleCategoryHidden,
 } from '../../annotations/markup-groups.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
+import { isDocumentLine, pendingValueChange } from '../../annotations/value-change.js';
 import { statusKey, statusLabel, statusColor, statusHistory, applyStatusChange } from '../../annotations/markup-status.js';
 import { fieldColumnDefined, fieldValue, runMarkupFieldHooks } from '../../annotations/markup-fields.js';
 import {
@@ -937,6 +938,8 @@ function buildAnnotationsList(filterValue) {
         // The row eye: its own Hidden flag, or hidden by its layer.
         hidden: !!ann.hidden,
         layerHidden,
+        // Recalculated and not yet acknowledged (value-change.js).
+        valueChanged: !!ann.valueChange && !!pendingValueChange(ann) && !isDocumentLine(ann.valueChange),
         pageLabel,
         // Capture photos + File Attachment file (capture.js).
         attachmentCount: attachmentCount(ann),
