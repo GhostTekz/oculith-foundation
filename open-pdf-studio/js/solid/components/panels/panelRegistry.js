@@ -6,6 +6,7 @@
 //     icon:     '<svg …>'     20 px access-bar icon (Lucide / Oculith drawings)
 //     shortcut: 'Alt+X'|null  display text; panelActions binds it (until WP1
 //                             routes the Alt keys through the command registry)
+//     mount?: 'onDemand' | 'visible'  wait for first show, or release on hide
 //     component              the panel body, loaded lazily so this module stays
 //                             importable under node (the body components are
 //                             the existing left-panel bodies, unchanged)

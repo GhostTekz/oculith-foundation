@@ -185,7 +185,7 @@ test('schermposities van popups, editors en overlays gaan via de centrale omreke
     ['../tools/text-editing.js', /paginaNaarClient\(/],
     ['../annotations/clipboard.js', /clientNaarPagina\(/],
     ['../text/text-selection.js', /weergaveRectNaarPagina\(/],
-    ['../tools/g-move-mode.js', /viewportNaarPagina\(vp,/],
+    ['../tools/page-pointer.js', /viewportNaarPagina\(vp,/],
     ['../tools/manager.js', /viewportNaarPagina\(vp,/],
   ]) {
     assert.match(bron(pad), patroon, pad);

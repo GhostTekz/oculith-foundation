@@ -22,6 +22,10 @@ import { deleteAnnotationsWithUndo } from '../../annotations/mutations.js';
 import { updateStatusMessage } from '../../ui/chrome/status-bar.js';
 import { isTabletLayout, touchTargetDp } from '../../core/tablet-layout.js';
 
+// A preview drawn while the pointer moves: a heavy outline shows its quick
+// sum, marked ≈, until the shape is committed (measurement.js calculateArea).
+const LIVE = { live: true };
+
 // On a tablet a pen or finger measures a length in one go: two taps, or a
 // drag (down = first point, lift = second). The third click that picks the
 // dimension's side with a mouse has no pen equivalent (a hovering pen moved
@@ -756,7 +760,7 @@ function _measureMultiClickMove(ctx, e, toolType) {
     // Live area text (outer - holes)
     if (outerPoints.length >= 3) {
       const currentPage = getActiveDocument()?.currentPage || 1;
-      const area = ctx.calculateArea(outerPoints, allHoles.length > 0 ? allHoles : undefined, currentPage);
+      const area = ctx.calculateArea(outerPoints, allHoles.length > 0 ? allHoles : undefined, currentPage, null, LIVE);
       setMeasureReadout('area', area);
       ctx.drawCentroidLabel(canvasCtx, outerPoints, ctx.formatMeasurement(area), mColor);
     }
@@ -791,7 +795,7 @@ function _measureMultiClickMove(ctx, e, toolType) {
     const currentPage = getActiveDocument()?.currentPage || 1;
     if (isArea && previewPoints.length >= 3) {
       const expandedPoints = expandArcPoints(previewPoints);
-      const area = ctx.calculateArea(expandedPoints, undefined, currentPage);
+      const area = ctx.calculateArea(expandedPoints, undefined, currentPage, null, LIVE);
       setMeasureReadout('area', area);
       ctx.drawCentroidLabel(canvasCtx, previewPoints, ctx.formatMeasurement(area), mColor);
     } else if (isArea) {
@@ -852,7 +856,7 @@ function _drawHolesPhasePreview(ctx, cursorX, cursorY) {
 
   // Show area text
   const currentPage = getActiveDocument()?.currentPage || 1;
-  const area = ctx.calculateArea(outerPoints, completedHoles.length > 0 ? completedHoles : undefined, currentPage);
+  const area = ctx.calculateArea(outerPoints, completedHoles.length > 0 ? completedHoles : undefined, currentPage, null, LIVE);
   // The status bar keeps the net area between rings, as it does while a ring is drawn.
   setMeasureReadout('area', area);
   ctx.drawCentroidLabel(canvasCtx, outerPoints, ctx.formatMeasurement(area), mColor);
@@ -1166,7 +1170,7 @@ export const addHoleTool = {
 
     // Live area text (measureArea only)
     if (ann.type === 'measureArea' && ann.points && ann.points.length >= 3) {
-      const area = ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1, ann.measureScaleChoice);
+      const area = ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1, ann.measureScaleChoice, LIVE);
       ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
     }
 
@@ -1289,7 +1293,7 @@ function _drawAddHolePreview(ctx, cursorX, cursorY) {
 
   // Show area text (measureArea only)
   if (ann.type === 'measureArea') {
-    const area = ctx.calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice);
+    const area = ctx.calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice, LIVE);
     ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
   }
 

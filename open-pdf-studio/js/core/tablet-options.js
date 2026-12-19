@@ -82,6 +82,25 @@ export function stepPreset(value, dir, presets, fallback = presets[0]) {
   return [...ladder].reverse().find((p) => p < v) ?? ladder[0];
 }
 
+/**
+ * - and + on the ladder, counted from the value the stepping began with: a
+ * value between two presets (a 2.5 pt line among 2 and 3) is a rung of its
+ * own while the stepping lasts, so + then - gives 2.5 back and not 2.
+ * `run` is { base, last } from the tap before, or null; the answer is
+ * { run, next, back }.
+ */
+export function stepPresetRun(run, value, dir, presets, fallback = presets[0]) {
+  const v = Number(value);
+  const numeric = !(value === 'mixed' || value === null || value === undefined || value === '' || Number.isNaN(v));
+  if (!numeric) return { run: null, next: fallback };
+  const live = !!run && run.last === v;
+  if (!live) run = { base: v, last: v };
+  const ladder = presets.includes(run.base) ? presets : [...presets, run.base];
+  const next = stepPreset(v, dir, ladder, fallback);
+  // `back`: this tap takes a run that had moved back to the value it began with.
+  return { run: { base: run.base, last: next }, next, back: live && v !== run.base && next === run.base };
+}
+
 /** Can `value` still move in `dir` on the ladder? (for disabling - / +). */
 export function canStep(value, dir, presets) {
   const v = Number(value);

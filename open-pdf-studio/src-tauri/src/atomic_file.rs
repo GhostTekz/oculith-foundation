@@ -7,6 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use sha2::{Digest, Sha256};
+
 static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
 
 const TEMP_PREFIX: &str = ".opds-save-";
@@ -27,6 +29,175 @@ fn mismatch() -> io::Error {
 
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     write_with(path, |file| file.write_all(bytes), |_| Ok(()))
+}
+
+/// The file as the caller last read or wrote it (js/pdf/disk-identity.js): its
+/// length and the SHA-256 of its first `HEAD_BYTES`, of its last `TAIL_BYTES`
+/// and of the blocks between (`probe_blocks`). A whole-file comparison would
+/// read a large set twice on every save; these read about 130 KB whatever the
+/// size. A PDF another program saved differs in length or in its last bytes
+/// (the cross-reference and trailer are there); the spread blocks catch a
+/// rewrite in place of the same length. Not caught: a rewrite of the same
+/// length that changes only bytes outside the two ends and the blocks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Expected {
+    pub len: u64,
+    pub head: [u8; 32],
+    pub tail: [u8; 32],
+    pub probe: [u8; 32],
+}
+
+pub const HEAD_BYTES: u64 = 1024;
+pub const TAIL_BYTES: u64 = 65536;
+pub const PROBE_BLOCKS: u64 = 16;
+pub const PROBE_BLOCK_BYTES: u64 = 4096;
+
+/// Where the blocks between the two ends lie in a file of `len` bytes, as
+/// (offset, size): nothing when the two ends cover the file; the whole middle
+/// when it is at most 16 blocks long; else 16 blocks whose starts are spread
+/// evenly from the end of the head to one block before the tail. The same
+/// rule as `probeBlocks` in js/pdf/disk-identity.js and SourceIdentity.kt.
+pub fn probe_blocks(len: u64) -> Vec<(u64, u64)> {
+    let Some(middle) = len.checked_sub(HEAD_BYTES + TAIL_BYTES).filter(|m| *m > 0) else { return Vec::new() };
+    if middle <= PROBE_BLOCKS * PROBE_BLOCK_BYTES {
+        return vec![(HEAD_BYTES, middle)];
+    }
+    (0..PROBE_BLOCKS)
+        .map(|i| {
+            let offset = (i as u128 * (middle - PROBE_BLOCK_BYTES) as u128 / (PROBE_BLOCKS - 1) as u128) as u64;
+            (HEAD_BYTES + offset, PROBE_BLOCK_BYTES)
+        })
+        .collect()
+}
+
+fn digest_of_hex(text: &str) -> Result<[u8; 32], String> {
+    let text = text.as_bytes();
+    if text.len() != 64 {
+        return Err("Malformed expected digest".into());
+    }
+    let nibble = |c: u8| match c {
+        b'0'..=b'9' => Ok(c - b'0'),
+        b'a'..=b'f' => Ok(c - b'a' + 10),
+        _ => Err("Malformed expected digest".to_string()),
+    };
+    let mut out = [0u8; 32];
+    for (i, pair) in text.chunks_exact(2).enumerate() {
+        out[i] = nibble(pair[0])? << 4 | nibble(pair[1])?;
+    }
+    Ok(out)
+}
+
+impl Expected {
+    /// From the values a checked write carries in its request headers: the
+    /// length in decimal, each digest as 64 lower-case hex digits.
+    pub fn from_headers(len: &str, head: &str, tail: &str, probe: &str) -> Result<Self, String> {
+        Ok(Self {
+            len: len.parse::<u64>().map_err(|_| "Malformed expected length".to_string())?,
+            head: digest_of_hex(head)?,
+            tail: digest_of_hex(tail)?,
+            probe: digest_of_hex(probe)?,
+        })
+    }
+
+    /// Of a file's whole contents in memory (what the page computes).
+    pub fn of(bytes: &[u8]) -> Self {
+        let len = bytes.len() as u64;
+        let head = &bytes[..len.min(HEAD_BYTES) as usize];
+        let tail = &bytes[(len - len.min(TAIL_BYTES)) as usize..];
+        let mut probe = Sha256::new();
+        for (offset, size) in probe_blocks(len) {
+            probe.update(&bytes[offset as usize..(offset + size) as usize]);
+        }
+        Self { len, head: Sha256::digest(head).into(), tail: Sha256::digest(tail).into(), probe: probe.finalize().into() }
+    }
+}
+
+/// The start of the error a checked write refuses with; what follows names
+/// how the file differs: `missing`, `not-a-file` or `content`.
+pub const CHANGED_ON_DISK: &str = "changed-on-disk";
+
+fn changed(how: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, format!("{CHANGED_ON_DISK}: {how}"))
+}
+
+/// The metadata of the file at `path` when it still is `expected`; refuses
+/// with `changed-on-disk` when it is gone, is no longer a file, or differs.
+fn check_expected(path: &Path, expected: &Expected) -> io::Result<Metadata> {
+    let found = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(changed("missing")),
+        Err(e) => return Err(e),
+    };
+    if !found.is_file() {
+        return Err(changed("not-a-file"));
+    }
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(changed("missing")),
+        Err(e) => return Err(e),
+    };
+    // Of the handle the bytes are read from, not of the path looked at above.
+    let meta = file.metadata()?;
+    if !meta.is_file() {
+        return Err(changed("not-a-file"));
+    }
+    let len = meta.len();
+    if len != expected.len {
+        return Err(changed("content"));
+    }
+    // Cut short while it was read: another program is writing it.
+    let cut = |e: io::Error| if e.kind() == io::ErrorKind::UnexpectedEof { changed("content") } else { e };
+    let mut buffer = vec![0u8; TAIL_BYTES as usize];
+    let mut read = |file: &mut File, offset: u64, size: u64| -> io::Result<Vec<u8>> {
+        file.seek(SeekFrom::Start(offset))?;
+        let part = &mut buffer[..size as usize];
+        file.read_exact(part).map_err(cut)?;
+        Ok(part.to_vec())
+    };
+    let head = read(&mut file, 0, len.min(HEAD_BYTES))?;
+    if <[u8; 32]>::from(Sha256::digest(&head)) != expected.head {
+        return Err(changed("content"));
+    }
+    let tail = read(&mut file, len - len.min(TAIL_BYTES), len.min(TAIL_BYTES))?;
+    if <[u8; 32]>::from(Sha256::digest(&tail)) != expected.tail {
+        return Err(changed("content"));
+    }
+    let mut probe = Sha256::new();
+    for (offset, size) in probe_blocks(len) {
+        probe.update(read(&mut file, offset, size)?);
+    }
+    if <[u8; 32]>::from(probe.finalize()) != expected.probe {
+        return Err(changed("content"));
+    }
+    Ok(meta)
+}
+
+/// Replace the file at `path` with `bytes`, atomically, only if it still is
+/// the file the caller knows (`expected`). Checked before the new file is
+/// staged, and again just before it is moved over the old one, where the file
+/// must also still be the same unchanged file (length, modification time and,
+/// on Unix, inode) as at the first check. A file that changed, is gone or was
+/// replaced by something else is left as it is, with a `changed-on-disk`
+/// error. What remains open is the moment between that last check and the
+/// move: the system has no call that does both in one step.
+pub fn write_checked(path: &Path, bytes: &[u8], expected: &Expected) -> io::Result<()> {
+    write_checked_inner(path, bytes, expected, || {})
+}
+
+fn write_checked_inner(path: &Path, bytes: &[u8], expected: &Expected, after_stage: impl FnOnce()) -> io::Result<()> {
+    let before = check_expected(path, expected)?;
+    write_with(
+        path,
+        |file| {
+            file.write_all(bytes)?;
+            after_stage();
+            Ok(())
+        },
+        |target| {
+            let now = check_expected(target, expected)?;
+            if same_unchanged_file(&before, &now) { Ok(()) } else { Err(changed("content")) }
+        },
+    )
 }
 
 /// Append `extra` to the file at `path`, atomically: the result is staged
@@ -50,7 +221,12 @@ fn append_inner(
     if head.len() as u64 > expected_len || tail.len() as u64 > expected_len {
         return Err(mismatch());
     }
-    let mut source = File::open(path)?;
+    let mut source = match File::open(path) {
+        Ok(source) => source,
+        // Gone: not the file the append was built on.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(mismatch()),
+        Err(e) => return Err(e),
+    };
     let before = source.metadata()?;
     if before.len() != expected_len {
         return Err(mismatch());
@@ -291,6 +467,204 @@ mod tests {
             fs::rename(&other, &path).unwrap();
         });
         assert!(result.is_err());
+    }
+
+    fn refusal(result: io::Result<()>) -> String {
+        result.unwrap_err().to_string()
+    }
+
+    /// Bytes that differ from place to place, standing in for a drawing.
+    fn drawing(len: usize) -> Vec<u8> {
+        let mut x: u32 = 5;
+        (0..len).map(|_| { x = x.wrapping_mul(1103515245).wrapping_add(12345); (x >> 24) as u8 }).collect()
+    }
+
+    #[test]
+    fn probe_blocks_follow_the_shared_rule() {
+        // The two ends cover the file: nothing between.
+        assert!(probe_blocks(0).is_empty());
+        assert!(probe_blocks(66_560).is_empty());
+        // A short middle is one block, whole.
+        assert_eq!(probe_blocks(66_561), vec![(1024, 1)]);
+        assert_eq!(probe_blocks(66_560 + 65_536), vec![(1024, 65_536)]);
+        // Longer: 16 blocks of 4 KB, the first after the head, the last ending at the tail.
+        let blocks = probe_blocks(66_560 + 65_537);
+        assert_eq!(blocks.len(), 16);
+        assert_eq!(blocks[0], (1024, 4096));
+        assert_eq!(blocks[15], (1024 + 65_537 - 4096, 4096));
+        // The values js/pdf/disk-identity.js gives for a 1 GB set.
+        let blocks = probe_blocks(1_000_000_000);
+        assert_eq!((blocks[0], blocks[1], blocks[15]), ((1024, 4096), (66_662_980, 4096), (999_930_368, 4096)));
+        assert_eq!(blocks.iter().map(|b| b.1).sum::<u64>() + HEAD_BYTES + TAIL_BYTES, 132_096);
+    }
+
+    #[test]
+    fn the_expectation_is_read_from_the_request_headers() {
+        let bytes = drawing(300_000);
+        let hex = |d: [u8; 32]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let of = Expected::of(&bytes);
+        let read = Expected::from_headers("300000", &hex(of.head), &hex(of.tail), &hex(of.probe)).unwrap();
+        assert_eq!(read, of);
+        // The digest of the empty input, as every SHA-256 gives it.
+        assert_eq!(hex(Expected::of(b"").probe), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        let good = hex(of.head);
+        for (len, head) in [("", good.as_str()), ("-1", &good), ("12x", &good), ("300000", ""), ("300000", &good[..63]),
+            ("300000", &good.to_uppercase().replace(|c: char| c.is_ascii_digit(), "A")), ("300000", &format!("{}g", &good[..63]))] {
+            assert!(Expected::from_headers(len, head, &good, &good).is_err(), "{len:?} {head:?}");
+        }
+    }
+
+    #[test]
+    fn checked_write_replaces_an_unchanged_file_with_exactly_the_bytes() {
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        for len in [0usize, 1, 300, 1024, 66_560, 66_561, 140_000, 300_000] {
+            let opened = drawing(len);
+            fs::write(&path, &opened).unwrap();
+            write_checked(&path, b"the new version", &Expected::of(&opened)).unwrap();
+            assert_eq!(fs::read(&path).unwrap(), b"the new version", "{len} bytes");
+            assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+        }
+        // The same bytes an unchecked write leaves.
+        let plain = dir.0.join("plain.pdf");
+        write(&plain, b"the new version").unwrap();
+        assert_eq!(fs::read(&plain).unwrap(), fs::read(&path).unwrap());
+    }
+
+    #[test]
+    fn checked_write_refuses_a_file_changed_since_it_was_read() {
+        let opened = drawing(300_000);
+        let flip = |at: usize| { let mut b = opened.clone(); b[at] ^= 0xff; b };
+        let block_5 = probe_blocks(300_000)[5].0 as usize;
+        let cases: Vec<(&str, Vec<u8>)> = vec![
+            ("larger", [opened.as_slice(), b"\n% a colleague saved more\n"].concat()),
+            ("smaller", opened[..290_000].to_vec()),
+            ("same size, other end", flip(299_990)),
+            ("same size, other start", flip(12)),
+            ("same size, other bytes in a block between", flip(block_5 + 100)),
+            ("same size, first byte of the tail", flip(300_000 - 65_536)),
+        ];
+        for (name, theirs) in cases {
+            let dir = TestDir::new();
+            let path = dir.0.join("document.pdf");
+            fs::write(&path, &theirs).unwrap();
+            let said = refusal(write_checked(&path, b"mine", &Expected::of(&opened)));
+            assert_eq!(said, "changed-on-disk: content", "{name}");
+            assert_eq!(fs::read(&path).unwrap(), theirs, "{name}: their file is as they left it");
+            assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1, "{name}: nothing staged is left");
+        }
+    }
+
+    #[test]
+    fn checked_write_refuses_a_file_that_is_gone_or_no_longer_a_file() {
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        let opened = Expected::of(b"as it was opened");
+        // Deleted, renamed or moved away: not written back under the old name.
+        assert_eq!(refusal(write_checked(&path, b"mine", &opened)), "changed-on-disk: missing");
+        assert!(!path.exists());
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+        // A folder now has its name.
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("keep"), b"untouched").unwrap();
+        assert_eq!(refusal(write_checked(&path, b"mine", &opened)), "changed-on-disk: not-a-file");
+        assert_eq!(fs::read(path.join("keep")).unwrap(), b"untouched");
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn checked_write_refuses_a_file_changed_while_the_new_one_was_staged() {
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        let opened = b"as it was opened";
+        let expected = Expected::of(opened);
+        // Another program saves between the first check and the move.
+        fs::write(&path, opened).unwrap();
+        let result = write_checked_inner(&path, b"mine", &expected, || {
+            fs::write(&path, b"as it was opened, and more").unwrap();
+        });
+        assert_eq!(refusal(result), "changed-on-disk: content");
+        assert_eq!(fs::read(&path).unwrap(), b"as it was opened, and more");
+        // Deleted meanwhile.
+        fs::write(&path, opened).unwrap();
+        let result = write_checked_inner(&path, b"mine", &expected, || fs::remove_file(&path).unwrap());
+        assert_eq!(refusal(result), "changed-on-disk: missing");
+        assert!(!path.exists());
+        // Replaced by another file with the very same contents (another
+        // inode on Unix; a modification time that moved): not the file that
+        // was checked, so refused as well.
+        fs::write(&path, opened).unwrap();
+        let before = fs::metadata(&path).unwrap();
+        let result = write_checked_inner(&path, b"mine", &expected, || {
+            let other = dir.0.join("other.pdf");
+            fs::write(&other, opened).unwrap();
+            let later = before.modified().unwrap() + Duration::from_secs(2);
+            OpenOptions::new().write(true).open(&other).unwrap().set_modified(later).unwrap();
+            fs::rename(&other, &path).unwrap();
+        });
+        assert_eq!(refusal(result), "changed-on-disk: content");
+        assert_eq!(fs::read(&path).unwrap(), opened);
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn checked_write_misses_only_a_same_length_change_outside_the_ends_and_the_blocks() {
+        // The stated limit of the check, kept visible: of a 300 KB file,
+        // about 130 KB is read; a byte between two blocks is not.
+        let opened = drawing(300_000);
+        let blocks = probe_blocks(300_000);
+        let between = (blocks[5].0 + blocks[5].1) as usize + 10;
+        assert!(between < blocks[6].0 as usize);
+        let mut theirs = opened.clone();
+        theirs[between] ^= 0xff;
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        fs::write(&path, &theirs).unwrap();
+        write_checked(&path, b"mine", &Expected::of(&opened)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"mine");
+    }
+
+    #[test]
+    fn a_large_file_is_checked_by_reading_little_of_it() {
+        // 64 MB, sparse: the check agrees with the digests of the whole
+        // contents, and a change in one of the blocks is seen.
+        let dir = TestDir::new();
+        let path = dir.0.join("set.pdf");
+        let len = 64 * 1024 * 1024u64;
+        let file = File::create(&path).unwrap();
+        file.set_len(len).unwrap();
+        let zeros = vec![0u8; len as usize];
+        let expected = Expected::of(&zeros);
+        drop(zeros);
+        check_expected(&path, &expected).unwrap();
+        let mut file = OpenOptions::new().write(true).open(&path).unwrap();
+        file.seek(SeekFrom::Start(probe_blocks(len)[9].0 + 7)).unwrap();
+        file.write_all(b"x").unwrap();
+        drop(file);
+        assert_eq!(check_expected(&path, &expected).unwrap_err().to_string(), "changed-on-disk: content");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn checked_write_leaves_a_file_it_may_not_write() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        fs::write(&path, b"as it was opened").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+        let error = write_checked(&path, b"mine", &Expected::of(b"as it was opened")).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(!error.to_string().contains(CHANGED_ON_DISK));
+        assert_eq!(fs::read(&path).unwrap(), b"as it was opened");
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn append_refuses_a_file_that_is_gone() {
+        let dir = TestDir::new();
+        let path = dir.0.join("document.pdf");
+        assert!(refusal(append(&path, 8, b"orig", b"nal", b"+more")).contains("append-mismatch"));
+        assert!(!path.exists());
     }
 
     #[test]

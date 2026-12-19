@@ -3,6 +3,7 @@ import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { relaunch } from '@tauri-apps/plugin-process';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { askReleaseGate } from '../../../ui/chrome/update-gate.js';
 
 export default function UpdateDialog(props) {
   const { t } = useTranslation('dialogs');
@@ -15,6 +16,8 @@ export default function UpdateDialog(props) {
   const [installDisabled, setInstallDisabled] = createSignal(false);
   const [showSkip, setShowSkip] = createSignal(true);
   const [showLater, setShowLater] = createSignal(true);
+  // Said in place of the progress when the release cannot be installed now.
+  const [notice, setNotice] = createSignal('');
 
   const update = () => props.data?.update;
   const currentVersion = () => update()?.currentVersion || '-';
@@ -39,8 +42,27 @@ export default function UpdateDialog(props) {
     const upd = update();
     if (!upd) return;
 
-    setDownloading(true);
+    // The release may have been withdrawn since this window opened (it can
+    // stay open for hours). Asked again before anything is downloaded; the
+    // person started this, so the rollout share does not hold it back.
     setInstallDisabled(true);
+    setNotice('');
+    const { gate, offer } = await askReleaseGate(upd, true);
+    if (offer !== 'offer') {
+      console.log(`[update] ${upd.version} not installed: ${gate?.state || 'unknown'} ${gate?.reason || ''}`);
+      setShowSkip(false);
+      if (offer === 'none') {
+        // Withdrawn: there is nothing to install or to try again.
+        setNotice(t('update.withdrawn'));
+      } else {
+        setNotice(t('update.notConfirmed'));
+        setInstallDisabled(false);
+        setInstallBtnText(tCommon('retry'));
+      }
+      return;
+    }
+
+    setDownloading(true);
     setInstallBtnText(t('update.downloading'));
     setShowSkip(false);
     setShowLater(false);
@@ -147,6 +169,11 @@ export default function UpdateDialog(props) {
           <div class="update-notes">{releaseNotes()}</div>
         </div>
       </div>
+      <Show when={notice() && !downloading()}>
+        <div class="update-progress-section" role="status">
+          <span class="update-progress-text">{notice()}</span>
+        </div>
+      </Show>
       <Show when={downloading()}>
         <div class="update-progress-section">
           <div class="update-progress-bar-track">

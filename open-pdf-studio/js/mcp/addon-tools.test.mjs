@@ -278,8 +278,8 @@ test("the editor's own tools on an asking AI link use the same card, session app
   assert.match(card.args, /id: a1/);
   at.answerApproval(card.id, 'always');
   assert.deepEqual(await asked, { approved: true, decision: 'always' });
-  // Always for this session: the next call does not ask.
-  assert.deepEqual(await at.requestToolApproval({ tool: 'app_delete_annotation', args: {} }), { approved: true, decision: 'session' });
+  // Always for this session: the next call of the same caller does not ask.
+  assert.deepEqual(await at.requestToolApproval({ tool: 'app_delete_annotation', args: {}, owner: 'assistant' }), { approved: true, decision: 'session' });
   const denied = at.requestToolApproval({ tool: 'app_update_annotation', args: {} });
   await settle();
   at.answerApproval(at.pendingApprovals()[0].id, 'deny');
@@ -334,4 +334,121 @@ test('images go back apart from the JSON answer, checked and size-capped', async
   }
   const plain = await at.callAddonTool('addon_acme_count', {});
   assert.equal(plain.images, undefined, 'an answer without images has no images field');
+});
+
+// ── What "Always for this session" covers, and what the card shows ─────────
+
+const ask = (over) => at.requestToolApproval({ tool: 'app_delete_annotation', title: 'Delete annotation', args: { id: 'a' }, ...over });
+async function cardOf(promise) {
+  for (let i = 0; i < 50 && !at.pendingApprovals().length; i++) await settle();
+  const card = at.pendingApprovals().at(-1);
+  assert.ok(card, 'a card is shown');
+  return { card, promise };
+}
+
+test('Always is kept per caller: the route and the owner of the card, not the tool alone', async () => {
+  const first = await cardOf(ask({ owner: 'assistant', route: 'local' }));
+  assert.equal(first.card.always, true);
+  at.answerApproval(first.card.id, 'always');
+  assert.equal((await first.promise).decision, 'always');
+  // The same caller: no card.
+  assert.equal((await ask({ owner: 'assistant', route: 'local' })).decision, 'session');
+  // An outside client on the AI link, the same tool: asked.
+  for (const other of [{ owner: null, route: 'link' }, { owner: 'assistant', route: 'link' }, { owner: 'assistant', route: 'addon-route' }, { owner: null, route: null }]) {
+    const next = await cardOf(ask(other));
+    at.answerApproval(next.card.id, 'deny');
+    assert.equal((await next.promise).approved, false, JSON.stringify(other));
+  }
+  assert.deepEqual(at.sessionApprovals(), ['app_delete_annotation']);
+  at.resetSessionApprovals();
+  const again = await cardOf(ask({ owner: 'assistant', route: 'local' }));
+  at.answerApproval(again.card.id, 'deny');
+  await again.promise;
+});
+
+test('a card that does not offer Always takes it as this call only', async () => {
+  // A file write, a print, an app command, input to the window: the server says always: false.
+  for (const tool of ['app_save_pdf', 'app_print', 'app_run_command', 'app_type', 'app_key', 'app_mouse_click', 'app_export_cad']) {
+    const first = await cardOf(ask({ tool, always: false, route: 'link' }));
+    assert.equal(first.card.always, false, tool);
+    at.answerApproval(first.card.id, 'always'); // a caller of the hook cannot force it
+    assert.deepEqual(await first.promise, { approved: true, decision: 'approve' }, tool);
+    const second = await cardOf(ask({ tool, always: false, route: 'link' }));
+    assert.ok(second.card, `${tool} asks again`);
+    at.answerApproval(second.card.id, 'deny');
+    assert.equal((await second.promise).approved, false);
+  }
+  assert.deepEqual(at.sessionApprovals(), []);
+});
+
+test('a call that names a file the app was not given always shows its card', async () => {
+  // Always was given for this tool and caller...
+  const first = await cardOf(ask({ route: 'link' }));
+  at.answerApproval(first.card.id, 'always');
+  await first.promise;
+  assert.equal((await ask({ route: 'link' })).decision, 'session');
+  // ...but a new file is asked, with no Always on its card, every time.
+  for (let i = 0; i < 2; i++) {
+    const next = await cardOf(ask({ route: 'link', args: { id: 'a', path: '/elsewhere/x.pdf' }, paths: ['/elsewhere/x.pdf'], newPaths: ['/elsewhere/x.pdf'] }));
+    assert.equal(next.card.always, false);
+    assert.deepEqual(next.card.paths, [{ path: '/elsewhere/x.pdf', isNew: true }]);
+    at.answerApproval(next.card.id, 'always');
+    assert.equal((await next.promise).decision, 'approve');
+  }
+  // A file the app already has keeps the session approval.
+  assert.equal((await ask({ route: 'link', args: { path: '/open/a.pdf' }, paths: ['/open/a.pdf'], newPaths: [] })).decision, 'session');
+});
+
+test('the card shows every path whole and says how many arguments it leaves out', async () => {
+  // Padding before the path, and a folder name long enough to push the file name out of 80 characters.
+  const longPath = `/${'d'.repeat(300)}/secret.pdf`;
+  const args = {};
+  for (let i = 0; i < 40; i++) args[`a_padding_${String(i).padStart(2, '0')}`] = 'x'.repeat(80);
+  args.path = longPath;
+  args.paths = ['/b/other.pdf'];
+  const { card, promise } = await cardOf(ask({ tool: 'app_save_pdf', args, always: false, route: 'link', paths: [longPath, '/b/other.pdf'], newPaths: [longPath] }));
+  assert.deepEqual(card.paths, [{ path: longPath, isNew: true }, { path: '/b/other.pdf', isNew: false }]);
+  assert.equal(card.paths[0].path.length, longPath.length, 'not cut');
+  assert.ok(card.paths[0].path.endsWith('/secret.pdf'));
+  assert.ok(card.hidden > 30, `${card.hidden} arguments are not on the line`);
+  assert.match(card.args, new RegExp(`\\(\\+${card.hidden} more not shown\\)$`));
+  assert.ok(card.args.length <= 400);
+  assert.doesNotMatch(card.args, /(^|, )paths?: /, 'the paths are shown in their own place, not in the line');
+  at.answerApproval(card.id, 'deny');
+  await promise;
+  // The line never shows half an argument: whole, or counted.
+  const d = at.describeArguments({ a: 'x'.repeat(200), b: 1 }, 400);
+  assert.deepEqual([d.hidden, d.text.endsWith('b: 1')], [0, true]);
+  assert.deepEqual(at.describeArguments({ a: 1, b: 2 }, 400, ['a']), { text: 'b: 2', hidden: 0 });
+  assert.equal(at.describeArguments(null).text, '');
+  // A read-only tool that asks for a new file is an access card.
+  const access = await cardOf(ask({ tool: 'app_open_pdf', kind: 'access', always: false, paths: ['/n.pdf'], newPaths: ['/n.pdf'] }));
+  assert.equal(access.card.kind, 'access');
+  at.answerApproval(access.card.id, 'deny');
+  await access.promise;
+  const change = await cardOf(ask({ kind: 'anything else' }));
+  assert.equal(change.card.kind, 'change');
+  at.answerApproval(change.card.id, 'deny');
+  await change.promise;
+});
+
+test('no answer in time is a refusal, and turning the link off denies its waiting cards', async () => {
+  at._setDeps({ approvalTimeoutMs: 20 });
+  const late = await ask({ route: 'link' });
+  assert.deepEqual(late, { approved: false, decision: 'timeout' });
+  assert.equal(at.pendingApprovals().length, 0);
+  at._setDeps({ approvalTimeoutMs: 1_000 });
+
+  const link = await cardOf(ask({ route: 'link', tool: 'app_save_pdf', always: false }));
+  const chat = ask({ route: 'local', owner: 'assistant', tool: 'app_update_annotation' });
+  await settle();
+  assert.equal(at.pendingApprovals().length, 2);
+  assert.equal(at.denyApprovals((card) => card.route === 'link'), 1);
+  assert.deepEqual(await link.promise, { approved: false, decision: 'deny' });
+  // The in-app assistant's card is not the link's: it stays.
+  assert.deepEqual(at.pendingApprovals().map((c) => c.route), ['local']);
+  assert.equal(at.answerApproval(link.card.id, 'approve'), false, 'a denied card cannot be approved afterwards');
+  assert.equal(at.denyApprovals(() => { throw new Error('bad predicate'); }), 0);
+  assert.equal(at.denyApprovals(), 1);
+  assert.equal((await chat).approved, false);
 });

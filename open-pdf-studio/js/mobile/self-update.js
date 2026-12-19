@@ -22,6 +22,17 @@
 //   it: Android's confirmation or its "install unknown apps" setting is
 //   explained, a refused install and no answer at all are said, each with
 //   what to do and Try again.
+// - A release can be withdrawn or rolled out in stages (the native side
+//   decides from the signed manifest). A withdrawn version, and one that is
+//   not this tablet's turn yet, read as up to date: nothing is shown. Help ▸
+//   Check for Updates takes a staged version at once. An update that was
+//   withdrawn or replaced while it waited for a save is dropped at the
+//   install, and the next check looks again. When the release cannot be
+//   read at the install although the tablet is online (the server's answer
+//   is not a manifest that verifies), nothing is installed: the banner says
+//   that the install failed and offers Try again; the download is kept. A
+//   version downloaded on Help that was not installed is offered again at
+//   the next start.
 // - A step that fails says so in plain words with what to do next
 //   (self-update-failures.js): the check and the download on Help ▸ Check
 //   for Updates (ui/chrome/updater.js), the install on the banner, which
@@ -30,7 +41,7 @@
 import { invoke } from '../core/platform.js';
 import { state } from '../core/state.js';
 import i18next from '../i18n/config.js';
-import { startupCheckAllowed, hasUnsavedWork, notesToShow } from './self-update-policy.js';
+import { startupCheckAllowed, hasUnsavedWork, notesToShow, askedCheckAgain } from './self-update-policy.js';
 import { WHATS_NEW } from './whats-new-notes.js';
 import { updateFailureText, stageError } from './self-update-failures.js';
 import { initialFlow, flowReduce, bannerView, checkCall, canInstall, needsStatus, STATUS_POLL_MS } from './self-update-flow.js';
@@ -143,6 +154,14 @@ async function install() {
     // setting opened for this app, or { state: 'committed' } once the
     // installer has the update.
     const r = await invoke('mobile_update_install', { confirm: askConfirmation });
+    // Withdrawn or replaced since it was checked: dropped, and looked for
+    // again (quietly; a held release then reads as up to date).
+    if (r?.state === 'withdrawn') {
+      console.log('[update] the downloaded update is no longer the release; dropped');
+      step({ type: 'withdrawn' });
+      setTimeout(() => { checkForAndroidUpdate().catch((e) => console.warn('[update] check failed:', e?.message || e)); }, 0);
+      return false;
+    }
     step({ type: 'installResult', result: r });
     return r?.state !== 'permission';
   } catch (e) {
@@ -211,8 +230,9 @@ async function download() {
 async function checkAndDownload(manual) {
   step({ type: 'check', manual });
   try {
-    const r = await invoke('mobile_update_check');
-    console.log(`[update] check: ${r?.state} ${r?.version || ''} (installed ${r?.current || '?'})`);
+    // Asked for by hand: the rollout share does not hold the update back.
+    const r = await invoke('mobile_update_check', { manual: !!manual });
+    console.log(`[update] check: ${r?.state} ${r?.version || ''} (installed ${r?.current || '?'})${r?.withheld ? `, not offered: ${r.withheld}` : ''}`);
     step({ type: 'checked', result: r });
     if (!r?.configured || r.state !== 'available') return r;
     const d = await download();
@@ -238,7 +258,10 @@ export async function checkForAndroidUpdate({ manual = false } = {}) {
   const call = checkCall(flow, manual, !!run);
   if (call !== 'start') {
     if (manual) step({ type: 'check', manual: true });
-    return call === 'join' ? run : { state: 'running' };
+    if (call !== 'join') return { state: 'running' };
+    const r = await run;
+    // The quiet check left a staged version for later; this one was asked for.
+    return askedCheckAgain(r) ? checkForAndroidUpdate({ manual: true }) : r;
   }
   run = checkAndDownload(manual).finally(() => { run = null; });
   return run;

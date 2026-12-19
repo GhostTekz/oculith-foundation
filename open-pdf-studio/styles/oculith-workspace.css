@@ -365,6 +365,9 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 #annotations-panel .annotation-column-sort[aria-pressed="true"] { color: var(--ox-accent-ink, var(--theme-text)); }
 #annotations-panel .annotation-sort-indicator { margin-left: auto; color: var(--theme-text-secondary); font-size: 9px; }
 #annotations-panel .annotation-cell-gutter { display: flex; align-items: center; justify-content: center; padding: 0 !important; }
+/* A row whose value was recalculated and not yet acknowledged (value-change.js):
+   a stripe at its leading edge; its label says so for a screen reader. */
+#annotations-panel .annotation-list-item.value-changed { box-shadow: inset 3px 0 0 var(--ox-warn); }
 #annotations-panel .annotation-groups-toggle {
   display: flex;
   align-items: center;

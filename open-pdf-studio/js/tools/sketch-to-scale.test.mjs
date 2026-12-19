@@ -159,13 +159,35 @@ test('Area and Distance take the same typed lengths', () => {
   near(state.dimPoints[1].y, 0, 'ortho distance y');
 });
 
+test('a fraction of an inch typed while drawing is that fraction: 11/16" is not 1 1/16"', () => {
+  // 1/4" = 1'-0": 18 pt per foot, 1.5 pt per inch. 11/16" is 0.6875 in:
+  // 1.03125 pt (read as 1 1/16" it was 1.59375 pt). 5' 11/16" is 60.6875 in:
+  // 91.03125 pt. 17/2" is 8.5 in: 12.75 pt.
+  for (const [text, points] of [['11/16"', 1.03125], ['5\' 11/16"', 91.03125], ['17/2"', 12.75]]) {
+    openDoc(QUARTER);
+    measureDistanceTool.onPointerDown(ctxAt(0, 0), click);
+    measureDistanceTool.onPointerMove(ctxAt(50, 0), move);
+    type(measureDistanceTool, text, { x: 50, y: 0 });
+    assert.equal(typeLengthFormat(), 'length', text);
+    enter();
+    assert.ok(Math.abs(state.dimPoints[1].x - points) <= 1e-12 * points, `${text}: ${state.dimPoints[1].x} is not ${points}`);
+    assert.equal(state.dimPoints[1].y, 0, text);
+  }
+  assert.equal(parseFeetInchBuffer('11/16"'), 0.6875);
+  assert.equal(parseFeetInchBuffer('5\' 11/16"'), 60.6875);
+  assert.equal(parseFeetInchBuffer('17/2"'), 8.5);
+});
+
 test('an uncalibrated page does not take feet-inches as a length', () => {
   openDoc();
   measurePerimeterTool.onPointerDown(ctxAt(0, 0), click);
   measurePerimeterTool.onPointerMove(ctxAt(50, 0), move);
   type(measurePerimeterTool, '10\'', { x: 50, y: 0 });
   assert.equal(typedLengthMeasurement(), null);
-  assert.equal(consumeKey('Enter').handled, false, 'Enter does not place a point');
+  // Enter is taken and commits nothing: left to the other key handlers it
+  // went on to finish a stroke that already had two points.
+  assert.deepEqual(consumeKey('Enter'), { handled: true, committed: false }, 'Enter does not place a point');
+  assert.equal(typeLengthFormat(), 'invalid', 'the HUD marks the length as unusable');
   assert.equal(state.measurePoints.length, 1);
   // A plain number is still page points, and says so.
   for (let i = 0; i < 3; i++) consumeKey('Backspace');

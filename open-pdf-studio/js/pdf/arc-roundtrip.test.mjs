@@ -11,7 +11,7 @@
 //     angles; the 37 points were the saved ones exactly (the first off by 0);
 //   - the shape drawn became 36 chords: 60.18314625 pt long where the arc is
 //     60.1875 pt (0.0044 pt short), at most 0.01 pt inside the arc;
-//   - an arc has no point grips (it is moved by its body); the polyline had
+//   - an arc originally moved by its body alone. The polyline had
 //     37, one per point, and a drag of one bent it at that point; the hit
 //     test followed the chords;
 //   - no length, radius or angle of a plain arc is shown anywhere, so no
@@ -39,8 +39,8 @@ const { convertPdfAnnotation } = await import('./loader/annotation-converter.js'
 const { extractAnnotationColors } = await import('./loader/color-extraction.js');
 const { arcKeys, arcOnShownPage, pointsFollowArc } = await import('./loader/arc-load.js');
 const { isPointInsideAnnotation } = await import('../annotations/geometry.js');
-const { getAnnotationHandles } = await import('../annotations/handles.js');
-const { applyMove } = await import('../annotations/transforms.js');
+const { getAnnotationHandles, findHandleAt } = await import('../annotations/handles.js');
+const { applyMove, applyResize } = await import('../annotations/transforms.js');
 
 console.log = () => {};
 const N = (s) => PDFName.of(s);
@@ -174,7 +174,7 @@ test('reopened, it behaves as the arc that was drawn: grips, hit test, and a mov
     return { x: 300.5 + 40.125 * Math.cos(angle), y: 400.25 + 40.125 * Math.sin(angle) };
   }) });
   assert.equal(getAnnotationHandles(asPolyline).filter((h) => h.type === 'polyline_node').length, 37);
-  assert.deepEqual(getAnnotationHandles(back), [], 'an arc is moved by its body; it has no point grips to bend it by');
+  assert.deepEqual(getAnnotationHandles(back).map(h => h.nodeIndex), [0, 1, 2], 'start, bend and end');
   // On the arc at its middle (1 rad): hit; at its centre: not.
   const on = (angle, r = 40.125) => [300.5 + r * Math.cos(angle), 400.25 + r * Math.sin(angle)];
   for (const model of [known, back]) {
@@ -186,7 +186,56 @@ test('reopened, it behaves as the arc that was drawn: grips, hit test, and a mov
   assert.deepEqual(GEOMETRY.map((key) => back[key]), [313, 393, 40.125, 0.25, 1.75]);
   const [moved] = await reopen(await save(await sheet(), [back]));
   assert.deepEqual([moved.type, ...GEOMETRY.map((key) => moved[key])], ['arc', 313, 393, 40.125, 0.25, 1.75]);
+  // Bend the reopened arc, then verify the edited curve through a second save.
+  const before = { ...moved };
+  applyResize(moved, 'polyline_node_1', 3, 5, before);
+  assert.notEqual(moved.radius, before.radius);
+  const [bent] = await reopen(await save(await sheet(), [moved]));
+  sameArc(bent, moved, 'edited bend');
+  assert.equal(getAnnotationHandles(bent).length, 3);
 });
+
+// The three grips bend the arc; everywhere else on it is its body, and a drag
+// there is a move. A move changes the centre and nothing else, on any page.
+const sweepOf = (arc) => (((arc.endAngle - arc.startAngle) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+const onArcAt = (arc, share) => {
+  const angle = arc.startAngle + sweepOf(arc) * share;
+  return [arc.centerX + arc.radius * Math.cos(angle), arc.centerY + arc.radius * Math.sin(angle)];
+};
+
+test('a press on the arc takes a grip at its start, bend and end only: between them it is the body', () => {
+  for (const arc of arcs()) {
+    assert.deepEqual([0, 0.5, 1].map((share) => findHandleAt(...onArcAt(arc, share), arc)),
+      ['polyline_node_0', 'polyline_node_1', 'polyline_node_2'], arc.subject);
+    for (const share of [0.25, 0.75]) {
+      assert.equal(findHandleAt(...onArcAt(arc, share), arc), null, `${arc.subject}: no grip at ${share} of the sweep`);
+      assert.equal(isPointInsideAnnotation(...onArcAt(arc, share), arc), true, `${arc.subject}: the arc itself at ${share} of the sweep`);
+    }
+  }
+});
+
+for (const rotation of [0, 90, 180, 270]) {
+  test(`moved by its body on a page with /Rotate ${rotation}: the centre by the move, radius and both angles bit for bit, also saved and reopened`, async () => {
+    const page = await sheet(rotation);
+    const back = await reopen(await save(page, arcs()));
+    const [dx, dy] = [159.59798994974878, 119.69849246231158]; // a drag of 80 by 60 px at a zoom of 0.50126
+    const want = new Map();
+    for (const arc of back) {
+      const before = { ...arc };
+      applyMove(arc, dx, dy);
+      assert.ok(Object.is(arc.centerX, before.centerX + dx) && Object.is(arc.centerY, before.centerY + dy), `${arc.subject}: the centre by the move`);
+      for (const key of ['radius', 'startAngle', 'endAngle']) assert.ok(Object.is(arc[key], before[key]), `${arc.subject}: ${key} ${arc[key]} is ${before[key]}`);
+      assert.equal(arc.points, undefined);
+      want.set(arc.subject, { ...arc });
+    }
+    const moved = await reopen(await save(page, back));
+    assert.equal(moved.length, back.length);
+    for (const [subject, from] of want) sameArc(moved.find((m) => m.subject === subject), from, `${subject}, moved, /Rotate ${rotation}`);
+    // And a second save of what was read: still the moved arc.
+    const again = await reopen(await save(page, moved));
+    for (const [subject, from] of want) sameArc(again.find((m) => m.subject === subject), from, `${subject}, moved, second save`);
+  });
+}
 
 test('a file as the released versions saved it: the keys, and /OPS_ExactV1 without the angles or not at all', async () => {
   for (const rotation of [0, 90, 180, 270]) {

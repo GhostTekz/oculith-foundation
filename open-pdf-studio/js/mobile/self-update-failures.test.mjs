@@ -121,3 +121,19 @@ test('Help > Check for Updates shows the plain message, translated, never the ba
   assert.match(android, /showMessage\(text, t\('selfUpdate\.title'\)\);/);
   assert.doesNotMatch(android, /Could not check for updates|is up to date\.`|'Software Update'/);
 });
+
+test('an install that waits because the release could not be confirmed, and a manifest older than one already read', () => {
+  // mobile_update.rs: the server answered at the install and what it gave is
+  // not a manifest to act on. The install failed; Try again is offered.
+  for (const why of ['update-android.json: HTTP 503 Service Unavailable', "the manifest's signature does not verify",
+    "the release's values are older than the ones this install has already read"]) {
+    const reason = `the update could not be confirmed with the release just now (${why})`;
+    const f = updateFailure({ stage: 'install', reason });
+    assert.equal(f.key, 'selfUpdate.fail.install', why);
+    assert.equal(f.detail, reason);
+    assert.doesNotMatch(f.detail, /https?:\/\//);
+  }
+  // At the check, an earlier signed manifest served again is a refused update.
+  const stale = updateFailure({ stage: 'check', state: 'refused', reason: "the release's values are older than the ones this install has already read" });
+  assert.equal(stale.key, 'selfUpdate.fail.refused');
+});

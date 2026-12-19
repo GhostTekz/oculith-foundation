@@ -252,8 +252,13 @@ export async function mobileDocumentStage(uri) {
  * ends that read. `check`: { base (the source's length), startxref (its
  * last cross-reference), pages, objects (written), freed }. Resolves to the
  * new file as a staged read: { file, size, token, end }.
+ *
+ * The plugin compares the document with the staged copy first (length, first
+ * and last bytes) and fails with "changed-on-disk" when another app changed
+ * it since it was opened, leaving it as it is. `overwrite`: the user chose to
+ * write over that other version.
  */
-export async function mobileDocumentAppend(uri, readToken, increment, check) {
+export async function mobileDocumentAppend(uri, readToken, increment, check, { overwrite = false } = {}) {
   const { token, chunk } = await documentOp('appendBegin', { uri, token: readToken });
   const step = chunk || 0x200000;
   try {
@@ -267,6 +272,7 @@ export async function mobileDocumentAppend(uri, readToken, increment, check) {
   const res = await documentOp('appendCommit', {
     token, size: check.base + increment.length, base: check.base, startxref: check.startxref,
     pages: check.pages, objects: check.objects, freed: check.freed,
+    ...(overwrite ? { overwrite: true } : {}),
   });
   if (!res?.file || !res?.token) throw new Error('the saved document was not handed back');
   const next = res.token;
@@ -311,7 +317,11 @@ async function mobileDocumentRead(uri) {
   }
 }
 
-async function mobileDocumentWrite(uri, data) {
+// `expect` (pdf/disk-identity.js): the document as the app last read or wrote
+// it. The plugin then replaces the document only if it still holds that
+// (DocumentPlugin.writeCommit, SourceIdentity) and fails with
+// "changed-on-disk" otherwise.
+async function mobileDocumentWrite(uri, data, { expect = null } = {}) {
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const { token, chunk } = await documentOp('writeBegin', { uri });
   const step = chunk || 0x200000;
@@ -324,7 +334,10 @@ async function mobileDocumentWrite(uri, data) {
     throw e;
   }
   // The document is replaced only now, with all of it there.
-  await documentOp('writeCommit', { token, size: bytes.length });
+  await documentOp('writeCommit', {
+    token, size: bytes.length,
+    ...(expect ? { expectSize: expect.length, expectHead: expect.head, expectTail: expect.tail, expectProbe: expect.probe } : {}),
+  });
   return true;
 }
 
@@ -676,22 +689,38 @@ export async function writeBinaryFile(path, data) {
 }
 
 // PDF saves must never truncate the original before all bytes are safely staged.
-export async function writeBinaryFileAtomic(path, data) {
+// `expect` ({ length, head, tail, probe }, pdf/disk-identity.js): what the
+// file held when the editor last read or wrote it, as its length and three
+// digests. They travel in headers, so the body is the new file itself and no
+// second copy of it is made here. The native side then replaces the file
+// only if it still is that file, and rejects with a "changed-on-disk" error
+// otherwise, leaving it as it is. Without `expect` the destination is
+// replaced whatever it holds (a new file, Save As over a file the user chose,
+// or an overwrite the user asked for).
+export async function writeBinaryFileAtomic(path, data, { expect = null } = {}) {
   if (!isTauri()) return writeBinaryFile(path, data);
   // A content URI: the native side stages the bytes, then replaces the
   // document's content in one write (mobile_document.rs).
-  if (isContentUri(path)) return await mobileDocumentWrite(path, data);
+  if (isContentUri(path)) return await mobileDocumentWrite(path, data, { expect });
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   const mobile = window.__TAURI__?.os?.type?.() === 'android';
-  await getTauriCore().invoke('write_file_atomic', mobile ? { data: Array.from(bytes) } : bytes, {
-    headers: { 'x-opds-path': encodeURIComponent(path) },
-  });
+  const headers = { 'x-opds-path': encodeURIComponent(path) };
+  if (expect) {
+    headers['x-opds-expected-len'] = String(expect.length);
+    headers['x-opds-expected-head'] = expect.head;
+    headers['x-opds-expected-tail'] = expect.tail;
+    headers['x-opds-expected-probe'] = expect.probe;
+  }
+  await getTauriCore().invoke('write_file_atomic', mobile ? { data: Array.from(bytes) } : bytes, { headers });
   return true;
 }
 
 // Incremental save: append `extra` to the PDF at `path` only if the file still
 // has `original`'s length, first KB and last 64 KB. Rejects with an
-// "append-mismatch" error otherwise (the caller then writes the whole file).
+// "append-mismatch" error otherwise: the file is not the one the append was
+// built on. The caller then writes the whole result, checked against the
+// file the editor last read (writeBinaryFileAtomic with `expect`); it never
+// writes over a file that changed without the user saying so.
 export async function appendBinaryFileAtomic(path, original, extra) {
   if (!isTauri() || isContentUri(path)) throw new Error('append-unavailable');
   const head = original.subarray(0, Math.min(1024, original.length));

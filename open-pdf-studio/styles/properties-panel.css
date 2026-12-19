@@ -829,6 +829,12 @@ html.tablet-ui .scale-crossing-choice {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* A typed coordinate that is no number: marked, nothing stored. */
+.property-group.prop-point input.prop-point-coord[aria-invalid="true"] {
+  border-color: var(--ox-danger);
+  background: var(--ox-danger-soft);
+}
 .property-group.prop-point-head { margin-bottom: 0; }
 .property-group.prop-point-head span {
   flex: 1;

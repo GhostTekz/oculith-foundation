@@ -1997,8 +1997,13 @@ async function handleSavePdf(params) {
   } catch { /* best-effort */ }
   let success;
   try {
-    success = await saverMod.savePDF(path, { zonderHandtekeningVraag: true }, doc);
+    // Nobody is at a dialog: a file that changed on disk since it was opened
+    // is not written over, and the answer says why.
+    success = await saverMod.savePDF(path, { zonderHandtekeningVraag: true, changedOnDisk: 'refuse' }, doc);
   } catch (e) {
+    if (e?.code === 'changed-on-disk') {
+      return { ok: false, error: 'not saved: the file was changed on disk by another program or person since it was opened, and was left as it is. Save from the app to choose what to do, or pass another params.path.' };
+    }
     return { ok: false, error: `savePDF: ${e?.message ?? e}` };
   }
   if (!success) return { ok: false, error: 'savePDF reported failure' };
@@ -3122,7 +3127,8 @@ async function handleListPrinters(params) {
 async function handleAddonCall(params) {
   const { callAddonTool } = await import('./mcp/addon-tools.js');
   const owner = typeof params?.owner === 'string' ? params.owner : null;
-  return callAddonTool(String(params?.name ?? ''), params?.arguments ?? {}, { owner });
+  const route = typeof params?.route === 'string' ? params.route : null;
+  return callAddonTool(String(params?.name ?? ''), params?.arguments ?? {}, { owner, route });
 }
 
 /** On an asking server (`/mcp/ask`, or an in-app assistant): the user
@@ -3133,6 +3139,11 @@ async function handleApprove(params) {
   return requestToolApproval({
     tool: params?.tool, title: params?.title, args: params?.arguments ?? {},
     owner: typeof params?.owner === 'string' ? params.owner : null,
+    route: typeof params?.route === 'string' ? params.route : null,
+    paths: params?.paths, newPaths: params?.newPaths,
+    // Offered only when the server says so: an older or odd request gets no Always.
+    always: params?.always === true,
+    kind: params?.kind,
   });
 }
 

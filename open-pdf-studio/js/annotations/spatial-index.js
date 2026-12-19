@@ -1,3 +1,4 @@
+import { markupArcBounds } from './markup-arc.js';
 import { buildStavenreeks } from './stavenreeks.js';
 import { stavenreeksPxPerMm } from './stavenreeks-scale.js';
 import { betonbalkHalfWidthPx } from './betonbalk-scale.js';
@@ -339,6 +340,7 @@ function _annotationBounds(annotation, opties) {
       return boundsFromPoints(alle, annotation.lineWidth);
     }
 
+    if (type === 'arc') return markupArcBounds(annotation);
     // Rect-based annotations (most common)
     if (
       annotation.x != null &&

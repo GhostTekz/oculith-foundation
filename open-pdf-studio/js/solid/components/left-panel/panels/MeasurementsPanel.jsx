@@ -11,6 +11,7 @@ import { recordDelete } from '../../../../core/undo-manager.js';
 import { setTool } from '../../../../tools/manager.js';
 import { openDialog } from '../../../stores/dialogStore.js';
 import { pixelsPerUnitFor } from '../../../../annotations/scale-region.js';
+import { shownScaleString } from '../../../../annotations/scale-string.js';
 import { viewportsOpPagina, alleViewports, hernoemViewport, verwijderViewports, wisViewports } from '../../../../annotations/named-viewports.js';
 import { useTranslation } from '../../../../i18n/useTranslation.js';
 import { sumMeasurements, totalWithScaleNote } from '../../../../quantities/measurement-summary.js';
@@ -94,7 +95,7 @@ export default function MeasurementsPanel() {
 
   function viewportScaleText(vp) {
     return pixelsPerUnitFor(vp.scaleString, vp.units)
-      ? `${vp.scaleString} [${vp.units}]`
+      ? `${shownScaleString(vp.scaleString)} [${vp.units}]`
       : (t('viewports.noScale') || 'Scale not set');
   }
 

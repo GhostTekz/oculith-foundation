@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 // De echte bron laden met alleen de parametrische imports gestubd; die trekken
 // via de schaalgebieden de TypeScript-state en SolidJS mee.
 const bron = readFileSync(new URL('./spatial-index.js', import.meta.url), 'utf8')
+  .replace("'./markup-arc.js'", JSON.stringify(new URL('./markup-arc.js', import.meta.url).href))
   .replace(/^import \{ buildStavenreeks \}.*$/m,
     'const buildStavenreeks = () => ({ aabb: { x: 0, y: 0, width: 10, height: 10 } });')
   .replace(/^import \{ stavenreeksPxPerMm \}.*$/m, 'const stavenreeksPxPerMm = () => 1;')
@@ -145,4 +146,12 @@ test('lijnstijl: de omhullende groeit met de marge van de stijl', () => {
   const stijl = annotationBounds({ type: 'polyline', page: 1, lineStyleId: 'gas', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }] });
   assert.equal(stijl.x, kaal.x - 5);
   assert.equal(stijl.height, kaal.height + 10);
+});
+
+test('the selectable arc bounds follow the visible sweep across zero', () => {
+  const rect = annotationBounds({ type: 'arc', centerX: 10, centerY: 15, radius: 10,
+    startAngle: -Math.PI / 2, endAngle: Math.PI / 2 });
+  assert.ok(Math.abs(rect.x - 10) < 1e-9 && Math.abs(rect.width - 10) < 1e-9);
+  assert.equal(rect.y, 5);
+  assert.equal(rect.height, 20);
 });

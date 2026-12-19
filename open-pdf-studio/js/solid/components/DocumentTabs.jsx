@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup } from 'solid-js';
+import { batch, For, Show, createSignal, onCleanup } from 'solid-js';
 import { documentName, documentLocation } from '../../core/document-name.js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
@@ -581,17 +581,19 @@ function onDocPointerUp(_e, cancelled) {
   // Track which doc is active by its id
   const activeId = state.documents[state.activeDocumentIndex]?.id;
 
-  // Reorder
-  const [moved] = state.documents.splice(from, 1);
-  state.documents.splice(target, 0, moved);
+  batch(() => {
+    // Reorder
+    const [moved] = state.documents.splice(from, 1);
+    state.documents.splice(target, 0, moved);
 
-  // Maintain active tab
-  if (activeId) {
-    const newActiveIndex = state.documents.findIndex(d => d.id === activeId);
-    if (newActiveIndex !== -1) {
-      state.activeDocumentIndex = newActiveIndex;
+    // Maintain active tab
+    if (activeId) {
+      const newActiveIndex = state.documents.findIndex(d => d.id === activeId);
+      if (newActiveIndex !== -1) {
+        state.activeDocumentIndex = newActiveIndex;
+      }
     }
-  }
+  });
 
   import('../../ui/chrome/tabs.js').then(m => m.updateTabBar());
 }

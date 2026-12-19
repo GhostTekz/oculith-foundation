@@ -150,7 +150,8 @@ export function drawMeasureAreaShape(ctx, points, color, lineWidth, fillColor, b
   // delen, zodat de niet-nul-vulling hieronder de gaten uitspaart én twee
   // delen die elkaar overlappen samen gevuld blijven (#457). Met de oude
   // even-oneven-regel viel juist die overlap weg.
-  const ringen = ringenRichten(points, holes);
+  // On every frame: a heavy outline not measured yet is painted as drawn.
+  const ringen = ringenRichten(points, holes, { live: true });
   if (ringen.length === 0) {
     // Te weinig punten voor een vlak: niets tekenen (en zeker niet het pad
     // van de vorige vorm nog eens vullen).

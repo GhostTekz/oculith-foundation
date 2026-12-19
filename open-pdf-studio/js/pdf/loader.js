@@ -52,6 +52,7 @@ import { noteActivity } from './pdfjs-idle-cleanup.js';
 import { pdfjsWorkerSrc } from './pdfjs-worker-src.js';
 import { ownCatalogAnswers, loadOwnCatalog } from './own-catalog.js';
 import { FileRangeSource, createRangeTransport, onRangeSourceFailed, RANGE_CHUNK_BYTES } from './file-range.js';
+import { rememberDiskIdentity, forgetDiskIdentity, forgetAllDiskIdentities, moveDiskIdentity } from './disk-identity.js';
 import { documentName } from '../core/document-name.js';
 import { noteUnreadSheet, forgetUnreadSheet, forgetUnreadSheets, unreadMarkupSheets, UNREAD_FAILED, UNREAD_TOO_LARGE } from './unread-markups.js';
 import { unreadDrawingNotice } from './unread-markups-words.js';
@@ -171,6 +172,8 @@ export async function getPdfBytes(filePath) {
       // A save or edit set newer bytes meanwhile: those are the file's now.
       if (!originalBytesCache.has(filePath) && rangeSources.get(filePath) === source) {
         originalBytesCache.set(filePath, bytes);
+        // Read through the source's own handle: the version that was opened.
+        rememberDiskIdentity(filePath, bytes);
         await source.adopt(bytes);
       }
       return originalBytesCache.get(filePath) || bytes;
@@ -251,6 +254,7 @@ export function moveCachedPdfBytes(oldPath, newPath) {
   const cached = originalBytesCache.get(oldPath);
   originalBytesCache.delete(oldPath);
   if (cached) originalBytesCache.set(newPath, cached);
+  moveDiskIdentity(oldPath, newPath);
   const source = rangeSources.get(oldPath);
   rangeSources.delete(oldPath);
   if (source) {
@@ -333,8 +337,12 @@ export function clearCachedPdfBytes(filePath) {
     if (held) import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(held)).catch(() => {});
     originalBytesCache.delete(filePath);
     forgetRangeSource(filePath);
+    // No open document saves to it any more (document-release.js): opened
+    // again, it is read again and known from that read.
+    forgetDiskIdentity(filePath);
   } else {
     originalBytesCache.clear();
+    forgetAllDiskIdentities();
     for (const path of [...rangeSources.keys()]) forgetRangeSource(path);
   }
 }
@@ -664,6 +672,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
         perfRecord('open.rangeOpen', performance.now() - _rd0);
         forgetRangeSource(filePath);
         originalBytesCache.delete(filePath);
+        // Known again once the whole file is read from this source (getPdfBytes).
+        forgetDiskIdentity(filePath);
         rangeSources.set(filePath, rangeSource);
         doc._rangeSource = rangeSource;
         fileBytes = rangeSource.length;
@@ -682,6 +692,8 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
           if (endsCut(original.subarray(Math.max(0, original.length - 2048)))) throw new Error(CUT_DOCUMENT);
         }
         originalBytesCache.set(filePath, original);
+        // What the file holds now: a save writes back only over this (disk-identity.js).
+        rememberDiskIdentity(filePath, original);
         typedArray = original.slice();
       }
     }
@@ -1076,6 +1088,10 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
       // The file's scales are known now: a measurement already read whose
       // points lie under two of them gets the marker its label lacks.
       syncCrossingLabels(doc);
+      // And the scale a stored area is compared at: areas an earlier rule
+      // got wrong are recalculated and flagged (value-change-notice.js).
+      void import('../annotations/value-change-notice.js').then((m) => m.reviewOpenedAreas(doc))
+        .catch((error) => console.warn('[open] stored areas:', error));
       if (isActive()) updateAllStatus();
     }).catch(() => { /* viewports zijn optioneel — negeer leesfouten */ }));
     // A save waits for these reads (pdf/saver.js): one started before they
@@ -1883,6 +1899,9 @@ async function openPdfLibSource(doc, source) {
     // images; a file that reader does not follow goes whole, as before.
     if (!source.bytes && source.reader) {
       const small = await smallDocumentOf(source.reader);
+      // A reset or close during the range read had no session to stop.
+      // Starting one now would leave a worker outside the tab's cleanup.
+      if (!current()) return null;
       if (small) {
         source.small = small.bytes;
         noteLeftOut(small);
@@ -1894,7 +1913,8 @@ async function openPdfLibSource(doc, source) {
     refuseWholeParseOnTablet(source);
     const session = new PdfLibSession(() => source.small || source.bytes || source.reader, {
       reduced: () => !!source.small,
-      canIdle: (idleMs) => current() && (allSheetsRead(doc) || idleMs >= PDF_LIB_UNUSED_MS),
+      // A detached worker has no remaining sheets to wait for.
+      canIdle: (idleMs) => !current() || allSheetsRead(doc) || idleMs >= PDF_LIB_UNUSED_MS,
       // A parse kept here for stamp images or an edition reader goes too.
       onIdle: () => { if (current() && !doc._sharedPdfLibDocPromise) doc._sharedPdfLibDoc = null; },
     });
@@ -2416,9 +2436,15 @@ function refineLoadedAreas(models) {
 // relabelled (measurement.js syncCrossingLabels). Only those models: per
 // sheet a walk over all markups made a whole-set load quadratic.
 function syncLoadedCrossings(doc, models) {
-  if (!Array.isArray(models) || !models.some((a) => a?.type === 'measureDistance' || a?.type === 'measureArea' || a?.type === 'measurePerimeter')) return;
-  void import('../annotations/measurement.js').then((m) => m.syncCrossingLabels(doc, models))
-    .catch((error) => console.warn('[open] crossing labels:', error));
+  if (!Array.isArray(models)) return;
+  if (models.some((a) => a?.type === 'measureDistance' || a?.type === 'measureArea' || a?.type === 'measurePerimeter')) {
+    void import('../annotations/measurement.js').then((m) => m.syncCrossingLabels(doc, models))
+      .catch((error) => console.warn('[open] crossing labels:', error));
+  }
+  // Areas an earlier rule measured differently, shapes without a label among
+  // them (value-change-notice.js looks at the types itself).
+  void import('../annotations/value-change-notice.js').then((m) => m.reviewOpenedAreas(doc, models))
+    .catch((error) => console.warn('[open] stored areas:', error));
 }
 
 // Ensure annotations are loaded for a given page (on-demand, called from renderer)

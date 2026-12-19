@@ -1,6 +1,7 @@
 import { batch } from 'solid-js';
 import { state, getActiveDocument, getPageRotation, setPageRotation, imageCache } from './state.js';
 import { cloneAnnotation } from '../annotations/factory.js';
+import { noteValueChanges } from '../annotations/value-change-revision.js';
 import { stampRasterStale } from '../annotations/stamp-appearance-sync.js';
 import { applyOcrShift } from '../pdf/shift-page-geometry.js';
 import { trimUndoStack } from './undo-byte-budget.js';
@@ -259,6 +260,8 @@ async function undoNu() {
   // Without the batch every single write reran every view that watches the
   // annotations (#491).
   batch(() => applyUndo(cmd));
+  // An acknowledged recalculated value may be pending again (value-change.js).
+  noteValueChanges();
   if (raaktPaginaRotatie(cmd) && getActiveDocument()?.pdfDoc) {
     const { tekenNaPaginaRotatie } = await import('../pdf/renderer.js');
     await tekenNaPaginaRotatie();
@@ -361,6 +364,7 @@ async function redoNu() {
   }
 
   batch(() => applyRedo(cmd));
+  noteValueChanges();
   if (raaktPaginaRotatie(cmd) && getActiveDocument()?.pdfDoc) {
     const { tekenNaPaginaRotatie } = await import('../pdf/renderer.js');
     await tekenNaPaginaRotatie();

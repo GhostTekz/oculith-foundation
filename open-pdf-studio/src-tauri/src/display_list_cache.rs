@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use crate::byte_lru::ByteLru;
 use std::sync::Arc;
 
 /// The generation protects inserts into the document cache and related page
@@ -6,14 +6,16 @@ use std::sync::Arc;
 /// checking a generation and touching a related cache.
 pub struct GenerationCache<T> {
     generation: u64,
-    entries: HashMap<String, Arc<T>>,
+    entries: ByteLru<String, Arc<T>>,
 }
 
 impl<T> Default for GenerationCache<T> {
     fn default() -> Self {
         Self {
             generation: 0,
-            entries: HashMap::new(),
+            // File size estimates the cost of a parsed document. The count
+            // also bounds font registries on small, complex sheets.
+            entries: ByteLru::new(4, 512 * 1024 * 1024),
         }
     }
 }
@@ -27,21 +29,29 @@ impl<T> GenerationCache<T> {
         (self.generation == generation).then(operation)
     }
 
-    pub fn get_if_generation(&self, generation: u64, path: &str) -> Option<Arc<T>> {
-        self.with_generation(generation, || self.entries.get(path).cloned())
-            .flatten()
+    pub fn get_if_generation(&mut self, generation: u64, path: &str) -> Option<Arc<T>> {
+        if self.generation != generation {
+            return None;
+        }
+        self.entries.get(path).cloned()
     }
 
+    // The caller drops evicted handles outside the cache mutex.
     pub fn insert_if_generation(
         &mut self,
         generation: u64,
         path: String,
         value: Arc<T>,
-    ) -> Option<Arc<T>> {
+        source_bytes: usize,
+    ) -> Option<(Arc<T>, Vec<Arc<T>>)> {
         if self.generation != generation {
             return None;
         }
-        Some(self.entries.entry(path).or_insert(value).clone())
+        if let Some(existing) = self.entries.get(&path) {
+            return Some((existing.clone(), Vec::new()));
+        }
+        let evicted = self.entries.insert(path, value.clone(), source_bytes);
+        Some((value, evicted))
     }
 
     pub fn invalidate_path(
@@ -60,7 +70,7 @@ impl<T> GenerationCache<T> {
         evict_related: impl FnOnce() -> Result<(), String>,
     ) -> Result<Vec<Arc<T>>, String> {
         self.generation = self.generation.wrapping_add(1);
-        let removed = self.entries.drain().map(|(_, value)| value).collect();
+        let removed = self.entries.drain();
         evict_related()?;
         Ok(removed)
     }
@@ -71,6 +81,32 @@ mod tests {
     use super::GenerationCache;
     use std::collections::HashMap;
     use std::sync::{mpsc, Arc, Mutex};
+
+    #[test]
+    fn bounds_parsed_handles_and_preserves_in_use_documents() {
+        let mut cache = GenerationCache::<u8>::default();
+        let g = cache.generation();
+        let put = |cache: &mut GenerationCache<u8>, n: u8, size| {
+            cache
+                .insert_if_generation(g, n.to_string(), Arc::new(n), size)
+                .unwrap()
+        };
+        for n in 1..=4 {
+            put(&mut cache, n, 1);
+        }
+        let active = cache.get_if_generation(g, "1").unwrap();
+        let (_, removed) = put(&mut cache, 5, 1);
+        assert_eq!(removed, vec![Arc::new(2)]);
+        assert!(cache.get_if_generation(g, "2").is_none());
+        assert!(Arc::ptr_eq(
+            &active,
+            &cache.get_if_generation(g, "1").unwrap()
+        ));
+        let (_, removed) = put(&mut cache, 6, 600 * 1024 * 1024);
+        assert_eq!(removed.len(), 4);
+        assert_eq!(*active, 1);
+        assert_eq!(*cache.get_if_generation(g, "6").unwrap(), 6);
+    }
 
     #[test]
     fn paused_document_load_cannot_restore_invalidated_handle() {
@@ -86,6 +122,7 @@ mod tests {
                 generation,
                 "drawing.pdf".into(),
                 Arc::new(1),
+                1,
             )
         });
 
@@ -98,15 +135,13 @@ mod tests {
         resume_tx.send(()).unwrap();
         assert!(rendering.join().unwrap().is_none());
         let mut guard = cache.lock().unwrap();
-        assert!(guard
-            .get_if_generation(guard.generation(), "drawing.pdf")
-            .is_none());
         let fresh = guard.generation();
+        assert!(guard.get_if_generation(fresh, "drawing.pdf").is_none());
         assert_eq!(
-            **guard
-                .insert_if_generation(fresh, "drawing.pdf".into(), Arc::new(2))
-                .as_ref()
-                .unwrap(),
+            *guard
+                .insert_if_generation(fresh, "drawing.pdf".into(), Arc::new(2), 1)
+                .unwrap()
+                .0,
             2
         );
     }
@@ -170,8 +205,8 @@ mod tests {
         let pages = Mutex::new(HashMap::<(String, u32), String>::new());
         let scenes = Mutex::new(HashMap::<String, String>::new());
         let before = cache.generation();
-        cache.insert_if_generation(before, "first.pdf".into(), Arc::new(1));
-        cache.insert_if_generation(before, "second.pdf".into(), Arc::new(2));
+        cache.insert_if_generation(before, "first.pdf".into(), Arc::new(1), 1);
+        cache.insert_if_generation(before, "second.pdf".into(), Arc::new(2), 1);
         pages
             .lock()
             .unwrap()
@@ -193,7 +228,7 @@ mod tests {
             2
         );
         assert!(cache
-            .insert_if_generation(before, "first.pdf".into(), Arc::new(3))
+            .insert_if_generation(before, "first.pdf".into(), Arc::new(3), 1)
             .is_none());
         assert!(pages.lock().unwrap().is_empty());
         assert!(scenes.lock().unwrap().is_empty());

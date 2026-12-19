@@ -62,6 +62,10 @@ const _mode = {
   // A feet-mark key after the inches of 16'-8, held until the next key: a
   // second one makes the inch mark (16'-8''), anything else drops it.
   apostrophe: false,
+  // The unit a typed feet-inch length is read in when it is not the unit of
+  // the scale at the anchor (a dragged dimension line with its own scale);
+  // undefined: the scale at the anchor.
+  unit: undefined,
 };
 
 /** Returns true if a tool has called enterTypeLengthMode and not yet exited. */
@@ -82,15 +86,26 @@ export function getTypeLengthStart() {
 export function enterTypeLengthMode(startX, startY) {
   _mode.active = true;
   _mode.apostrophe = false;
+  _mode.unit = undefined;
   _mode.startX = startX;
   _mode.startY = startY;
   _setBuffer('');
   _setFormat('empty');
 }
 
+/**
+ * The unit typed feet-inches are read in for this capture (null: none, so a
+ * feet-inch length is refused), instead of the unit of the scale at the
+ * anchor. Call after enterTypeLengthMode.
+ */
+export function setTypeLengthUnit(unit) {
+  _mode.unit = unit ?? null;
+}
+
 /** Deactivate (called from tool onDeactivate or after final commit). */
 export function exitTypeLengthMode() {
   _mode.active = false;
+  _mode.unit = undefined;
   _mode.apostrophe = false;
   _setBuffer('');
   _setFormat('empty');
@@ -122,7 +137,13 @@ export function setTypeLengthCursorScreen(clientX, clientY) {
 
 function _reparse() {
   const r = parseCoordBuffer(_buffer());
-  _setFormat(r.kind);
+  // Feet and inches where no length unit applies (a page without a scale)
+  // set nothing: the HUD says so ("?") instead of showing a length.
+  _setFormat(_unusableFeetInch(r) ? 'invalid' : r.kind);
+}
+
+function _unusableFeetInch(r) {
+  return r.kind === 'length' && r.inches != null && !(lengteInEenheid(r, _scaleAtStart().unit).a > 0);
 }
 
 // ── Key consumption ────────────────────────────────────────────────────────
@@ -245,7 +266,9 @@ export function consumeKey(key) {
     if (r.kind === 'length' && r.inches != null) {
       // Feet-inches need a calibrated length unit at the anchor.
       const len = lengteInEenheid(r, _scaleAtStart().unit).a;
-      if (!(len > 0)) return { handled: false };
+      // Not usable here: Enter is taken and the buffer stays (marked "?"),
+      // so the key does not go on to finish the stroke at the pointer.
+      if (!(len > 0)) return { handled: true, committed: false };
       return { handled: true, committed: true, length: len };
     }
     if (r.kind === 'length' && (r.a == null || r.a <= 0)) return { handled: false };
@@ -286,6 +309,7 @@ function _scaleAt(x, y) {
 
 function _scaleAtStart() {
   const s = _scaleAt(_mode.startX, _mode.startY);
+  if (_mode.unit !== undefined) return { ...s, unit: _mode.unit };
   return s.calibrated === false ? { ...s, unit: null } : s;
 }
 

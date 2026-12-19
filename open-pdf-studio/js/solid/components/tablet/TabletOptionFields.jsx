@@ -17,7 +17,8 @@ import { Swatch, SwatchChip } from './TabletSwatch.jsx';
 import { PALETTE_COLUMNS } from '../../stores/formatStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
-import { stepPreset, canStep, valueLabel } from '../../../core/tablet-options.js';
+import { stepPresetRun, canStep, valueLabel } from '../../../core/tablet-options.js';
+import { stepperWrite, stepRunLive } from '../../stores/propertiesStore.js';
 
 const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || '');
 
@@ -78,7 +79,16 @@ export function TabletNumberField(props) {
   const close = () => setAnchor(null);
   const value = () => props.value();
   const suffix = () => props.suffix || '';
-  const step = (dir) => props.onChange(stepPreset(value(), dir, props.presets, props.fallback));
+  // Counted from the value the stepping began with, so - after + gives a
+  // value between two presets back (tablet-options.js stepPresetRun).
+  let run = null;
+  const step = (dir) => {
+    const tap = stepPresetRun(run, value(), dir, props.presets, props.fallback);
+    run = tap.run;
+    // Told apart from a typed value (propertiesStore.js stepperWrite): the
+    // step back to where the run began puts back exactly what was stored.
+    stepperWrite(tap.back && stepRunLive() ? 'return' : 'step', () => props.onChange(tap.next));
+  };
   // A line as thick as the width (line width only), up to what a button shows.
   const Sample = (p) => (
     <Show when={props.sample === 'line'}>

@@ -29,10 +29,10 @@
     "aiLink": "AI link (MCP)",
     "aiLinkAllow": "Allow AI assistants (such as Claude Desktop) to operate this app",
     "aiLinkPort": "Port",
-    "aiLinkHint": "The link only works on this computer (127.0.0.1). An AI assistant can then open, measure, annotate and save documents. On by default; turn it off if you do not use an AI assistant.",
+    "aiLinkHint": "The link only works on this computer (127.0.0.1) and is off until you turn it on. An AI assistant can then open, measure, annotate and save documents; the app asks you before anything that changes a document, writes a file or prints. Turn it off again when you do not use an AI assistant.",
     "aiLinkActive": "Active on {{adres}}",
     "aiLinkViaFlag": "Active via command-line flag ({{adres}})",
-    "aiLinkOff": "Off",
+    "aiLinkOff": "Off: nothing listens. Tick the box above and save to turn it on.",
     "aiLinkError": "Not started: {{fout}}"
   },
   "annotations": {

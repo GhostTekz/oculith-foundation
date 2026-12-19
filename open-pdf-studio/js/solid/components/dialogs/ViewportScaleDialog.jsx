@@ -13,28 +13,11 @@ import { cloneAnnotation } from '../../../annotations/factory.js';
 import { redrawAnnotations, redrawContinuous } from '../../../annotations/rendering.js';
 import { followsScale, recalculateAllMeasurements } from '../../../annotations/measurement.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import {
+  VIEWPORT_PRESET_RATIOS, openedViewportScale, viewportScaleApply,
+} from '../../../annotations/legacy-viewport-scale.js';
 
-const PRESET_SCALES = [
-  { label: '1:10', ratio: 10 },
-  { label: '1:20', ratio: 20 },
-  { label: '1:25', ratio: 25 },
-  { label: '1:50', ratio: 50 },
-  { label: '1:75', ratio: 75 },
-  { label: '1:100', ratio: 100 },
-  { label: '1:125', ratio: 125 },
-  { label: '1:150', ratio: 150 },
-  { label: '1:200', ratio: 200 },
-  { label: '1:250', ratio: 250 },
-  { label: '1:300', ratio: 300 },
-  { label: '1:400', ratio: 400 },
-  { label: '1:500', ratio: 500 },
-  { label: '1:750', ratio: 750 },
-  { label: '1:1000', ratio: 1000 },
-  { label: '1:1250', ratio: 1250 },
-  { label: '1:2000', ratio: 2000 },
-  { label: '1:2500', ratio: 2500 },
-  { label: '1:5000', ratio: 5000 },
-];
+const PRESET_SCALES = VIEWPORT_PRESET_RATIOS.map((ratio) => ({ label: `1:${ratio}`, ratio }));
 
 function redraw() {
   const doc = getActiveDocument();
@@ -50,48 +33,41 @@ function findAnnotation(id) {
 
 export default function ViewportScaleDialog(props) {
   const { t } = useTranslation('ribbon');
+  const { t: tDialogs } = useTranslation('dialogs');
   const data = props.data || {};
   const initialAnnotation = findAnnotation(data.annotationId);
   const initialSnapshot = initialAnnotation ? cloneAnnotation(initialAnnotation) : null;
-  const initialRatio = String(initialAnnotation?.scaleRatio || '').match(/^1:(\d+)$/)?.[1] || '100';
-  const [mode, setMode] = createSignal(data.isNew || initialAnnotation?.scaleRatio ? 'preset' : 'custom');
-  const [presetRatio, setPresetRatio] = createSignal(initialRatio);
-  const hasCustomScale = !!initialAnnotation && !initialAnnotation.scaleRatio && initialAnnotation.pixelsPerUnit > 0;
-  const [customValue, setCustomValue] = createSignal(hasCustomScale ? '1' : '');
-  const [customUnit, setCustomUnit] = createSignal(initialAnnotation?.unit || 'mm');
-  const [refPixels, setRefPixels] = createSignal(hasCustomScale ? String(initialAnnotation.pixelsPerUnit) : '');
-  const [viewportName, setViewportName] = createSignal(initialAnnotation?.name || '');
+  // What the dialog shows and what Apply stores: legacy-viewport-scale.js.
+  const opened = openedViewportScale(initialAnnotation, !!data.isNew);
+  const [mode, setMode] = createSignal(opened.mode);
+  const [presetRatio, setPresetRatio] = createSignal(opened.presetRatio);
+  const [customValue, setCustomValue] = createSignal(opened.customValue);
+  const [customUnit, setCustomUnit] = createSignal(opened.customUnit);
+  const [refPixels, setRefPixels] = createSignal(opened.refPixels);
+  const [viewportName, setViewportName] = createSignal(opened.name);
+  const [invalid, setInvalid] = createSignal(false);
 
   function handleApply() {
     const doc = getActiveDocument();
     const ann = findAnnotation(data.annotationId);
     if (!doc || !ann) return;
+    const result = viewportScaleApply({
+      mode: mode(), presetRatio: presetRatio(), customValue: customValue(), customUnit: customUnit(),
+      refPixels: refPixels(), name: viewportName(),
+    }, opened, ann, !!data.isNew);
+    if (result.kind === 'invalid') { setInvalid(true); return; }
+    // Nothing edited: the viewport stays as it is, with no undo step.
+    if (result.kind === 'same') { closeDialog('viewport-scale'); return; }
     const existingAnnotations = doc.annotations.filter(annotation =>
       annotation !== ann && followsScale(annotation)
     );
     const existingOriginals = existingAnnotations.map(annotation => cloneAnnotation(annotation));
 
-    let pixelsPerUnit, unit, scaleRatio = '';
-
-    if (mode() === 'preset') {
-      const ratio = parseInt(presetRatio());
-      if (!ratio || ratio <= 0) return;
-      pixelsPerUnit = 72 / (25.4 * ratio);
-      unit = 'mm';
-      scaleRatio = `1:${ratio}`;
-    } else {
-      const realVal = parseFloat(customValue());
-      const pxVal = parseFloat(refPixels());
-      if (!realVal || realVal <= 0 || !pxVal || pxVal <= 0) return;
-      pixelsPerUnit = pxVal / realVal;
-      unit = customUnit();
-    }
-
     // Update the viewport annotation
-    ann.pixelsPerUnit = pixelsPerUnit;
-    ann.unit = unit;
-    ann.scaleRatio = scaleRatio;
-    ann.name = viewportName() || scaleRatio || 'Viewport';
+    ann.pixelsPerUnit = result.pixelsPerUnit;
+    ann.unit = result.unit;
+    ann.scaleRatio = result.scaleRatio;
+    ann.name = result.name;
     ann.modifiedAt = new Date().toISOString();
 
     recalculateAllMeasurements();
@@ -170,14 +146,18 @@ export default function ViewportScaleDialog(props) {
         <Show when={mode() === 'custom'}>
           <div class="ai-form-field">
             <label>Reference pixels</label>
-            <input type="number" class="ribbon-input" value={refPixels()} onInput={e => setRefPixels(e.target.value)}
+            <input type="number" class="ribbon-input" value={refPixels()} step="any"
+              aria-invalid={invalid() ? 'true' : undefined}
+              onInput={e => { setRefPixels(e.target.value); setInvalid(false); }}
               placeholder="Pixel distance on screen"
               style="width:100%;box-sizing:border-box" />
           </div>
           <div class="ai-form-field">
             <label>Real-world distance</label>
             <div style="display:flex;gap:4px;align-items:center">
-              <input type="number" class="ribbon-input" value={customValue()} onInput={e => setCustomValue(e.target.value)}
+              <input type="number" class="ribbon-input" value={customValue()} step="any"
+                aria-invalid={invalid() ? 'true' : undefined}
+                onInput={e => { setCustomValue(e.target.value); setInvalid(false); }}
                 placeholder="Distance"
                 style="flex:1" />
               <PrefSelect
@@ -194,6 +174,12 @@ export default function ViewportScaleDialog(props) {
               />
             </div>
           </div>
+        </Show>
+
+        <Show when={invalid()}>
+          <div class="scale-entry-problem" role="alert">{tDialogs('viewportScale.invalid', {
+            defaultValue: 'Enter a length on paper and a real distance, both above zero. Nothing was changed.',
+          })}</div>
         </Show>
 
         <div style="font-size:var(--ox-fs-xs);color:var(--theme-text-secondary,#888);margin-top:8px;padding:6px 8px;background:var(--theme-bg,#f5f5f5);border:1px solid var(--theme-border,#e0e0e0)">

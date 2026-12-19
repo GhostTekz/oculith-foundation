@@ -5,41 +5,9 @@
  */
 import { state, getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
-import { MIN_VORM_MAAT_PT } from '../../annotations/minimummaat.js';
+import { calculateArcFrom3Points } from '../../annotations/markup-arc.js';
 
 const _arcState = { clicks: [] };
-
-function calculateArcFrom3Points(p1, p2, p3) {
-  const ax = p1.x, ay = p1.y;
-  const bx = p2.x, by = p2.y;
-  const cx = p3.x, cy = p3.y;
-  const d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
-  if (Math.abs(d) < 1e-10) return null;
-  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
-  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
-  const radius = Math.sqrt((ax - ux) * (ax - ux) + (ay - uy) * (ay - uy));
-  // Alleen een technische wacht: de collineariteitstest hierboven vangt de
-  // ontaarde gevallen al. Een vaste ondergrens van 1 pt verbood bogen met een
-  // werkelijke straal onder 35 mm op een tekening 1:100.
-  if (!Number.isFinite(radius) || radius < MIN_VORM_MAAT_PT) return null;
-
-  const startAngle = Math.atan2(p1.y - uy, p1.x - ux);
-  const midAngle = Math.atan2(p2.y - uy, p2.x - ux);
-  const endAngle = Math.atan2(p3.y - uy, p3.x - ux);
-
-  function normalizeAngle(a) { return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); }
-  const ns = normalizeAngle(startAngle);
-  const nm = normalizeAngle(midAngle);
-  const ne = normalizeAngle(endAngle);
-  const ccwSpan = normalizeAngle(ne - ns);
-  const midInCcw = normalizeAngle(nm - ns) <= ccwSpan;
-
-  if (midInCcw) {
-    return { centerX: ux, centerY: uy, radius, startAngle, endAngle };
-  } else {
-    return { centerX: ux, centerY: uy, radius, startAngle: endAngle, endAngle: startAngle };
-  }
-}
 
 export const arcTool = {
   name: 'arc',

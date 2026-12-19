@@ -7,9 +7,16 @@
  * length that distance represents (value + unit). From those two we compute
  * the scale denominator N such that the drawing is at 1:N.
  *
- * No imports — this module is intentionally dependency-free so the math can
- * be unit-tested directly under Node.
+ * The scale that is stored is the exact one: a line calibrated as 2500 mm
+ * reads 2500 mm afterwards. A round ratio close to it (1:98 for 1:98.43) is
+ * only ever offered as a choice the user makes, with what the line would
+ * read at it.
+ *
+ * Pure (scale-string.js is pure too), so the math is unit-tested directly
+ * under Node.
  */
+
+import { exactScaleString, ratioPointsPerUnit } from './scale-string.js';
 
 // Millimetres per supported unit (matches pixelsPerUnitFor in scale-region.js).
 export const MM_PER_UNIT = {
@@ -46,31 +53,56 @@ export function computeScaleDenominator(distancePts, realValue, realUnit) {
 }
 
 /**
- * Format a scale denominator to a tidy display value:
- *  - snaps to a whole number when within 0.5% (measuring by hand is never
- *    exact — 1:99.7 almost certainly means 1:100);
- *  - otherwise keeps 4 significant digits (so at least 3 are meaningful).
- *
- * @param {number} n  Exact denominator.
- * @returns {string|null}  e.g. "100", "53.42", "0.5" — null when invalid.
- */
-export function formatScaleDenominator(n) {
-  if (!isFinite(n) || n <= 0) return null;
-  const rounded = Math.round(n);
-  if (rounded >= 1 && Math.abs(n - rounded) / n <= 0.005) return String(rounded);
-  // 4 significant digits, trailing zeros stripped by parseFloat.
-  const digitsBeforePoint = Math.floor(Math.log10(n)) + 1;
-  const decimals = Math.max(0, 4 - digitsBeforePoint);
-  return String(parseFloat(n.toFixed(decimals)));
-}
-
-/**
- * Full pipeline: measured page distance + real length → "1:N" scale string.
- * Returns null when the inputs are invalid.
+ * The exact scale for a measured page distance, as the "1:N" string that
+ * reads back as the same denominator. Null when the inputs are invalid.
  */
 export function scaleStringFromMeasurement(distancePts, realValue, realUnit) {
   const n = computeScaleDenominator(distancePts, realValue, realUnit);
-  if (n === null) return null;
-  const s = formatScaleDenominator(n);
-  return s ? `1:${s}` : null;
+  return n === null ? null : exactScaleString(n);
+}
+
+// A round ratio is offered when the exact one is within this of it: picking
+// two points by hand is not exact, and 1:99.7 is often a 1:100 drawing.
+export const ROUND_OFFER_TOLERANCE = 0.005;
+
+/**
+ * The whole-number ratio near an exact denominator, or null when there is
+ * none (or the denominator is that whole number already).
+ */
+export function roundDenominatorNear(n) {
+  if (!isFinite(n) || n <= 0) return null;
+  const rounded = Math.round(n);
+  if (rounded < 1 || rounded === n) return null;
+  return Math.abs(n - rounded) / n <= ROUND_OFFER_TOLERANCE ? rounded : null;
+}
+
+/**
+ * What the "Real length" dialog offers for a measured distance and the
+ * typed real length:
+ *   exact  the scale that is stored unless the user chooses otherwise: the
+ *          measured distance reads the typed length at it;
+ *   shown  the exact scale for reading (six significant digits);
+ *   round  a round ratio close to the exact one, with what the measured
+ *          distance reads at it (in the typed unit), or null. Never applied
+ *          unless the user picks it.
+ * Null when the inputs are invalid.
+ * @returns {{exact:string, denominator:number, shown:string,
+ *   round:{scaleString:string, denominator:number, reads:number}|null}|null}
+ */
+export function measuredScaleChoice(distancePts, realValue, realUnit) {
+  const n = computeScaleDenominator(distancePts, realValue, realUnit);
+  const exact = n === null ? null : exactScaleString(n);
+  if (!exact) return null;
+  const whole = roundDenominatorNear(n);
+  const ppu = whole ? ratioPointsPerUnit(whole, realUnit) : null;
+  return {
+    exact, denominator: n, shown: `1:${Number(n.toPrecision(6))}`,
+    round: ppu ? { scaleString: `1:${whole}`, denominator: whole, reads: Number(distancePts) / ppu } : null,
+  };
+}
+
+/** The scale string Apply stores: the exact one, or the round one when chosen. */
+export function chosenScaleString(choice, useRound) {
+  if (!choice) return null;
+  return useRound && choice.round ? choice.round.scaleString : choice.exact;
 }

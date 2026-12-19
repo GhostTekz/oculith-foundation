@@ -185,6 +185,9 @@ function uitgesteldeRasteraar() {
 /**
  * A detail layer over a page at `vp` (CSS px), with the view 1200 x 600 at
  * (4000, 3000) of the page. The base canvas is at `offset` in its parent.
+ * The layer's clock stands still, so the render time it records
+ * (`dataset.renderMs`) is exactly 0 however slow the machine is: with the
+ * real clock a loaded test runner took a millisecond and recorded '1'.
  */
 function opzet({ offset = 0 } = {}) {
   const tekeningen = [];
@@ -196,7 +199,7 @@ function opzet({ offset = 0 } = {}) {
   const base = { parentElement: parent, offsetLeft: offset, offsetTop: offset, style: {},
     getBoundingClientRect: () => ({ left: st.left, top: st.top, width: 1e6, height: 1e6 }) };
   const container = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 1200, bottom: 600 }) };
-  const laag = new PdfJsDetailLayer({ getBaseCanvas: () => base, getContainer: () => container });
+  const laag = new PdfJsDetailLayer({ getBaseCanvas: () => base, getContainer: () => container, now: () => 0 });
   return { laag, zicht, base, st, tekeningen };
 }
 
@@ -286,7 +289,7 @@ test('B: a zoom keeps the sharp cut-out up, placed for the new zoom, until the n
   assert.deepEqual(na, [40 + (voor[0] - 40) * 2, 40 + (voor[1] - 40) * 2, voor[2] * 2, voor[3] * 2], 'its page area at the new zoom');
   assert.equal(laag._uitsnede, null, 'not taken for a cut-out of the new zoom');
   assert.equal(rz.vragen.length, n + 1, 'the new one is asked for');
-  // A render for the zoom before lands late: not over the new zoom.
+  // The new zoom's cut-out lands and takes the old one's place.
   zicht.dataset.renderMs = '';
   rz.vragen[n].land();
   await tick();

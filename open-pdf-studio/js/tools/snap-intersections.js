@@ -55,6 +55,25 @@ function directionBin(it) {
   if (a >= Math.PI) a -= Math.PI;
   return Math.floor(a / DIRECTION_BIN_RAD);
 }
+/**
+ * An order of segments and ellipses by their own coordinates alone (a
+ * segment before an ellipse), for the choices that would otherwise follow
+ * the order the items arrived in.
+ */
+function compareItems(a, b) {
+  const ae = a.kind === 'ellipse';
+  const be = b.kind === 'ellipse';
+  if (ae !== be) return ae ? 1 : -1;
+  const keys = ae ? ELLIPSE_KEYS : SEGMENT_KEYS;
+  for (const key of keys) {
+    if (a[key] < b[key]) return -1;
+    if (a[key] > b[key]) return 1;
+  }
+  return 0;
+}
+const SEGMENT_KEYS = ['x1', 'y1', 'x2', 'y2'];
+const ELLIPSE_KEYS = ['cx', 'cy', 'rx', 'ry'];
+
 /** Two snap points closer than this (page points) are the same point. */
 export const COINCIDENT_PT = 1e-3;
 // A crossing this close (page points) past a segment's end is on it:
@@ -189,7 +208,10 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
     if (d <= reach) near.push({ it, d, k: near.length });
   }
   if (near.length < 2) return [];
-  near.sort((p, q) => p.d - q.d);
+  // Nearest first; at the same distance by the items' own coordinates, so
+  // the segments that fall inside the cap do not depend on the order the
+  // items came in.
+  near.sort((p, q) => p.d - q.d || compareItems(p.it, q.it));
   const out = [];
   const r2 = radius * radius;
   const keep = (x, y, apparent) => {
@@ -273,6 +295,34 @@ const TOUCH_TIER = Object.freeze({
 // way to a real point at the same distance and a little closer.
 const APPARENT_WEIGHT = 1.25;
 const STORED = new Set(['endpoint', 'corner']);
+// Two candidates of the same tier at exactly the same score (two endpoints
+// equally far from the pointer, or two kinds of point on one spot): the
+// choice follows the candidates' own coordinates and kind, never the order
+// they arrived in. That order differs between the index of a region and of
+// the whole page, and between an index loaded at once and in slices, so
+// "the first one wins" let the snap point change under a still pointer.
+const TIE_KIND_ORDER = ['endpoint', 'corner', 'intersection', 'center', 'quadrant', 'midpoint', 'apparent'];
+function tieKindRank(kind) {
+  const i = TIE_KIND_ORDER.indexOf(kind);
+  return i < 0 ? TIE_KIND_ORDER.length : i;
+}
+
+/**
+ * Whether candidate `c` comes before `d` when tier and score are equal:
+ * lower x, then lower y, then the kind (TIE_KIND_ORDER, other kinds after
+ * it by name). Candidates equal on all of these give the same snap point.
+ */
+export function snapTieBefore(c, d) {
+  if (c.x !== d.x) return c.x < d.x;
+  if (c.y !== d.y) return c.y < d.y;
+  const kc = snapKind(c);
+  const kd = snapKind(d);
+  if (kc === kd) return false;
+  const rc = tieKindRank(kc);
+  const rd = tieKindRank(kd);
+  if (rc !== rd) return rc < rd;
+  return String(kc) < String(kd);
+}
 
 /**
  * The snap point for a pointer at (px, py) among `candidates` within
@@ -280,7 +330,8 @@ const STORED = new Set(['endpoint', 'corner']);
  * { x: px, y: py, snapped: false }. `pointer` is 'touch', 'pen' or 'mouse'.
  * Points that coincide (within COINCIDENT_PT) are one point: a vertex of
  * the drawing or a markup wins over a crossing computed at the same spot,
- * so the stored point is the exact vertex. `breaks` (crossingCandidates):
+ * so the stored point is the exact vertex. An exact tie is settled by
+ * snapTieBefore, whatever order the candidates are in. `breaks` (crossingCandidates):
  * the ends of the pieces of broken lines, which a finger gets only when
  * nothing better is in reach.
  */
@@ -298,7 +349,7 @@ export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse',
     let tier = touch ? (TOUCH_TIER[kind] ?? 1) : 0;
     if (touch && tier === 0 && kind === 'endpoint' && isBreak(c)) tier = TOUCH_TIER.midpoint;
     const score = !touch && kind === 'apparent' ? d * APPARENT_WEIGHT : d;
-    if (tier < bestTier || (tier === bestTier && score < bestScore)) {
+    if (tier < bestTier || (tier === bestTier && (score < bestScore || (score === bestScore && snapTieBefore(c, best))))) {
       best = c; bestTier = tier; bestScore = score;
     }
   }
@@ -309,7 +360,7 @@ export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse',
     for (const c of candidates) {
       if (!c || !STORED.has(c.type)) continue;
       const d = Math.hypot(c.x - best.x, c.y - best.y);
-      if (d <= COINCIDENT_PT && d < storedD) { stored = c; storedD = d; }
+      if (d <= COINCIDENT_PT && (d < storedD || (d === storedD && snapTieBefore(c, stored)))) { stored = c; storedD = d; }
     }
     if (stored) best = stored;
   }

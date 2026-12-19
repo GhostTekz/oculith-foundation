@@ -2451,6 +2451,19 @@ html.tablet-ui .tpp-pane input[type=number]::-webkit-inner-spin-button { display
 html.tablet-ui .tpp-pane .tpp-size input { text-align: center; }
 html.tablet-ui .tpp-pane .tpp-size-block { padding-top: 12px; border-bottom: 1px solid var(--ox-line); }
 
+/* A typed size or coordinate that is no length: the field marked, the reason
+   under it, the stored value untouched. */
+html.tablet-ui .tpp-pane input[aria-invalid="true"] {
+  border-color: var(--ox-danger);
+  background: var(--ox-danger-soft);
+}
+html.tablet-ui .tpp-pane .tpp-problem {
+  flex: 1 0 100%;
+  margin: 4px 0 0;
+  color: var(--ox-danger-ink);
+  font-size: var(--ox-fs-sm);
+}
+
 /* The measured points of a Length, Polylength or Area: X and Y per point,
    each with - and +, the origin they count from above them. */
 html.tablet-ui .tpp-pane .tpp-points-head {

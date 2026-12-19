@@ -16,6 +16,7 @@
 
 import { hexToRgb } from './utils.js';
 import { ringenRichten, vlakOmhullende } from '../../annotations/vlak-ringen.js';
+import { arcCubic, ringEdges } from './area-arcs.js';
 import { getHatchLineFamilies } from './hatch-catalog.js';
 import { patFamilyPrimitives, patDotRadius } from '../../annotations/hatch-pat-geometry.js';
 import { catmullRomToBezier, splineArrowEndTangent } from '../../annotations/spline-arrow-geometry.js';
@@ -68,6 +69,26 @@ function pathOps(pts, X, Y, close) {
   for (let i = 1; i < pts.length; i++) s += `${f(X(pts[i].x))} ${f(Y(pts[i].y))} l\n`;
   if (close) s += 'h\n';
   return s;
+}
+
+// One closed ring of an area as a PDF path. A curved edge (the point that
+// ends it has `arc: true`) is written as the cubic that is exactly the
+// quadratic Bézier the screen draws (area-arcs.js), so another reader shows
+// the same curve; a straight ring is written as pathOps writes it.
+function ringOps(ring, X, Y) {
+  if (!ring || ring.length === 0) return '';
+  if (!ring.some((p) => p && p.arc === true)) return pathOps(ring, X, Y, true);
+  let s = `${f(X(ring[0].x))} ${f(Y(ring[0].y))} m\n`;
+  const edges = ringEdges(ring);
+  edges.forEach(({ from, to, arc }, i) => {
+    if (arc) {
+      const { c1, c2 } = arcCubic(from, to);
+      s += `${f(X(c1.x))} ${f(Y(c1.y))} ${f(X(c2.x))} ${f(Y(c2.y))} ${f(X(to.x))} ${f(Y(to.y))} c\n`;
+    } else if (i < edges.length - 1) {
+      s += `${f(X(to.x))} ${f(Y(to.y))} l\n`;
+    }
+  });
+  return s + 'h\n';
 }
 
 // ── hatch ───────────────────────────────────────────────────────────────────
@@ -217,7 +238,7 @@ function hatchFillOps({ points, holes, hatchPattern, hatchColorRgb, hatchScale, 
 // delen gevuld — precies zoals het scherm het tekent (#457).
 function ringPathOps(points, holes, X, Y) {
   let s = '';
-  for (const ring of ringenRichten(points, holes)) s += pathOps(ring.points, X, Y, true);
+  for (const ring of ringenRichten(points, holes)) s += ringOps(ring.points, X, Y);
   return s;
 }
 
@@ -232,8 +253,8 @@ function solidFillOps(points, holes, fillRgb, X, Y) {
 // Stroke a polygon outline (+holes), app-space points.
 function strokeOutlineOps(points, holes, strokeRgb, lineWidth, borderStyle, X, Y) {
   let s = `${f(strokeRgb[0])} ${f(strokeRgb[1])} ${f(strokeRgb[2])} RG\n${f(lineWidth)} w\n${dashOp(borderStyle)}`;
-  s += pathOps(points, X, Y, true) + 'S\n';
-  if (holes && holes.length) for (const h of holes) if (h && h.length >= 3) s += pathOps(h, X, Y, true) + 'S\n';
+  s += ringOps(points, X, Y) + 'S\n';
+  if (holes && holes.length) for (const h of holes) if (h && h.length >= 3) s += ringOps(h, X, Y) + 'S\n';
   return s;
 }
 

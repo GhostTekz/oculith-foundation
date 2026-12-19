@@ -12,6 +12,8 @@ import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile, mobileDocumentAppend } from '../core/platform.js';
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration } from './loader.js';
+import { diskIdentityOf, rememberDiskIdentity, isChangedOnDisk, asChangedOnDisk } from './disk-identity.js';
+import { CHANGED_ON_DISK as SOURCE_CHANGED } from './file-range.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
 // pdf-lib reads the non-number words an older save could write (pdf-lib-nonfinite.js).
@@ -27,6 +29,7 @@ import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, mis
 import { correctDerivedMeasures } from './saver/measure-userunit.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
+import { writeValueChange, writeAreaRule, writeOutlineNote } from './value-change-pdf.js';
 import { carryUnmodeledAnnotationKeys, hasUnmodeledAnnotationKeys, sourceOptionalContent } from './saver/unmodeled-annotation-keys.js';
 import { writeMarkupGroups } from './markup-group-pdf.js';
 import { extNatief } from './saver/ext-natief.js';
@@ -52,6 +55,7 @@ import { segmentLabels, centroidMarker } from '../annotations/measure-extras.js'
 import { racewayDrawing, racewayLabelPlace, branchJunction, isRacewayRun } from '../annotations/raceway.js';
 import { maatlijnAnnotatie, kopVullingSleutels } from './saver/maatlijn-opslaan.js';
 import { attachVectorAP } from './saver/vector-ap.js';
+import { writeAreaArcs, writeAreaCurve, measuredAreaFile, fileHoles, withFileArcs } from './saver/area-arcs.js';
 import { buildCountSymbolAP } from './saver/count-symbol-ap.js';
 import { countSymbolSize } from '../annotations/count-marker.js';
 import { bytesVan as knipselBytesVan } from '../annotations/vector-snippet-store.js';
@@ -297,6 +301,16 @@ function pageCompensationForAp(w, h, pageRot) {
 // door elkaar. De tweede aanroep wacht nu op de eerste en werkt daarna op
 // het bijgewerkte document. (#345)
 let _saveBezig = null;
+
+// A save refused because the document's file is not the one the editor last
+// read or wrote (disk-identity.js): kept per document from the save that was
+// refused until savePDF, which started it, asks the user what to do.
+const changedOnDiskRefusals = new WeakMap();
+
+/** The failure of a range source whose file was written by another program (file-range.js). */
+function sourceChanged(error) {
+  return error?.code === SOURCE_CHANGED || String(error?.message ?? error).startsWith(`${SOURCE_CHANGED}: `);
+}
 
 // Saving yields to PDF parsing, image embedding, disk I/O and native cache
 // invalidation. Keep a snapshot of the editable model so a later edit cannot
@@ -578,9 +592,21 @@ async function savePDFNow(saveAsPath = null, opties = {}, activeDoc = getActiveD
   const doel = saveAsPath || activeDoc?.saveTargetPath || currentPath;
   _saveBezig = _savePDFNu(saveAsPath, activeDoc, null, {
     nativeOcgDefault: opties.nativeOcgDefault, becomesFile: !!opties.becomesFile, rangeSave: !!opties.rangeSave,
+    overwriteChanged: opties.changedOnDisk === 'overwrite',
   })
     .finally(() => { _saveBezig = null; });
   const gelukt = await _saveBezig;
+  // The file was changed by another program or person since it was opened:
+  // nothing was written and the document is still unsaved. The user chooses
+  // what happens (changed-on-disk.js); a save nobody can answer for
+  // (`changedOnDisk: 'refuse'`) rejects with the refusal instead of asking.
+  const refusal = gelukt ? null : changedOnDiskRefusals.get(activeDoc);
+  if (refusal) {
+    changedOnDiskRefusals.delete(activeDoc);
+    if (opties.changedOnDisk === 'refuse') throw refusal;
+    const { resolveChangedOnDisk } = await import('./changed-on-disk.js');
+    return resolveChangedOnDisk(activeDoc, refusal, { saveAsPath, opties });
+  }
   if (gelukt && activeDoc) {
     // De vorige uitkomst gold voor het oude bestand: opnieuw verifiëren. Het
     // nieuwe verzoek maakt lopende en eerdere uitkomsten direct ongeldig en
@@ -629,7 +655,9 @@ function renderRevisieVan(pad) {
 // save (Save As), so the next save starts from the bytes written here.
 // `rangeSave`: a markup save of a set read by range, appended without the
 // whole file in memory (saver/range-save.js).
-async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false } = {}) {
+// `overwriteChanged`: the user was told that the file changed on disk and
+// chose to write over it; the file is then replaced whatever it holds.
+async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false, overwriteChanged = false } = {}) {
   const currentPath = activeDoc?.filePath;
   // A save by range moves the open document to the file it wrote.
   let sourcePdf = activeDoc?.pdfDoc;
@@ -1145,7 +1173,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         // Het vak van een typemachine-tekst eerst op zijn regels (in de
         // weergave, vóór het omrekenen); al het andere blijft hetzelfde object.
         const annVak = typemachineVoorOpslag(annRaw);
-        const ann = pageRot ? remapAnnotationForRotatedPage(annVak, pageRot, cropBox.width * userUnit, cropBox.height * userUnit) : annVak;
+        // A curved edge of an area whose bulge is no finite number is saved
+        // as the straight edge (saver/area-arcs.js): the markup is kept.
+        const ann = withFileArcs(pageRot ? remapAnnotationForRotatedPage(annVak, pageRot, cropBox.width * userUnit, cropBox.height * userUnit) : annVak);
         const colorArr = hexToColorArray(ann.color || '#000000');
         // Een wipeout-masker tekent de app altijd dekkend; zijn doorzichtigheid
         // mag dus ook in het bestand niet doorschijnen.
@@ -2185,6 +2215,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
                 ftStreamContent += `${cosR} ${sinR} ${-sinR} ${cosR} 0 0 cm\n`;
                 ftStreamContent += `1 0 0 1 ${-visW / 2} ${-visH / 2} cm\n`;
                 emitFtBox(0, 0);
+                ftStreamContent += `0 0 ${visW} ${visH} re W n\n`;
               } else {
                 emitFtBox(tbX1, tbY1);
                 // Clip text to text box area
@@ -2213,7 +2244,6 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
                 // Frame: local 0,0 bottom-left when rotated, else absolute coords.
                 const boxLeft = needsRotationInAP ? 0 : tbX1;
                 const boxTop = needsRotationInAP ? visH : tbY2;
-                const bottomLimit = needsRotationInAP ? 0 : tbY1;
                 let textY = boxTop - pad - layout.halfLeading - layout.ascent;
                 textY -= verticaleTekstVerschuiving(ann.textVAlign, (needsRotationInAP ? visH : ftH) - pad * 2,
                   layout.lines.length * lineHeight);
@@ -2226,8 +2256,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
                 // gemaakt (saver/typemachine.js): in de vervangende font is hij
                 // breder dan op het canvas en blijft hij zo toch binnen het vak.
                 const typemachine = ann.type === 'textbox' && ann.noWrap;
+                // Every line, also those below the box: the clip above hides
+                // them, and the appearance keeps all the text, so that on
+                // reopening it matches /Contents (loader/tekstvak-tekst.js) and
+                // text that overflows the box is not cut to what fits.
                 for (const ln of layout.lines) {
-                  if (textY < bottomLimit) break;
                   const lnW = typemachine ? typemachineRegelBreedte(ann, ln) : ln.width;
                   let textX = boxLeft + pad;
                   if (align === 'center') textX = boxLeft + pad + (layout.maxWidth - lnW) / 2;
@@ -3135,8 +3168,13 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           case 'measureArea': {
             // Save as Polygon annotation with measurement data
             if (!ann.points || ann.points.length < 3) continue;
+            // The standard keys hold the shape the number was measured over:
+            // each curved edge as its straight steps, so an earlier version
+            // and other programs show the shape that has this area. The
+            // curve itself goes in /OPS_CurveV1 (saver/area-arcs.js).
+            const maFile = measuredAreaFile(ann);
             let maVertices = [];
-            for (const pt of ann.points) {
+            for (const pt of maFile.outer) {
               maVertices.push(convertX(pt.x), convertY(pt.y));
             }
 
@@ -3174,8 +3212,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             // de volgende save een kaal vlak.
             schrijfHatchMeta(annotDict, ann, context);
             // Save holes as custom OPS_Holes array
-            if (ann.holes && ann.holes.length > 0) {
-              const holesArray = ann.holes.map(hole => {
+            if (maFile.holes.length > 0) {
+              const holesArray = maFile.holes.map(hole => {
                 const holeVertices = [];
                 for (const pt of hole) {
                   holeVertices.push(convertX(pt.x));
@@ -3185,6 +3223,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               });
               annotDict.set(PDFName.of('OPS_Holes'), context.obj(holesArray));
             }
+            // Curved edges, of the outer ring and of the holes (saver/area-arcs.js).
+            writeAreaCurve(annotDict, ann, annRaw, convertX, convertY);
             // Vector /AP so the outline + fill AND the measurement value label
             // (Contents-only today) render in other viewers — issue #256.
             // Zonder rand (#431): geen omtrek; het label krijgt de kleur waarin
@@ -3219,16 +3259,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             // /OPS_ArcFlags + /OPS_ArcBulges to round-trip arc-segment metadata.
             if (!ann.points || ann.points.length < 3) continue;
             const faVertices = [];
-            const faArcFlags = [];
-            const faArcBulges = [];
-            let anyArc = false;
-            for (const pt of ann.points) {
-              faVertices.push(convertX(pt.x), convertY(pt.y));
-              const isArc = pt.arc === true;
-              faArcFlags.push(isArc ? 1 : 0);
-              faArcBulges.push(isArc ? (typeof pt.bulge === 'number' ? pt.bulge : 0.3) : 0);
-              if (isArc) anyArc = true;
-            }
+            for (const pt of ann.points) faVertices.push(convertX(pt.x), convertY(pt.y));
             const faDict = {
               Type: 'Annot',
               Subtype: 'Polygon',
@@ -3254,41 +3285,18 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             // Also persist per-hole arc metadata as parallel arrays
             // /OPS_HoleArcFlags + /OPS_HoleArcBulges (array of sub-arrays,
             // one entry per hole, each entry one flag/bulge per hole vertex).
-            if (ann.holes && ann.holes.length > 0) {
-              const holesArr = ann.holes.map(hole => {
+            // A ring of fewer than three points is no ring and is not written.
+            const faHoles = fileHoles(ann.holes);
+            if (faHoles.length > 0) {
+              const holesArr = faHoles.map(hole => {
                 const hv = [];
                 for (const pt of hole) { hv.push(convertX(pt.x)); hv.push(convertY(pt.y)); }
                 return context.obj(hv);
               });
               annotDict.set(PDFName.of('OPS_Holes'), context.obj(holesArr));
-              let anyHoleArc = false;
-              const holeFlagsArr = ann.holes.map(hole => {
-                const flags = [];
-                for (const pt of hole) {
-                  const isArc = pt && pt.arc === true;
-                  if (isArc) anyHoleArc = true;
-                  flags.push(isArc ? 1 : 0);
-                }
-                return context.obj(flags);
-              });
-              const holeBulgesArr = ann.holes.map(hole => {
-                const bulges = [];
-                for (const pt of hole) {
-                  const isArc = pt && pt.arc === true;
-                  bulges.push(isArc ? (typeof pt.bulge === 'number' ? pt.bulge : 0.3) : 0);
-                }
-                return context.obj(bulges);
-              });
-              if (anyHoleArc) {
-                annotDict.set(PDFName.of('OPS_HoleArcFlags'), context.obj(holeFlagsArr));
-                annotDict.set(PDFName.of('OPS_HoleArcBulges'), context.obj(holeBulgesArr));
-              }
             }
-            // Arc segment data — only emit when at least one vertex is an arc.
-            if (anyArc) {
-              annotDict.set(PDFName.of('OPS_ArcFlags'), context.obj(faArcFlags));
-              annotDict.set(PDFName.of('OPS_ArcBulges'), context.obj(faArcBulges));
-            }
+            // Arc segment data — only emitted for a ring with a curved edge.
+            writeAreaArcs(annotDict, ann, context);
             // Vector /AP so the solid fill + hatch pattern show in other viewers
             // (they render only /AP, not our OPS_Hatch* keys) — issue #256.
             // Zonder rand (#431): geen omtrek; een arcering zonder eigen kleur
@@ -3688,6 +3696,12 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           // The exact geometry and colours of the model (exact-values.js), so
           // a reopen gives the same numbers, not the page-space round trip.
           writeExactValues(annotDict, annRaw);
+          // A value recalculated on open and not yet acknowledged (value-change.js).
+          writeValueChange(annotDict, annRaw);
+          // An area the earlier rules measured differently: its number is today's rule's.
+          writeAreaRule(annotDict, annRaw);
+          // A number the file showed was measured over another outline, not yet compared.
+          writeOutlineNote(annotDict, annRaw);
           // The markup's id, for every type (durable-markup-id.js): photos,
           // issue links, exports and repeat imports find it after a reopen.
           if (validDurableMarkupId(annRaw.id) && typeof annotDict.set === 'function') {
@@ -4065,7 +4079,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
           };
           let generation;
           try {
-            generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check);
+            generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check, { overwrite: overwriteChanged });
           } catch (error) {
             // The staged copy went from under the open set since it was last
             // read: staged again (the same bytes: its size is checked), and
@@ -4073,7 +4087,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             if (!stagedCopyGone(error)) throw error;
             try {
               await range.rangeSource.stageAgain();
-              generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check);
+              generation = await mobileDocumentAppend(currentPath, range.rangeSource.token, increment, check, { overwrite: overwriteChanged });
             } catch (again) {
               if (stagedCopyGone(again)) throw new Error(setOpenAgainMessage());
               throw again;
@@ -4098,24 +4112,45 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
             refreshFailure = error;
             console.error('[saver] PDF saved, but the document could not move to the saved file:', error);
           }
-        } else if (increment) {
-          try {
-            await appendBinaryFileAtomic(outputPath, existingPdfBytes, increment);
-          } catch (appendErr) {
-            if (!String(appendErr?.message || appendErr).includes('append-mismatch')) throw appendErr;
-            // The file on disk is not the one this save started from: write
-            // the whole result, as a full save would.
-            console.warn('[saver] file changed on disk; writing the whole file instead of appending');
-            await writeBinaryFileAtomic(outputPath, savedBytes);
-          }
         } else {
-          await writeBinaryFileAtomic(outputPath, savedBytes);
+          // What the output file held when the editor last read or wrote it
+          // (disk-identity.js): the native side replaces the file only if it
+          // still is that file, and refuses otherwise. Only for the
+          // document's own file: Save As writes where the user said, over
+          // whatever the file dialog had them confirm.
+          const ownFile = outputPath === currentPath || outputPath === activeDoc?.saveTargetPath;
+          const expect = overwriteChanged || !ownFile ? null : diskIdentityOf(outputPath);
+          let whole = !increment;
+          if (increment) {
+            try {
+              await appendBinaryFileAtomic(outputPath, existingPdfBytes, increment);
+            } catch (appendErr) {
+              if (!String(appendErr?.message || appendErr).includes('append-mismatch')) throw appendErr;
+              // The file is not the bytes this append was built on. That is
+              // the editor's own doing after an edit that changed the
+              // document's bytes in memory only (find and replace): the file
+              // is then still the one last read, and the whole result is
+              // written, checked against it. Anything else means another
+              // program changed the file: never written over here.
+              if (!overwriteChanged && !expect) throw asChangedOnDisk(appendErr, outputPath);
+              console.info('[saver] the file is not the base of the appended update: writing the whole file');
+              whole = true;
+            }
+          }
+          if (whole) await writeBinaryFileAtomic(outputPath, savedBytes, expect ? { expect } : undefined);
+          // The file holds these bytes from this moment: known at once,
+          // before anything else that can fail, so that the next save never
+          // takes this one for another program's.
+          rememberDiskIdentity(outputPath, savedBytes);
         }
         if (!range) perfRecord('save.write', performance.now() - _svWrite);
         _svAfter = performance.now();
       } catch (writeErr) {
         // Re-lock before reporting error
         if (houdtSlot()) await lockFile(outputPath);
+        // Changed by another program or person since it was opened: nothing
+        // was written. Told to savePDF, which asks the user what to do.
+        if (isChangedOnDisk(writeErr)) throw asChangedOnDisk(writeErr, outputPath);
         const msg = writeErr?.message || String(writeErr);
         // A save by range refused before it wrote anything: too little room.
         const short = range ? spaceShortfall(msg) : null;
@@ -4343,6 +4378,22 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (rewrittenSource && rendererForRefresh && stillCurrent() && getActiveDocument() === activeDoc) {
       refreshVisibleSource(rendererForRefresh, activeDoc);
     }
+    // Only a save has someone waiting for the refusal (savePDFNow); a call
+    // for the bytes alone resolves to null like any other failure.
+    if (!alleenBytes && isChangedOnDisk(error)) {
+      console.warn('[saver] not saved: the file changed on disk since it was opened');
+      changedOnDiskRefusals.set(activeDoc, asChangedOnDisk(error, saveAsPath || activeDoc?.saveTargetPath || currentPath));
+      return false;
+    }
+    // A large file read by range was written in place by another program:
+    // the version this window opened cannot be read any more (file-range.js),
+    // so no save of it can work, here or to a copy. Its own case, with its
+    // own choices, not the refusal of a write.
+    if (!alleenBytes && sourceChanged(error)) {
+      console.warn('[saver] not saved: the opened version of the file can no longer be read');
+      changedOnDiskRefusals.set(activeDoc, asChangedOnDisk(error, activeDoc?.saveTargetPath || currentPath, 'unreadable'));
+      return false;
+    }
     console.error('Error saving PDF:', error);
     // The provider refused to write the drawing (read-only here): a copy is
     // offered instead of the raw words, once this save has ended.
@@ -4367,8 +4418,10 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
 
 
 
-// Save As - prompt for new file path
-export async function savePDFAs(doc = getActiveDocument()) {
+// Save As - prompt for new file path. `suggestedPath`: the path the file
+// dialog starts with, in place of the document's own (a copy beside a file
+// that changed on disk, changed-on-disk.js).
+export async function savePDFAs(doc = getActiveDocument(), { suggestedPath = null } = {}) {
   if (!doc?.pdfDoc) {
     showMessage(i18next.t('noPdfLoaded'));
     return false;
@@ -4382,7 +4435,7 @@ export async function savePDFAs(doc = getActiveDocument()) {
     try { map = await window.__TAURI__?.path?.documentDir?.(); } catch { map = null; }
   }
   const { opslaanAlsStandaardPad } = await import('./handtekeningen/opslaan.js');
-  const defaultPath = opslaanAlsStandaardPad(doc, map);
+  const defaultPath = suggestedPath || opslaanAlsStandaardPad(doc, map);
 
   const savePath = await saveFileDialog(defaultPath);
 

@@ -1,6 +1,7 @@
 import { calloutAnchor } from './photo-callout.js';
 import { HANDLE_SIZE, HANDLE_TYPES } from '../core/constants.js';
 import { annotationCtx } from '../ui/dom-elements.js';
+import { markupArcGrips } from './markup-arc.js';
 import { arcGripIndices } from './arc-grips.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { isStramien, stramienAs, slotStatus, UITEINDEN } from './stramien-koppeling.js';
@@ -151,6 +152,11 @@ export function getAnnotationHandles(annotation, scale = 1) {
   const hs = HANDLE_SIZE / scale;
 
   switch (annotation.type) {
+    case 'arc':
+      markupArcGrips(annotation).forEach((p, nodeIndex) => {
+        handles.push({ type: HANDLE_TYPES.POLYLINE_NODE, nodeIndex, x: p.x - hs / 2, y: p.y - hs / 2 });
+      });
+      break;
     case 'box':
     case 'mask':
     case 'highlight':

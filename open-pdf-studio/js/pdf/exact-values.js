@@ -1,6 +1,7 @@
 // A markup's exact values beside its PDF form (/OPS_ExactV1): the numbers of
-// its geometry, its point lists and its colours as the model held them, the
-// moment it was made, and the few values the PDF form does not carry.
+// its geometry, its point lists (the rings of an area's cut-outs as well)
+// and its colours as the model held them, the moment it was made, and the
+// few values the PDF form does not carry.
 //
 // The PDF stores points in page space (y up). Turning a point to page space
 // and back (h - y, then h - that) can drop the last bits of a number: a
@@ -20,6 +21,8 @@ export const EXACT_VALUES_KEY = 'OPS_ExactV1';
 // (startX, leaderEndY, labelX).
 const NUMBER_KEY = /^(x|y|width|height|cx|cy|rx|ry|radius|startAngle|endAngle)$|.X$|.Y$/u;
 const POINT_LISTS = ['points', 'path'];
+// Lists of point lists: the cut-outs and further parts of an area.
+const RING_LISTS = ['holes'];
 const COLOR_KEYS = ['color', 'strokeColor', 'fillColor', 'textColor', 'labelColor'];
 // Values the PDF form does not carry at all, put back only where the loader
 // set none: a dimension's extension-line switch, and the measured length in
@@ -36,6 +39,11 @@ const TOLERANCE = 1e-6;
 const isPoint = (p) => !!p && typeof p === 'object' && Number.isFinite(p.x) && Number.isFinite(p.y);
 const close = (read, kept) => typeof read === 'number' && Number.isFinite(read) && typeof kept === 'number'
   && Math.abs(read - kept) <= TOLERANCE * Math.max(1, Math.abs(kept));
+/** Is `read` the kept number `kept`, but for the rounding of a page-space round trip? */
+export const sameToRounding = close;
+const isRing = (ring) => Array.isArray(ring) && ring.length > 0 && ring.every(isPoint);
+const sameList = (read, kept) => Array.isArray(read) && Array.isArray(kept) && read.length === kept.length
+  && read.every((p, i) => isPoint(p) && Array.isArray(kept[i]) && close(p.x, kept[i][0]) && close(p.y, kept[i][1]));
 
 /** The values of `model` worth keeping exactly, or null. */
 export function exactValues(model) {
@@ -47,6 +55,11 @@ export function exactValues(model) {
   for (const k of POINT_LISTS) {
     const list = model[k];
     if (Array.isArray(list) && list.length && list.every(isPoint)) out[k] = list.map((p) => [p.x, p.y]);
+  }
+  for (const k of RING_LISTS) {
+    // A ring of fewer than three points is not written to the file.
+    const rings = Array.isArray(model[k]) ? model[k].filter((ring) => Array.isArray(ring) && ring.length >= 3) : [];
+    if (rings.length && rings.every(isRing)) out[k] = rings.map((ring) => ring.map((p) => [p.x, p.y]));
   }
   for (const k of COLOR_KEYS) {
     if (typeof model[k] === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/iu.test(model[k])) out[k] = model[k];
@@ -87,7 +100,7 @@ export function applyExactValues(model, values) {
   // Whether every kept coordinate came back (to rounding) as it was saved.
   let geometrySame = true;
   for (const [k, v] of Object.entries(values)) {
-    if (POINT_LISTS.includes(k) || COLOR_KEYS.includes(k) || !NUMBER_KEY.test(k)) continue;
+    if (POINT_LISTS.includes(k) || RING_LISTS.includes(k) || COLOR_KEYS.includes(k) || !NUMBER_KEY.test(k)) continue;
     if (close(model[k], v)) model[k] = v;
     else geometrySame = false;
   }
@@ -99,6 +112,17 @@ export function applyExactValues(model, values) {
     const same = read.every((p, i) => isPoint(p) && Array.isArray(kept[i]) && close(p.x, kept[i][0]) && close(p.y, kept[i][1]));
     if (same) model[k] = read.map((p, i) => ({ ...p, x: kept[i][0], y: kept[i][1] }));
     else geometrySame = false;
+  }
+  // The rings of an area as a whole: the same rings, each the same length
+  // and every coordinate that close. A point keeps what else it carries
+  // (the arc and bulge of a curved edge).
+  for (const k of RING_LISTS) {
+    const read = model[k];
+    const kept = values[k];
+    if (!Array.isArray(kept)) continue;
+    if (Array.isArray(read) && read.length === kept.length && read.every((ring, i) => sameList(ring, kept[i]))) {
+      model[k] = read.map((ring, i) => ring.map((p, j) => ({ ...p, x: kept[i][j][0], y: kept[i][j][1] })));
+    } else geometrySame = false;
   }
   for (const k of MISSING_KEYS) if (model[k] === undefined && typeof values[k] === 'boolean') model[k] = values[k];
   for (const k of MISSING_WITH_GEOMETRY) {

@@ -97,12 +97,45 @@ const shownOf = (a, i, origin = { x: 0, y: 0 }) => {
 
 test('typing and reading coordinates: decimals, comma, minus, feet-inches', () => {
   assert.equal(parseCoord('12.345', 'm'), 12.345);
-  assert.equal(parseCoord('12,345', 'm'), 12.345);
+  // A decimal comma is read. Three digits behind it are a thousands group
+  // where the region's mark is a point: refused there, never read as 12.345.
+  assert.equal(parseCoord('12,345', 'm', { decimal: ',' }), 12.345);
+  assert.equal(parseCoord('12,345', 'm', { decimal: 'either' }), 12.345);
+  assert.equal(parseCoord('12,345', 'm', { decimal: '.' }), null);
+  assert.equal(parseCoord('12,34', 'm', { decimal: '.' }), 12.34);
+  assert.equal(parseCoord('0,125', 'm', { decimal: '.' }), 0.125, 'no thousands group follows a lone 0');
+  assert.equal(parseCoord('1,234', 'ft', { decimal: '.' }), null, 'not 1.234 ft');
+  assert.equal(parseCoord('1,234 ft', 'in', { decimal: '.' }), null, 'not 14.808 in');
+  assert.equal(parseCoord('1.234', 'm', { decimal: ',' }), null, 'the same group where the mark is a comma');
   assert.equal(parseCoord('−3.5 m', 'm'), -3.5);
   assert.equal(parseCoord('0', 'mm'), 0);
   assert.equal(parseCoord('abc', 'm'), null);
   assert.equal(parseCoord("10'-6 1/2\"", 'ft'), 10 + 6.5 / 12);
   assert.equal(parseCoord("-2'", 'ft'), -2);
+  // A length with another unit is converted, never taken as the field's unit.
+  assert.equal(parseCoord('6 in', 'ft'), 0.5, 'not 6 ft');
+  assert.equal(parseCoord('10 ft', 'in'), 120, 'not 10 in');
+  assert.equal(parseCoord('150 cm', 'm'), 1.5, 'not 150 m');
+  assert.equal(parseCoord('2 m', 'mm'), 2000, 'not 2 mm');
+  assert.equal(parseCoord('-254 mm', 'in'), -10);
+  assert.equal(parseCoord('3 pt', 'mm'), null, 'page points are no length of the drawing');
+  assert.equal(parseCoord('3 mm', 'pt'), null);
+  assert.equal(parseCoord('3 pt', 'pt'), 3);
+  assert.equal(parseCoord('12 6', 'ft'), 12.5, 'the two bare numbers of a field in feet');
+  assert.equal(parseCoord('12 6', 'm'), null);
+  assert.equal(parseCoord("12' 6\" 3", 'ft'), null);
+  // The sign belongs to the whole length; a second one is no number.
+  assert.equal(parseCoord('-6"', 'in'), -6);
+  assert.equal(parseCoord("-1' 6\"", 'ft'), -1.5);
+  assert.equal(parseCoord('--6"', 'in'), null);
+  assert.equal(parseCoord('- -6', 'in'), null);
+  assert.equal(parseCoord("0'", 'ft'), 0);
+  assert.ok(Object.is(parseCoord('-0', 'mm'), 0), 'no negative zero');
+  // Decimal feet are the typed decimal, and a number written with a space is no feet and inches.
+  assert.equal(parseCoord("0.10'", 'ft'), 0.1);
+  assert.equal(parseCoord('1 000', 'ft'), null, 'not 1 ft');
+  assert.equal(parseCoord('1\u202f000', 'ft'), null);
+  assert.equal(parseCoord('12 006', 'ft'), null, 'not 12.5 ft');
   assert.equal(formatCoord(12.345, 'm', 3), '12.345');
   assert.equal(formatCoord(-0.0001, 'm', 2), '0.00');
   assert.equal(formatCoord(10 + 6.5 / 12, 'ft', 'fi16'), "10'-6 1/2\"");
@@ -165,8 +198,9 @@ test('an entered coordinate is stored exactly, and a save and reopen keeps it', 
   enter(area, 2, 'x', '11.111');
   enter(area, 2, 'y', '22.222');
   assert.deepEqual([area.points[2].x, area.points[2].y], [11.111 * k, 22.222 * k]);
-  enter(poly, 0, 'x', '1,999');
-  assert.equal(poly.points[0].x, 1.999 * k);
+  // (1,9995: four digits behind the comma cannot be a thousands group in any region.)
+  enter(poly, 0, 'x', '1,9995');
+  assert.equal(poly.points[0].x, 1.9995 * k);
 
   const shownBefore = [shownOf(len, 0), shownOf(len, 1), ...[0, 1, 2, 3].map((i) => shownOf(area, i)), shownOf(poly, 0)];
   const valuesBefore = [len.measureValue, area.measureValue, poly.measureValue];

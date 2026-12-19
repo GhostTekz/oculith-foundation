@@ -71,7 +71,8 @@ export async function scratchClients(temp) {
       }
       return { os: 'linux', clients, bridge: { script: bridgeScript, node: '/usr/bin/node' } };
     },
-    async ai_connection_write({ client, text, expected }) {
+    async ai_connection_write({ client, text, expected, keepCopy }) {
+      assert.equal(typeof keepCopy, 'boolean');
       const path = paths[client];
       assert.ok(path && path.startsWith(home), 'writes stay in the scratch home');
       const err = parseError(client, text);

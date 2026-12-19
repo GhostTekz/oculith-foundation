@@ -45,6 +45,7 @@ const MODULES = {
   'js/core/default-author.js': () => import('../core/default-author.js'),
   'js/core/document-lifecycle.js': () => import('../core/document-lifecycle.js'),
   'js/core/state.js': () => import('../core/state.js'),
+  'js/core/task-progress.js': () => import('../core/task-progress.js'),
   'js/core/stores/selection-helpers.js': () => import('../core/stores/selection-helpers.js'),
   'js/core/undo-manager.js': () => import('../core/undo-manager.js'),
   'js/editions/active.js': () => import('../editions/active.js'),

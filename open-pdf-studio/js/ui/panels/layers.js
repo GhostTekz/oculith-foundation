@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
 import {
@@ -24,19 +25,21 @@ function geenLagen(melding) {
 
 // Het paneel toont de gekozen weergave van de tekeninglagen; schakelen loopt
 // via native-ocg-selection.js (docs/foundation/PDF-LAYERS.md).
-export async function updateLayersList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateLayersList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     geenLagen(i18next.t('leftPanel.noDocumentOpen'));
     return;
   }
 
-  setEmptyMessage(i18next.t('loading'));
+  geenLagen(i18next.t('loading'));
 
   try {
     await initializeNativeOcgSelection(activeDoc);
+    if (!current()) return;
     const ocConfig = await nativeOcgPdfJsConfig(activeDoc);
-    if (getActiveDocument() !== activeDoc) return;
+    if (!current()) return;
     // De annotatielagen van deze app zijn ook OCG's (#468), maar staan in het
     // paneel Markeringslagen; hier alleen de lagen van de tekening zelf.
     const regels = lagenLijst(ocConfig, { overslaan: activeDoc._annotatieLaagOcgIds || new Set() });
@@ -53,10 +56,11 @@ export async function updateLayersList() {
     // A PDF whose layer view PDFium cannot show: the toggles go off with the
     // reason (native-ocg-support.js), before a change could fail a render.
     const support = await nativeOcgRenderSupport(activeDoc);
-    if (getActiveDocument() !== activeDoc || support?.supported !== false) return;
+    if (!current() || support?.supported !== false) return;
     setItems(layerPanelRows(regels, nativeOcgLayerStates(activeDoc), support));
     setLayerViewUnsupported(support.reason);
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load layers:', e);
     geenLagen(i18next.t('leftPanel.noLayers'));
   }

@@ -25,6 +25,8 @@
 //
 // Pure: documents and clocks are passed in (crash-recovery.test.mjs).
 
+import { diskIdentityOf, seedDiskIdentity } from '../pdf/disk-identity.js';
+
 export const RECOVERY_VERSION = 1;
 
 // Markups are plain JSON data (annotations/factory.js cloneAnnotation).
@@ -84,6 +86,11 @@ export function recoveryEntry(doc, { clone = jsonCopy } = {}) {
     // What of the file was in the model when this was written.
     readPages: pagesReadWhole(doc, pages),
     regionsRead: regionsWereRead(doc),
+    // What the file a save goes to held when it was last read or written
+    // (pdf/disk-identity.js). After a crash the drawing is opened again as
+    // the file is then; with this, a save still tells whether another
+    // program changed the file while these markups were being made.
+    diskIdentity: diskIdentityOf((typeof doc.saveTargetPath === 'string' && doc.saveTargetPath) || doc.filePath),
   };
 }
 
@@ -200,6 +207,12 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile 
     doc._renderTemp = true;
   }
   if (entry.isUntitled && !entry.saveTargetPath) doc.isUntitled = true;
+  // The markups were made on the file as the entry knew it, not on the file
+  // as it was opened again just now: a save is checked against the former,
+  // so a file another program changed in between is not written over.
+  // (An entry without it, from an earlier version, leaves the reopened
+  // file's own identity in place.)
+  seedDiskIdentity(doc.saveTargetPath || doc.filePath, entry.diskIdentity);
   doc.modified = true;
   doc.savedUndoStackLength = -1;
   return { restored: recovered.length };

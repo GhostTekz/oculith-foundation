@@ -12,6 +12,9 @@ import i18next from '../../i18n/config.js';
 // dialogs that do not translate theirs).
 const dismissLabels = () => [i18next.t('common:cancel'), i18next.t('common:close'), 'Cancel', 'Close'];
 
+/** How long a modal shows its bump after a press outside it (ms). */
+export const BUMP_MS = 500;
+
 // Track when the window last gained focus (shared across all Dialog instances)
 let lastFocusTime = 0;
 function onWindowFocus() { lastFocusTime = Date.now(); }
@@ -146,15 +149,20 @@ export default function Dialog(props) {
     });
   }
 
+  // The bump's ring and header tint (dialogs.css .bump) stay this long, on
+  // a timer: no animation, so it shows the same with reduced motion (where
+  // the duration tokens are 0 ms).
+  let bumpTimer = 0;
   function triggerBump() {
     if (!dialogRef) return;
-    // Remove class first to allow re-triggering
-    dialogRef.classList.remove('bump');
-    // Force reflow so the animation restarts
-    void dialogRef.offsetWidth;
     dialogRef.classList.add('bump');
-    // Play system alert sound via Rust backend
-    if (window.__TAURI__?.core?.invoke) {
+    clearTimeout(bumpTimer);
+    bumpTimer = setTimeout(() => dialogRef?.classList.remove('bump'), BUMP_MS);
+    // A tablet ticks (it has no alert sound); the desktop plays the system
+    // alert sound through the Rust backend.
+    if (isMobile()) {
+      import('../../mobile/field-bridge.js').then((m) => m.haptic()).catch(() => {});
+    } else if (window.__TAURI__?.core?.invoke) {
       window.__TAURI__.core.invoke('play_alert_sound').catch(() => {});
     }
   }
@@ -226,6 +234,7 @@ export default function Dialog(props) {
   onCleanup(() => {
     const hadFocus = dialogRef?.contains(document.activeElement);
     stopDrag?.();
+    clearTimeout(bumpTimer);
     footerObserver?.disconnect();
     sizeObserver?.disconnect();
     document.removeEventListener('keydown', onKeyDown);
@@ -264,7 +273,6 @@ export default function Dialog(props) {
         aria-label={props.title}
         tabIndex={-1}
         onKeyDown={keepTabInside}
-        onAnimationEnd={() => dialogRef?.classList.remove('bump')}
       >
         <div
           class={`modal-header ${props.headerClass || ''}`}

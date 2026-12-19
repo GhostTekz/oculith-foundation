@@ -1,7 +1,7 @@
 import { For, Show } from 'solid-js';
 import { SCALE_UNITS } from '../../../annotations/scale-entry.js';
-import { SCALE_PRESET_GROUPS, addUserScalePreset, deleteUserScalePreset, parseScaleEquation } from '../../../annotations/scale-presets.js';
-import { changeRealUnit, choosePreset, presetAfterEdit } from '../../../annotations/set-scale-form.js';
+import { SCALE_PRESET_GROUPS, addUserScalePreset, deleteUserScalePreset, equationHasThousandsGroup, parseScaleEquation } from '../../../annotations/scale-presets.js';
+import { changePaperUnit, changeRealUnit, choosePreset, presetAfterEdit } from '../../../annotations/set-scale-form.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lengthInputMode } from '../../../ui/text-entry.js';
 
@@ -23,6 +23,9 @@ const GROUP_LABEL_KEYS = {
 export default function ScaleEquationEditor(props) {
   const { t } = useTranslation('dialogs');
   const form = () => props.form();
+  // 1,000 where the decimal mark is a point: the field is marked while it
+  // shows it, and Apply gives the reason (setScale.ambiguousNumber).
+  const grouped = (text) => (equationHasThousandsGroup(text, '') ? 'true' : undefined);
   const isUserPreset = () => props.userPresets().some(p => p.id === form().presetId);
   const canAddPreset = () => form().presetId === 'custom'
     && !!parseScaleEquation(form().paperText, form().paperUnit, form().realText, form().realUnit);
@@ -99,10 +102,14 @@ export default function ScaleEquationEditor(props) {
           aria-label={t('setScale.paperLength')}
           title={t('setScale.paperLength')}
           value={form().paperText}
+          aria-invalid={grouped(form().paperText)}
           onInput={(e) => edit({ paperText: e.target.value })}
           onKeyDown={onKeyDown}
         />
-        {unitSelect(() => form().paperUnit, (u) => edit({ paperUnit: u }))}
+        {unitSelect(() => form().paperUnit, (u) => {
+          const next = changePaperUnit(form(), u);
+          props.setForm({ ...next, presetId: presetAfterEdit(next, props.userPresets()) });
+        })}
         <span class="set-scale-equals">=</span>
         <input
           ref={(el) => props.realInputRef?.(el)}
@@ -112,6 +119,7 @@ export default function ScaleEquationEditor(props) {
           aria-label={t('setScale.realLength')}
           title={t('setScale.realLength')}
           value={form().realText}
+          aria-invalid={grouped(form().realText)}
           onInput={(e) => edit({ realText: e.target.value })}
           onKeyDown={onKeyDown}
         />

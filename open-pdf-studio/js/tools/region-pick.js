@@ -7,7 +7,7 @@
 import { createRoot, createEffect, on } from 'solid-js';
 import { render } from 'solid-js/web';
 import ScreenshotOverlay from '../solid/components/ScreenshotOverlay.jsx';
-import { startScreenshot, endScreenshot, active } from '../solid/stores/screenshotStore.js';
+import { startScreenshot, endScreenshot, active, selectionRect } from '../solid/stores/screenshotStore.js';
 import { getCurrentCanvases, selectionToAppRect } from './screenshot.js';
 import { getActiveDocument } from '../core/state.js';
 
@@ -21,8 +21,10 @@ export function pickPageRegion() {
   const canvases = getCurrentCanvases();
   const doc = getActiveDocument();
   if (!canvases || !doc?.pdfDoc) return Promise.resolve(null);
-  const container = canvases.container;
+  let container = canvases.container;
   container.style.position = container.style.position || 'relative';
+  // The page the overlay is on: its wrapper's (continuous view), else the page shown now.
+  const pageOf = (el) => Number(el.closest?.('.page-wrapper')?.dataset?.page) || doc.currentPage || 1;
   endScreenshot();
   document.getElementById(MOUNT_ID)?.remove();
 
@@ -32,12 +34,35 @@ export function pickPageRegion() {
   container.appendChild(mountEl);
   const disposeOverlay = render(() => ScreenshotOverlay(), mountEl);
 
+  // Scrolled to another page before the drag starts (continuous view): the
+  // overlay follows to the page now current, so the box is drawn where the
+  // user looks. During a drag it stays on the page the drag began on.
+  // After a frame: the viewer sets the current page from the same scroll.
+  let queued = false;
+  const follow = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; moveToCurrent(); });
+  };
+  const moveToCurrent = () => {
+    if (!mountEl.isConnected || selectionRect()) return;
+    const now = getCurrentCanvases()?.container;
+    if (!now || now === container) return;
+    now.style.position = now.style.position || 'relative';
+    now.appendChild(mountEl);
+    container = now;
+    // Moving the overlay takes the focus from it: Escape must still cancel.
+    mountEl.querySelector('[tabindex]')?.focus({ preventScroll: true });
+  };
+  window.addEventListener('scroll', follow, { capture: true, passive: true });
+
   return new Promise((resolve) => {
     let done = false;
     let disposeWatch = () => {};
     const finish = (value) => {
       if (done) return;
       done = true;
+      window.removeEventListener('scroll', follow, { capture: true });
       queueMicrotask(() => {
         disposeWatch();
         disposeOverlay();
@@ -49,7 +74,7 @@ export function pickPageRegion() {
       const r = selectionToAppRect(sel, container);
       if (!r || !(r.w > 0) || !(r.h > 0)) { finish(null); return; }
       finish({
-        page: doc.currentPage || 1,
+        page: pageOf(container),
         rect: { x: r.x, y: r.y, width: r.w, height: r.h },
         pageWidth: r.pageW,
         pageHeight: r.pageH,

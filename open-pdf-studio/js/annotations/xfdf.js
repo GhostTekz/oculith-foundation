@@ -17,6 +17,7 @@ import { laagAttribuut, laagUitAttribuut } from './xfdf-laag.js';
 import { assignLayer } from './annotatie-lagen.js';
 import { validDurableMarkupId, uniqueDurableMarkupId } from './durable-markup-id.js';
 import { addWithMeasurementRefresh } from './measurement-refresh.js';
+import { areaOutline, areaRingsText, areaRingsFromText } from '../pdf/saver/area-arcs.js';
 
 const tr = (key, defaultValue, vars = {}) => i18next.t(`xfdf.${key}`, { defaultValue, ...vars });
 
@@ -417,10 +418,18 @@ function annotationToXFDF(ann, doc = getActiveDocument()) {
         filledArea: ['polygon', null], measureArea: ['polygon', 'PolygonDimension'] };
       const [tag, intent] = VERTICES[ann.type];
       if (!Array.isArray(ann.points) || ann.points.length < 2) return '';
+      // An area: XFDF has no curved edge and no cut-out, so the vertices
+      // are the outline with each curve as the straight steps it is measured
+      // over, and the rings themselves (curves, cut-outs, further parts) go
+      // in an attribute of this editor (pdf/saver/area-arcs.js).
+      const area = (ann.type === 'filledArea' || ann.type === 'measureArea') && ann.points.length >= 3;
+      const rings = area ? areaRingsText(ann) : null;
+      const outline = rings ? areaOutline(ann) : ann.points;
       return `    <${tag} ${attrs}${randkleurAttribuut(ann)}` +
              (ann.fillColor ? ` interior-color="${colorToXFDF(ann.fillColor)}"` : '') +
-             ` width="${ann.lineWidth ?? 2}"` + (intent ? ` intent="${intent}"` : '') + ` opstype="${ann.type}">\n` +
-             `      <vertices>${ann.points.map((pt) => `${pt.x},${pt.y}`).join(';')}</vertices>\n` +
+             ` width="${ann.lineWidth ?? 2}"` + (intent ? ` intent="${intent}"` : '') + ` opstype="${ann.type}"` +
+             (rings ? ` opsrings="${escapeXml(rings)}"` : '') + `>\n` +
+             `      <vertices>${outline.map((pt) => `${pt.x},${pt.y}`).join(';')}</vertices>\n` +
              `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
              `    </${tag}>\n`;
     }
@@ -750,6 +759,15 @@ function xfdfElementToAnnotation(el) {
           subject: contents, replies: replies.length > 0 ? replies : undefined });
       }
       const type = vertexType(tagName, el.getAttribute('opstype'), el.getAttribute('intent'));
+      // An area's own rings (opsrings), when the vertices are still the
+      // straight steps of their outline; else the vertices are the polygon.
+      const rings = (type === 'filledArea' || type === 'measureArea') && el.getAttribute('opsrings')
+        ? areaRingsFromText(el.getAttribute('opsrings'), points) : null;
+      if (rings) {
+        return createAnnotation({ ...baseProps, type, points: rings.points,
+          ...(rings.holes.length ? { holes: rings.holes } : {}), color, strokeColor: randkleur(type), fillColor: interiorColor,
+          lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
+      }
       return createAnnotation({ ...baseProps, type, points, color, strokeColor: randkleur(type), fillColor: interiorColor,
         lineWidth: width, subject: contents, replies: replies.length > 0 ? replies : undefined });
     }

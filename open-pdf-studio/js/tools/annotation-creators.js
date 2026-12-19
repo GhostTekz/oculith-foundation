@@ -7,6 +7,7 @@ import { createAnnotation } from '../annotations/factory.js';
 import { snapAngle } from '../utils/helpers.js';
 import { calculateDistance, calculateArea, calculatePerimeter, formatMeasurement, snapDistanceTo10, getMeasureScale } from '../annotations/measurement.js';
 import { scheduleAreaRefine } from '../annotations/geos-area.js';
+import { vlakRegion } from '../annotations/vlak-ringen.js';
 import { getAnnotationType } from '../plugins/annotation-type-registry.js';
 import { applyDynamicScaling } from '../annotations/dynamic-scaling.js';
 import { getTemplate } from '../symbols/registry.js';
@@ -763,6 +764,10 @@ export function createMeasureAreaAnnotation(points, holes) {
   applyDynamicScaling(annProps, currentPage, points[0]?.x || 0, points[0]?.y || 0);
   const annotation = createAnnotation(annProps);
   scheduleAreaRefine(annotation);
+  // The outline crosses itself: it was measured as every part it encloses.
+  if ((vlakRegion(points, holes).reason || '').split('+').includes('self-crossing')) {
+    void import('../annotations/value-change-notice.js').then((m) => m.announceSelfCrossingDrawn()).catch(() => {});
+  }
   return annotation;
 }
 
