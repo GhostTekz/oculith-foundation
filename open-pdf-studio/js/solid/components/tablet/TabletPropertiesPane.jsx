@@ -19,13 +19,14 @@ import { lucide } from '../../data/lucideIcons.js';
 import { getActiveDocument } from '../../../core/state.js';
 import { toolStripSide } from '../../stores/tabletStore.js';
 import { tabletPropertiesOpen, closeTabletProperties, openTabletProperties } from '../../stores/tabletSelection.js';
-import { annotProps, panelMode, selectionRev, updateAnnotProp } from '../../stores/propertiesStore.js';
+import { annotProps, panelMode, selectionRev, updateAnnotProp, exactShown, stepperWrite, stepRunLive, endStepRun } from '../../stores/propertiesStore.js';
 import { panelShown } from '../../stores/leftPanelStore.js';
 import { tabletMarkupsOpen, toggleTabletMarkups } from './TabletMarkupsPane.jsx';
 import { getTypeDisplayName } from '../../../utils/helpers.js';
 import { getMeasureScale } from '../../../annotations/measurement.js';
 import { klemMaat } from '../../../annotations/minimummaat.js';
-import { propertiesDock, propertiesPaneSize, stepValue } from '../../../core/selection-bar.js';
+import { propertiesDock, propertiesPaneSize, stepField } from '../../../core/selection-bar.js';
+import { shownSize, stepSize, enteredSize, LENGTH_UNITS } from '../../../core/box-size-entry.js';
 import PropertiesPanel from '../properties-panel/PropertiesPanel.jsx';
 import { MeasuredPointsTablet } from '../properties-panel/MeasuredPointsSection.jsx';
 import { windowWidth, windowHeight } from '../../stores/windowClassStore.js';
@@ -48,8 +49,18 @@ function commitInput(input, value) {
  * browser's spin arrows, and typing needs the keyboard over the drawing).
  * The fields come and go with the selection, so the buttons are added to
  * whatever number field is there and removed with it.
+ *
+ * A step counts from the STORED value where the stepping began, never from
+ * what a field happens to show (core/selection-bar.js stepField): a field
+ * that shows a rounded value names its property in data-prop, and the store
+ * gives the value behind it (exactShown). The buttons write through
+ * stepperWrite, so the store knows a step from a typed value: only the step
+ * back to zero puts back what was stored when the stepping began, also an
+ * empty ("automatic") field. A typed value is always the typed value.
  */
 function installSteppers(root, t) {
+  const runs = new WeakMap();
+  const exactOf = (input) => (input.dataset.prop ? exactShown(input.dataset.prop) : null);
   const make = (input, dir) => {
     const b = document.createElement('button');
     b.type = 'button';
@@ -61,27 +72,20 @@ function installSteppers(root, t) {
       e.preventDefault();
       e.stopPropagation();
       if (input.disabled || input.readOnly) return;
-      // Steps count from the value the stepping began with (kept on the
-      // field): back to zero steps gives that value back exactly, also an
-      // empty ("automatic") field, which a step never turns into a number
-      // nobody chose. From empty, + gives the first step above the minimum.
-      const raw = input.value;
-      if (input.dataset.tppLast !== raw) { input.dataset.tppBase = raw; input.dataset.tppN = '0'; }
-      const n = Number(input.dataset.tppN || 0) + dir;
-      const base = input.dataset.tppBase ?? '';
-      let next;
-      if (n === 0) next = base;
-      else if (base.trim() === '') {
-        if (n < 0) return; // nothing below "automatic"
-        const lo = Number.isFinite(Number.parseFloat(input.min)) ? Number.parseFloat(input.min) : 0;
-        next = String(lo);
-        for (let i = 0; i < n; i++) next = String(stepValue(next, 1, { step: input.step, min: input.min, max: input.max }));
-      } else {
-        next = String(stepValue(input.value, dir, { step: input.step, min: input.min, max: input.max }));
-      }
-      input.dataset.tppN = String(n);
-      commitInput(input, next);
-      input.dataset.tppLast = input.value;
+      const now = () => ({ shown: input.value, exact: exactOf(input), dir, step: input.step, min: input.min, max: input.max });
+      let run = runs.get(input) || null;
+      let tap = stepField(run, now());
+      // Back at zero steps the store puts back what was stored. When its run
+      // has ended (the scale changed, something else wrote the markup), there
+      // is nothing exact to go back to: the tap is a first step from what is
+      // stored now.
+      if (tap && tap.run.n === 0 && run?.viaStore && !stepRunLive()) { run = null; tap = stepField(null, now()); }
+      if (!tap) return;
+      const back = tap.run.n === 0;
+      stepperWrite(back ? 'return' : 'step', () => commitInput(input, tap.next));
+      if (back) { runs.delete(input); return; }
+      const exact = exactOf(input);
+      runs.set(input, { ...tap.run, last: exact != null ? exact : input.value, viaStore: stepRunLive() });
     });
     return b;
   };
@@ -102,10 +106,14 @@ function installSteppers(root, t) {
       if (b.disabled !== off) b.disabled = off;
     }
   };
+  // A field entered or left ends its run of steps: what is typed next is a typed value.
+  const leave = (e) => { if (e.target?.matches?.('input')) { runs.delete(e.target); endStepRun(); } };
+  root.addEventListener('focusin', leave);
+  root.addEventListener('focusout', leave);
   const observer = new MutationObserver(sync);
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly'] });
   sync();
-  return () => observer.disconnect();
+  return () => { observer.disconnect(); root.removeEventListener('focusin', leave); root.removeEventListener('focusout', leave); };
 }
 
 /** Width and height of a selected rectangle, in the sheet's units, with - and +. */
@@ -119,42 +127,61 @@ function BoxSize() {
   };
   const scale = (a) => { const ms = getMeasureScale(a.page, a.x + a.width / 2, a.y + a.height / 2); return { k: ms.pixelsPerUnit || 1, unit: ms.unit || 'pt' }; };
   const [rev, setRev] = createSignal(0);
-  const shown = (key) => { rev(); const a = box(); if (!a) return ''; const n = a[key] / scale(a).k; return Number.isFinite(n) ? String(Number(n.toPrecision(6))) : ''; };
+  const [problem, setProblem] = createSignal(null); // the key of the field whose text is no length
+  const shown = (key) => { rev(); const a = box(); if (!a) return ''; return shownSize(a[key], scale(a).k); };
   // A step goes from the STORED size, one shown unit at a time, counted
   // from where the stepping began: − after + gives back the stored value
-  // exactly, and the 6 digits shown never round what is stored.
-  let run = null; // { id, key, base, n, last }
+  // exactly, and the 6 digits shown never round what is stored. A typed size
+  // is always the typed size, at the scale in force now.
+  let run = null; // core/box-size-entry.js stepSize
+  // Another markup selected (also the same one again) ends a run of steps.
+  createEffect(on(() => annotProps.id, () => { run = null; }, { defer: true }));
   const step = (key, dir) => {
     const a = box();
     if (!a || a.locked) return;
-    const k = scale(a).k;
-    if (!run || run.id !== a.id || run.key !== key || a[key] !== run.last) run = { id: a.id, key, base: a[key], n: 0, last: a[key] };
-    const n = run.n + dir;
-    const next = n === 0 ? run.base : run.base + n * k;
-    if (!(next >= k)) return; // never below one unit
-    run.n = n;
-    updateAnnotProp(key, klemMaat(next));
-    run.last = box()?.[key];
+    const { k, unit } = scale(a);
+    const tap = stepSize(run, { id: a.id, key, stored: a[key], k, unit }, dir);
+    if (!tap) return; // never below one unit
+    updateAnnotProp(key, klemMaat(tap.value));
+    run = { ...tap.run, last: box()?.[key] };
+    setProblem(null);
     setRev(rev() + 1);
   };
-  const commit = (key, raw) => {
+  const commit = (key, raw, input) => {
     const a = box();
-    const v = Number.parseFloat(String(raw).replace(',', '.'));
-    if (a && !a.locked && Number.isFinite(v) && v > 0) updateAnnotProp(key, klemMaat(v * scale(a).k));
+    if (!a || a.locked) return;
+    run = null; // leaving the field ends a run of steps
+    const { k, unit } = scale(a);
+    const entry = enteredSize(raw, { stored: a[key], k, unit });
+    if (entry.kind === 'invalid') { setProblem(key); return; } // the text stays for the user to correct
+    setProblem(null);
+    if (entry.kind === 'store') updateAnnotProp(key, entry.value);
     setRev(rev() + 1);
+    if (input) input.value = shown(key);
   };
+  // Feet and inches need their marks, which the number pad does not have.
+  const marksKeyboard = () => { const a = box(); const u = a ? scale(a).unit : ''; return u === 'ft' || u === 'in'; };
   const Field = (p) => (
-    <div class="property-group tpp-size">
+    <div class="property-group tpp-size" classList={{ 'tpp-invalid': problem() === p.key }}>
       <label for={`tpp-size-${p.key}`}>{t(`tabletSelection.${p.key}`)} ({box() ? scale(box()).unit : ''})</label>
       <button type="button" class="tpp-step tpp-step-down" id={`tpp-${p.key}-down`} disabled={box()?.locked}
         aria-label={t('tabletSelection.decrease', { name: t(`tabletSelection.${p.key}`) })} innerHTML={lucide('minus')}
         onClick={() => step(p.key, -1)} />
-      <input type="text" inputmode="decimal" id={`tpp-size-${p.key}`} value={shown(p.key)} disabled={box()?.locked}
-        onChange={(e) => commit(p.key, e.currentTarget.value)}
+      <input type="text" inputmode={marksKeyboard() ? 'text' : 'decimal'} id={`tpp-size-${p.key}`} value={shown(p.key)} disabled={box()?.locked}
+        aria-invalid={problem() === p.key ? 'true' : undefined}
+        aria-describedby={problem() === p.key ? `tpp-size-${p.key}-problem` : undefined}
+        onInput={() => { if (problem() === p.key) setProblem(null); }}
+        onFocus={() => { run = null; }}
+        onChange={(e) => commit(p.key, e.currentTarget.value, e.currentTarget)}
         onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); e.stopPropagation(); }} />
       <button type="button" class="tpp-step tpp-step-up" id={`tpp-${p.key}-up`} disabled={box()?.locked}
         aria-label={t('tabletSelection.increase', { name: t(`tabletSelection.${p.key}`) })} innerHTML={lucide('plus')}
         onClick={() => step(p.key, 1)} />
+      <Show when={problem() === p.key}>
+        <p class="tpp-problem" id={`tpp-size-${p.key}-problem`} role="alert">
+          {t(LENGTH_UNITS.has(scale(box()).unit) ? 'tabletSelection.lengthInvalid' : 'tabletSelection.numberInvalid')}
+        </p>
+      </Show>
     </div>
   );
   return (

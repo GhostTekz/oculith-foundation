@@ -171,3 +171,41 @@ test('changing a text box border leaves its independent text colour intact', () 
   assert.equal(doc.annotations[0].color,'#111111');
   assert.equal(doc.annotations[0].strokeColor,'#e66100');
 });
+
+test('display units apply to the selected measurements as one undo step and respect locks', async () => {
+  const doc = openen([1, 2, 3].map((v) => createAnnotation({ type: 'measureDistance', page: 1,
+    startX: 0, endX: 18 * v, startY: v, endY: v, measureUnit: 'ft', measureValue: v,
+    measureText: v + ' ft', locked: v === 3 })));
+  const texts = () => doc.annotations.map(a => a.measureText);
+  selecteer(doc, doc.annotations.slice(0, 2));
+  assert.equal(props.annotProps.allMeasurements, true);
+  props.updateAnnotProp('measureDisplayUnit', 'in');
+  assert.deepEqual(texts(), ['12"', '24"', '3 ft']);
+  assert.equal(doc.undoStack.length, 1);
+  await undo.undo();
+  assert.deepEqual(texts(), ['1 ft', '2 ft', '3 ft']);
+  assert.equal(doc.annotations[0].measureDisplayUnit, undefined);
+  await undo.redo();
+  assert.deepEqual(texts(), ['12"', '24"', '3 ft']);
+  selecteer(doc, [...doc.annotations]);
+  props.updateAnnotProp('measureDisplayUnit', 'mm');
+  assert.deepEqual(texts(), ['12"', '24"', '3 ft']);
+});
+
+test('explicit markup Properties restores a hidden panel and preserves multi-selection on reopen', async () => {
+  const panel = await import('../../ui/panels/properties-panel.js');
+  const actions = await import('../components/panels/panelActions.js');
+  const doc = openen([vak(), vak()]);
+  actions.hidePanelById('properties');
+  assert.equal(actions.panelShown('properties'), false);
+  await panel.openMarkupProperties(doc.annotations[0]);
+  assert.equal(actions.panelShown('properties'), true);
+  assert.equal(doc.selectedAnnotation.id, doc.annotations[0].id);
+  actions.togglePanel('properties');
+  selecteer(doc, [...doc.annotations]);
+  assert.equal(actions.panelShown('properties'), false);
+  await panel.togglePropertiesPanel();
+  assert.equal(actions.panelShown('properties'), true);
+  assert.equal(doc.selectedAnnotations.length, 2);
+  assert.equal(props.panelMode(), 'multi');
+});

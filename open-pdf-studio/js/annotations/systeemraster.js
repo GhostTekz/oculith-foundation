@@ -1194,7 +1194,8 @@ export function systeemFromOps(points, ops) {
       if (Number(o.arcFlags[i]) === 1) {
         points[i].arc = true;
         const b = Array.isArray(o.arcBulges) ? Number(o.arcBulges[i]) : NaN;
-        points[i].bulge = Number.isFinite(b) && b !== 0 ? b : 0.3;
+        // Een opgeslagen 0 blijft 0 (recht segment), zoals arcControl hem tekent.
+        points[i].bulge = Number.isFinite(b) ? b : 0.3;
       }
     }
   }

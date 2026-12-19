@@ -14,7 +14,8 @@
 //! - The first write keeps a one-time `<file>.bak` beside the file, then the
 //!   file is replaced atomically.
 //!
-//! `ai_link_test` asks the app's own AI link for `tools/list` on loopback;
+//! `ai_link_test` asks the app's own AI link for `tools/list` on loopback,
+//! with the link's token from its token file (`mcp_server::token_file`);
 //! the editor contacts nothing else.
 
 use std::path::{Path, PathBuf};
@@ -380,6 +381,21 @@ pub fn scan_client(client: Client, os: Os, env: &HostEnv, cli: Option<String>) -
 /// Validate, back up once, and write the new settings text of one client.
 /// `expected` is the text the change was planned on (`None`: no file yet).
 pub fn write_client(client: Client, os: Os, env: &HostEnv, text: &str, expected: Option<&str>) -> Result<Value, String> {
+    write_client_keeping(client, os, env, text, expected, false, std::time::SystemTime::now())
+}
+
+/// `write_client`; with `keep_copy` the text being replaced is also kept as
+/// `<file>.<seconds since 1970>.bak`, whether or not the one-time `.bak`
+/// exists (a Repair that replaces an entry the user may have edited).
+pub fn write_client_keeping(
+    client: Client,
+    os: Os,
+    env: &HostEnv,
+    text: &str,
+    expected: Option<&str>,
+    keep_copy: bool,
+    now: std::time::SystemTime,
+) -> Result<Value, String> {
     if let Some(err) = parse_error(client.format(), text) {
         return Err(format!("The planned change does not parse, nothing was written: {err}"));
     }
@@ -409,6 +425,17 @@ pub fn write_client(client: Client, os: Os, env: &HostEnv, text: &str, expected:
         if !bak.exists() {
             std::fs::copy(&p, &bak).map_err(|e| format!("Could not keep a backup at {}: {e}", bak.display()))?;
             backup = Some(bak.to_string_lossy().into_owned());
+        }
+        if keep_copy {
+            let seconds = now.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let mut copy = PathBuf::from(format!("{path}.{seconds}.bak"));
+            let mut n = 1;
+            while copy.exists() {
+                copy = PathBuf::from(format!("{path}.{seconds}-{n}.bak"));
+                n += 1;
+            }
+            std::fs::copy(&p, &copy).map_err(|e| format!("Could not keep a backup at {}: {e}", copy.display()))?;
+            backup = Some(copy.to_string_lossy().into_owned());
         }
     } else if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
@@ -455,10 +482,12 @@ pub async fn ai_connections_scan(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn ai_connection_write(client: String, text: String, expected: Option<String>) -> Result<Value, String> {
+pub async fn ai_connection_write(client: String, text: String, expected: Option<String>, keep_copy: Option<bool>) -> Result<Value, String> {
     let client = Client::from_id(&client).ok_or_else(|| format!("Unknown client {client}"))?;
     let (os, env) = host_env()?;
-    tauri::async_runtime::spawn_blocking(move || write_client(client, os, &env, &text, expected.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || {
+        write_client_keeping(client, os, &env, &text, expected.as_deref(), keep_copy == Some(true), std::time::SystemTime::now())
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -487,7 +516,17 @@ pub async fn ai_link_test(port: u16) -> Value {
         Err(e) => return json!({ "ok": false, "error": e.to_string() }),
     };
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
-    let resp = match client.post(&url).header("content-type", "application/json").header("accept", "application/json, text/event-stream").body(body.to_string()).send().await {
+    // The link answers only to its token: read it where the link wrote it
+    // for this user, as the bundled bridge does.
+    let token = crate::mcp_server::token_file(port)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty() && t.bytes().all(|c| c.is_ascii_hexdigit()));
+    let mut request = client.post(&url).header("content-type", "application/json").header("accept", "application/json, text/event-stream");
+    if let Some(token) = token {
+        request = request.header("authorization", format!("Bearer {token}"));
+    }
+    let resp = match request.body(body.to_string()).send().await {
         Ok(r) => r,
         Err(e) => return json!({ "ok": false, "url": url, "error": short_error(&e) }),
     };
@@ -603,6 +642,15 @@ mod tests {
         let r = write_client(Client::Cursor, os, &env, third, Some(second)).unwrap();
         assert_eq!(r["backup"], Value::Null);
         assert_eq!(std::fs::read_to_string(format!("{}.bak", path.display())).unwrap(), first);
+        // A replaced entry keeps a dated copy each time, though `.bak` exists.
+        let at = std::time::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let fourth = "{\n  \"mcpServers\": {}\n}\n";
+        let r = write_client_keeping(Client::Cursor, os, &env, fourth, Some(third), true, at).unwrap();
+        assert!(r["backup"].as_str().unwrap().ends_with("mcp.json.1800000000.bak"), "{r}");
+        assert_eq!(std::fs::read_to_string(format!("{}.1800000000.bak", path.display())).unwrap(), third);
+        let r = write_client_keeping(Client::Cursor, os, &env, third, Some(fourth), true, at).unwrap();
+        assert!(r["backup"].as_str().unwrap().ends_with("mcp.json.1800000000-1.bak"), "{r}");
+        assert_eq!(std::fs::read_to_string(format!("{}.bak", path.display())).unwrap(), first, "the first copy is never replaced");
         // Changed on disk since the plan.
         assert!(write_client(Client::Cursor, os, &env, first, Some(second)).unwrap_err().contains("changed"));
         // A plan that does not parse.
@@ -618,9 +666,9 @@ mod tests {
         write_client(Client::Codex, os, &env, "", Some(only)).unwrap();
         assert_eq!(std::fs::read_to_string(&codex).unwrap(), "");
         assert!(write_client(Client::Cursor, os, &env, " ", Some(first)).is_err());
-        // No stray temp files.
+        // No stray temp files: the settings file, its first copy and the two dated copies.
         let names: Vec<String> = std::fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        assert_eq!(names.len(), 2, "{names:?}");
+        assert_eq!(names.len(), 4, "{names:?}");
     }
 
     #[cfg(unix)]

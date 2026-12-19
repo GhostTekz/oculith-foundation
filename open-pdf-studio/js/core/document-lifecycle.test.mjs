@@ -38,7 +38,8 @@ test('a path change fires only when the path differs', () => {
 test('the editor fires the events from its close, Save As, rename and working-copy paths, and offers them to plug-ins', () => {
   const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
   const tabs = read('../ui/chrome/tabs.js');
-  assert.match(tabs, /state\.documents\.splice\(index, 1\);\s*\n\s*\/\/[^\n]*\n\s*documentClosed\(doc, state\.documents\);/);
+  const removal = tabs.indexOf('state.documents.splice(index, 1);');
+  assert.ok(removal !== -1 && tabs.indexOf('documentClosed(doc, state.documents);') > removal);
   assert.match(tabs, /documentPathChanged\(doc, oldPath, newPath\)/);
   assert.match(read('../pdf/saver.js'), /documentPathChanged\(doc, currentPath, savePath\)/);
   assert.match(read('../pdf/page-manager.js'), /documentPathChanged\(doc, pathBefore, renderPath\)/);

@@ -17,6 +17,7 @@ import { isPointPolygon, rotatePointPolygon } from './polygon-transform.js';
 import { herrekenExtMaat } from './ext-measure.js';
 import { subtractAreaCutout, applyAreaCutout, cutoutInsideArea } from './area-cutout.js';
 import { vlakRingen, ringenIndelen } from './vlak-ringen.js';
+import { reshapeArc } from './markup-arc.js';
 import { arcAfterGrip } from './arc-grips.js';
 import {
   MIN_GEBIED_PX, schaalRechthoekMetGreep, schermPxNaarPt, veiligeVerhouding,
@@ -53,7 +54,9 @@ function syncDimensionMeasurement(ann) {
   if (ann.measureScale) {
     ann.measureValue = pixelDist * ann.measureScale;
   } else {
-    ann.measureValue = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice).value;
+    const distance = calculateDistance(ann.startX, ann.startY, ann.endX, ann.endY, ann.page, ann.measureScaleChoice);
+    ann.measureValue = distance.value;
+    ann.measureUnit = distance.unit;
   }
   ann.measureText = computeDimensionText(ann);
   refreshMeasureExtras(ann);
@@ -67,7 +70,7 @@ function syncDimensionMeasurement(ann) {
 export function refreshMeasuredValue(annotation) {
   if (annotation.type === 'measureDistance') {
     syncDimensionMeasurement(annotation);
-    herrekenExtMaat(annotation);
+    herrekenExtMaat(annotation, state.preferences?.measureDisplayUnit);
     return;
   }
   if (!Array.isArray(annotation.points)) return;
@@ -92,7 +95,7 @@ export function refreshMeasuredValue(annotation) {
     annotation.measureUnit = perimeter.unit;
     annotation.measureText = formatMeasurement(perimeter);
   }
-  herrekenExtMaat(annotation);
+  herrekenExtMaat(annotation, state.preferences?.measureDisplayUnit);
   refreshMeasureExtras(annotation);
 }
 
@@ -315,6 +318,11 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
   }
 
   switch (annotation.type) {
+    case 'arc': {
+      const grip = /^polyline_node_([012])$/.exec(handleType);
+      if (grip) Object.assign(annotation, reshapeArc(originalAnn, Number(grip[1]), deltaX, deltaY) || originalAnn);
+      break;
+    }
     case 'box':
     case 'mask':
     case 'circle':
@@ -843,14 +851,15 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
               });
             }
             delete annotation.enginePixels;
-            // Recalculate measurement text with holes
-            const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
+            // Recalculate measurement text with holes. A drag in progress: a
+            // heavy outline shows its quick sum until the edit is committed.
+            const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice, { live: true });
             annotation.measureText = formatMeasurement(area);
             if (annotation.type === 'measureArea') {
               annotation.measureValue = area.value;
               annotation.measureUnit = area.unit;
             }
-            herrekenExtMaat(annotation); // bestandsmeting: the file's schaal
+            herrekenExtMaat(annotation, state.preferences?.measureDisplayUnit); // bestandsmeting: the file's schaal
             refreshMeasureExtras(annotation);
           }
         } else {
@@ -907,7 +916,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
             annotation.height = Math.max(...ys) - annotation.y;
             // Keep quantities and captions together after a vertex edit.
             if (annotation.type === 'measureArea') {
-              const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
+              const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice, { live: true });
               annotation.measureValue = area.value;
               annotation.measureUnit = area.unit;
               annotation.measureText = formatMeasurement(area);
@@ -917,7 +926,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
               annotation.measureUnit = perimeter.unit;
               annotation.measureText = formatMeasurement(perimeter);
             }
-            herrekenExtMaat(annotation); // bestandsmeting: the file's schaal
+            herrekenExtMaat(annotation, state.preferences?.measureDisplayUnit); // bestandsmeting: the file's schaal
             refreshMeasureExtras(annotation);
           }
         }

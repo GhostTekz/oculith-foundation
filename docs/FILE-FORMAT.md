@@ -24,7 +24,7 @@ Oculith Draw Foundation has no file format of its own for drawings. It reads and
 | Arc | `/PolyLine` | `OPS_Subtype arc`; `/Vertices` are 37 points along the arc; the arc itself in `OPS_CenterX`, `OPS_CenterY`, `OPS_Radius`, `OPS_StartAngle`, `OPS_EndAngle` (see [Arcs](#arcs)) |
 | Spline, curved arrow | `/PolyLine` | `OPS_Subtype` `spline`, `splineArrow`; the clicked control points in `OPS_Points` |
 | Polygon, cloud, Cloud+ | `/Polygon` | `OPS_Subtype` `cloud` or `cloudPolyline` for clouds |
-| Hatch (filled area) | `/Polygon` | `OPS_Subtype filledArea`, holes in `OPS_Holes`; for an outline with arc segments `OPS_ArcFlags` and `OPS_ArcBulges`, one entry per vertex |
+| Hatch (filled area) | `/Polygon` | `OPS_Subtype filledArea`, holes in `OPS_Holes`; curved edges in `OPS_ArcFlags`, `OPS_ArcBulges`, `OPS_HoleArcFlags` and `OPS_HoleArcBulges` (see [Curved edges of areas](#curved-edges-of-areas)) |
 | Text box, callout, typewriter | `/FreeText` | Callouts use `/IT /FreeTextCallout`, typewriters `/IT /FreeTextTypeWriter`; rich text in `/RC`, text style in `/DS` |
 | Note, flag | `/Text` | A flag uses the `/Flag` icon |
 | Text highlight, underline, strikeout, squiggly | Text markup subtypes | Quad points along the text |
@@ -33,7 +33,7 @@ Oculith Draw Foundation has no file format of its own for drawings. It reads and
 | File attachment | `/FileAttachment` | `/Name /PushPin`, the file embedded through `/FS` |
 | Count | `/Square` | `OPS_Subtype count` |
 | Length | `/Line` | `/IT /LineDimension` with `/Measure` |
-| Area, volume | `/Polygon` | `/IT /PolygonDimension` |
+| Area, volume | `/Polygon` | `/IT /PolygonDimension`; holes in `OPS_Holes`; an area with a curved edge also has `OPS_CurveV1` (see [Curved edges of areas](#curved-edges-of-areas)) |
 | Perimeter, polylength, angle, run (conduit, tray, wireway, pipe, duct) | `/PolyLine` | `/IT /PolyLineDimension` where it applies |
 | Quantity or legend table | `/Square` | `OPS_Subtype scheduleTable` |
 | Parametric symbol | `/Square` | `OPS_Subtype parametricSymbol` |
@@ -59,6 +59,9 @@ Every markup the editor writes carries its id in `OPS_MarkupIdV1`: 1 to 64 lette
 | `OPS_Subtype` | The app's markup type |
 | `OPS_MarkupIdV1` | The markup's id, on every markup (see [Markup ids](#markup-ids)) |
 | `OPS_ExactV1` | JSON of the markup's own numbers and colours (coordinates, sizes, point lists, an arc's angles) as the drawing held them, used on open where a value read from the standard keys differs from it by rounding only |
+| `OPS_AreaRuleV1` | JSON `{"rule":2,"value":N}` on an area whose outline earlier versions measured differently (parts that overlap, an outline that crosses itself, an island inside a cut-out, a ring entered twice). It says the number in the file (`N`: the stored value of an area measurement, or the page-unit area of a filled area, polygon or cloud outline) was made by the present area rule. Without it such an area is taken to hold an earlier rule's number and is checked when the file is opened. It vouches for `N` only: when the stored value no longer equals `N` the area is checked again. A reader that does not know this key can ignore it |
+| `OPS_ValueChangeV1` | JSON on a markup whose stored value a correctness fix recalculated when the file was opened: `reason` (one or more of `overlap-union`, `self-crossing`, `nested-island`, `ring-roles`, `polygon-bounding-box` and `curve-stale`, joined by `+`), the value, unit and label the file held (`from`, `unit`, `text`), the corrected value (`to`; for a shape with no stored value, `from` and `to` are its area in page units squared and `unit` is `page²`) and whether the person has acknowledged it (`acknowledged`). The markup's value and label are in their usual keys; a reader that does not know this key can ignore it |
+| `OPS_OutlineNoteV1` | JSON `{"reason":"curve-stale","value":N}` on an area measurement whose stored value (`N`) may have been measured over another outline than the file holds (its `OPS_CurveV1` no longer fitted its polygon, see [Curved edges of areas](#curved-edges-of-areas)) and could not be compared with the outline when the file was opened (the scale under it was not one the file holds, or the value is in another unit). `slack`, where present, is how far the area of the polygon can lie from the area before its coordinates were rounded to the decimals the file held, in the editor's page units squared. The key is written only while the value has not been compared, and speaks for `N` only: when the stored value no longer equals `N` it means nothing. A reader that does not know this key can ignore it |
 | `OPS_FillOpacity` | Fill opacity separate from stroke opacity |
 | `OPS_NoStroke` | A shape drawn without a border |
 | `OPS_LineHeads`, `OPS_HeadSize` | Line ending styles and size |
@@ -85,13 +88,40 @@ They are in the editor's page space of the page as it lies in the file: origin a
 
 On open the markup is an arc again when all five keys are there and the `/Vertices` still lie on that arc: the first on its start, the last on its end, every one on its circle. Otherwise it is the polyline the file shows: a `/PolyLine` without the keys is never turned into an arc by guessing from its points, and an arc that another program moved or reshaped while keeping the keys is read where that program left it. Versions before this one wrote the same keys but read an arc back as the 37-point polyline; such a file opens as arcs now, unless one of those versions changed and saved that page, which wrote the polyline without the keys.
 
+### Curved edges of areas
+
+An edge of an area measurement or of a hatch (filled area), or of one of their holes, can be curved. The point that ends the edge carries the curve as one number, the bulge. The curve is a quadratic Bézier from the point before it to that point, whose control point lies on the perpendicular through the middle of the straight line between the two, at bulge × the length of that line from it. So at its middle the curve stands bulge × length / 2 off the straight line. The sign says to which side; a bulge of 0.5 on an edge of 100 stands 25 off it. This is not the bulge of a DXF polyline, which describes a circular arc. The editor measures the area over 16 straight steps along each curve, which gives 255/256 of the area between the curve and the straight line. The appearance stream draws the curve itself.
+
+A hatch keeps its own vertices in the standard keys, with the curves beside them:
+
+| Key | Meaning |
+|---|---|
+| `OPS_ArcFlags`, `OPS_ArcBulges` | One entry per vertex of `/Vertices`: 1 and the bulge for a vertex that ends a curved edge, 0 and 0 otherwise. Written only when the outline has a curved edge |
+| `OPS_HoleArcFlags`, `OPS_HoleArcBulges` | The same for the holes: one array per ring of `OPS_Holes`, in its order. Written only when a hole has a curved edge |
+
+An area measurement carries a number, so its standard keys hold the shape that number was measured over: `/Vertices`, and each ring of `OPS_Holes`, hold every curved edge as its 16 straight steps (15 points between its two vertices). A reader that knows nothing of curves, an earlier version of this editor included, then shows a polygon whose area is the stored value. The curve is kept in one more key:
+
+| Key | Meaning |
+|---|---|
+| `OPS_CurveV1` | JSON `{"v":1,"rings":[...],"model":[...]}`, only on an area measurement with a curved edge. `rings`: the outline, then the rings of `OPS_Holes` in their order; each ring is a list of `[x, y]`, or `[x, y, bulge]` for the vertex that ends a curved edge, in the page space of `/Vertices`. `model`: the same rings as `[x, y]` in the numbers the drawing held, used where the values read from `rings` differ from them by rounding only |
+
+On open, the rings of `OPS_CurveV1` are stepped out again and compared with `/Vertices` and `OPS_Holes`. Where they are the same, to the rounding of a coordinate written to the file and read back (one part in a million), the area is the curved one, with its vertices and bulges exactly as drawn. Where they differ (another program, or an earlier version of this editor, changed the shape), the standard keys are the shape: a polygon with straight edges, and the next save no longer writes `OPS_CurveV1`. Where they are the same, the stored value is kept as the file holds it. Where they differ, the stored value is compared with the area of the polygon, and only at a scale the file itself holds under the area (a scale region, a viewport, a scale bar on the sheet, the sheet's scale) or, for a value in points with no scale in the file, at none. When it is that area nothing changes: the stored value stays exactly as filed. "Is that area" allows for the decimals the polygon is written with: each coordinate may be off by half a unit of the last decimal, which moves a ring's area by at most that half unit times the ring's perimeter measured as |dx| + |dy| along each edge, plus the number of its vertices times the half unit squared. When it is not that area, it is recalculated and the markup carries `OPS_ValueChangeV1` with the reason `curve-stale`. When the two cannot be compared (the scale comes from this computer and not from the file, or the unit differs) the value stays as filed, and `OPS_OutlineNoteV1` is written until a recalculation replaces it, which is then flagged in the same way. A reader that does not know the key can ignore it; an earlier version of this editor carries it through a save.
+
+An area measurement without `OPS_CurveV1` is read as a hatch is: `/Vertices` are its vertices, with `OPS_ArcFlags`, `OPS_ArcBulges`, `OPS_HoleArcFlags` and `OPS_HoleArcBulges` where present (one version wrote area measurements that way), and straight edges without them. Arc arrays whose length is not that of their ring are not applied. A version before these keys saved a curved area measurement as its bare vertices with the value of the curved shape; such a file holds nothing of the curve, so the area is read as the straight polygon with its stored value and cannot be told from an area that was drawn straight.
+
+A ring of fewer than three points is not written to `OPS_Holes`. In a file that has one, the arc arrays count it, and the rings after it keep their arcs.
+
+A bulge that is not a finite number is not written: that edge is saved straight.
+
+`OPS_ExactV1` holds the rings of `OPS_Holes` as well as the outline (`holes`, a list of rings of `[x, y]`).
+
 ### Measurements and scale
 
 | Key | Meaning |
 |---|---|
 | `OPS_ArcRadius` | The radius an angle measurement's arc is drawn with, when it is not the default |
 | `OPS_MeasureValue`, `OPS_MeasureUnit` | The computed value and its unit |
-| `OPS_Holes` | Hole rings of an area |
+| `OPS_Holes` | Hole rings of an area: one array of x, y pairs per ring, in the page space of `/Vertices`. A curved edge of an area measurement is written as its straight steps (see [Curved edges of areas](#curved-edges-of-areas)) |
 | `OPS_MeasureExtra` | JSON for extra measurement kinds: polylength, volume, arc, run settings (kind, sizes, service, material, marks), fittings, bend totals, conductor fill, supports, slope fall, duct areas, and the run id that branches refer to |
 | `OPS_RunV1` | The same JSON as `OPS_MeasureExtra` for a run that editors from before the pipe, duct and wireway runs cannot read (those kinds, the newer conduit types, tray styles and marks, support spacing, loading depth). Those editors carry an unknown key through a save and show the run as a plain perimeter measurement; this editor reads `OPS_RunV1` first. A run older editors read exactly stays under `OPS_MeasureExtra`. |
 | `OPS_NoLabel` | The measurement draws no label |
@@ -191,7 +221,7 @@ A group written by another program that only markups use is adopted as a markup 
 |---|---|
 | Markups | Shown and printed from their appearance streams |
 | Line styles, hatches, count symbols, stamps, runs | Shown as drawn: the appearance holds the paths and Helvetica text |
-| Measurements | Shown with their label; standard `/Measure` data where the reader supports it |
+| Measurements | Shown with their label; standard `/Measure` data where the reader supports it. A curved edge of an area is drawn as the curve; a reader that rebuilds the shape from `/Vertices` gets the straight steps the value was measured over |
 | Page scale and named viewports | Read from `/VP` by readers that support PDF measure viewports |
 | Markup layers | Listed as layers that switch the markups |
 | Hidden markups | Hidden (annotation Hidden flag) |
@@ -213,14 +243,14 @@ A count opens in other readers as a rectangle-type annotation with its drawn mar
 | Ellipse | `circle` | |
 | Line, arrow, Length | `line` | `opstype measureDistance` with `intent LineDimension` |
 | Polyline, perimeter, arc, angle | `polyline` | `opstype`; an arc: `opsarc` (centre x, centre y, radius, start angle, end angle; the vertices follow the arc); an angle: vertices first point, vertex, second point, with `opsarcradius`, `opsmeasurevalue`, `opsmeasuretext` |
-| Polygon, Cloud+, hatch, area | `polygon` | `opstype` |
+| Polygon, Cloud+, hatch, area | `polygon` | `opstype`; a hatch or area with a curved edge or a hole: `opsrings`, JSON `{"v":1,"rings":[...]}` with the outline and then the holes, each a list of `[x, y]` or `[x, y, bulge]` for the vertex that ends a curved edge (see [Curved edges of areas](#curved-edges-of-areas)); the vertices are then the outline with each curved edge as its 16 straight steps |
 | Pen | `ink` | |
 | Note, issue pin | `text` | `opsissue` |
 | Text box, callout | `freetext` | leaders as `polyline` with `opstype textboxLeader` |
 | Stamp | `stamp` | |
 | Highlight, underline, strikeout | `highlight`, `underline`, `strikeout` | |
 
-Every element may carry `opslayer` (the markup layer's name). Coordinates and measured values are written as the full numbers the drawing holds, so an export and import gives the same values back exactly. A Length, area or perimeter is measured again with the scale of the page it lands on; an angle keeps its value. A count drawn with an imported symbol needs that symbol on the importing device. A run is written as its perimeter, without its run data. Placed pictures, splines, typewriter text, hyperlinks and tables are not written to XFDF.
+Every element may carry `opslayer` (the markup layer's name). Coordinates and measured values are written as the full numbers the drawing holds, so an export and import gives the same values back exactly. A Length, area or perimeter is measured again with the scale of the page it lands on; an angle keeps its value. A hatch or area gets its curved edges and holes back from `opsrings` when the vertices are still the steps of its outline; when another program changed the vertices, they are the polygon and `opsrings` is not used. A count drawn with an imported symbol needs that symbol on the importing device. A run is written as its perimeter, without its run data. Placed pictures, splines, typewriter text, hyperlinks and tables are not written to XFDF.
 
 ## Other files
 

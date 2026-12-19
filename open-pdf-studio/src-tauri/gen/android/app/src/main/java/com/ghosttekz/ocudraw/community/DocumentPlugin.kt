@@ -111,6 +111,8 @@ class DocumentAppendCommitArgs {
   var pages: Int = -1
   var objects: Int = -1
   var freed: Int = -1
+  // The user chose to write over a version another app saved meanwhile.
+  var overwrite: Boolean = false
 }
 
 @InvokeArg
@@ -138,6 +140,14 @@ class DocumentTokenArgs {
 class DocumentCommitArgs {
   lateinit var token: String
   var size: Long = -1
+  // What the document held when the page last read or wrote it (its length
+  // and the digests of its first bytes, last bytes and the blocks between,
+  // as hex): replaced only if it still holds that (SourceIdentity). Left
+  // out: replaced whatever it holds.
+  var expectSize: Long = -1
+  var expectHead: String? = null
+  var expectTail: String? = null
+  var expectProbe: String? = null
 }
 
 /** The largest chunk handed out or taken in one call (bytes, before base64). */
@@ -746,6 +756,11 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         }
         FileOutputStream(staged, true).use { it.fd.sync() }
         val uri = Uri.parse(target)
+        if (args.expectSize >= 0) {
+          requireUnchanged(uri, SourceIdentity.Expected(
+            args.expectSize, args.expectHead ?: "", args.expectTail ?: "", args.expectProbe ?: "",
+          ))
+        }
         if (!swapIn(uri, staged, { ReplaceJournal.digest(staged.inputStream()) })) replaceDocument(uri, staged)
         staged.delete()
         invoke.done("writeCommit", since, JSObject())
@@ -754,6 +769,9 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         invoke.failed("writeCommit", since, "$READ_ONLY_HERE (${e.message})")
       } catch (e: Exception) {
         Logger.error("document write failed: ${e.message}")
+        // Refused before anything was written (the document changed, or is
+        // gone): the page still holds the work, so nothing is kept here.
+        if (e.message?.startsWith(SourceIdentity.CHANGED) == true) staged.delete()
         invoke.failed("writeCommit", since, readOnlyWords(e) ?: e.message ?: "the document could not be written")
       }
     }
@@ -851,13 +869,13 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         }
         checkPages(out, source, args.pages)
         val uri = Uri.parse(target)
-        val now = activity.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
-        // A replace of this document that did not finish changed its size
-        // itself: its journal says so, and this save may complete it.
+        // The document must still hold what was opened (the staged copy this
+        // save appends to): its length, first and last bytes. A replace of
+        // this document that did not finish changed it itself: its journal
+        // says so, and this save may complete it. `overwrite`: the user was
+        // told and chose to write over the other version.
         val earlier = journal.forUri(target)
-        if (now >= 0 && now != source.length() && earlier.isEmpty()) {
-          throw IllegalStateException("the document was changed by another app since it was opened; it was left as it was")
-        }
+        if (!args.overwrite && earlier.isEmpty()) requireUnchanged(uri, SourceIdentity.of(source))
         // Both versions kept where the system does not clear them, and the
         // journal synced, before the first byte of the replace. Without them
         // there is no safe way back: the document is left as it was. A moved
@@ -1171,6 +1189,45 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
       total += n
     }
     Pair(total, crc.value)
+  }
+
+  // Refuses (SourceIdentity.CHANGED) when the document no longer holds
+  // `expected`: another app saved it, or it is gone. Read through one file
+  // descriptor, at positions. Where the provider hands out a stream instead
+  // of a file, a read at a position fails: such a document is compared by
+  // its length (when the provider gives one) and nothing else, and what
+  // cannot be compared counts as unchanged.
+  private fun requireUnchanged(uri: Uri, expected: SourceIdentity.Expected) {
+    val descriptor = try {
+      activity.contentResolver.openFileDescriptor(uri, "r")
+    } catch (_: FileNotFoundException) {
+      throw IllegalStateException("${SourceIdentity.CHANGED}: missing; the document is no longer there")
+    }
+    // No descriptor: the provider gives nothing to compare.
+    if (descriptor == null) return
+    val how = descriptor.use { pfd ->
+      // The descriptor stays the provider's to close (`use` above): the
+      // channel only reads through it.
+      val channel = java.io.FileInputStream(pfd.fileDescriptor).channel
+      SourceIdentity.differs(expected, object : SourceIdentity.Source {
+        override val size: Long = pfd.statSize
+        override fun read(position: Long, length: Int): ByteArray? = try {
+          val buffer = java.nio.ByteBuffer.allocate(length)
+          var at = position
+          while (buffer.hasRemaining()) {
+            val n = channel.read(buffer, at)
+            if (n < 0) break
+            at += n
+          }
+          buffer.array().copyOf(buffer.position())
+        } catch (_: Exception) {
+          null
+        }
+      })
+    }
+    if (how != null) {
+      throw IllegalStateException("${SourceIdentity.CHANGED}: $how; the document was changed by another app since it was opened and was left as it was")
+    }
   }
 
   // Truncate the document ("wt") and copy the staged file in; the length is

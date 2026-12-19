@@ -44,6 +44,7 @@ import ShortcutsDialog from './dialogs/ShortcutsDialog.jsx';
 import ExtensionsDialog from './dialogs/ExtensionsDialog.jsx';
 import ConfirmDialog from './dialogs/ConfirmDialog.jsx';
 import ChoiceDialog from './field/ChoiceDialog.jsx';
+import ChangedOnDiskDialog from './dialogs/ChangedOnDiskDialog.jsx';
 import PhotoPlacementSheet from './field/PhotoPlacementSheet.jsx';
 import LayerSelectionDialog from './dialogs/LayerSelectionDialog.jsx';
 import HandtekeningDetailDialog from './dialogs/HandtekeningDetailDialog.jsx';
@@ -134,6 +135,7 @@ const DIALOG_MAP = {
   'extensions': ExtensionsDialog,
   'confirm': ConfirmDialog,
   'choice': ChoiceDialog,
+  'changed-on-disk': ChangedOnDiskDialog,
   'photo-placement': PhotoPlacementSheet,
   'issue-form': IssueFormDialog,
   'issues': IssuesDialog,

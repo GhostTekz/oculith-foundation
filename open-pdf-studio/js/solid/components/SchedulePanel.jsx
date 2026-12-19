@@ -1,10 +1,12 @@
-import { Show, Index, onMount, onCleanup } from 'solid-js';
+import { Show, Index, onMount, onCleanup, untrack } from 'solid-js';
 import { pinOntoDevicePixels, snapDevice } from '../snap-device.js';
 import { trackPointerDrag } from '../pointer-drag.js';
 import { getActiveDocument } from '../../core/state.js';
 import { createAnnotation } from '../../annotations/factory.js';
 import { recordAdd } from '../../core/undo-manager.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import { pendingDocumentLine, pendingInDocument, valueChangeRevision } from '../../annotations/value-change-notice.js';
+import { polygonBoxLine, valueChangeTotalsNote } from '../../annotations/value-change-words.js';
 import { scheduleResultToCsv } from '../../quantities/schedule-csv.js';
 import { formatCell, fmtTotal } from '../../quantities/schedule-templates.js';
 import { isTauri, saveFileDialog, writeBinaryFile } from '../../core/platform.js';
@@ -18,6 +20,10 @@ import QuantitiesProperties from './QuantitiesProperties.jsx';
 
 export default function SchedulePanel() {
   const { t } = useTranslation('properties');
+  const { t: tCommon } = useTranslation('common');
+  const recalculated = () => { valueChangeRevision(); scheduleResult(); return untrack(() => pendingInDocument().length); };
+  // Regular polygons that used to be scheduled as their boxes: one line until it is acknowledged.
+  const polygonLine = () => { valueChangeRevision(); scheduleResult(); return untrack(() => pendingDocumentLine().length > 0); };
   let dialogRef;
   let isDragging = false;
   let dragOffsetX = 0;
@@ -196,6 +202,13 @@ export default function SchedulePanel() {
         {/* Footer */}
         <div class="schedule-footer">
           <span>{scheduleResult().count} {t('quantities.elements')}</span>
+          {/* Areas recalculated on open and not yet acknowledged are in these totals at their new value. */}
+          <Show when={recalculated() > 0}>
+            <span class="schedule-footer-note" role="status">{valueChangeTotalsNote(tCommon, recalculated())}</span>
+          </Show>
+          <Show when={polygonLine()}>
+            <span class="schedule-footer-note" id="schedule-polygon-note" role="status">{polygonBoxLine(tCommon)}</span>
+          </Show>
         </div>
       </div>
 

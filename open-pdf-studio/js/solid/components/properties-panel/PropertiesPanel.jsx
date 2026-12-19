@@ -181,7 +181,7 @@ export default function PropertiesPanel() {
                 <div class="property-group">
                   <label>Breedte ({annotProps.scaleRegionUnits || 'unit not set'})</label>
                   <input type="number" step="1" min="1"
-                    value={annotProps.scaleRegionWidth ?? ''}
+                    data-prop="scaleRegionWidth" value={annotProps.scaleRegionWidth ?? ''}
                     disabled={annotProps.locked === true || annotProps.locked === 'mixed' ||
                       !pixelsPerUnitFor(annotProps.scaleRegionScale, annotProps.scaleRegionUnits)}
                     onChange={(e) => updateAnnotProp('scaleRegionWidth', e.target.value)}
@@ -190,7 +190,7 @@ export default function PropertiesPanel() {
                 <div class="property-group">
                   <label>Hoogte ({annotProps.scaleRegionUnits || 'unit not set'})</label>
                   <input type="number" step="1" min="1"
-                    value={annotProps.scaleRegionHeight ?? ''}
+                    data-prop="scaleRegionHeight" value={annotProps.scaleRegionHeight ?? ''}
                     disabled={annotProps.locked === true || annotProps.locked === 'mixed' ||
                       !pixelsPerUnitFor(annotProps.scaleRegionScale, annotProps.scaleRegionUnits)}
                     onChange={(e) => updateAnnotProp('scaleRegionHeight', e.target.value)}

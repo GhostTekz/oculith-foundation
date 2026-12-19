@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import { pdfjsRecord } from '../../pdf/pdfjs-record.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
@@ -26,7 +27,7 @@ function formatSignatureDate(dateStr) {
 }
 
 // Extract signature field info from PDF form fields
-async function getSignatureFields(pdfDoc) {
+async function getSignatureFields(pdfDoc, current) {
   const signatures = [];
 
   try {
@@ -59,6 +60,7 @@ async function getSignatureFields(pdfDoc) {
   try {
     const numPages = pdfDoc.numPages;
     for (let i = 1; i <= numPages; i++) {
+      if (!current()) return [];
       const page = await pdfDoc.getPage(i);
       const annots = await page.getAnnotations();
       for (const annot of annots) {
@@ -89,8 +91,9 @@ async function getSignatureFields(pdfDoc) {
 }
 
 // Load and display digital signatures from the active PDF
-export async function updateSignaturesList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateSignaturesList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     setItems([]);
     setCountText(i18next.t('leftPanel.signaturesCount', { count: 0 }));
@@ -98,10 +101,13 @@ export async function updateSignaturesList() {
     return;
   }
 
+  setItems([]);
+  setCountText('');
   setEmptyMessage(i18next.t('loading'));
 
   try {
-    const sigs = await getSignatureFields(activeDoc.pdfDoc);
+    const sigs = await getSignatureFields(activeDoc.pdfDoc, current);
+    if (!current()) return;
 
     if (sigs.length === 0) {
       setItems([]);
@@ -127,6 +133,7 @@ export async function updateSignaturesList() {
     }));
     setCountText(i18next.t('leftPanel.signaturesCount', { count: sigs.length }));
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load signatures:', e);
     setItems([]);
     setCountText(i18next.t('leftPanel.signaturesCount', { count: 0 }));

@@ -79,7 +79,9 @@ export function flipPointPolygon(annotation, axis) {
     const q = axis === 'y'
       ? { ...p, y: 2 * cy - p.y }
       : { ...p, x: 2 * cx - p.x };
-    if (p.arc) q.bulge = -(p.bulge || DEFAULT_BULGE);
+    // A bulge of 0 (a straight segment) stays 0; only a point without a
+    // usable bulge takes the default.
+    if (p.arc) q.bulge = 0 - (typeof p.bulge === 'number' && Number.isFinite(p.bulge) ? p.bulge : DEFAULT_BULGE);
     return q;
   });
   return true;

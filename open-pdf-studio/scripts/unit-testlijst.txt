@@ -3,7 +3,11 @@
 # niet in package.json. Regels met # zijn commentaar.
 js/annotations/draw-lookup.test.mjs
 js/annotations/area-cutout.test.mjs
+js/annotations/area-region.test.mjs
+js/annotations/value-change.test.mjs
+js/pdf/area-value-change-roundtrip.test.mjs
 js/annotations/arc-grips.test.mjs
+js/annotations/markup-arc.test.mjs
 js/annotations/highlight-canvas-need.test.mjs
 js/pdf/pdfium-web/pdfium-blocks.test.mjs
 js/pdf/staged-range.test.mjs
@@ -73,6 +77,10 @@ js/pdf/saver/text-edits-save.test.mjs
 js/pdf/tile-cache.test.mjs
 js/ui/panels/markup-virtual-rows.test.mjs
 js/core/atomic-write.test.mjs
+js/pdf/changed-on-disk.test.mjs
+js/pdf/disk-identity-open.test.mjs
+js/pdf/save-changed-on-disk.test.mjs
+js/ui/chrome/close-changed-on-disk.test.mjs
 js/core/system-clipboard.test.mjs
 js/core/native-dialog-parent.test.mjs
 scripts/test-nen-ifc-map.mjs
@@ -81,6 +89,7 @@ js/drafting/tekeningtype.test.mjs
 js/annotations/betonbalk-join.test.mjs
 js/annotations/hoek-trim.test.mjs
 js/annotations/polygon-transform.test.mjs
+js/annotations/arc-points.test.mjs
 js/annotations/fill-utils.test.mjs
 js/annotations/crop-geometrie.test.mjs
 js/annotations/wand-geometrie.test.mjs
@@ -222,6 +231,7 @@ js/annotations/scale-entry.test.mjs
 js/annotations/feet-inch.test.mjs
 js/annotations/scale-entry-app.test.mjs
 js/annotations/scale-presets.test.mjs
+js/annotations/scale-scan-native.test.mjs
 js/annotations/page-range.test.mjs
 js/annotations/measure-precision.test.mjs
 js/annotations/measurement-rounding.test.mjs
@@ -229,6 +239,9 @@ js/annotations/measurement-refresh.test.mjs
 js/annotations/imperial-default-display.test.mjs
 js/annotations/measure-display-units.test.mjs
 js/annotations/viewport-scale-form.test.mjs
+js/annotations/scale-dialogs-exact.test.mjs
+js/pdf/scale-dialogs-exact-roundtrip.test.mjs
+js/tools/entry-dialogs-exact.test.mjs
 js/annotations/set-scale-form.test.mjs
 js/annotations/scale-check.test.mjs
 js/annotations/set-scale-app.test.mjs
@@ -296,6 +309,7 @@ js/core/webfuncties.test.mjs
 js/annotations/vlak-ringen.test.mjs
 js/annotations/rendering/vlak-vulling.test.mjs
 js/pdf/saver/vlak-delen.test.mjs
+js/pdf/saver/area-arcs.test.mjs
 js/core/app-data-dir.test.mjs
 js/ui/setup/gesleept-bestand.test.mjs
 js/pdf/pagina-getekend.test.mjs
@@ -357,6 +371,7 @@ js/pdf/saver/annotatie-lagen.test.mjs
 js/annotations/xfdf-laag.test.mjs
 js/annotations/xfdf-ids.test.mjs
 js/annotations/xfdf-types.test.mjs
+js/annotations/xfdf-area-rings.test.mjs
 js/annotations/annotatie-lagen-mcp.test.mjs
 js/annotations/vector-snippet-preview.test.mjs
 js/pdf/pdfjs-record.test.mjs
@@ -370,6 +385,7 @@ js/pdf/saver/text-markup-dict.test.mjs
 js/text/leesrichting.test.mjs
 js/pdf/count-roundtrip.test.mjs
 js/pdf/markup-persistence-roundtrip.test.mjs
+js/pdf/textbox-overflow-roundtrip.test.mjs
 js/pdf/uncalibrated-extras-summary-roundtrip.test.mjs
 js/pdf/uncalibrated-radius-arc-roundtrip.test.mjs
 js/tools/visual-search/matcher.test.mjs
@@ -423,6 +439,7 @@ js/sets/slip-sheet-run.test.mjs
 js/ui/panels/markup-search.test.mjs
 js/ui/panels/markups-dock-count.test.mjs
 js/ui/panels/thumbnail-tile.test.mjs
+js/ui/panels/panel-read.test.mjs
 js/ui/panels/markup-column-sort.test.mjs
 js/ui/panels/markup-saved-filters.test.mjs
 scripts/unit-test-list-coverage.test.mjs
@@ -430,6 +447,7 @@ js/tools/snap-toggles.test.mjs
 js/tools/snap-nabij.test.mjs
 js/tools/snap-intersections.test.mjs
 js/tools/snap-intersections-v53.test.mjs
+js/tools/snap-tie-order.test.mjs
 js/tools/snap-grid-sheet.test.mjs
 js/tools/snap-first-hover.test.mjs
 js/tools/snap-first-hover-press.test.mjs
@@ -514,6 +532,7 @@ js/tools/dynamic-fill/fill-region.test.mjs
 js/tools/dynamic-fill/session.test.mjs
 js/tools/dynamic-fill/fill-exact.test.mjs
 js/tools/dynamic-fill/fill-hot-path.test.mjs
+js/tools/dynamic-fill/fill-packed.test.mjs
 js/pdf/dynamic-fill-roundtrip.test.mjs
 js/pdf/page-labels.test.mjs
 js/pdf/region-text.test.mjs
@@ -574,6 +593,7 @@ js/tools/pdf-snap-index.test.mjs
 js/tools/pdf-snap-region.test.mjs
 js/tools/pdf-snap-packed.test.mjs
 js/tools/pdf-snap-cleanup.test.mjs
+js/tools/g-move-snap-count.test.mjs
 js/pdf/bitmap-lifetime.test.mjs
 js/pdf/zoom-settle-render.test.mjs
 js/pdf/outline-bookmarks.test.mjs
@@ -641,6 +661,9 @@ js/pdf/measure-userunit.test.mjs
 js/pdf/measure-userunit-leader.test.mjs
 js/pdf/markup-id-roundtrip.test.mjs
 js/pdf/arc-roundtrip.test.mjs
+js/pdf/curved-area-roundtrip.test.mjs
+js/pdf/curved-area-compat.test.mjs
+js/pdf/area-measure-scale.test.mjs
 js/pdf/saved-generation.test.mjs
 js/core/interrupted-saves.test.mjs
 js/pdf/loader-interrupted-open.test.mjs
@@ -660,11 +683,14 @@ js/core/document-shown-name.test.mjs
 js/input/pointer-policy.test.mjs
 js/input/pen-button.test.mjs
 js/input/android-back.test.mjs
+js/input/touch-focus.test.mjs
 js/input/select-more-pen.test.mjs
+js/input/pen-touch-input.test.mjs
 js/tools/dblclick-press.test.mjs
 js/input/touch-loupe.test.mjs
 js/core/tablet-layout.test.mjs
 js/core/tablet-options.test.mjs
+js/core/task-progress.test.mjs
 js/core/shown-version.test.mjs
 js/core/selection-bar.test.mjs
 js/solid/components/tablet/tablet-swatch.test.mjs
@@ -676,6 +702,7 @@ js/ui/text-scale.test.mjs
 js/core/tablet-text-default.test.mjs
 js/ui/inline-text-sizes.test.mjs
 js/solid/components/dialog-footer.test.mjs
+js/solid/components/dialog-bump.test.mjs
 js/ui/text-entry.test.mjs
 js/solid/components/snackbar-width.test.mjs
 js/ui/chrome/region-cycle.test.mjs
@@ -687,6 +714,7 @@ js/mobile/self-update-failures.test.mjs
 js/mobile/self-update-flow.test.mjs
 scripts/android-update-manifest.test.mjs
 scripts/android-version-code.test.mjs
+scripts/update-rollout.test.mjs
 js/mobile/keep-awake.test.mjs
 js/mobile/field-bridge.test.mjs
 js/mobile/pick-types.test.mjs
@@ -732,3 +760,9 @@ scripts/webview-floor.test.mjs
 js/pdf/external-producer-markups.test.mjs
 js/pdf/saver/label-upright.test.mjs
 scripts/wait-until.test.mjs
+scripts/rust-tests.test.mjs
+js/core/box-size-entry.test.mjs
+js/solid/stores/properties-exact-entry.test.mjs
+js/solid/components/preferences/combo-shown.test.mjs
+js/solid/stores/properties-outline-colour-saved.test.mjs
+scripts/personal-trace.test.mjs

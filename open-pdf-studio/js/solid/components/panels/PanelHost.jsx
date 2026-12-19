@@ -11,7 +11,8 @@
 // and the thumbnail container); a panel moved to another host remounts there.
 // Start-up mounts only each host's active panel; the others (and the code
 // files of their bodies) follow once the editor is ready and idle, or as
-// soon as one is shown.
+// soon as one is shown. Data-heavy tools may opt into first use only,
+// or release the body whenever it leaves the screen.
 
 import { For, Show, createEffect, createSignal, on, onMount, untrack } from 'solid-js';
 import { Dynamic, Portal } from 'solid-js/web';
@@ -28,6 +29,7 @@ import { savePreferences } from '../../../core/preferences.js';
 import { getPanelEntry, panelTitle } from './panelRegistry.js';
 import { canPopOut, dockPanel, popOutPanel, popoutIds, popoutOf, setPanelPlacement } from '../../../ui/panels/panel-popout.js';
 import { installPanelShortcuts, toggleHost } from './panelActions.js';
+import { PanelTasks } from '../TaskProgress.jsx';
 import AccessBar from './AccessBar.jsx';
 import PanelHeader from './PanelHeader.jsx';
 import { PanelMenuLayer } from './PanelMenu.jsx';
@@ -141,7 +143,7 @@ function PopoutLayer() {
               </div>
             </div>
             <div class="ws-panel-body">
-              <Show when={getPanelEntry(id)?.component}><Dynamic component={getPanelEntry(id).component} /></Show>
+              <Show when={getPanelEntry(id)?.component}><Dynamic component={getPanelEntry(id).component} panelVisible={true} /></Show>
             </div>
           </section>
         </Portal>
@@ -169,10 +171,14 @@ function SizeSlider(props) {
 function PanelSlot(props) {
   const { t } = useTranslation('common');
   const entry = () => getPanelEntry(props.panelId);
-  // Once mounted a body stays mounted (as before); see the note at the top.
   const [mounted, setMounted] = createSignal(false);
-  createEffect(() => { if (props.active || inactivePanelsMount()) setMounted(true); });
   const zoom = () => clampPanelZoom(state.preferences?.panelZoom?.[props.panelId] ?? 1);
+  const onScreen = () => { const host = getPanelHost(props.panelId); return !!host && isHostOpen(workspaceLayout(), host); };
+  createEffect(() => {
+    const policy = entry()?.mount;
+    if (policy === 'visible') setMounted(props.active && onScreen());
+    else if (policy === 'onDemand' ? props.active && onScreen() : props.active || inactivePanelsMount()) setMounted(true);
+  });
   const setZoom = (value) => {
     if (!state.preferences) return;
     state.preferences.panelZoom = { ...(state.preferences.panelZoom || {}), [props.panelId]: value };
@@ -185,12 +191,14 @@ function PanelSlot(props) {
       </Show>
       <div class="ws-panel-body">
         <Show when={mounted() && entry()?.component}>
-          <Dynamic component={entry().component} />
+          <Dynamic component={entry().component} panelVisible={props.active && onScreen()} />
         </Show>
       </div>
       <Show when={entry()?.sizeSlider}>
         <SizeSlider zoom={zoom()} onInput={setZoom} />
       </Show>
+      {/* The progress of work this panel started, while the panel is on screen. */}
+      <Show when={props.active && onScreen()}><PanelTasks panel={props.panelId} /></Show>
     </section>
   );
 }

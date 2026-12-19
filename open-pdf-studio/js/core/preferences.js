@@ -6,6 +6,7 @@ import { changeLanguage } from '../i18n/useTranslation.js';
 import { isTauri, getUsername, savePreferencesFile, loadPreferencesFile } from './platform.js';
 import { preferencesMirrorJson } from './preferences-mirror.js';
 import { voegSamenMetStandaarden } from './preferences-merge.js';
+import { migrateAiLinkDefault } from './mcp-standaard.js';
 import { randkleurVoorVoorkeur, randkleurenUitVoorkeur } from '../annotations/fill-utils.js';
 import { zetRanddikte } from '../annotations/rendering/textbox-layout.js';
 import { refreshDefaultAuthor } from './default-author.js';
@@ -75,6 +76,9 @@ export async function loadPreferences() {
         loaded.incrementalSave = true;
         loaded.incrementalSaveTurnedOn = true;
       }
+      // The AI link is off by default now; a stored "on" from the time it
+      // was the default is turned off once (core/mcp-standaard.js).
+      migrateAiLinkDefault(loaded);
       // Merge with defaults to ensure all keys exist
       state.preferences = voegSamenMetStandaarden(DEFAULT_PREFERENCES, loaded);
     }

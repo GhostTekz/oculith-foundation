@@ -159,3 +159,16 @@ test('rows are 26 px with a 16 px icon column and a right-aligned shortcut colum
   assert.match(menu, /<span class="context-menu-shortcut">\{props\.shortcut \|\| ''\}<\/span>/);
   assert.doesNotMatch(menu, /arrange-icon-grid|ArrangeButton/);
 });
+
+test('short desktop menus keep Properties in sight and position flyouts outside the scroll box', () => {
+  const css = lees('../../../styles/context-menu.css');
+  for (const src of [singleMenu, multi]) {
+    assert.match(src, /<MenuItem pinToBottom icon=\{propertiesIcon\}[^>]*annotation\.properties/);
+  }
+  assert.match(menu, /'menu-scroll': !tabletLayout/);
+  assert.match(menu, /menuRef\.scrollTop = 0/);
+  assert.match(css, /\.context-menu\.menu-scroll \{[^}]*max-height:[^}]*overflow-y: auto/);
+  assert.match(css, /\.menu-scroll > \.menu-properties \{[^}]*position: sticky;[^}]*bottom: 0/);
+  assert.match(css, /\.menu-scroll \.context-menu-submenu-content \{[^}]*position: fixed/);
+  assert.match(menu, /onScroll=\{\(\) => placeFlyouts\(menuRef\)\}/);
+});

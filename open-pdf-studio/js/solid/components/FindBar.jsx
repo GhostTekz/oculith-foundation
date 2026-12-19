@@ -1,3 +1,4 @@
+import { state } from '../../core/state.js';
 import { createEffect, createSignal, For, Show } from 'solid-js';
 import {
   visible, focusRequest, resultsText, messageText, notFound, navDisabled, searching,
@@ -108,6 +109,7 @@ export default function FindBar() {
               placeholder={t('findPlaceholder')}
               autocomplete="off"
               ref={inputRef}
+              value={state.search.query}
               onInput={handleInput}
               onKeyDown={handleKeyDown}
             />

@@ -12,13 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Measuring on a dense drawing no longer closes the app: snapping reads the sheet with far less memory.',
-    'Snapping is ready about twice as fast on a large sheet, and snaps to exactly the same points as before.',
-    'A finger measurement made while the sheet is still being read for snapping is kept, not lost.',
+    'A size or length you type is stored exactly as typed, not as the rounded value the field shows.',
+    'An area counts overlapping parts once and keeps curved edges after a save; a stored area that was wrong is recalculated and marked.',
+    'Saving over a drawing that another app changed since you opened it asks first: save a copy, overwrite, reload or cancel.',
+    'Taps made while a sheet is still being read for snapping land in the order you made them; a text box keeps all its text after a save.',
+    'Move and Dynamic Fill use far less memory on a dense sheet, and a fill is about twice as fast.',
   ]),
   nl: Object.freeze([
-    'Meten op een drukke tekening sluit de app niet meer af: snappen leest het blad met veel minder geheugen.',
-    'Snappen is op een groot blad ongeveer twee keer zo snel klaar en snapt naar precies dezelfde punten als eerder.',
-    'Een meting met de vinger terwijl het blad nog voor snappen wordt gelezen, blijft bewaard en gaat niet verloren.',
+    'Een maat of lengte die je typt, wordt precies zo opgeslagen, niet als de afgeronde waarde die het veld toont.',
+    'Een oppervlak telt overlap één keer en houdt gebogen randen na opslaan; een fout opgeslagen oppervlak wordt herberekend en gemarkeerd.',
+    'Opslaan over een tekening die een andere app sinds het openen wijzigde, vraagt eerst: kopie opslaan, overschrijven, herladen of annuleren.',
+    'Tikken terwijl het blad nog voor snappen wordt gelezen, komen in jouw volgorde; een tekstvak houdt na opslaan al zijn tekst.',
+    'Verplaatsen en Dynamische vulling gebruiken op een druk blad veel minder geheugen, en vullen gaat ongeveer twee keer zo snel.',
   ]),
 });

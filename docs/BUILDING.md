@@ -115,11 +115,13 @@ A push to `main` makes the `Foundation installers` workflow (`.github/workflows/
 3. **Release.** After all installer jobs pass, the release job writes `latest.json` (version, notes, date, and for each of `windows-x86_64`, `linux-x86_64` and `darwin-aarch64` the asset URL and its signature) and creates the GitHub release `v<version>` as the latest release, with the installers, the updater artefacts and `latest.json`.
 4. **Update check.** Installed release builds fetch `https://github.com/GhostTekz/oculith-foundation/releases/latest/download/latest.json`, and install a newer version only if its signature matches the built-in public key. See [Updates](GUIDE.md#updates) for what the user sees and how to turn the check off.
 
+5. **Staged rollout and withdrawal.** The release also carries `update-desktop.json` and, for the tablet app, `update-android.json`, each signed with the Ed25519 manifest key (the secret `OCULITH_UPDATE_MANIFEST_KEY`; its public half, the variable `OCULITH_UPDATE_PUBKEY`, is built into the apps). They hold the share of installs that take the release by themselves (`rollout`, from the variable `OCULITH_UPDATE_ROLLOUT`; 100, every install, when unset) and whether the release is withdrawn (`hold`). Both can be changed after the release without a new build. See [Releasing](RELEASING.md).
+
 A fork that publishes its own releases needs its own key pair: generate one with `npx tauri signer generate`, put the public key and the fork's own endpoint in `tauri.community.conf.json`, and store the private key and its password as Actions secrets. A build without the private key is unchanged: no updater artefacts and no update check. The installers are not code-signed for Windows SmartScreen or macOS Gatekeeper; the update signature only proves that an update comes from the holder of the update key.
 
 ## Optional: GEOS geometry
 
-GEOS gives exact polygon unions, holes and offsets for stored areas, quantity totals, trims, splits and Dynamic Fill. It is off by default. Without it, the app uses its JavaScript geometry and works the same, except in those stored results. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
+GEOS gives exact offsets, group totals where separate shapes overlap, trims, splits and Dynamic Fill polygonize. It is off by default. Without it, the app uses its JavaScript geometry and works the same, except in those stored results. The area of a single markup does not depend on it: the built-in routine unites overlapping parts and handles holes and islands on every platform. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
 
 You need GEOS 3.14.1 as a shared library (`libgeos_c`). Point the build at it with `GEOS_PREFIX`, the directory that contains `lib/libgeos_c.so`. A system install is found through `pkg-config` instead.
 

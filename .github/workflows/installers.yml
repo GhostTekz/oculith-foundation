@@ -5,6 +5,11 @@ name: Foundation installers
 # A merge to main also publishes a release: the installers are stamped with
 # version <major>.<minor>.<run number>, the updater artefacts are signed, and
 # latest.json is attached, which installed copies check for updates.
+# A new release can be offered to a share of installs first: the repository
+# variable OCULITH_UPDATE_ROLLOUT (0 to 100). When it is not set every
+# install takes the release (100). The "Update rollout" workflow raises the
+# share, or withdraws the release, without a new build; the publish job's
+# summary shows the share and those commands. See docs/RELEASING.md.
 on:
   workflow_dispatch:
   push:
@@ -40,6 +45,9 @@ jobs:
       # Release builds only (a push to main): sign the updater artefacts.
       TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+      # Release builds only: the public half of the manifest key, with which
+      # the app verifies a release's hold and rollout share (update-desktop.json).
+      OCULITH_UPDATE_PUBKEY: ${{ github.event_name == 'push' && vars.OCULITH_UPDATE_PUBKEY || '' }}
       # Keep the host display stack outside the Linux AppImage.
       LINUXDEPLOY_EXCLUDED_LIBRARIES: 'libwayland-client.so*;libwayland-cursor.so*;libwayland-egl.so*;libwayland-server.so*;libxkbcommon.so*;libxcb-randr.so*;libxcb-render.so*;libxcb-shm.so*;libXau.so*;libXdmcp.so*'
     steps:
@@ -181,6 +189,17 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$app" "$archive"
           test -s "$archive"
           unzip -tq "$archive"
+      # Review builds first: this step joins release builds once it has a
+      # recorded pass on this runner image (drop the event condition then).
+      - name: Start the macOS app (review builds)
+        if: matrix.bundle == 'app' && github.event_name == 'pull_request'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find target/community/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
+          test -d "$app"
+          bash open-pdf-studio/scripts/macos-startup-smoke.sh "$app"
       - name: Verify installed notices and public-only contents (Linux and macOS)
         if: matrix.bundle == 'deb' || matrix.bundle == 'app'
         shell: bash
@@ -244,6 +263,12 @@ jobs:
           }
           & node "$env:GITHUB_WORKSPACE/open-pdf-studio/scripts/verify-foundation-package.mjs" --root "$installed" --artifact "$($setup.FullName)" --output "$env:GITHUB_WORKSPACE/target/community/release/bundle/foundation-package-audit-nsis.json"
           if ($LASTEXITCODE -ne 0) { throw 'Installed Foundation notice or source-boundary audit failed' }
+          # Start the installed program. Review builds first: this joins
+          # release builds once it has a recorded pass on this runner image
+          # (drop the event condition then).
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            & "$env:GITHUB_WORKSPACE/open-pdf-studio/scripts/windows-startup-smoke.ps1" -Exe (Join-Path $installed 'ocudraw-community.exe')
+          }
           $uninstaller = Join-Path $installed 'uninstall.exe'
           if (-not (Test-Path $uninstaller)) { throw 'Foundation uninstaller is missing' }
           $remove = Start-Process -FilePath $uninstaller -ArgumentList '/S' -PassThru -Wait
@@ -265,6 +290,7 @@ jobs:
   #   secrets.OCULITH_ANDROID_KEYSTORE_PASSWORD  its password
   #   secrets.OCULITH_UPDATE_MANIFEST_KEY        the Ed25519 manifest key (PEM), publish job only
   #   vars.OCULITH_UPDATE_PUBKEY                 the manifest key's public half
+  #   vars.OCULITH_UPDATE_ROLLOUT                the share of installs a new release starts at (publish job; 100 if unset)
   #   vars.OCULITH_ANDROID_CERT_SHA256           the release certificate's SHA-256
   android:
     if: >-
@@ -362,6 +388,7 @@ jobs:
           sparse-checkout: |
             open-pdf-studio/package.json
             open-pdf-studio/scripts/android-update-manifest.mjs
+            open-pdf-studio/scripts/update-rollout.mjs
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v8
         with:
@@ -372,8 +399,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OCULITH_UPDATE_MANIFEST_KEY: ${{ secrets.OCULITH_UPDATE_MANIFEST_KEY }}
+          # The public half of the manifest key, as the apps of this release carry it.
+          OCULITH_UPDATE_PUBKEY: ${{ vars.OCULITH_UPDATE_PUBKEY }}
+          # The share of installs that take this release by themselves at
+          # first. Taken as text and given its default in the script below,
+          # so that a variable set to 0 is 0 and only an unset one is 100.
+          ROLLOUT: ${{ vars.OCULITH_UPDATE_ROLLOUT }}
         run: |
           set -euo pipefail
+          ROLLOUT="${ROLLOUT:-100}"
+          case "$ROLLOUT" in
+            ''|*[!0-9]*) echo "OCULITH_UPDATE_ROLLOUT is '$ROLLOUT', not a whole number from 0 to 100." >&2; exit 1 ;;
+          esac
+          [ "$ROLLOUT" -le 100 ] || { echo "OCULITH_UPDATE_ROLLOUT is $ROLLOUT, not a whole number from 0 to 100." >&2; exit 1; }
           base=$(node -p "require('./open-pdf-studio/package.json').version.split('.').slice(0, 2).join('.')")
           version="$base.$GITHUB_RUN_NUMBER"
           tag="v$version"
@@ -401,22 +439,59 @@ jobs:
           alias '*.deb' Oculith-Draw-Foundation-linux-amd64.deb
           alias '*.AppImage' Oculith-Draw-Foundation-linux-x86_64.AppImage
           alias '*.zip' Oculith-Draw-Foundation-macos-arm64.zip
-          # Android: the APK and its signed update manifest (update-android.json
-          # and .sig), which installed tablet apps check for updates.
+          # Signed with the manifest key: the Android APK's update manifest
+          # (update-android.json and .sig), which installed tablet apps check
+          # for updates, and the desktop's release control (update-desktop.json
+          # and .sig). Both carry the rollout share this release starts at.
           apk=$(one '*-android-arm64.apk')
-          if [ -n "$apk" ] && [ -n "$OCULITH_UPDATE_MANIFEST_KEY" ]; then
-            name=$(put "$apk")
-            key="$RUNNER_TEMP/manifest-key.pem"; printf '%s\n' "$OCULITH_UPDATE_MANIFEST_KEY" > "$key"
-            printf 'Oculith Draw Foundation %s from %s.\n' "$version" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.txt"
-            code=$(cat "$(dirname "$apk")/version-code.txt")
-            node open-pdf-studio/scripts/android-update-manifest.mjs --apk "$apk" --version "$version" \
-              --url "$url/$name" --key "$key" --notes "$RUNNER_TEMP/notes.txt" --version-code "$code" --out out
+          control=0
+          if [ -n "$OCULITH_UPDATE_MANIFEST_KEY" ]; then
+            # The key file does not outlive this step, however the step ends.
+            key="$RUNNER_TEMP/manifest-key.pem"
+            trap 'rm -f "$key"' EXIT
+            printf '%s\n' "$OCULITH_UPDATE_MANIFEST_KEY" > "$key"
+            if [ -n "$apk" ]; then
+              name=$(put "$apk")
+              printf 'Oculith Draw Foundation %s from %s.\n' "$version" "$GITHUB_SHA" > "$RUNNER_TEMP/notes.txt"
+              code=$(cat "$(dirname "$apk")/version-code.txt")
+              node open-pdf-studio/scripts/android-update-manifest.mjs --apk "$apk" --version "$version" \
+                --url "$url/$name" --key "$key" --notes "$RUNNER_TEMP/notes.txt" --version-code "$code" --out out --rollout "$ROLLOUT"
+              alias '*-android-arm64.apk' Oculith-Draw-Foundation-android-arm64.apk
+            fi
+            node open-pdf-studio/scripts/update-rollout.mjs --new-desktop --version "$version" --rollout "$ROLLOUT" --key "$key" --out out
             rm -f "$key"
-            alias '*-android-arm64.apk' Oculith-Draw-Foundation-android-arm64.apk
+            # The apps of this release verify with OCULITH_UPDATE_PUBKEY. Signed
+            # files that this key does not verify would stop every later update,
+            # so nothing is published then.
+            test -n "$OCULITH_UPDATE_PUBKEY" || { echo "The manifest key is set and the variable OCULITH_UPDATE_PUBKEY is not: the apps could not verify what was signed." >&2; exit 1; }
+            node open-pdf-studio/scripts/update-rollout.mjs --check-signed out --pubkey "$OCULITH_UPDATE_PUBKEY" --version "$version"
+            control=1
           fi
+          # "control": 1 tells the desktop app that this release has a control
+          # file (update-desktop.json). While that file is being replaced, or
+          # if it is lost, the app then waits instead of offering the release.
           jq -n --arg v "$version" --arg d "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson p "$platforms" \
-            --arg n "Oculith Draw Foundation $version from $GITHUB_SHA." \
-            '{version: $v, notes: $n, pub_date: $d, platforms: $p}' > out/latest.json
+            --arg n "Oculith Draw Foundation $version from $GITHUB_SHA." --argjson c "$control" \
+            '{version: $v, notes: $n, pub_date: $d, platforms: $p} + (if $c == 1 then {control: 1} else {} end)' > out/latest.json
           gh release create "$tag" --target "$GITHUB_SHA" --latest --title "Oculith Draw Foundation $version" \
             --notes "Built from $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. Installed copies update to this release." \
             out/*
+          {
+            echo "### Release $tag"
+            if [ "$control" = 1 ]; then
+              echo "Published at a rollout share of **$ROLLOUT%** (the variable \`OCULITH_UPDATE_ROLLOUT\`; 100 when it is not set)."
+              if [ "$ROLLOUT" -lt 100 ]; then
+                echo "Only that share of installs takes it by itself. **It stays there until it is raised.** Help ▸ Check for Updates takes it at any share."
+              fi
+              echo
+              echo "Raise the share, or withdraw the release (a share of 0 is not a stop; \`hold\` is):"
+              echo
+              echo '```bash'
+              echo "gh workflow run update-rollout.yml -R $GITHUB_REPOSITORY -f tag=$tag -f rollout=100"
+              echo "gh workflow run update-rollout.yml -R $GITHUB_REPOSITORY -f tag=$tag -f hold=true"
+              echo "gh workflow run update-rollout.yml -R $GITHUB_REPOSITORY -f tag=$tag -f hold=true -f dry_run=true   # show only"
+              echo '```'
+            else
+              echo "Published without signed release values (no manifest key): every install takes it, and it cannot be staged or withdrawn."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

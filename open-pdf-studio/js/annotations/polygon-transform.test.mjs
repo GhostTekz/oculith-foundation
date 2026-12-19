@@ -112,6 +112,13 @@ test('mirror negates the bulge of arc points (winding reverses), incl. the defau
   assert.equal(a.points[2].bulge, -0.3);
 });
 
+test('mirror keeps a bulge of 0 at 0 (a straight segment stays straight)', () => {
+  const a = lShape();
+  a.points[1] = { x: 40, y: 0, arc: true, bulge: 0 };
+  flipPointPolygon(a, 'x');
+  assert.ok(Object.is(a.points[1].bulge, 0));
+});
+
 test('mirror does not invent a bulge on straight segments', () => {
   const a = lShape();
   flipPointPolygon(a, 'x');

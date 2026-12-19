@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import { pdfjsRecord } from '../../pdf/pdfjs-record.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
@@ -15,7 +16,7 @@ export async function navigateToDestination(name) {
         const activeDoc = getActiveDocument();
         if (activeDoc && activeDoc.pdfDoc) {
           const pageIndex = await activeDoc.pdfDoc.getPageIndex(pageRef);
-          goToPage(pageIndex + 1);
+          if (getActiveDocument() === activeDoc && dest === destinationsMap[name]) goToPage(pageIndex + 1);
         }
       }
     }
@@ -24,8 +25,9 @@ export async function navigateToDestination(name) {
   }
 }
 
-export async function updateDestinationsList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateDestinationsList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     destinationsMap = {};
     setItems([]);
@@ -34,6 +36,9 @@ export async function updateDestinationsList() {
     return;
   }
 
+  destinationsMap = {};
+  setItems([]);
+  setCountText('');
   setEmptyMessage(i18next.t('loading'));
 
   try {
@@ -48,6 +53,7 @@ export async function updateDestinationsList() {
     }
 
     const destinations = pdfjsRecord(await pdfDoc.getDestinations());
+    if (!current()) return;
 
     if (!destinations || Object.keys(destinations).length === 0) {
       destinationsMap = {};
@@ -71,6 +77,7 @@ export async function updateDestinationsList() {
     }));
     setCountText(i18next.t('leftPanel.destinationsCount', { count: names.length }));
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load destinations:', e);
     destinationsMap = {};
     setItems([]);

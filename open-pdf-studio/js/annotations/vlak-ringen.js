@@ -16,18 +16,22 @@
 //     buitenring hoort daar dus bij in plaats van er een hap uit te nemen.
 //   * "Binnen" betekent: elk hoekpunt van de ring ligt binnen of op de andere
 //     ring. Een ring die er deels buiten steekt ligt er dus niet in.
-//   * Ringen die elkaar overlappen zonder dat de een de ander omsluit zijn
-//     losse delen. Op het scherm en in het bestand vullen ze samen hun
-//     vereniging (niet-nul-regel, dus de overlap blijft gevuld); de
-//     oppervlakte telt de delen bij elkaar op, waardoor een gedeelde overlap
-//     één keer per deel meetelt. Laat delen elkaar dus niet overlappen als de
-//     oppervlakte exact moet zijn.
+//   * Rings that overlap without one enclosing the other are separate parts.
+//     Their union is filled and their union is measured: a shared overlap
+//     counts once. A ring that crosses itself covers all of its lobes. The
+//     exact region and its area come from area-region.js; for rings that are
+//     nested or apart it is the sum of the parts minus the cut-outs, as before.
 //
 // De niet-nul-regel werkt alleen als de ringen de goede kant op draaien:
 // ringenRichten() geeft alle delen dezelfde draairichting en alle gaten de
 // tegengestelde. De tekenlaag en de appearance-bouwer gebruiken die lijst.
 
+import { unwrap } from 'solid-js/store';
 import { expandArcPoints, hasArcPoints } from './arc-points.js';
+import {
+  netRegion, pointInPolygons, ringSumArea, flatUnionArea, areaTolerance,
+  REASON_NESTED_ISLAND, REASON_RING_ROLES, LIVE_WORK_BUDGET, COMMIT_WORK_BUDGET,
+} from './area-region.js';
 
 /** De ringen van een vlak: buitenring eerst, daarna de bruikbare extra ringen. */
 export function vlakRingen(points, holes) {
@@ -91,29 +95,185 @@ function randMarge(p) {
   return Math.max(maxX - minX, maxY - minY, 1) * 1e-9;
 }
 
+/** Winding number of a ring around (x, y): 0 is outside under the non-zero rule. */
+function windingNumber(p, x, y) {
+  let w = 0;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    const ax = p[j].x, ay = p[j].y, bx = p[i].x, by = p[i].y;
+    if (ay <= y) {
+      if (by > y && (bx - ax) * (y - ay) - (x - ax) * (by - ay) > 0) w += 1;
+    } else if (by <= y && (bx - ax) * (y - ay) - (x - ax) * (by - ay) < 0) w -= 1;
+  }
+  return w;
+}
+
+/** Is (x, y) covered by this ring under the non-zero rule? On the edge counts. */
+function puntInRingGebied(p, x, y, marge) {
+  if (marge > 0) {
+    for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+      if (afstandTotLijn(x, y, p[i].x, p[i].y, p[j].x, p[j].y) <= marge) return true;
+    }
+  }
+  return windingNumber(p, x, y) !== 0;
+}
+
+/** A ring's usable vertices: arcs expanded, a vertex with no number left out. */
+function usable(ring) {
+  const p = recht(ring);
+  if (!p.some((q) => !q || Number.isNaN(q.x) || Number.isNaN(q.y))) return p;
+  return p.filter((q) => q && !Number.isNaN(q.x) && !Number.isNaN(q.y));
+}
+
 /**
- * Deelt de ringen in: `true` = deel (telt op), `false` = gat (trekt af).
- * Nestdiepte = het aantal andere ringen dat deze ring omsluit; even diep is
- * een deel, oneven diep een gat.
+ * Nesting depth of each ring: the number of other rings that enclose it.
+ * `straight` may pass the rings with their arcs already expanded.
+ *
+ *   * "Encloses" is judged as the region is filled, with the non-zero rule:
+ *     a ring inside the centre of a star drawn in one stroke is inside it.
+ *   * Two rings that enclose each other cover the same ground (the same
+ *     ring entered twice). Neither is nested in the other, so a cut-out
+ *     drawn twice is still one cut-out and a part drawn twice one part.
+ *     The one exception is the outline itself (the first ring): a ring
+ *     drawn onto it exactly lies in it, and cuts all of it away.
  */
-export function ringenIndelen(ringen) {
-  if (ringen.length <= 1) return ringen.map(() => true);
-  // De uitgeklapte ringen één keer maken: ringOmsluit() doet dat anders per paar.
-  const recht_ = ringen.map(recht);
-  const marges = recht_.map(randMarge);
+export function ringDepths(ringen, straight = ringen.map(usable)) {
+  if (ringen.length <= 1) return ringen.map(() => 0);
+  const marges = straight.map(randMarge);
+  const n = ringen.length;
+  const encloses = Array.from({ length: n }, () => new Array(n).fill(false));
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      if (i === j || straight[i].length === 0 || straight[j].length < 3) continue;
+      let all = true;
+      for (const q of straight[i]) {
+        if (!puntInRingGebied(straight[j], q.x, q.y, marges[j])) { all = false; break; }
+      }
+      encloses[j][i] = all;
+    }
+  }
+  return ringen.map((_, i) => {
+    let diepte = 0;
+    for (let j = 0; j < n; j++) {
+      if (j !== i && encloses[j][i] && (!encloses[i][j] || j === 0)) diepte++;
+    }
+    return diepte;
+  });
+}
+
+/**
+ * The depths the earlier rule gave: even-odd enclosure, and two rings on the
+ * same ground each counted as nested in the other. Kept only to recognise a
+ * value stored by that rule (earlierAreas).
+ */
+function earlierRingDepths(ringen, straight) {
+  if (ringen.length <= 1) return ringen.map(() => 0);
+  const marges = straight.map(randMarge);
   return ringen.map((_, i) => {
     let diepte = 0;
     for (let j = 0; j < ringen.length; j++) {
       if (j === i) continue;
-      const buiten = recht_[j], binnen = recht_[i];
+      const buiten = straight[j], binnen = straight[i];
       let omsluit = true;
       for (const q of binnen) {
         if (!puntInRing(buiten, q.x, q.y, marges[j])) { omsluit = false; break; }
       }
       if (omsluit) diepte++;
     }
-    return diepte % 2 === 0;
+    return diepte;
   });
+}
+
+/**
+ * Deelt de ringen in: `true` = deel (telt op), `false` = gat (trekt af).
+ * Nestdiepte = het aantal andere ringen dat deze ring omsluit; even diep is
+ * een deel, oneven diep een gat.
+ */
+export function ringenIndelen(ringen) {
+  return ringDepths(ringen).map((diepte) => diepte % 2 === 0);
+}
+
+/**
+ * The filled region of an area (area-region.js netRegion) from its drawn
+ * rings: `area` in page units squared, `changed` and `reason` when it is not
+ * the plain sum of the rings, `polygons` for that case, `exact: false` when
+ * the area is only the ring sum (see netRegion), `invalid` for an outline
+ * with an infinite coordinate.
+ * `live: true` is for a preview while the pointer moves: a smaller work
+ * budget, so a heavy outline answers with the ring sum at once.
+ */
+export function vlakRegion(points, holes, { live = false } = {}) {
+  const ringen = vlakRingen(points, holes);
+  if (ringen.length === 0) return { area: 0, sum: 0, exact: true, changed: false, reason: null, polygons: null, tolerance: 0 };
+  // The hit test and the painter ask again for the same outline on every
+  // pointer move and redraw: keep the last answer per outline, checked
+  // against every coordinate so an edit in place is never served stale.
+  const key = ringSignature(ringen);
+  // The same outline whether it is asked for through the document's store
+  // or as the plain object under it.
+  const holder = points && typeof points === 'object' ? unwrap(points) : null;
+  let kept = holder ? regionCache.get(holder) : null;
+  if (!kept || kept.key !== key) {
+    kept = { key, live: null, commit: null };
+    if (holder) regionCache.set(holder, kept);
+  }
+  if (kept.commit) return kept.commit;
+  if (live && kept.live) return kept.live;
+  const straight = ringen.map(usable);
+  const region = netRegion(straight, ringDepths(ringen, straight),
+    { budget: live ? LIVE_WORK_BUDGET : COMMIT_WORK_BUDGET });
+  if (live && region.overBudget) kept.live = region;
+  else kept.commit = region;
+  return region;
+}
+
+const regionCache = new WeakMap();
+
+/**
+ * The region the number of a measured area is taken over. The one place the
+ * live value (measurement.js calculateArea), the stored value and the scale
+ * found back from a stored value (pdf/saver/ext-natief.js schaalVanMeting)
+ * read the area from, so the three cannot drift apart.
+ */
+export function measuredRegion(points, holes, options) {
+  return vlakRegion(points, holes, options);
+}
+
+function ringSignature(ringen) {
+  const parts = [];
+  for (const ring of ringen) {
+    parts.push(ring.length);
+    for (const p of ring) {
+      parts.push(p.x, p.y);
+      if (p.arc) parts.push('a', typeof p.bulge === 'number' ? p.bulge : '');
+    }
+  }
+  return parts.join(',');
+}
+
+/**
+ * What the earlier rules gave for these rings, to recognise a stored value:
+ * `sum` (parts added, cut-outs subtracted, ring by ring, with the earlier
+ * ring roles) and, where an island lies inside a cut-out, `flat` (all parts
+ * united, then all cut-outs taken out: the island is lost). `rolesChanged`
+ * says the earlier rule read a ring as a part that is a cut-out today or
+ * the other way round. `tolerance` is the arithmetic bound.
+ */
+export function earlierAreas(points, holes) {
+  const ringen = vlakRingen(points, holes);
+  const straight = ringen.map(usable);
+  const depths = earlierRingDepths(ringen, straight);
+  const today = ringDepths(ringen, straight);
+  const sum = ringSumArea(straight, depths);
+  const out = {
+    sum,
+    flat: null,
+    flatReason: REASON_NESTED_ISLAND,
+    rolesChanged: depths.some((d, i) => d % 2 !== today[i] % 2),
+    rolesReason: REASON_RING_ROLES,
+    tolerance: areaTolerance(straight.filter((r) => r.every((q) => Number.isFinite(q.x) && Number.isFinite(q.y))), sum),
+  };
+  if (depths.some((d) => d >= 2)) out.flat = flatUnionArea(straight, depths);
+  return out;
 }
 
 /**
@@ -141,8 +301,21 @@ export function ringOmkeren(ring) {
  * dezelfde kant op, alle gaten de andere. Levert [{ points, additief }].
  * Zonder extra ringen komt de buitenring ongewijzigd terug.
  */
-export function ringenRichten(points, holes) {
+export function ringenRichten(points, holes, options) {
   const ringen = vlakRingen(points, holes);
+  if (ringen.length === 0) return [];
+  // Rings in contact whose region is not their plain sum: fill the region
+  // itself, so the paint is exactly what is measured. Shells run one way
+  // and their holes the other, as the non-zero fill needs.
+  // `options.live` (the canvas, on every frame): a heavy outline that has
+  // not been measured yet is painted as its drawn rings (vlakRegion).
+  const region = vlakRegion(points, holes, options);
+  if (region.changed) {
+    return region.polygons.flatMap((polygon) => polygon.map((ring, index) => ({
+      points: ring.slice(0, -1).map(([x, y]) => ({ x, y })),
+      additief: index === 0,
+    })));
+  }
   if (ringen.length <= 1) return ringen.map(r => ({ points: r, additief: true }));
   const additief = ringenIndelen(ringen);
   // De buitenring bepaalt welke kant "op" is; de rest volgt.
@@ -157,25 +330,25 @@ export function ringenRichten(points, holes) {
   });
 }
 
-/** Netto oppervlak in px²: delen erbij, gaten eraf, nooit negatief. */
-export function nettoVlakOppervlak(points, holes) {
-  const ringen = vlakRingen(points, holes);
-  if (ringen.length === 0) return 0;
-  const additief = ringenIndelen(ringen);
-  let opp = 0;
-  for (let i = 0; i < ringen.length; i++) {
-    opp += (additief[i] ? 1 : -1) * Math.abs(ringOppervlak(ringen[i]));
-  }
-  return Math.max(0, opp);
+/**
+ * Net area in page units squared: the size of the filled region. Overlapping
+ * parts count once, a ring that crosses itself counts all its lobes, an
+ * island inside a cut-out counts. Never negative.
+ */
+export function nettoVlakOppervlak(points, holes, options) {
+  return vlakRegion(points, holes, options).area;
 }
 
 /**
- * Ligt (x,y) in de vulling van het vlak? Telt precies zoals de niet-nul-regel
- * de vulling schildert: elk omsluitend deel +1, elk omsluitend gat -1.
+ * Ligt (x,y) in de vulling van het vlak? Telt precies zoals de vulling
+ * geschilderd wordt: elk omsluitend deel +1, elk omsluitend gat -1, of de
+ * berekende regio wanneer ringen elkaar raken of kruisen.
  */
-export function puntInVlak(x, y, points, holes) {
+export function puntInVlak(x, y, points, holes, options) {
   const ringen = vlakRingen(points, holes);
   if (ringen.length === 0) return false;
+  const region = vlakRegion(points, holes, options);
+  if (region.changed) return pointInPolygons(region.polygons, x, y);
   const additief = ringenIndelen(ringen);
   let wikkel = 0;
   for (let i = 0; i < ringen.length; i++) {

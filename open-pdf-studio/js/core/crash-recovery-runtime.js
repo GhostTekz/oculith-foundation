@@ -205,11 +205,15 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
   // the next tick. A process killed in those seconds offered the markups of a
   // drawing that was already saved (a Restore would add them a second time).
   window.addEventListener('ocudraw:document-saved', now);
+  // Unsaved changes were given up for the file on disk (Reload from disk):
+  // they are not offered back after a crash in the seconds that follow.
+  window.addEventListener('ocudraw:document-discarded', now);
   return () => {
     clearInterval(timer);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', now);
     window.removeEventListener('ocudraw:document-saved', now);
+    window.removeEventListener('ocudraw:document-discarded', now);
     window.removeEventListener('ocudraw:app-stop', now);
   };
 }

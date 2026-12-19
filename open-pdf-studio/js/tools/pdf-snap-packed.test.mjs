@@ -235,3 +235,19 @@ test('a geometry of one to five points and edges finds every one of them', async
     assert.ok(found.edges.some((e) => e.x1 === 10 && e.x2 === 11), `${n}: the first edge`);
   }
 });
+
+// A caller that reads the whole page's edges once, for one pass, takes
+// edgeList: the same objects as allEdges, not kept.
+test('edgeList gives the edges as allEdges does, without keeping them with the page', async () => {
+  const { close } = await openSheet();
+  try {
+    const g = await X.ensurePdfVectorGeometry(1);
+    const ref = (await X.extractPageGeometry(1, { withoutAnnotations: true })).edges;
+    const list = g.edgeList();
+    assert.equal(g._allEdges, null, 'not kept');
+    assert.deepStrictEqual(list, ref);
+    for (let i = 0; i < list.length; i++) assert.deepEqual(Object.keys(list[i]), Object.keys(ref[i]));
+    const all = g.allEdges();
+    assert.equal(g.edgeList(), all, 'the kept list once it is made');
+  } finally { await close(); }
+});

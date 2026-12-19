@@ -45,6 +45,9 @@ const THUMBNAIL_SCALE = 0.14;
 
 // Cache for thumbnail data per document: Map<docId, Map<pageNum, imageDataURL>>
 const thumbnailCache = new Map();
+// Keep the two most recent inactive strips warm. A fourth drawing must not
+// retain another full strip or a strong reference to its PDF.js document.
+const MAX_THUMBNAIL_DOCUMENTS = 3;
 let detachedVisibleRange = null;
 let detachedThumbnailChanged = null;
 
@@ -243,7 +246,17 @@ export function switchLeftPanelTab(panelId) {
   refreshTabContent(panelId);
 }
 
-const REFRESHABLE_TABS = ['annotations', 'attachments', 'signatures', 'layers', 'form-fields', 'destinations', 'tags', 'links', 'bookmarks'];
+// A tab switch invalidates hidden reads as well. Passing null releases
+// their stores (including attachment buffers) without scanning the new PDF.
+const panelReaders = {
+  attachments: updateAttachmentsList, signatures: updateSignaturesList, layers: updateLayersList,
+  'form-fields': updateFormFieldsList, destinations: updateDestinationsList, tags: updateTagsList,
+  links: updateLinksList, bookmarks: updateBookmarksList,
+};
+const REFRESHABLE_TABS = ['annotations', ...Object.keys(panelReaders)];
+export function clearDocumentPanels() {
+  for (const read of Object.values(panelReaders)) read(null);
+}
 
 // Refresh whichever tab is currently active (call after loading a new document)
 // (the panel hosts can show a left, a right and a bottom panel at once).
@@ -271,22 +284,8 @@ export function refreshLeftPanelTab(panelId) {
 function refreshTabContent(panelId) {
   if (panelId === 'annotations') {
     updateAnnotationsList();
-  } else if (panelId === 'attachments') {
-    updateAttachmentsList();
-  } else if (panelId === 'signatures') {
-    updateSignaturesList();
-  } else if (panelId === 'layers') {
-    updateLayersList();
-  } else if (panelId === 'form-fields') {
-    updateFormFieldsList();
-  } else if (panelId === 'destinations') {
-    updateDestinationsList();
-  } else if (panelId === 'tags') {
-    updateTagsList();
-  } else if (panelId === 'links') {
-    updateLinksList();
-  } else if (panelId === 'bookmarks') {
-    updateBookmarksList();
+  } else if (Object.hasOwn(panelReaders, panelId)) {
+    panelReaders[panelId]();
   }
 }
 
@@ -337,7 +336,13 @@ export async function generateThumbnails() {
   const pdfDoc = activeDoc.pdfDoc;
   const docId = activeDoc.id;
   const numPages = pdfDoc.numPages;
+  if (documentState.has(docId) && documentState.get(docId).pdfDoc !== pdfDoc) {
+    clearThumbnailCache(docId);
+  }
   if (queuedDocId !== docId) {
+    // Page one can take seconds. Never leave another file's images or
+    // selected page numbers available during that wait.
+    clearAllThumbnails();
     thumbnailQueue.reset();
     queuedDocId = docId;
   }
@@ -381,27 +386,18 @@ export async function generateThumbnails() {
     });
   }
 
-  // Initialize cache for this document if needed
-  if (!thumbnailCache.has(docId)) {
-    thumbnailCache.set(docId, new Map());
+  // Touch the strip on activation, not on a late render from another tab.
+  const docCache = thumbnailCache.get(docId) || new Map();
+  thumbnailCache.delete(docId);
+  thumbnailCache.set(docId, docCache);
+  if (thumbnailCache.size > MAX_THUMBNAIL_DOCUMENTS) {
+    const oldest = thumbnailCache.keys().next().value;
+    thumbnailCache.delete(oldest);
+    documentState.delete(oldest);
   }
-  const docCache = thumbnailCache.get(docId);
-
-  // Update Solid store signals - this triggers reactive rendering of ThumbnailItem components
   setPlaceholderSize({ width: placeholderWidth, height: placeholderHeight });
   setPageCount(numPages);
-
-  // Clear old thumbnail data before populating from the new document's cache
-  // (prevents stale images from the previous document showing through)
-  clearAllThumbnails();
-  setPageCount(numPages);
-
-  // Populate store with any already-cached thumbnail data
-  for (let pageNum = 1; pageNum <= numPages; pageNum++) {
-    if (docCache.has(pageNum)) {
-      setThumbnailImage(pageNum, docCache.get(pageNum));
-    }
-  }
+  for (const [pageNum, image] of docCache) setThumbnailImage(pageNum, image);
 
   // Mark current page as active and restore scroll position
   updateActiveThumbnail(true);
@@ -511,6 +507,7 @@ function renderThumbnailBounded(pdfDoc, pageNum, doc, docId, gen, lane) {
     work,
     THUMBNAIL_RENDER_TIMEOUT_MS,
     (late) => {
+      if (documentState.get(docId)?.pdfDoc !== pdfDoc) return;
       if (lane === 'visible' && getActiveDocument()?.id === docId) thumbnailQueue.clearInFlight(pageNum);
       else docInFlight.delete(key);
       if (rememberThumbnail(docId, pageNum, gen, late)) return;
@@ -524,6 +521,7 @@ function renderThumbnailBounded(pdfDoc, pageNum, doc, docId, gen, lane) {
       startProcessor();
     },
     () => {
+      if (documentState.get(docId)?.pdfDoc !== pdfDoc) return;
       if (lane === 'visible') {
         if (getActiveDocument()?.id === docId) {
           thumbnailQueue.markInFlight(pageNum);
@@ -606,7 +604,8 @@ async function processNextThumbnail() {
     // renders hundreds of pages through PDFium while the file stays open.
     const visibleOnly = documentState.get(activeDocId)?.doc?._largeOpen === true;
 
-    if (activeDocId && documentState.has(activeDocId) && !visibleOnly) {
+    if (activeDocId && activeDocId === getActiveDocument()?.id &&
+        documentState.has(activeDocId) && !visibleOnly && isPanelShown('thumbnails')) {
       const processed = await processDocumentThumbnail(activeDocId);
       if (_thumbnailsPaused) {
         endPass('stop');
@@ -622,24 +621,8 @@ async function processNextThumbnail() {
       }
     }
 
-    for (const [docId, docState] of documentState) {
-      if (visibleOnly || docId === activeDocId) continue;
-
-      const processed = await processDocumentThumbnail(docId);
-      if (_thumbnailsPaused) {
-        endPass('stop');
-        return;
-      }
-      if (processed === true) {
-        setTimeout(processNextThumbnail, 0);
-        return;
-      }
-      if (processed === 'later') {
-        endPass('later');
-        return;
-      }
-    }
-
+    // Inactive files resume on activation. Walking their remaining pages
+    // here competes with pan/zoom and can wake every native PDF worker.
     endPass('stop');
   } catch (err) {
     console.error('[Thumbnails] Processor error:', err);
@@ -675,6 +658,7 @@ async function processPriorityThumbnail(docId) {
   priorityPages.add(pageNum);
   void renderThumbnailBounded(pdfDoc, pageNum, docState.doc, docId, gen, 'visible')
     .then((imageData) => {
+      if (documentState.get(docId) !== docState) return;
       if (thumbnailResultKeepsQueue(imageData)) {
         // A timed-out render remains in flight until its late result arrives.
         if (imageData.deferred !== 'slow' && getActiveDocument()?.id === docId) {
@@ -740,6 +724,7 @@ async function processDocumentThumbnail(docId) {
     const gen = getPageGen(docId, pageNum);
     try {
       const imageData = await renderThumbnailBounded(pdfDoc, pageNum, docState.doc, docId, gen, 'document');
+      if (documentState.get(docId) !== docState) return false;
       // Leave nextPage where it is so the following sheet still runs.
       // Rewinding onto a cancelled row used to stop the whole strip.
       if (imageData?.deferred === 'slow') return true;
@@ -1149,6 +1134,14 @@ export function clearThumbnailCache(docId) {
   if (docId) {
     thumbnailCache.delete(docId);
     documentState.delete(docId);
+    pageGeneration.delete(docId);
+    thumbnailScrollPositions.delete(docId);
+    deferredThumbnailPages.delete(docId);
+    if (queuedDocId === docId) {
+      queuedDocId = null;
+      thumbnailQueue.reset();
+      clearAllThumbnails();
+    }
     notifyDetachedThumbnailChange();
   }
 }

@@ -15,3 +15,31 @@ export function typedNumber(value) {
   if (typeof value === 'number') return value;
   return Number.parseFloat(String(value ?? '').trim().replace(',', '.'));
 }
+
+/**
+ * The decimal mark of the user's region ('.' or ','), for reading a typed
+ * 1,234: a thousands group where the mark is a point, 1.234 where it is a
+ * comma. A point when the region is unknown.
+ * @param {string} [locale] a BCP 47 tag; the device's region when left out
+ */
+export function decimalMark(locale) {
+  try {
+    const tag = locale || (typeof navigator !== 'undefined' && navigator.language) || undefined;
+    const part = new Intl.NumberFormat(tag).formatToParts(1.5).find((x) => x.type === 'decimal');
+    return part?.value === ',' ? ',' : '.';
+  } catch (_) {
+    return '.';
+  }
+}
+
+/**
+ * The decimal mark to read a typed number with in the fields of the editor:
+ * '.' where the region's mark is a point (1,234 is then a thousands group
+ * and refused), 'either' where it is a comma. The fields show every value
+ * with a point in every region, and a number field hands its text over with
+ * a point, so where the region's mark is a comma a point has to stay a
+ * decimal mark too: refusing 1.234 there would refuse the field's own text.
+ */
+export function entryDecimalMark(locale) {
+  return decimalMark(locale) === ',' ? 'either' : '.';
+}

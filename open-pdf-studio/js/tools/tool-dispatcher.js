@@ -34,6 +34,7 @@ import {
   typeLengthHasBuffer,
   typeLengthBuffer,
   enterTypeLengthMode,
+  setTypeLengthUnit,
   exitTypeLengthMode,
 } from './type-length-input.js';
 import { getAnnotationType } from '../plugins/annotation-type-registry.js';
@@ -49,6 +50,7 @@ import {
   gripLengteEindpunten,
   pixelsPerEenheidVoor,
   nieuwEindpuntVoorInvoer,
+  eenheidVoor,
   isGripLengteStartToets,
 } from './grip-lengte.js';
 import {
@@ -119,6 +121,9 @@ export function startGripLengteInvoer(key) {
   const orig = gripLengteEindpunten(state.originalAnnotation, state.activeHandle);
   if (!orig) return false;
   enterTypeLengthMode(orig.vast.x, orig.vast.y);
+  // A typed 12' 6" is read in the unit the dragged markup measures in.
+  const bron = state.originalAnnotation;
+  setTypeLengthUnit(eenheidVoor(bron, getMeasureScale(bron.page, orig.vast.x, orig.vast.y)));
   _gripLengte.actief = true;
   _gripLengte.richting = _gripLengte.laatste || orig.beweeg;
   state._typeLengthCommit = () => _commitGripLengte();
@@ -151,9 +156,10 @@ function _pasGripLengteToe(ann) {
     return;
   }
   const buffer = typeLengthBuffer();
-  const schaal = getMeasureScale(ann.page, o.vast.x, o.vast.y).pixelsPerUnit;
-  const px = pixelsPerEenheidVoor(orig, schaal);
-  let doel = nieuwEindpuntVoorInvoer(buffer, o.vast, _gripLengte.richting || nu.beweeg, px, o.beweeg);
+  const schaalHier = getMeasureScale(ann.page, o.vast.x, o.vast.y);
+  const px = pixelsPerEenheidVoor(orig, schaalHier.pixelsPerUnit);
+  const eenheid = eenheidVoor(orig, schaalHier);
+  let doel = nieuwEindpuntVoorInvoer(buffer, o.vast, _gripLengte.richting || nu.beweeg, px, o.beweeg, eenheid);
   if (!doel) return;
   const herhaal = parseCoordBuffer(buffer).kind === 'length' ? 2 : 1;
   for (let i = 0; i < herhaal; i++) {
@@ -162,7 +168,7 @@ function _pasGripLengteToe(ann) {
     // Uitlijn-snap van de maatlijn kan het punt een fractie verzetten; leg
     // de lengte dan opnieuw langs de zo ontstane richting.
     const na = gripLengteEindpunten(ann, h);
-    const volgende = na && nieuwEindpuntVoorInvoer(buffer, o.vast, na.beweeg, px, o.beweeg);
+    const volgende = na && nieuwEindpuntVoorInvoer(buffer, o.vast, na.beweeg, px, o.beweeg, eenheid);
     if (!volgende || (Math.abs(volgende.x - doel.x) < 1e-9 && Math.abs(volgende.y - doel.y) < 1e-9)) break;
     doel = volgende;
   }

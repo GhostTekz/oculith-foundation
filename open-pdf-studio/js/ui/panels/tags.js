@@ -1,3 +1,4 @@
+import { createPanelReader } from './panel-read.js';
 import i18next from '../../i18n/config.js';
 import { getActiveDocument } from '../../core/state.js';
 import { setTagTree as setTree, setTagCountText as setCountText, setTagEmptyMessage as setEmptyMessage } from '../../bridge.js';
@@ -12,8 +13,9 @@ function countNodes(node) {
   return count;
 }
 
-export async function updateTagsList() {
-  const activeDoc = getActiveDocument();
+const startRead = createPanelReader(getActiveDocument);
+export async function updateTagsList(activeDoc = getActiveDocument()) {
+  const current = startRead(activeDoc);
   if (!activeDoc || !activeDoc.pdfDoc) {
     setTree([]);
     setCountText(i18next.t('leftPanel.tagsCount', { count: 0 }));
@@ -21,6 +23,8 @@ export async function updateTagsList() {
     return;
   }
 
+  setTree([]);
+  setCountText('');
   setEmptyMessage(i18next.t('loading'));
 
   try {
@@ -29,6 +33,7 @@ export async function updateTagsList() {
     const collectedTrees = [];
 
     for (let i = 1; i <= numPages; i++) {
+      if (!current()) return;
       const page = await pdfDoc.getPage(i);
 
       if (typeof page.getStructTree !== 'function') {
@@ -37,6 +42,7 @@ export async function updateTagsList() {
 
       try {
         const structTree = await page.getStructTree();
+        if (!current()) return;
         if (structTree && structTree.children && structTree.children.length > 0) {
           collectedTrees.push(structTree);
         }
@@ -45,6 +51,7 @@ export async function updateTagsList() {
       }
     }
 
+    if (!current()) return;
     if (collectedTrees.length === 0) {
       setTree([]);
       setCountText(i18next.t('leftPanel.tagsCount', { count: 0 }));
@@ -61,6 +68,7 @@ export async function updateTagsList() {
     setTree(collectedTrees);
     setCountText(i18next.t('leftPanel.tagsCount', { count: totalTagCount }));
   } catch (e) {
+    if (!current()) return;
     console.warn('Failed to load tags:', e);
     setTree([]);
     setCountText(i18next.t('leftPanel.tagsCount', { count: 0 }));

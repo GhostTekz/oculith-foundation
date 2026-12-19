@@ -6,6 +6,7 @@
 mod atomic_file;
 mod mobile_document;
 pub mod update_manifest;
+pub mod update_gate;
 mod mobile_update;
 mod mobile_field;
 pub mod byte_lru;
@@ -202,7 +203,7 @@ fn read_pdf_bytes_once(bytes_cache: &PdfBytesCache, path: &str) -> Result<Arc<Ve
 // text-heavy pages) only runs the first time that font is encountered in
 // the document. Without this cache every Tauri command would create a
 // fresh DocumentHandle and re-extract every glyph from scratch.
-struct DocHandleCache(Mutex<display_list_cache::GenerationCache<open_pdf_render::DocumentHandle>>);
+struct DocHandleCache(Mutex<display_list_cache::GenerationCache<open_pdf_render::DocumentHandle>>, single_flight::SingleFlight);
 
 /// Gebouwde TileScenes voor het zware-blad-tegelpad (route A): één scene is
 /// de complete display-list + chunk-index (~140-300 MB op extreme CAD-bladen)
@@ -1542,8 +1543,34 @@ async fn write_file_atomic(app: tauri::AppHandle, request: tauri::ipc::Request<'
                 .map_err(|e| e.to_string())?
         }
     };
+    // A save over the document's own file says what that file held when the
+    // editor last read or wrote it (js/pdf/disk-identity.js), in headers: its
+    // length and the digests of its first bytes, its last bytes and the
+    // blocks between. The file is replaced only if it still is that file;
+    // otherwise the command fails with "changed-on-disk" and leaves it as it
+    // is. The body is the new file alone, with or without the headers.
+    let text = |name: &str| -> Result<Option<String>, String> {
+        match request.headers().get(name) {
+            None => Ok(None),
+            Some(raw) => Ok(Some(raw.to_str().map_err(|e| e.to_string())?.to_string())),
+        }
+    };
+    let expected = match text("x-opds-expected-len")? {
+        None => None,
+        Some(len) => Some(atomic_file::Expected::from_headers(
+            &len,
+            &text("x-opds-expected-head")?.ok_or("Missing x-opds-expected-head")?,
+            &text("x-opds-expected-tail")?.ok_or("Missing x-opds-expected-tail")?,
+            &text("x-opds-expected-probe")?.ok_or("Missing x-opds-expected-probe")?,
+        )?),
+    };
     tauri::async_runtime::spawn_blocking(move || {
-        atomic_file::write(std::path::Path::new(&path), &bytes).map_err(|e| e.to_string())
+        let target = std::path::Path::new(&path);
+        let written = match &expected {
+            None => atomic_file::write(target, &bytes),
+            Some(expected) => atomic_file::write_checked(target, &bytes, expected),
+        };
+        written.map_err(|e| e.to_string())
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -1551,7 +1578,8 @@ async fn write_file_atomic(app: tauri::AppHandle, request: tauri::ipc::Request<'
 /// whose length, first and last bytes still match what the editor loaded.
 /// Body: the expected head, the expected tail, then the bytes to append;
 /// the lengths travel in headers. Errors with "append-mismatch" when the file
-/// changed on disk, so the caller can write the whole file instead.
+/// is not the one the append was built on; the caller then writes the whole
+/// result with `write_file_atomic`, checked against the file it last read.
 #[tauri::command]
 async fn append_file_atomic(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let header = |name: &str| -> Result<String, String> {
@@ -3348,30 +3376,23 @@ fn get_or_load_doc_at_generation(
     handle_cache: &DocHandleCache,
     generation: u64,
 ) -> Result<Arc<DocumentHandle>, String> {
-    // Fast path — handle already cached
-    {
-        let cache_map = handle_cache.0.lock().map_err(|e| format!("Handle cache lock: {}", e))?;
-        if let Some(handle) = cache_map.get_if_generation(generation, path) {
-            return Ok(handle);
+    // Share a cold parse between tile, display list and classification calls.
+    // Different files can still parse concurrently.
+    handle_cache.1.run(path, || {
+        {
+            let mut cache = handle_cache.0.lock().map_err(|e| format!("Handle cache lock: {}", e))?;
+            if let Some(handle) = cache.get_if_generation(generation, path) {
+                return Ok(handle);
+            }
         }
-    }
-
-    // Slow path — fetch bytes (from cache or disk), parse, insert
-    let bytes = cached_pdf_bytes(&bytes_cache, &path)?;
-
-    let renderer = PdfRenderer::new();
-    let handle = renderer.load_document(&bytes).map_err(|e| format!("{}", e))?;
-    let arc = Arc::new(handle);
-
-    {
-        let mut hm = handle_cache.0.lock().map_err(|e| format!("Handle cache lock: {}", e))?;
-        // The parse may have crossed an invalidation. In that case the old
-        // command can use its own handle, but must not cache it for new work.
-        if let Some(cached) = hm.insert_if_generation(generation, path.to_string(), arc.clone()) {
-            return Ok(cached);
-        }
-    }
-    Ok(arc)
+        let bytes = cached_pdf_bytes(bytes_cache, path)?;
+        let handle = PdfRenderer::new().load_document(&bytes).map_err(|e| format!("{}", e))?;
+        let arc = Arc::new(handle);
+        let inserted = handle_cache.0.lock().map_err(|e| format!("Handle cache lock: {}", e))?
+            .insert_if_generation(generation, path.to_string(), arc.clone(), bytes.len());
+        // An invalidated parse serves only the original request.
+        Ok(inserted.map(|(cached, _evicted)| cached).unwrap_or(arc))
+    })
 }
 
 /// How long the app waits for its PDFium workers when it exits.
@@ -5188,7 +5209,7 @@ pub fn run(opts: StartupOpts) {
         .manage(file_range::FileRanges::default())
         .manage(print_instelling::PrinterDevmodes::default())
         .manage(PdfBytesCache::default())
-        .manage(DocHandleCache(Mutex::new(display_list_cache::GenerationCache::default())))
+        .manage(DocHandleCache(Mutex::new(display_list_cache::GenerationCache::default()), single_flight::SingleFlight::new()))
         .manage(TileSceneCache(Mutex::new(Vec::new())))
         .manage(ThumbnailCache::default())
         .manage(PageTypeCache(Mutex::new(HashMap::new())))
@@ -5525,6 +5546,7 @@ pub fn run(opts: StartupOpts) {
             mobile_update::mobile_update_status,
             mobile_update::mobile_update_confirm,
             mobile_update::mobile_update_whats_new,
+            update_gate::update_release_gate,
             mobile_field::mobile_field_op,
             save_session,
             load_session,
@@ -5656,6 +5678,7 @@ pub fn run(opts: StartupOpts) {
             mcp_app_bridge::mcp_bridge_ready,
             mcp_koppeling::mcp_instellen,
             mcp_koppeling::mcp_status,
+            mcp_koppeling::mcp_addon_route,
             ai_connections::ai_connections_scan,
             ai_connections::ai_connection_write,
             ai_connections::ai_link_test,
@@ -5689,6 +5712,8 @@ pub fn run(opts: StartupOpts) {
             // asked to shut down and given a moment to end on its own.
             if let tauri::RunEvent::Exit = &_event {
                 stop_worker_pool(_app);
+                // The AI link's token file does not outlive the app.
+                mcp_koppeling::on_exit();
             }
             // Android: "Open with" and share hand the app content:// URIs
             // (tao turns the VIEW / SEND intent into RunEvent::Opened). They

@@ -2,6 +2,7 @@
  * Find Bar - UI component for PDF text search
  */
 
+import { createRoot, createEffect, on } from 'solid-js';
 import { state, getActiveDocument } from '../core/state.js';
 import { executeSearch, executeProgressiveSearch, findNext, findPrevious, getCurrentResult, clearSearch, getResultsForPage } from './find-controller.js';
 import { renderPage, renderContinuous } from '../pdf/renderer.js';
@@ -28,6 +29,26 @@ let searchDebounceTimer = null;
 
 // Cancel function for the current progressive search
 let cancelProgressiveSearch = null;
+
+// This module owns the single find bar. Save completed results by document
+// identity and cancel both the pending keystroke and incremental reader.
+// A closed tab releases its results even if another file has the same name.
+const searches = new WeakMap();
+createRoot(() => createEffect(on(getActiveDocument, (doc, previous) => {
+  const s = state.search;
+  if (previous) searches.set(previous, {
+    query: s.query, replaceQuery: s.replaceQuery, results: s.results,
+    currentIndex: s.currentIndex, totalMatches: s.totalMatches,
+  });
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = null;
+  cancelProgressiveSearch?.();
+  cancelProgressiveSearch = null;
+  clearHighlights();
+  setSearching(false);
+  Object.assign(s, searches.get(doc) || { query: '', replaceQuery: '', results: [], currentIndex: -1, totalMatches: 0 });
+  updateUI();
+}, { defer: true })));
 
 /**
  * Initialize the find bar (no-op, retained for backward compatibility).
@@ -393,7 +414,7 @@ async function navigateToResult(result) {
 
   // Scroll to the match after a short delay to ensure rendering is complete
   setTimeout(() => {
-    scrollToMatch(result);
+    if (getActiveDocument() === doc) scrollToMatch(result);
   }, 100);
 }
 

@@ -1,3 +1,4 @@
+import { onArc } from './markup-arc.js';
 import { issuePinDisplayBox, issuePinHitBox } from './issue-pin-draw.js';
 import { calloutBox, calloutAnchor, leaderStart } from './photo-callout.js';
 import { state, getActiveDocument } from '../core/state.js';
@@ -412,17 +413,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         }
         break;
       case 'arc': {
-        const adx = x - ann.centerX;
-        const ady = y - ann.centerY;
-        const adist = Math.sqrt(adx * adx + ady * ady);
-        const aangle = Math.atan2(ady, adx);
-        function normalizeArcAngle(a) { return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI); }
-        const ans = normalizeArcAngle(ann.startAngle);
-        const ane = normalizeArcAngle(ann.endAngle);
-        const ana = normalizeArcAngle(aangle);
-        const aspan = normalizeArcAngle(ane - ans);
-        const ainSpan = normalizeArcAngle(ana - ans) <= aspan;
-        if (ainSpan && Math.abs(adist - ann.radius) < tol) return ann;
+        if (onArc(ann, x, y, tol)) return ann;
         break;
       }
       case 'spline': {
@@ -734,7 +725,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
           // telt de ringen zoals de vulling geschilderd wordt — een tweede deel
           // naast de buitenring is dus ook aanklikbaar, een gat niet (#457).
           if ((ann.type === 'measureArea' || ann.type === 'filledArea') && ann.points.length >= 3) {
-            if (puntInVlak(x, y, ann.points, ann.holes)) return ann;
+            if (puntInVlak(x, y, ann.points, ann.holes, { live: true })) return ann;
           }
         }
         break;
@@ -849,10 +840,7 @@ export function isPointInsideAnnotation(x, y, annotation) {
       return normDist <= 1;
 
     case 'arc': {
-      const arcDx = x - annotation.centerX;
-      const arcDy = y - annotation.centerY;
-      const arcDist = Math.sqrt(arcDx * arcDx + arcDy * arcDy);
-      return Math.abs(arcDist - annotation.radius) < 15;
+      return onArc(annotation, x, y, 15);
     }
 
     case 'spline': {

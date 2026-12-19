@@ -35,6 +35,10 @@ function overlaps(segment, box) {
   const y1 = Number(segment?.y1);
   const x2 = Number(segment?.x2);
   const y2 = Number(segment?.y2);
+  return overlapsXY(x1, y1, x2, y2, box);
+}
+
+function overlapsXY(x1, y1, x2, y2, box) {
   if (!finitePoint(x1, y1) || !finitePoint(x2, y2)) return false;
   const minX = Math.min(x1, x2);
   const maxX = Math.max(x1, x2);
@@ -79,11 +83,23 @@ export async function exactClosedFace(segments, seed, region, invoke) {
   const box = boundsOf(region.outer);
   if (!box) return region;
   const lines = [];
-  const list = Array.isArray(segments) ? segments : [];
-  for (const segment of list) {
-    if (!overlaps(segment, box)) continue;
-    lines.push([[segment.x1, segment.y1], [segment.x2, segment.y2]]);
-    if (lines.length > MAX_POLYGONIZE_SEGMENTS) return region;
+  if (typeof segments?.forEachSegment === 'function') {
+    // Packed segments (packed-segments.js): read as numbers, not objects.
+    let tooMany = false;
+    segments.forEachSegment((x1, y1, x2, y2) => {
+      if (!overlapsXY(x1, y1, x2, y2, box)) return true;
+      lines.push([[x1, y1], [x2, y2]]);
+      if (lines.length > MAX_POLYGONIZE_SEGMENTS) { tooMany = true; return false; }
+      return true;
+    });
+    if (tooMany) return region;
+  } else {
+    const list = Array.isArray(segments) ? segments : [];
+    for (const segment of list) {
+      if (!overlaps(segment, box)) continue;
+      lines.push([[segment.x1, segment.y1], [segment.x2, segment.y2]]);
+      if (lines.length > MAX_POLYGONIZE_SEGMENTS) return region;
+    }
   }
   if (lines.length === 0) return region;
   let faces;

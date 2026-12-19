@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, unionRect, sharedColorProp,
-  stepValue, propertiesDock, propertiesPaneSize, QUICK_COLORS, BAR_DELETE_GAP_DP,
+  stepValue, stepFrom, stepField, propertiesDock, propertiesPaneSize, QUICK_COLORS, BAR_DELETE_GAP_DP,
 } from './selection-bar.js';
+import { steppedSize } from './box-size-entry.js';
 
 const area = { left: 0, top: 100, right: 1200, bottom: 750 };
 
@@ -150,8 +151,13 @@ test('a step keeps every decimal of the stored value, and back again is exact', 
   assert.equal(stepValue('12.3456789', 1, { step: 1 }), 13.3456789);
   assert.equal(stepValue(stepValue('12.3456789', 1, { step: 1 }), -1, { step: 1 }), 12.3456789);
   assert.equal(stepValue('0.1', 1, { step: 0.2 }), 0.3, 'no float dust');
-  const src = readFileSync(new URL('../solid/components/tablet/TabletPropertiesPane.jsx', import.meta.url), 'utf8');
-  assert.match(src, /const next = n === 0 \? run\.base : run\.base \+ n \* k;/, 'the size steppers count from the stored value');
+  // The size steppers count from the stored value (core/box-size-entry.js).
+  const k = 28.34645669291339; // points per metre at 1:100
+  const base = 1234.5678912345;
+  assert.equal(steppedSize(base, 1, k), base + k);
+  assert.equal(steppedSize(base, 0, k), base, 'zero steps: the stored value itself');
+  assert.equal(steppedSize(k / 2, 0, k), k / 2, 'also back to a size under one unit');
+  assert.equal(steppedSize(k, -1, k), null, 'never below one unit');
 });
 
 test('the selection bar follows the selection frame by frame only while something is selected', () => {
@@ -161,7 +167,51 @@ test('the selection bar follows the selection frame by frame only while somethin
 });
 
 test('the pane\'s number steppers count from where the stepping began, and never number an empty field on their own', () => {
+  // A field as the pane drives it: its text, and what a tap writes into it.
+  const field = (text, attrs = {}) => {
+    let run = null;
+    return { get text() { return text; }, tap(dir) {
+      const tap = stepField(run, { shown: text, dir, ...attrs });
+      if (!tap) return false;
+      text = tap.next; run = { ...tap.run, last: text };
+      return true;
+    } };
+  };
+  const f = field('12.3456789', { step: '1' });
+  for (let i = 0; i < 10; i++) f.tap(1);
+  assert.equal(f.text, '22.3456789');
+  for (let i = 0; i < 10; i++) f.tap(-1);
+  assert.equal(f.text, '12.3456789', 'ten + and ten -: the text the stepping began with');
+  const tenth = field('0.1', { step: '0.1' });
+  for (let i = 0; i < 10; i++) tenth.tap(1);
+  assert.equal(tenth.text, '1.1', 'one sum from the base: no float dust after ten steps');
+  for (let i = 0; i < 10; i++) tenth.tap(-1);
+  assert.equal(tenth.text, '0.1');
+  // An empty ("automatic") field: nothing below it, + from the minimum, and back to empty.
+  const auto = field('', { step: '0.5', min: '0' });
+  assert.equal(auto.tap(-1), false);
+  auto.tap(1); assert.equal(auto.text, '0.5');
+  auto.tap(1); assert.equal(auto.text, '1');
+  auto.tap(-1); auto.tap(-1);
+  assert.equal(auto.text, '', 'back to automatic, not to a number nobody chose');
+  // At a limit a tap does nothing and is not counted: the way back is as long as the way there.
+  const top = field('19', { step: '1', max: '20' });
+  assert.equal(top.tap(1), true);
+  assert.equal(top.tap(1), false);
+  assert.equal(top.tap(-1), true);
+  assert.equal(top.text, '19');
+  // A field that shows a rounded value steps from the stored one behind it.
+  const tap = stepField(null, { shown: '123.46', exact: 123.456789, dir: 1, step: 'any' });
+  assert.equal(tap.next, '124.456789');
+  assert.equal(stepFrom(0.333, 3, { step: 0.001 }), 0.336);
+  // A base under a millionth is written as 1e-7: it keeps its decimals on the way.
+  assert.equal(stepFrom(1e-7, 1, { step: 1 }), 1.0000001);
+  assert.equal(stepFrom(1e-7, 2, { step: 1 }), 2.0000001);
+  const tiny = field('1e-7', { step: '1' });
+  tiny.tap(1); assert.equal(tiny.text, '1.0000001');
+  tiny.tap(1); tiny.tap(-1); assert.equal(tiny.text, '1.0000001');
+  tiny.tap(-1); assert.equal(tiny.text, '1e-7');
   const src = readFileSync(new URL('../solid/components/tablet/TabletPropertiesPane.jsx', import.meta.url), 'utf8');
-  assert.match(src, /if \(n === 0\) next = base;/, 'back to zero steps: the original value, also empty');
-  assert.match(src, /if \(n < 0\) return; \/\/ nothing below "automatic"/);
+  assert.match(src, /shown: input\.value, exact: exactOf\(input\)/, 'the pane steps through stepField, from the stored value where the store knows it');
+  assert.match(src, /stepperWrite\(back \? 'return' : 'step', \(\) => commitInput\(input, tap\.next\)\);/, 'and tells the store a step from a typed value');
 });

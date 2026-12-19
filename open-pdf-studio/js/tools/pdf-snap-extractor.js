@@ -241,6 +241,16 @@ export function getCachedPdfSnapPoints(pageNum) {
 }
 
 /**
+ * How many snap points a page's cached geometry holds (0 when it is not
+ * read yet), without making them: a caller that takes the whole list only
+ * up to a limit asks this first.
+ */
+export function getCachedPdfSnapPointCount(pageNum) {
+  const cached = pageCache.get(pageNum);
+  return cached ? cached.pointCount : 0;
+}
+
+/**
  * Get ALL cached edge segments for a page (synchronous).
  * Returns empty array if not yet extracted.
  */

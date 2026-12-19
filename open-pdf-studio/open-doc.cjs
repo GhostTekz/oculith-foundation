@@ -1,10 +1,12 @@
-// Programmatically open a sample PDF in the running Tauri app via CDP.
+// Programmatically open a PDF in the running Tauri app via CDP.
+// Usage: node open-doc.cjs <path-to-pdf>
 const { chromium } = require('./node_modules/playwright');
 
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 
 (async()=>{
-  const filePath = process.argv[2] || 'C:\\Users\\rickd\\Desktop\\offerte-klant-2026-03-27.pdf';
+  const filePath = process.argv[2];
+  if (!filePath) { console.error('Usage: node open-doc.cjs <path-to-pdf>'); process.exit(2); }
   const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
   const ctx = browser.contexts()[0];
   const pages = ctx.pages();

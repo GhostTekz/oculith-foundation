@@ -13,7 +13,7 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { getActiveDocument } from '../../../core/state.js';
 import { annotProps, panelMode, selectionRev } from '../../stores/propertiesStore.js';
-import { hasMeasuredPoints, measuredPoints, formatCoord, toCoord } from '../../../annotations/measured-points.js';
+import { hasMeasuredPoints, measuredPoints, formatCoord, toCoord, parseCoord } from '../../../annotations/measured-points.js';
 import { coordScale, moveMeasuredPoint, enterMeasuredPoint, steppedCoord } from '../../../annotations/measured-points-entry.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 
@@ -60,17 +60,36 @@ function useMeasuredPoints() {
     const a = ann(); const p = points()[i];
     if (!a || !p || a.locked || fixed(i)) return;
     const cur = p[axis];
-    if (!run || run.id !== a.id || run.i !== i || run.axis !== axis || run.last !== cur) run = { id: a.id, i, axis, base: cur, n: 0, last: cur };
+    const sc = coordScale(a);
+    // A run belongs to one axis of one point at one scale: anything else starts anew.
+    if (!run || run.id !== a.id || run.i !== i || run.axis !== axis || run.last !== cur || run.k !== sc.k || run.unit !== sc.unit) {
+      run = { id: a.id, i, axis, base: cur, n: 0, last: cur, k: sc.k, unit: sc.unit };
+    }
     run.n += dir;
     if (moveMeasuredPoint(a, i, axis, steppedCoord(a, run.base, run.n))) moved(a);
     run.last = points()[i]?.[axis];
   };
+  // Text that is what the field shows writes nothing (the shown value is
+  // rounded; the stored point is not). Text that is no coordinate stays in
+  // the field, marked, for the user to correct: nothing is stored.
+  const [problem, setProblem] = createSignal(null); // 'i:axis' of the field whose text is no coordinate
+  const invalid = (i, axis) => problem() === `${i}:${axis}`;
+  const clearProblem = (i, axis) => { if (invalid(i, axis)) setProblem(null); };
   const commit = (i, axis, raw, input) => {
     const a = ann();
-    if (a && !fixed(i) && enterMeasuredPoint(a, i, axis, raw, origin(a))) moved(a);
+    run = null; // leaving the field ends a run of steps
+    const text = String(raw ?? '').trim();
+    if (!a || fixed(i) || !text || text === shown(i, axis)) {
+      setProblem(null);
+      if (input) input.value = shown(i, axis);
+      return;
+    }
+    if (parseCoord(text, coordScale(a).unit) == null) { setProblem(`${i}:${axis}`); return; }
+    setProblem(null);
+    if (enterMeasuredPoint(a, i, axis, text, origin(a))) moved(a);
     if (input) input.value = shown(i, axis);
   };
-  return { ann, cursor2D, points, scale, shown, fixed, locked, step, commit };
+  return { ann, cursor2D, points, scale, shown, fixed, locked, step, commit, invalid, clearProblem };
 }
 
 function OriginOptions(props) {
@@ -101,11 +120,17 @@ export function MeasuredPointsTablet() {
           aria-label={t('tabletSelection.decrease', { name: name() })} innerHTML={lucide('minus')}
           onClick={() => m.step(p.i, p.axis, -1)} />
         <input type="text" inputmode="decimal" id={`tpp-pt-${p.i}-${p.axis}`} value={m.shown(p.i, p.axis)} disabled={off()}
+          aria-invalid={m.invalid(p.i, p.axis) ? 'true' : undefined}
+          aria-describedby={m.invalid(p.i, p.axis) ? `tpp-pt-${p.i}-${p.axis}-problem` : undefined}
+          onInput={() => m.clearProblem(p.i, p.axis)}
           onChange={(e) => m.commit(p.i, p.axis, e.currentTarget.value, e.currentTarget)}
           onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); e.stopPropagation(); }} />
         <button type="button" class="tpp-step tpp-step-up" id={`tpp-pt-${p.i}-${p.axis}-up`} disabled={off()}
           aria-label={t('tabletSelection.increase', { name: name() })} innerHTML={lucide('plus')}
           onClick={() => m.step(p.i, p.axis, 1)} />
+        <Show when={m.invalid(p.i, p.axis)}>
+          <p class="tpp-problem" id={`tpp-pt-${p.i}-${p.axis}-problem`} role="alert">{t('tabletSelection.coordInvalid')}</p>
+        </Show>
       </div>
     );
   };
@@ -155,7 +180,10 @@ export default function MeasuredPointsSection() {
     };
     return (
       <input type="text" inputmode="decimal" class="prop-point-coord" id={`prop-pt-${p.i}-${p.axis}`}
-        aria-label={name()} title={name()} value={m.shown(p.i, p.axis)} disabled={m.locked() || m.fixed(p.i)}
+        aria-label={name()} title={m.invalid(p.i, p.axis) ? t('tabletSelection.coordInvalid') : name()}
+        value={m.shown(p.i, p.axis)} disabled={m.locked() || m.fixed(p.i)}
+        aria-invalid={m.invalid(p.i, p.axis) ? 'true' : undefined}
+        onInput={() => m.clearProblem(p.i, p.axis)}
         onChange={(e) => m.commit(p.i, p.axis, e.currentTarget.value, e.currentTarget)}
         onKeyDown={onKeyDown} />
     );

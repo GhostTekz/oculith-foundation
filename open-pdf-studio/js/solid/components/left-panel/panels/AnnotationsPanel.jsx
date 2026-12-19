@@ -10,6 +10,7 @@ import { REPLY_TEXT_MAX } from '../../../../annotations/markup-replies.js';
 import { statusSet as validStatusSet, statusOptions, statusLines, parseStatusLines, DEFAULT_STATUS_SET,
   STATUS_SET_NAME_MAX } from '../../../../annotations/markup-status.js';
 import { useTranslation } from '../../../../i18n/useTranslation.js';
+import { valueChangeRowLabel } from '../../../../annotations/value-change-words.js';
 import { state, clearSelection, getActiveDocument } from '../../../../core/state.js';
 import { commitAnnotationMutation, deleteAnnotationsWithUndo } from '../../../../annotations/mutations.js';
 import { expandCorrectionGroups } from '../../../../annotations/corrections/model.js';
@@ -1572,13 +1573,8 @@ export default function AnnotationsPanel() {
     import('../../../../annotations/rendering.js').then(({ redrawAnnotations }) => redrawAnnotations());
   };
 
-  const showProperties = () => {
-    const doc = getActiveDocument();
-    const ann = doc?.selectedAnnotation;
-    if (ann) {
-      import('../../../../ui/panels/properties-panel.js').then(m => m.showProperties(ann));
-    }
-  };
+  const showProperties = () =>
+    import('../../../../ui/panels/properties-panel.js').then(m => m.openMarkupProperties());
 
   const headerText = (item) => {
     if (item.sortMode === 'page') return `${tCommon('page')} ${item.page}`;
@@ -2348,13 +2344,13 @@ export default function AnnotationsPanel() {
                     item.isMarkupGroup ? groupRow(item) : item.isReply ? replyRow(item) : <ReplyInput item={item} />
                   }>
                   <div
-                    class={`annotation-list-item${item.selected ? ' selected' : ''}${item.hidden || item.layerHidden ? ' markup-hidden' : ''}`}
+                    class={`annotation-list-item${item.selected ? ' selected' : ''}${item.hidden || item.layerHidden ? ' markup-hidden' : ''}${item.valueChanged ? ' value-changed' : ''}`}
                     title={item.meta}
                     role="button" tabIndex="0" aria-pressed={item.selected}
                     data-annotation-id={item.id}
                     draggable={!item.locked}
                     on:dragstart={(event) => onRowDragStart(item, event)}
-                    aria-label={`${item.typeLabel}, page ${item.page}${item.text ? `, ${item.text}` : ''}`}
+                    aria-label={`${item.typeLabel}, page ${item.page}${item.text ? `, ${item.text}` : ''}${item.valueChanged ? `, ${valueChangeRowLabel(tCommon)}` : ''}`}
                     on:click={(event) => activateMarkup(item, event)}
                     on:keydown={(event) => onMarkupKeyDown(item, event)}
                     on:contextmenu={(event) => onMarkupContextMenu(item, event)}

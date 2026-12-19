@@ -5,7 +5,10 @@
 //! Marked `#[ignore]` so it doesn't run on `cargo test`. To execute:
 //!   cargo build -p pdfium-worker
 //!   cp open-pdf-studio/src-tauri/binaries/win-x64/pdfium.dll target/debug/pdfium.dll
-//!   cargo test -p open-pdf-studio --test pool_parity -- --ignored
+//!   OCUDRAW_PARITY_PDF=<a PDF with at least four pages> \
+//!     cargo test -p open-pdf-studio --test pool_parity -- --ignored
+//!
+//! Without OCUDRAW_PARITY_PDF the test says so and checks nothing.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,7 +22,11 @@ async fn pool_render_matches_inproc_for_nkd1a_p4() {
         panic!("build pdfium-worker first: cargo build -p pdfium-worker");
     }
 
-    let path = "C:/Users/rickd/Documents/GitHub/open-pdf-studio/test pdf-bestanden/Originele bestanden/NKD1a_opm_aw.pdf";
+    let Some(path) = std::env::var("OCUDRAW_PARITY_PDF").ok().filter(|p| !p.is_empty()) else {
+        eprintln!("SKIPPED, nothing checked: set OCUDRAW_PARITY_PDF to a PDF with at least four pages.");
+        return;
+    };
+    let path = path.as_str();
     let page = 3; // p4 (0-indexed)
     let scale = 0.25_f32;
 

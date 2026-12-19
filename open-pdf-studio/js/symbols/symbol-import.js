@@ -344,7 +344,7 @@ function slug(name) {
     .replace(/[^a-z0-9]+/gu, '-').replace(/^-+|-+$/gu, '').slice(0, 40) || 'symbol';
   let h = 0x811c9dc5;
   for (const ch of String(name)) { h ^= ch.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
-  return `${base}-${(h ^ Date.now()).toString(36).slice(-6)}`;
+  return `${base}-${((h ^ Date.now()) >>> 0).toString(36).slice(-6)}`;
 }
 
 /** A symbol definition from fitted paths. */

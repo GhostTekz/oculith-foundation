@@ -1,3 +1,6 @@
+import { pastePoint } from '../tools/page-pointer.js';
+import { annotationBounds } from './spatial-index.js';
+import { applyMoveGeneric } from './transforms.js';
 import { state, getActiveDocument, imageCache } from '../core/state.js';
 import { readClipboardImage, useNativeClipboard, writeClipboardImage } from '../core/system-clipboard.js';
 import { cloneAnnotation } from './factory.js';
@@ -23,10 +26,7 @@ export function copyAnnotation(annotation) {
   state._internalCopyAt = Date.now();
   state.clipboardAnnotation = cloneAnnotation(annotation);
   state.clipboardAnnotations = null;
-  // Reset the paste cascade so the first paste lands one step from the source
-  // and each subsequent paste steps a further step (instead of every paste
-  // stacking on the exact same spot, which made repeated Ctrl+V look like it
-  // did nothing). De stap staat in schermpixels (plakVerschuivingPt).
+  // Off-page paste and Duplicate still use the cascade.
   state._pasteSeq = 0;
 
   // Also copy image data to system clipboard so other apps can paste it
@@ -279,33 +279,34 @@ export async function pasteImageFromBlob(blob, doc = getActiveDocument()) {
   updateStatusMessage('Image pasted');
 }
 
-// Paste annotation from internal clipboard
-export function pasteAnnotation() {
+// Translate the group once so spacing is preserved. If a shape has no
+// reliable bounds, keep the whole group together using the legacy offset.
+function placement(sources, atPointer) {
+  const point = atPointer && pastePoint();
+  if (point) {
+    const boxes = sources.map(a => annotationBounds(a));
+    if (boxes.every(b => b && [b.x, b.y, b.width, b.height].every(Number.isFinite))) {
+      const left = Math.min(...boxes.map(b => b.x)), right = Math.max(...boxes.map(b => b.x + b.width));
+      const top = Math.min(...boxes.map(b => b.y)), bottom = Math.max(...boxes.map(b => b.y + b.height));
+      return { dx: point.x - (left + right) / 2, dy: point.y - (top + bottom) / 2, page: point.page };
+    }
+  }
+  state._pasteSeq = (state._pasteSeq || 0) + 1;
+  const off = plakVerschuivingPt(state._pasteSeq, getEffectiveScale());
+  return { dx: off, dy: off, page: getActiveDocument()?.currentPage || 1 };
+}
+
+export function pasteAnnotation(atPointer = true) {
   if (!state.clipboardAnnotation || !getActiveDocument()?.pdfDoc) return;
 
   const newAnnotation = cloneAnnotation(state.clipboardAnnotation);
 
-  // Cascade each paste by an extra step so repeated Ctrl+V steps down-right
-  // instead of stacking every copy on the same spot. De stap staat in
-  // SCHERMpixels (px / zoom): bij klein werken op hoge zoom viel de kopie
-  // met 20 pt (1280 px bij 6400 %) buiten beeld.
-  state._pasteSeq = (state._pasteSeq || 0) + 1;
-  const off = plakVerschuivingPt(state._pasteSeq, getEffectiveScale());
-  if (newAnnotation.x !== undefined) newAnnotation.x += off;
-  if (newAnnotation.y !== undefined) newAnnotation.y += off;
-  if (newAnnotation.startX !== undefined) newAnnotation.startX += off;
-  if (newAnnotation.startY !== undefined) newAnnotation.startY += off;
-  if (newAnnotation.endX !== undefined) newAnnotation.endX += off;
-  if (newAnnotation.endY !== undefined) newAnnotation.endY += off;
-  if (newAnnotation.centerX !== undefined) newAnnotation.centerX += off;
-  if (newAnnotation.centerY !== undefined) newAnnotation.centerY += off;
-  if (newAnnotation.path) {
-    newAnnotation.path = newAnnotation.path.map(p => ({ x: p.x + off, y: p.y + off }));
-  }
+  const { dx, dy, page } = placement([newAnnotation], atPointer);
+  applyMoveGeneric(newAnnotation, dx, dy);
 
   // Update page, id, and timestamps
   newAnnotation.id = Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
-  newAnnotation.page = getActiveDocument()?.currentPage || 1;
+  newAnnotation.page = page;
   newAnnotation.createdAt = new Date().toISOString();
   newAnnotation.modifiedAt = new Date().toISOString();
   // Een losse helft van een vervanging (#508) hoort niet bij het origineel;
@@ -346,7 +347,7 @@ export function duplicateAnnotation() {
   if (!_dupDoc?.selectedAnnotation) return;
 
   copyAnnotation(_dupDoc.selectedAnnotation);
-  pasteAnnotation();
+  pasteAnnotation(false);
 }
 
 // Copy multiple annotations to internal clipboard
@@ -371,28 +372,14 @@ export function pasteAnnotations() {
     return;
   }
 
-  // Cascade each paste batch by an extra step (see pasteAnnotation).
-  state._pasteSeq = (state._pasteSeq || 0) + 1;
-  const off = plakVerschuivingPt(state._pasteSeq, getEffectiveScale());
+  const { dx, dy, page } = placement(state.clipboardAnnotations, true);
   const newAnnotations = [];
   for (const source of state.clipboardAnnotations) {
     const newAnn = cloneAnnotation(source);
 
-    // Offset position
-    if (newAnn.x !== undefined) newAnn.x += off;
-    if (newAnn.y !== undefined) newAnn.y += off;
-    if (newAnn.startX !== undefined) newAnn.startX += off;
-    if (newAnn.startY !== undefined) newAnn.startY += off;
-    if (newAnn.endX !== undefined) newAnn.endX += off;
-    if (newAnn.endY !== undefined) newAnn.endY += off;
-    if (newAnn.centerX !== undefined) newAnn.centerX += off;
-    if (newAnn.centerY !== undefined) newAnn.centerY += off;
-    if (newAnn.path) {
-      newAnn.path = newAnn.path.map(p => ({ x: p.x + off, y: p.y + off }));
-    }
-
+    applyMoveGeneric(newAnn, dx, dy);
     newAnn.id = Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
-    newAnn.page = getActiveDocument()?.currentPage || 1;
+    newAnn.page = page;
     newAnn.createdAt = new Date().toISOString();
     newAnn.modifiedAt = new Date().toISOString();
 

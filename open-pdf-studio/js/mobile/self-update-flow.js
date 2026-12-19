@@ -132,6 +132,7 @@ function onStatus(flow, status, step) {
  * { type: 'progress', received, total } · { type: 'downloaded', version } ·
  * { type: 'failed' } (the check or the download) · { type: 'install' } ·
  * { type: 'installResult', result } · { type: 'installFailed', reason } ·
+ * { type: 'withdrawn' } (the update was withdrawn or replaced before the install) ·
  * { type: 'status', status, dt } · { type: 'confirmOpened', result } ·
  * { type: 'show' } · { type: 'close' }.
  */
@@ -173,6 +174,10 @@ export function flowReduce(before, event) {
       if (flow.phase !== 'installing' || flow.committed) return flow;
       if (event.result?.state === 'permission') return { ...flow, phase: 'permission', away: false, waited: 0 };
       return { ...flow, committed: true, waited: 0 };
+    case 'withdrawn':
+      // Nothing to install any more, and nothing to say: the banner goes.
+      if (flow.phase !== 'installing' || flow.committed) return flow;
+      return { ...flow, phase: 'idle', manual: false, shown: false, version: '', ready: '', received: 0, total: 0, failure: null };
     case 'installFailed':
       return flow.phase === 'installing' ? installFailure(flow, '', event.reason) : flow;
     case 'status':

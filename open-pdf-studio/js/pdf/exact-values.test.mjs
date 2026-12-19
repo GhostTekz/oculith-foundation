@@ -55,3 +55,30 @@ test('values the PDF form does not carry come back where the loader set none; th
   // A value the loader did set is not overridden.
   assert.equal(applyExactValues({ startX: 10.1, endX: 300.7, dimExtension: true }, kept).dimExtension, true);
 });
+
+test('the rings of an area\'s holes are kept and put back as a whole, a curved edge keeping its arc', () => {
+  const model = { type: 'measureArea', points: [{ x: 0, y: 0 }, { x: 9, y: 0 }, { x: 9, y: 9 }],
+    holes: [[{ x: 1, y: 120.7 }, { x: 2, y: 120.7, arc: true, bulge: -0.3 }, { x: 2, y: 2 }], [{ x: 5, y: 5 }, { x: 6, y: 5 }]] };
+  const kept = exactValues(model);
+  // A ring of two points is not written to the file, so it is not kept here.
+  assert.deepEqual(kept.holes, [[[1, 120.7], [2, 120.7], [2, 2]]]);
+  // Read back from page space: 120.70000000000005.
+  const read = { points: model.points.map((p) => ({ ...p })),
+    holes: [[{ x: 1, y: 120.70000000000005 }, { x: 2, y: 120.70000000000005, arc: true, bulge: -0.3 }, { x: 2, y: 2 }]] };
+  applyExactValues(read, kept);
+  assert.deepStrictEqual(read.holes, [[{ x: 1, y: 120.7 }, { x: 2, y: 120.7, arc: true, bulge: -0.3 }, { x: 2, y: 2 }]]);
+  // A ring another program moved, or a ring more or less: the file's rings stay.
+  const moved = { points: model.points.map((p) => ({ ...p })), holes: [[{ x: 1, y: 121 }, { x: 2, y: 120.70000000000005 }, { x: 2, y: 2 }]], measurePixels: undefined };
+  applyExactValues(moved, { ...kept, measurePixels: 81 });
+  assert.equal(moved.holes[0][0].y, 121);
+  assert.equal(moved.holes[0][1].y, 120.70000000000005);
+  assert.equal(moved.measurePixels, undefined, 'geometry that changed takes no kept length');
+  const fewer = { points: model.points.map((p) => ({ ...p })), holes: [] };
+  applyExactValues(fewer, kept);
+  assert.deepEqual(fewer.holes, []);
+  // A file without kept rings (an earlier version) leaves the rings as read.
+  const older = { points: model.points.map((p) => ({ ...p })), holes: [[{ x: 1, y: 120.70000000000005 }, { x: 2, y: 3 }, { x: 2, y: 2 }]] };
+  const { holes: _holes, ...withoutRings } = kept;
+  applyExactValues(older, withoutRings);
+  assert.equal(older.holes[0][0].y, 120.70000000000005);
+});

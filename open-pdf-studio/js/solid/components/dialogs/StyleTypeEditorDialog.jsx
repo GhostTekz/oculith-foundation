@@ -1,5 +1,4 @@
 import { For, Show, createSignal, createMemo } from 'solid-js';
-import { typedNumber } from '../../../core/typed-number.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { state } from '../../../core/state.js';
@@ -7,6 +6,7 @@ import { savePreferences } from '../../../core/preferences.js';
 import { styleTypesFor, STYLE_TYPES } from '../../../annotations/style-types.js';
 import { PreviewSwatch } from '../properties-panel/DimensionTypeSection.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { shownMm, typedHatchScale, typedMmToPt } from '../../../annotations/style-type-entry.js';
 
 // Style-type editor — "Bewerken…" from the type picker. Edits are stored as
 // per-id OVERRIDES on top of the built-in presets (preferences
@@ -15,7 +15,6 @@ import { useTranslation } from '../../../i18n/useTranslation.js';
 // Visual styling lives in dialogs.css (.ste-*) and follows the standard
 // Windows dialog pattern (scale-btn footer buttons, surface inputs).
 
-const MM_TO_PT = 72 / 25.4;
 const KIND_TITLE_KEYS = {
   line: 'styleType.lineTypes', arrow: 'styleType.arrowTypes',
   measureDistance: 'styleType.dimensionTypes', filledArea: 'styleType.hatchTypes',
@@ -92,8 +91,20 @@ export default function StyleTypeEditorDialog(props) {
     setVersion(v => v + 1);
   }
 
-  const ptToMm = (pt) => Math.round(((pt || 0) / MM_TO_PT) * 100) / 100;
-  const mmToPt = (mm) => Math.round((parseFloat(String(mm).replace(',', '.')) || 0) * MM_TO_PT * 100) / 100;
+  // A number field: what was typed is stored, and text that is no number
+  // above zero stores nothing (style-type-entry.js). The field is marked and
+  // the stored value stays.
+  const [problem, setProblem] = createSignal(false);
+  function writeNumber(e, id, key, value) {
+    if (value == null) {
+      e.target.setAttribute('aria-invalid', 'true');
+      setProblem(true);
+      return;
+    }
+    e.target.removeAttribute('aria-invalid');
+    setProblem(false);
+    writeEntry(id, { props: { [key]: value } });
+  }
 
   // Column layout per kind keeps the rows aligned like a table.
   const gridCols = annType === 'filledArea'
@@ -151,8 +162,8 @@ export default function StyleTypeEditorDialog(props) {
                 }} />
 
               <Show when={annType === 'line' || annType === 'arrow'}>
-                <input type="number" class="ste-field" step="0.05" min="0.05" value={ptToMm(d.props?.lineWidth)}
-                  onChange={(e) => writeEntry(d.id, { props: { lineWidth: mmToPt(e.target.value) } })} />
+                <input type="number" class="ste-field" step="0.05" min="0.05" value={shownMm(d.props?.lineWidth)}
+                  onChange={(e) => writeNumber(e, d.id, 'lineWidth', typedMmToPt(e.target.value))} />
                 <select class="ste-field" value={d.props?.borderStyle || 'solid'}
                   onChange={(e) => writeEntry(d.id, { props: { borderStyle: e.target.value } })}>
                   <option value="solid">solid</option>
@@ -164,8 +175,8 @@ export default function StyleTypeEditorDialog(props) {
               </Show>
 
               <Show when={annType === 'measureDistance'}>
-                <input type="number" class="ste-field" step="0.1" min="1" value={ptToMm(d.props?.fontSize)}
-                  onChange={(e) => writeEntry(d.id, { props: { fontSize: mmToPt(e.target.value) } })} />
+                <input type="number" class="ste-field" step="0.1" min="1" value={shownMm(d.props?.fontSize)}
+                  onChange={(e) => writeNumber(e, d.id, 'fontSize', typedMmToPt(e.target.value))} />
                 <select class="ste-field" value={d.props?.measureUnit || 'mm'}
                   onChange={(e) => writeEntry(d.id, { props: { measureUnit: e.target.value } })}>
                   <option value="mm">mm</option><option value="cm">cm</option><option value="m">m</option>
@@ -180,7 +191,7 @@ export default function StyleTypeEditorDialog(props) {
                     onChange={(e) => writeEntry(d.id, { props: { fillColor: e.target.checked ? null : '#ffffff' } })} />
                 </div>
                 <input type="number" class="ste-field" step="5" min="10" max="600" value={d.props?.hatchScale ?? 100}
-                  onChange={(e) => writeEntry(d.id, { props: { hatchScale: typedNumber(e.target.value) || 100 } })} />
+                  onChange={(e) => writeNumber(e, d.id, 'hatchScale', typedHatchScale(e.target.value))} />
               </Show>
 
               <Show when={builtinIds.has(d.id)} fallback={
@@ -196,6 +207,11 @@ export default function StyleTypeEditorDialog(props) {
           )}
         </For>
       </div>
+      <Show when={problem()}>
+        <div class="scale-entry-problem" role="alert">{t('styleType.invalidNumber', {
+          defaultValue: 'Enter a number above zero. Nothing was changed.',
+        })}</div>
+      </Show>
     </Dialog>
   );
 }
