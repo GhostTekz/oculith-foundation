@@ -15,7 +15,7 @@ register('../core/app-test-hooks.mjs', import.meta.url);
 const { installeerBrowserStubs } = await import('../core/app-test-hooks.mjs');
 installeerBrowserStubs();
 const { state } = await import('../core/state.js');
-const { photoTarget, isCaptureEditable, makePhoto, photoCaption, CAPTURE_CAPTION_MAX } = await import('./capture.js');
+const { photoTarget, isCaptureEditable, makePhoto, photoCaption, CAPTURE_CAPTION_MAX, CAPTURE_MAX_PHOTOS } = await import('./capture.js');
 const pin = await import('./photo-pin.js');
 const draw = await import('./photo-pin-draw.js');
 const { normalizeIssue, isPhotoPin } = await import('./issue-pin.js');
@@ -482,4 +482,95 @@ test('captions are cleaned and bounded', () => {
   assert.equal(photoCaption({ caption: '  Riser A\u0000 north  ' }), 'Riser A north');
   assert.equal(photoCaption({}), '');
   assert.equal(photoCaption({ caption: 'x'.repeat(900) }).length, CAPTURE_CAPTION_MAX);
+});
+
+test('photo controls cannot undo a different edit or carry a pin to another tab', async () => {
+  for (const change of ['tab', 'pdf', 'edit', 'lock']) {
+    const doc = openDoc();
+    await pin.startPhotoPlacement([photo()], doc, { mode: 'pin' });
+    const placed = pin.lastPhotoPlacement();
+    assert.ok(placed);
+    if (change === 'tab') openDoc([{ id: 'other' }]);
+    if (change === 'pdf') doc.pdfDoc = {};
+    if (change === 'edit') doc.undoStack.push({ type: 'addAnnotation', annotation: { id: 'newer' } });
+    if (change === 'lock') doc.annotations[0].locked = true;
+    assert.equal(await pin.undoPlacement(placed), false, change);
+    assert.equal(await pin.startMoveMode(placed), false, change);
+    assert.equal(await pin.changePlacement(placed, 'callout'), null, change);
+    assert.equal(await pin.moveJustPlacedTo(2, 200, 320), false, change);
+    assert.equal(undone, 0);
+    assert.equal(doc.annotations.length, 1);
+  }
+});
+
+test('closing releases the placement before dispatching Move, Change or Undo', async () => {
+  const deps = pin._forTests.deps;
+  const original = { snackbar: deps.snackbar, snackbarGone: deps.snackbarGone, openSheet: deps.openSheet };
+  let gone, actions, sheet;
+  deps.snackbar = async (opts) => { actions = opts.actions; return 12; };
+  deps.snackbarGone = async (fn) => { gone = fn; return () => { gone = null; }; };
+  deps.openSheet = (placed) => { sheet = placed; };
+  try {
+    for (const action of ['move', 'change', 'undo', 'onto']) {
+      const doc = openDoc([{ id: 'r', type: 'rectangle' }]);
+      if (action === 'onto') await pin.announcePhotosOnto(doc, doc.annotations[0], [photo()]);
+      else await pin.startPhotoPlacement([photo()], doc, { mode: 'pin' });
+      const placed = pin.lastPhotoPlacement();
+      assert.ok(placed);
+      gone(11);
+      assert.equal(pin.lastPhotoPlacement(), placed, 'only its own dismissal counts');
+      gone(12);
+      assert.equal(gone, null, 'listener released');
+      assert.equal(pin.lastPhotoPlacement(), null, 'no retained document after dismissal');
+      if (action !== 'onto') await actions.find((button) => button.id === action).run();
+      if (action === 'move') {
+        assert.equal(pin.movingMarkups()[0]?.id, placed.anns[0].id);
+        openDoc([{ ...placed.anns[0] }]);
+        assert.deepEqual(pin.movingMarkups(), [], 'same id in another drawing is not the target');
+      }
+      if (action === 'change') assert.equal(sheet, placed);
+      if (action === 'undo') assert.equal(undone, 1);
+    }
+  } finally {
+    Object.assign(deps, original);
+  }
+});
+
+test('Change keeps the photo when the intended markup is missing or on a locked layer', async () => {
+  for (const missing of [true, false]) {
+    const doc = openDoc(missing ? [] : [{ id: 'r', type: 'rectangle', layer: 'closed' }]);
+    doc.annotationLayers = [{ id: 'closed', locked: true }];
+    await pin.startPhotoPlacement([photo()], doc, { mode: 'pin', ontoId: 'r' });
+    const placed = pin.lastPhotoPlacement();
+    assert.equal(await pin.changePlacement(placed, 'onto'), null);
+    assert.equal(doc.annotations.at(-1).capturePhotos.length, 1);
+    assert.equal(log.some(([event]) => event === 'remove'), false);
+  }
+});
+
+test('Change leaves the source intact unless every photo fits on the destination', async () => {
+  const deps = pin._forTests.deps;
+  const original = deps.warnFull;
+  let warnings = 0;
+  deps.warnFull = () => { warnings++; };
+  try {
+    for (const free of [0, 1, 2]) {
+      const existing = Array.from({ length: CAPTURE_MAX_PHOTOS - free }, photo);
+      const doc = openDoc([{ id: 'r', type: 'rectangle', capturePhotos: existing }]);
+      await pin.startPhotoPlacement([photo(), photo()], doc, { mode: 'pin', ontoId: 'r' });
+      const changed = await pin.changePlacement(pin.lastPhotoPlacement(), 'onto');
+      if (free === 2) {
+        assert.equal(changed.mode, 'onto');
+        assert.ok(log.some(([action]) => action === 'remove'));
+      } else {
+        assert.equal(changed, null);
+        assert.equal(doc.annotations.length, 2);
+        assert.equal(doc.annotations[1].capturePhotos.length, 2);
+        assert.ok(!log.some(([action]) => action === 'remove'));
+      }
+    }
+    assert.equal(warnings, 2);
+  } finally {
+    deps.warnFull = original;
+  }
 });

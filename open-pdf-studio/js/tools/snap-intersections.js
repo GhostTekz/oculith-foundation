@@ -188,9 +188,12 @@ export function brokenLineJoin(a, b, gap) {
  * (non-null) group (one markup) are not crossed with each other.
  * Options: `gap` (apparent crossings, page points, default 0), `cap`, and
  * `breaks`: an array that receives the facing ends of broken lines near the
- * pointer (for pickSnapCandidate).
+ * pointer (for pickSnapCandidate). `markDrawing`: a crossing of two items
+ * without a group (the drawing's own lines) gets `drawing: true`, for a
+ * pick that tells the drawing from markups (pickSnapCandidate `drawingFirst`
+ * and `aimAtEnds`).
  */
-export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTERSECTION_SEGMENT_CAP, breaks = null } = {}) {
+export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTERSECTION_SEGMENT_CAP, breaks = null, markDrawing = false } = {}) {
   if (!Array.isArray(items) || items.length < 2 || !(radius > 0)) return [];
   const reach = radius + Math.max(0, gap);
   const near = [];
@@ -214,11 +217,13 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
   near.sort((p, q) => p.d - q.d || compareItems(p.it, q.it));
   const out = [];
   const r2 = radius * radius;
-  const keep = (x, y, apparent) => {
+  const keep = (x, y, apparent, a, b) => {
     const dx = x - px;
     const dy = y - py;
     if (dx * dx + dy * dy > r2) return;
-    out.push(apparent ? { x, y, type: 'intersection', apparent: true } : { x, y, type: 'intersection' });
+    const c = apparent ? { x, y, type: 'intersection', apparent: true } : { x, y, type: 'intersection' };
+    if (markDrawing && a.group == null && b.group == null) c.drawing = true;
+    out.push(c);
   };
   // Each segment, nearest first, against the nearer ones in other
   // direction bins: a pair is tested when its farther segment comes up, so
@@ -254,7 +259,7 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
         const ae = a.kind === 'ellipse';
         const be = b.kind === 'ellipse';
         if (ae || be) {
-          for (const p of segmentEllipseCrossings(ae ? b : a, ae ? a : b)) keep(p.x, p.y, false);
+          for (const p of segmentEllipseCrossings(ae ? b : a, ae ? a : b)) keep(p.x, p.y, false, a, b);
           continue;
         }
         // Crossed in the order the items came, not nearest first: the
@@ -262,7 +267,7 @@ export function crossingCandidates(px, py, items, radius, { gap = 0, cap = INTER
         // two lines depends on where the pointer is. So one crossing gives
         // one stored point from whichever side it is aimed at.
         const c = kb < ka ? segmentCrossing(b, a, gap) : segmentCrossing(a, b, gap);
-        if (c) keep(c.x, c.y, c.apparent);
+        if (c) keep(c.x, c.y, c.apparent, a, b);
         else if (breaks && a.group == null && b.group == null) {
           const join = brokenLineJoin(b, a, gap);
           if (join) breaks.push(join[0], join[1]);
@@ -333,24 +338,69 @@ export function snapTieBefore(c, d) {
  * so the stored point is the exact vertex. An exact tie is settled by
  * snapTieBefore, whatever order the candidates are in. `breaks` (crossingCandidates):
  * the ends of the pieces of broken lines, which a finger gets only when
- * nothing better is in reach.
+ * nothing better is in reach. `options.aimAtEnds`: a pick that aims at a
+ * dimension's ends (Calibrate, the scale check, every measuring tool) ranks the points as for a
+ * finger, whatever the pointer: ends, corners and crossings first (with a
+ * mouse or pen an apparent crossing among them, weighted as usual).
+ * `options.drawingFirst`: a pick that sets a scale from the drawing
+ * (Calibrate, the scale check) takes the drawing's points (`drawing: true`
+ * on the candidate) before every other point (markups, placed vertices),
+ * in the order above among themselves; the others snap only when no point
+ * of the drawing is in reach. Any other pick ignores `drawing`.
+ * A pick that aims at ends (`aimAtEnds`, every measuring tool) also reads
+ * `drawing`: a point that is not the drawing's (a markup point, a crossing
+ * with a markup, a placed vertex, the 2D cursor) takes part only when it is
+ * as near as the nearest point of the drawing in reach (within
+ * COINCIDENT_PT), or nearer (the pointer's own nearness: for a mouse or pen
+ * an apparent crossing weighted as above). Ends first lifts an end over a nearer midpoint because on a
+ * drawing that midpoint is often a terminator tick's; it must not lift the
+ * end of a markup drawn beside a line over the line's own point under the
+ * pointer. So the drawing's points are ranked as if the farther markups were
+ * not there, and a markup end the pointer is nearest to still wins.
  */
-export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse', breaks = null) {
+export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse', breaks = null, options = null) {
   let best = null;
+  let bestGroup = Infinity;
   let bestTier = Infinity;
   let bestScore = Infinity;
   const touch = pointer === 'touch';
+  const endsFirst = touch || options?.aimAtEnds === true;
+  const drawingFirst = options?.drawingFirst === true;
   const isBreak = (c) => !!breaks && breaks.length > 0 && breaks.some((b) => b.x === c.x && b.y === c.y);
+  const scoreOf = (c, d) => (!touch && snapKind(c) === 'apparent' ? d * APPARENT_WEIGHT : d);
+  // Aiming at ends: how near the drawing's nearest point in reach is
+  // (Infinity when none is, or none is marked: then nothing changes).
+  let drawingReach = Infinity;
+  if (options?.aimAtEnds === true) {
+    for (const c of candidates || []) {
+      if (!c || c.drawing !== true || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
+      const d = Math.hypot(px - c.x, py - c.y);
+      if (!(d <= radius)) continue;
+      const score = scoreOf(c, d);
+      if (score < drawingReach) drawingReach = score;
+    }
+  }
+  // Within COINCIDENT_PT counts as as near: a markup end stored on the
+  // drawing's nearest point takes part from whichever side it is aimed at.
+  const outOfTurn = (c, score) => c.drawing !== true && score > drawingReach + COINCIDENT_PT;
   for (const c of candidates || []) {
     if (!c || !Number.isFinite(c.x) || !Number.isFinite(c.y)) continue;
     const d = Math.hypot(px - c.x, py - c.y);
     if (!(d <= radius)) continue;
     const kind = snapKind(c);
-    let tier = touch ? (TOUCH_TIER[kind] ?? 1) : 0;
-    if (touch && tier === 0 && kind === 'endpoint' && isBreak(c)) tier = TOUCH_TIER.midpoint;
-    const score = !touch && kind === 'apparent' ? d * APPARENT_WEIGHT : d;
-    if (tier < bestTier || (tier === bestTier && (score < bestScore || (score === bestScore && snapTieBefore(c, best))))) {
-      best = c; bestTier = tier; bestScore = score;
+    const score = scoreOf(c, d);
+    // A point not of the drawing, farther than the drawing's nearest point.
+    if (outOfTurn(c, score)) continue;
+    // Aiming at ends with a mouse or pen: an apparent crossing ranks with the
+    // real points (a dimension line that stops short of its extension line
+    // ends there) and keeps the mouse's weighting; for a finger it waits.
+    let tier = endsFirst ? (!touch && kind === 'apparent' ? 0 : (TOUCH_TIER[kind] ?? 1)) : 0;
+    if (endsFirst && tier === 0 && kind === 'endpoint' && isBreak(c)) tier = TOUCH_TIER.midpoint;
+    // 0 for every candidate unless the pick takes the drawing first.
+    const group = drawingFirst && c.drawing !== true ? 1 : 0;
+    if (group < bestGroup || (group === bestGroup && (tier < bestTier
+      || (tier === bestTier && (score < bestScore || (score === bestScore && snapTieBefore(c, best))))))) {
+      best = c; bestGroup = group; bestTier = tier; bestScore = score;
     }
   }
   if (!best) return { x: px, y: py, snapped: false };
@@ -359,6 +409,10 @@ export function pickSnapCandidate(px, py, candidates, radius, pointer = 'mouse',
     let storedD = Infinity;
     for (const c of candidates) {
       if (!c || !STORED.has(c.type)) continue;
+      // A point of the drawing stays one: no markup vertex stands in for it.
+      if (drawingFirst && bestGroup === 0 && c.drawing !== true) continue;
+      // Nor does one that was too far to take part.
+      if (outOfTurn(c, Math.hypot(px - c.x, py - c.y))) continue;
       const d = Math.hypot(c.x - best.x, c.y - best.y);
       if (d <= COINCIDENT_PT && (d < storedD || (d === storedD && snapTieBefore(c, stored)))) { stored = c; storedD = d; }
     }

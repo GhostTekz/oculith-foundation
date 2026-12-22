@@ -407,3 +407,33 @@ test('a recovery entry written before the file was read whole, restored after it
     state.documents = [];
   }
 });
+
+test('opening resets the tool before the first interactive sheet, never after its outline finishes', async (t) => {
+  closeAll(t);
+  const blank = await PDFDocument.create();
+  blank.addPage([740, 460]);
+  const order = [];
+  const dispatch = document.dispatchEvent;
+  document.dispatchEvent = function (event) {
+    // manager.js handles this event by switching the current tool to Select.
+    if (event.type === 'pdf-loaded') order.push('reset');
+    return dispatch.call(this, event);
+  };
+  t.after(() => { document.dispatchEvent = dispatch; });
+
+  const { shown, loaded, release, doc } = openHeld(await blank.save(), 'C:/set/first-input.pdf', {
+    view: async (drawing) => {
+      // The web renderer sizes the markup canvas and removes the loading
+      // overlay during setViewMode, before the rest of the file is read.
+      L.notePagePainted(drawing);
+      order.push('interactive');
+      await L.ensureAnnotationsForPage(1, drawing);
+    },
+  });
+  await shown;
+  release();
+  await loaded;
+  await doc._catalogApplied;
+  assert.ok(doc._bookmarksRead);
+  assert.deepEqual(order, ['reset', 'interactive']);
+});

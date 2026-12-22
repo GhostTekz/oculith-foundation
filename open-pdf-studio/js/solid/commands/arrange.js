@@ -28,7 +28,7 @@ const stylePresets = lazyModule(() => import('../stores/stylePresetsStore.js'));
 const formatStore = lazyModule(() => import('../stores/formatStore.js'));
 // An open, writable PDF and enough selected markups for the command (align and
 // size need two, distribute three: arrange-menu.js).
-const arrangeEnabled = (id) => () => hasPdf() && !pdfaReadOnly() && arrangeAllowed(id, selection().length);
+const arrangeEnabled = (id) => () => editable() && !activeDoc().readOnly && arrangeAllowed(id, selection().length);
 const targets = (annotations) => (Array.isArray(annotations) ? annotations : [...selection()]).filter(Boolean);
 
 // --- Align, distribute, size ------------------------------------------------------------
@@ -44,7 +44,13 @@ for (const [key, icon] of [
   registerCommand({
     id: `arrange.${key}`, label: `common:commands.arrange.${key}`, icon, category: 'arrange',
     enabled: arrangeEnabled(`arrange.${key}`), keywords: ['align', 'distribute', 'arrange', 'match', 'centre'],
-    run: () => alignment().then((m) => m[key]()),
+    run: async () => {
+      const doc = activeDoc(), page = doc?.currentPage, picked = [...selection()];
+      const actions = await alignment();
+      if (!editable() || doc !== activeDoc() || page !== doc.currentPage) return;
+      const current = selection();
+      if (picked.length === current.length && picked.every((a, i) => a === current[i])) actions[key]();
+    },
   });
 }
 for (const [target, key] of [['selection', 'alignToSelection'], ['last', 'alignToLast']]) {
@@ -57,21 +63,16 @@ for (const [target, key] of [['selection', 'alignToSelection'], ['last', 'alignT
 
 // --- Rotate, flip, order --------------------------------------------------------------------
 
-// One undo step for a transform applied to each unlocked markup; z-order.js
-// redraws after each rotate/flip.
-async function transformEach(annotations, apply) {
-  const anns = targets(annotations).filter((a) => !a.locked);
-  if (!anns.length) return;
-  const [z, { cloneAnnotation }, { recordBulkModify }] = await Promise.all([
-    import('../../annotations/z-order.js'), import('../../annotations/factory.js'), import('../../core/undo-manager.js'),
-  ]);
-  const originals = anns.map((a) => cloneAnnotation(a));
-  for (const ann of anns) apply(z, ann);
-  recordBulkModify(anns, originals);
-}
-const rotate = (deg) => (anns) => transformEach(anns, (z, a) => z.rotateAnnotation(a, deg));
-const flip = (fn) => (anns) => transformEach(anns, (z, a) => z[fn](a));
-const order = (fn) => (anns) => import('../../annotations/z-order.js').then((z) => z[fn](targets(anns)));
+// Capture the actual items before the lazy import. The order module
+// checks that they still belong to the sheet and batches the operation.
+const order = (fn, ...args) => async (anns) => {
+  const doc = activeDoc(), page = doc?.currentPage;
+  const items = targets(anns);
+  const z = await import('../../annotations/z-order.js');
+  if (editable() && doc === activeDoc() && page === doc.currentPage) z[fn](items, ...args);
+};
+const rotate = (deg) => order('rotateAnnotation', deg);
+const flip = order;
 
 for (const [key, icon, run] of [
   ['rotateCcw', rotateCcwIcon, rotate(-90)], ['rotateCw', rotateCwIcon, rotate(90)], ['rotate180', rotate180Icon, rotate(180)],

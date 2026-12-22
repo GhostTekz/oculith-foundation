@@ -1,4 +1,4 @@
-import { createSignal, createMemo, Show } from 'solid-js';
+import { createSignal, createMemo, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import PrefSelect from '../preferences/PrefSelect.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
@@ -26,6 +26,10 @@ export default function MultiplyDialog() {
   const perUnitOf = (u) => (u === 'pt' ? 1 : scale.pixelsPerUnit);
   const perUnit = () => perUnitOf(unit());
   const [count, setCount] = createSignal('1');
+  let countField;
+  onMount(() => queueMicrotask(() => {
+    if (countField?.isConnected) { countField.focus(); countField.select(); }
+  }));
   // Default: side by side, one selection width apart.
   // The fields (multiply-entry.js): a unit switch converts what is typed
   // without rounding it, and switching back gives the typed text again.
@@ -72,16 +76,16 @@ export default function MultiplyDialog() {
         <div style="display:flex;gap:6px;justify-content:flex-end;width:100%">
           <button class="ai-plan-btn" style="width:auto;padding:5px 16px;background:var(--theme-bg,#e0e0e0);color:var(--theme-text,#333);border-color:var(--theme-border,#ccc)"
             onClick={close}>{tCommon('cancel') || 'Cancel'}</button>
-          <button class="ai-plan-btn" id="multiply-ok" style="width:auto;padding:5px 16px"
-            disabled={!valid()} onClick={ok}>{tCommon('copy') || 'Copy'}</button>
+          <button class="ai-plan-btn" id="multiply-ok" type="submit" form="multiply-form" style="width:auto;padding:5px 16px"
+            disabled={!valid()}>{tCommon('copy') || 'Copy'}</button>
         </div>
       }
     >
-      <form style="min-width:300px" onSubmit={(e) => { e.preventDefault(); ok(); }}>
+      <form id="multiply-form" style="min-width:300px" onSubmit={(e) => { e.preventDefault(); ok(); }}>
         <div style="padding-bottom:6px;opacity:0.85">{t('multiply.selected', { count: selectionCount })}</div>
         <div class="ai-form-field">
           <label>{t('multiply.count')}</label>
-          <input type="number" class="ribbon-input" id="multiply-count" min="1" max="500" step="1"
+          <input type="number" class="ribbon-input" id="multiply-count" ref={countField} min="1" max="500" step="1"
             value={count()} onInput={(e) => setCount(e.currentTarget.value)} style="width:90px" autofocus />
         </div>
         <div class="ai-form-field">

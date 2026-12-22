@@ -1,5 +1,8 @@
+import { drawingPage, appendDistinctPoint } from './drawing-page.js';
 import { applyToolTransform } from '../tool-context.js';
 import { voegPenPuntenToe } from './pen-punten.js';
+
+const gesture = drawingPage();
 
 /**
  * Freehand draw tool
@@ -8,7 +11,9 @@ export const drawTool = {
   name: 'draw',
   cursor: 'crosshair',
 
-  onPointerDown(ctx) {
+  onPointerDown(ctx, e) {
+    if (e.button !== 0) return;
+    gesture.start(ctx);
     const { x, y, state } = ctx;
     state.isDrawing = true;
     state.currentPath = [{ x, y }];
@@ -16,7 +21,7 @@ export const drawTool = {
 
   onPointerMove(ctx, e) {
     const { x, y, state, canvasCtx } = ctx;
-    if (!state.isDrawing) return;
+    if (!state.isDrawing || !state.currentPath.length || !gesture.matches(ctx)) return;
 
     // Every position since the previous frame, then this one (pen-punten.js).
     const vanaf = voegPenPuntenToe(state.currentPath, ctx.penTussenpunten, { x, y }, ctx.scale);
@@ -54,6 +59,14 @@ export const drawTool = {
     const { state } = ctx;
     if (!state.isDrawing) return false;
     state.isDrawing = false;
+    if (!gesture.matches(ctx) || !state.currentPath.length) {
+      state.currentPath = [];
+      ctx.redraw();
+      return true;
+    }
+    // Very quick strokes can finish between pointermove frames. Preserve
+    // the lift position without appending another copy of a stationary tap.
+    if (ctx.canvas !== null) appendDistinctPoint(state.currentPath, ctx.x, ctx.y);
 
     const ann = ctx.createAnnotationFromTool('draw', state.startX, state.startY, ctx.x, ctx.y, e);
     if (ann) {
@@ -61,7 +74,7 @@ export const drawTool = {
       if (doc) doc.annotations.push(ann);
       ctx.recordAdd(ann);
     }
-    ctx.redraw();
+    ctx.redraw({ appended: ann });
 
     // Auto-reset to select tool
     import("../../tools/manager.js").then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());

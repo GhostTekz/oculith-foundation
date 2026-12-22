@@ -23,6 +23,12 @@
 //! - Wat gevonden wordt, moet ná `canonicalize` nog steeds binnen een
 //!   toegestane map liggen. Een koppeling (symlink, junction) die naar buiten
 //!   wijst, wordt zo geweigerd.
+//! - Staat de naam niet precies zo op schijf, dan telt in de eigen map van de
+//!   tekening (en van het bestand waar het pad in staat) één bestand dat alleen
+//!   in hoofd- en kleine letters verschilt (`IMAGE.PNG` voor `image.png`): een
+//!   tekening van Windows, waar dat hetzelfde bestand is, op een systeem dat
+//!   het onderscheidt. Zijn er twee of meer zulke bestanden, dan wordt er niet
+//!   gegokt ([`Located::Ambiguous`]). Gekozen zoekpaden doen hier niet aan mee.
 //! - Er geldt een begroting in bytes, een grens op het aantal bestanden, een
 //!   grens op de diepte van verwijzingen in verwijzingen, en een verwijzing
 //!   die (via via) naar zichzelf wijst wordt niet nog eens geladen.
@@ -88,6 +94,9 @@ pub enum ExternalStatus {
     Missing,
     Refused,
     OddName,
+    /// Niet precies zo gevonden, en in de eigen map staan twee of meer
+    /// bestanden die alleen in hoofd- en kleine letters van de naam verschillen.
+    Ambiguous,
     TooLarge,
     Unsupported,
 }
@@ -99,7 +108,7 @@ impl ExternalStatus {
     fn rank(self) -> u8 {
         match self {
             ExternalStatus::Found | ExternalStatus::Loaded => 0,
-            ExternalStatus::Refused | ExternalStatus::OddName => 1,
+            ExternalStatus::Refused | ExternalStatus::OddName | ExternalStatus::Ambiguous => 1,
             ExternalStatus::TooLarge | ExternalStatus::Unsupported => 2,
             ExternalStatus::Missing => 3,
         }
@@ -234,12 +243,26 @@ pub enum Located {
     /// Geweigerd om de naam: het systeem leest hem als apparaat (`NUL`,
     /// `COM1.dwg`) of knipt er een punt of spatie af.
     OddName,
+    /// Niet precies zo gevonden, en in de eigen map van de tekening staan twee
+    /// of meer bestanden waarvan de naam er alleen in hoofd- en kleine letters
+    /// van verschilt (`Image.png` en `image.PNG` voor `IMAGE.PNG`): welk bestand
+    /// bedoeld is, staat nergens, dus wordt er geen gekozen.
+    Ambiguous,
 }
+
+/// Hoeveel namen in een map hooguit bekeken worden bij het zoeken naar een
+/// naam die alleen in hoofd- en kleine letters verschilt. Een grotere map
+/// wordt niet verder doorzocht: dan blijft het bestand "niet gevonden".
+pub const MAX_CASE_SCAN: usize = 20_000;
 
 /// Mappen waarin gezocht mag worden.
 #[derive(Clone, Debug, Default)]
 pub struct SearchPaths {
     roots: Vec<PathBuf>,
+    /// De eigen map van de tekening (gecanonicaliseerd), als die er is: alleen
+    /// daar (en in de map van het verwijzende bestand) telt een naam die
+    /// alleen in hoofd- en kleine letters verschilt.
+    own: Option<PathBuf>,
 }
 
 /// Een naam die het besturingssysteem als apparaat leest, ook met een
@@ -321,25 +344,23 @@ impl SearchPaths {
     /// gebruiker heeft gekozen. Mappen die niet bestaan vallen weg.
     pub fn new(base: Option<&Path>, extra: &[PathBuf]) -> SearchPaths {
         let mut roots: Vec<PathBuf> = Vec::new();
-        let mut add = |p: &Path| {
+        let mut add = |p: &Path| -> Option<PathBuf> {
             // Een lege map (`Path::new("")`, de "map" van een kale
             // bestandsnaam) is niet de werkmap: die heeft niemand gekozen.
             if p.as_os_str().is_empty() {
-                return;
+                return None;
             }
-            if let Ok(canonical) = p.canonicalize() {
-                if canonical.is_dir() && !roots.contains(&canonical) {
-                    roots.push(canonical);
-                }
+            let canonical = p.canonicalize().ok().filter(|c| c.is_dir())?;
+            if !roots.contains(&canonical) {
+                roots.push(canonical.clone());
             }
+            Some(canonical)
         };
-        if let Some(base) = base {
-            add(base);
-        }
+        let own = base.and_then(&mut add);
         for path in extra {
             add(path);
         }
-        SearchPaths { roots }
+        SearchPaths { roots, own }
     }
 
     /// De mappen voor een tekening op `drawing`: haar eigen map plus de
@@ -429,12 +450,77 @@ impl SearchPaths {
                 }
             }
         }
+        // Niet precies zo gevonden: in de eigen map van het verwijzende bestand
+        // en van de tekening een naam die alleen in hoofd- en kleine letters
+        // verschilt. De eerste map waarin er één of meer staan, beslist.
+        let own = self.own.as_deref().filter(|dir| from != Some(*dir));
+        for dir in from.into_iter().chain(own) {
+            match self.differing_in_case(dir, &file_name, allowed_extensions) {
+                CaseMatch::One(path) => return Located::Found(path),
+                CaseMatch::Several => return Located::Ambiguous,
+                CaseMatch::Escaped => escaped = true,
+                CaseMatch::None => {}
+            }
+        }
         if escaped {
             Located::Refused
         } else {
             Located::Missing
         }
     }
+
+    /// De bestanden in `dir` (niet in mappen daaronder) waarvan de naam gelijk
+    /// is aan `file_name` als hoofd- en kleine letters niet tellen, maar niet
+    /// precies gelijk (die is al geprobeerd). Elke vondst moet dezelfde
+    /// toetsen doorstaan als een gewone: ná `canonicalize` binnen een
+    /// toegestane map, een gewoon bestand, een toegestane extensie.
+    fn differing_in_case(&self, dir: &Path, file_name: &std::ffi::OsStr, allowed_extensions: &[&str]) -> CaseMatch {
+        let Some(wanted) = file_name.to_str().map(str::to_lowercase) else { return CaseMatch::None };
+        let Ok(entries) = std::fs::read_dir(dir) else { return CaseMatch::None };
+        let mut found: Vec<PathBuf> = Vec::new();
+        let mut escaped = false;
+        for (seen, entry) in entries.enumerate() {
+            if seen >= MAX_CASE_SCAN {
+                // Te groot om helemaal te bekijken: een vondst tot hier kan
+                // een tweede verderop hebben. Niets kiezen.
+                return CaseMatch::None;
+            }
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            let Some(text) = name.to_str() else { continue };
+            if name.as_os_str() == file_name || text.to_lowercase() != wanted || odd_component(text) {
+                continue;
+            }
+            let Ok(canonical) = dir.join(&name).canonicalize() else { continue };
+            if !self.contains(&canonical) {
+                escaped = true;
+                continue;
+            }
+            if !canonical.is_file() {
+                continue;
+            }
+            let extension = canonical.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if allowed_extensions.iter().any(|e| *e == extension) && !found.contains(&canonical) {
+                found.push(canonical);
+            }
+        }
+        match found.len() {
+            0 if escaped => CaseMatch::Escaped,
+            0 => CaseMatch::None,
+            1 => CaseMatch::One(found.remove(0)),
+            _ => CaseMatch::Several,
+        }
+    }
+}
+
+/// Uitkomst van het zoeken naar een naam die alleen in hoofd- en kleine
+/// letters verschilt, in één map.
+enum CaseMatch {
+    None,
+    One(PathBuf),
+    Several,
+    /// Alleen vondsten die (via een koppeling) buiten de toegestane mappen uitkomen.
+    Escaped,
 }
 
 /// Een gevonden bestand, één keer geopend. Grootte en soort komen van de
@@ -491,6 +577,7 @@ pub struct XrefDocs {
     missing: u64,
     refused: u64,
     odd_names: u64,
+    ambiguous: u64,
     listed: ExternalList,
 }
 
@@ -521,6 +608,7 @@ struct Loader<'p> {
     missing: u64,
     refused: u64,
     odd_names: u64,
+    ambiguous: u64,
     /// Wat het verslag bij naam noemt.
     listed: ExternalList,
 }
@@ -561,6 +649,11 @@ impl Loader<'_> {
                 Located::OddName => {
                     self.odd_names += 1;
                     self.note(raw, ExternalStatus::OddName);
+                    continue;
+                }
+                Located::Ambiguous => {
+                    self.ambiguous += 1;
+                    self.note(raw, ExternalStatus::Ambiguous);
                     continue;
                 }
             };
@@ -649,6 +742,13 @@ impl XrefDocs {
         self.odd_names
     }
 
+    /// Verwijzingen die niet gebruikt zijn omdat de eigen map twee of meer
+    /// bestanden houdt die alleen in hoofd- en kleine letters van de naam
+    /// verschillen (zie [`Located::Ambiguous`]).
+    pub fn ambiguous(&self) -> u64 {
+        self.ambiguous
+    }
+
     /// De verwijzingen bij naam, voor het verslag: alleen bestandsnamen,
     /// begrensd in aantal.
     pub fn listed(&self) -> &ExternalList {
@@ -675,6 +775,7 @@ impl XrefDocs {
             missing: 0,
             refused: 0,
             odd_names: 0,
+            ambiguous: 0,
             listed: ExternalList::default(),
         };
         let from = loader.chain.first().and_then(|p| p.parent()).map(Path::to_path_buf);
@@ -685,6 +786,7 @@ impl XrefDocs {
             missing: loader.missing,
             refused: loader.refused,
             odd_names: loader.odd_names,
+            ambiguous: loader.ambiguous,
             listed: loader.listed,
         }
     }
@@ -753,7 +855,8 @@ mod tests {
         assert!(paths.resolve("verwijzingen\\gevel.dxf", &KINDS).is_some());
         // Alleen de bestandsnaam telt van een absoluut pad van een andere machine.
         assert!(paths.resolve("Z:/projecten/2026/blad.dwg", &KINDS).is_some());
-        assert!(paths.resolve("Z:\\projecten\\2026\\BLAD.DWG", &KINDS).is_some() || cfg!(not(windows)));
+        // Ook als alleen hoofd- en kleine letters verschillen, op elk systeem.
+        assert!(paths.resolve("Z:\\projecten\\2026\\BLAD.DWG", &KINDS).is_some());
         assert!(paths.resolve("geheim.txt", &KINDS).is_none(), "verkeerde soort");
         assert!(paths.resolve("../buiten/elders.dwg", &KINDS).is_none(), "padtraversal");
         assert!(paths.resolve("verwijzingen/../../buiten/elders.dwg", &KINDS).is_none());
@@ -889,6 +992,72 @@ mod tests {
         // De koppeling weghalen vóór het opruimen: de inhoud van het doel hoort
         // niet bij deze map.
         let _ = std::fs::remove_dir(&link);
+    }
+
+    /// Kan deze map twee namen houden die alleen in hoofd- en kleine letters
+    /// verschillen? (Niet op de gewone schijven van Windows en macOS.)
+    fn case_sensitive(dir: &Path) -> bool {
+        let probe = dir.join("hoofdletter-proef");
+        std::fs::write(&probe, b"x").unwrap();
+        let sensitive = !dir.join("HOOFDLETTER-PROEF").exists();
+        std::fs::remove_file(&probe).unwrap();
+        sensitive
+    }
+
+    #[test]
+    fn a_name_that_differs_only_in_case_is_found_in_the_drawings_own_folder() {
+        let work = WorkDir::new("hoofdletters");
+        let root = work.0.join("tekening");
+        let sub = root.join("onderdelen");
+        let chosen = work.0.join("gekozen");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&chosen).unwrap();
+        std::fs::write(root.join("gevel.dwg"), b"x").unwrap();
+        std::fs::write(sub.join("detail.dxf"), b"x").unwrap();
+        std::fs::write(chosen.join("kaart.dxf"), b"x").unwrap();
+        let paths = SearchPaths::new(Some(&root), &[chosen.clone()]);
+        let name_of = |located: Located| match located {
+            Located::Found(path) => path.file_name().unwrap().to_string_lossy().into_owned(),
+            other => format!("{other:?}"),
+        };
+        // Een tekening van Windows noemt het bestand in andere letters.
+        for raw in ["GEVEL.DWG", "Gevel.dwg", "C:\\project\\GEVEL.DWG", "../elders/gevel.DWG"] {
+            assert!(name_of(paths.locate(raw, None, &KINDS)).eq_ignore_ascii_case("gevel.dwg"), "{raw}");
+        }
+        // In de map van het verwijzende bestand (binnen de toegestane mappen) ook.
+        let from = sub.canonicalize().unwrap();
+        assert!(name_of(paths.locate("DETAIL.DXF", Some(&from), &KINDS)).eq_ignore_ascii_case("detail.dxf"));
+        // Een verkeerde soort blijft een verkeerde soort.
+        std::fs::write(root.join("notitie.TXT"), b"x").unwrap();
+        assert_eq!(paths.locate("NOTITIE.txt", None, &KINDS), Located::Missing);
+        if !case_sensitive(&root) {
+            eprintln!("deze schijf maakt geen onderscheid in hoofdletters; de rest van de test geldt hier niet");
+            return;
+        }
+        // Alleen de eigen map: niet een gekozen zoekpad, niet een map eronder.
+        assert_eq!(paths.locate("KAART.DXF", None, &KINDS), Located::Missing, "een gekozen zoekpad doet niet mee");
+        assert!(matches!(paths.locate("kaart.dxf", None, &KINDS), Located::Found(_)), "precies zo wel");
+        assert_eq!(paths.locate("DETAIL.DXF", None, &KINDS), Located::Missing, "een map eronder doet niet mee");
+        // Een map met die naam is geen bestand.
+        std::fs::create_dir_all(root.join("Map.dwg")).unwrap();
+        assert_eq!(paths.locate("MAP.DWG", None, &KINDS), Located::Missing);
+        // Precies zo gaat voor: staat de naam er precies, dan telt alleen die.
+        std::fs::write(root.join("Gevel.DWG"), b"y").unwrap();
+        assert_eq!(name_of(paths.locate("gevel.dwg", None, &KINDS)), "gevel.dwg");
+        assert_eq!(name_of(paths.locate("Gevel.DWG", None, &KINDS)), "Gevel.DWG");
+        // Twee bestanden die er alleen in letters van verschillen: niet gokken.
+        assert_eq!(paths.locate("GEVEL.DWG", None, &KINDS), Located::Ambiguous);
+        assert_eq!(paths.locate("C:\\project\\gEVEL.dwg", None, &KINDS), Located::Ambiguous);
+        // Een koppeling met zo'n naam die naar buiten wijst, wordt geweigerd.
+        let buiten = work.0.join("buiten");
+        std::fs::create_dir_all(&buiten).unwrap();
+        std::fs::write(buiten.join("elders.dwg"), b"x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(buiten.join("elders.dwg"), root.join("Uitweg.dwg")).unwrap();
+            assert_eq!(paths.locate("UITWEG.DWG", None, &KINDS), Located::Refused);
+            let _ = std::fs::remove_file(root.join("Uitweg.dwg"));
+        }
     }
 
     #[test]

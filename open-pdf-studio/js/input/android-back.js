@@ -17,6 +17,9 @@
 //      a shape being placed point by point is finished, as Esc does;
 //      a step of "name the sheets" (marking the title block, reading the
 //      pages) is cancelled, as its Cancel button does;
+//   6b. in the phone viewer, a markup tool (Freehand, Text, Select text…)
+//      is left for Select, as Esc does: Back never closes the drawing
+//      under a tool in use;
 //   7. one step back in the jump history (core/jump-history.js): the view
 //      before the last jump, in this drawing or the one the jump came from;
 //   8. on a tablet: 'exit'. The shell sends the app to the background
@@ -29,9 +32,11 @@
 //   9. nothing open: 'exit'.
 
 import { state } from '../core/state.js';
+import { NAVIGATION_TOOLS } from './pointer-policy.js';
 
 /** What counts as an open menu: context and panel menus, and the tablet pop-overs (TabletPopover.jsx). */
-export const MENU_SELECTOR = '.context-menu.visible, .ws-menu-layer, .tablet-pop-layer, #tablet-selection-menu';
+export const MENU_SELECTOR = '.context-menu.visible, .ws-menu-layer, .tablet-pop-layer, #tablet-selection-menu, '
+  + '.mobile-drawer-overlay.open, .mobile-tools-overlay, .mobile-goto-overlay, .mobile-prefs-page, .mobile-app.fullscreen';
 /** The drawers and tablet panes Back closes before the drawing. */
 export const DRAWER_SELECTOR = '.ws-host.open, .tml-pane, #tablet-properties, .tsi-pane[data-pinned="false"]';
 
@@ -45,6 +50,8 @@ export function backStep(page) {
   if (page.photo) return 'photo';
   if (page.placing) return 'placing';
   if (page.naming) return 'naming';
+  // The phone viewer: a tool in use is left before anything else steps back.
+  if (page.tool && !page.tablet && page.documents > 0) return 'tool';
   if (page.jump && page.documents > 0) return 'jump';
   // A tablet's drawings stay open: Back leaves the app, it closes nothing.
   if (page.documents > 0 && !page.tablet) return 'document';
@@ -111,6 +118,7 @@ function pageNow() {
       || state.isDrawingCloudPolyline || state.isDrawingDimension || state.measurePhase === 'holes'),
     // Marking the title block or reading the pages (not the offer, which waits).
     naming: !!document.querySelector('#sheet-naming-bar:not([data-step="offer"])'),
+    tool: !!state.currentTool && !NAVIGATION_TOOLS.includes(state.currentTool),
     jump: !!jumps?.canJumpBack(),
     tablet,
     documents: state.documents.length,
@@ -165,6 +173,9 @@ export function goBack() {
       break;
     case 'naming':
       import('../sets/sheet-naming-flow.js').then((m) => m.answerNamingFlow('cancel')).catch(() => escape());
+      break;
+    case 'tool':
+      import('../tools/manager.js').then((m) => m.setTool('select')).catch(() => escape());
       break;
     case 'jump':
       // What the Back button on the bottom bar does.

@@ -11,40 +11,90 @@
 // One tap opens, one tap sets: a preset or a swatch closes the pop-over,
 // - / + keep it open. The desktop keeps its own fields (PropertiesToolbar).
 
-import { For, Show, createSignal } from 'solid-js';
+import { For, Show, createSignal, createEffect, on, onCleanup } from 'solid-js';
 import TabletPopover from './TabletPopover.jsx';
 import { Swatch, SwatchChip } from './TabletSwatch.jsx';
 import { PALETTE_COLUMNS } from '../../stores/formatStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { stepPresetRun, canStep, valueLabel } from '../../../core/tablet-options.js';
-import { stepperWrite, stepRunLive } from '../../stores/propertiesStore.js';
+import { selectionRev, stepperWrite, stepRunLive } from '../../stores/propertiesStore.js';
 
 const isHex = (c) => /^#[0-9a-f]{6}$/i.test(c || '');
 
 export function TabletColorField(props) {
   const { t } = useTranslation('properties');
   const [anchor, setAnchor] = createSignal(null);
-  let custom;
-  const close = () => setAnchor(null);
+  let custom, palette, customTarget;
+  const close = () => {
+    anchor()?.focus({ preventScroll: true });
+    setAnchor(null);
+  };
+  // A keyboard user can move between colours without nudging a selection
+  // underneath. Keep one colour in the tab order, then No fill and More.
+  createEffect(on(selectionRev, () => setAnchor(null), { defer: true }));
+  createEffect(() => {
+    if (!anchor()) return;
+    const buttons = [...palette.querySelectorAll('[data-color]')];
+    const focus = (index) => {
+      for (const [i, button] of buttons.entries()) button.tabIndex = i === index ? 0 : -1;
+      buttons[index]?.focus({ preventScroll: true });
+      if (!props.compact) buttons[index]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    // The portal becomes visible after its position has been measured.
+    queueMicrotask(() => {
+      if (anchor()) focus(Math.max(0, buttons.findIndex((b) => b.classList.contains('selected'))));
+    });
+    const key = (e) => {
+      if (e.key === 'Tab') {
+        const actions = [...palette.parentElement.querySelectorAll('[data-action]')];
+        const stops = [buttons.find((b) => b.tabIndex === 0), ...actions];
+        const current = stops.indexOf(document.activeElement);
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const next = current < 0 ? (e.shiftKey ? stops.length - 1 : 0) : current + (e.shiftKey ? -1 : 1);
+        stops[(next + stops.length) % stops.length].focus();
+        return;
+      }
+      // After a finger tap, touch focus returns to the dialog. Start
+      // arrow navigation from the current swatch in that case.
+      const index = document.activeElement === palette.parentElement
+        ? buttons.findIndex((b) => b.tabIndex === 0) : buttons.indexOf(document.activeElement);
+      const rows = PALETTE_COLUMNS[0].length;
+      const delta = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rows, ArrowLeft: -rows }[e.key];
+      if (!delta) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (index >= 0) focus((index + delta + buttons.length) % buttons.length);
+    };
+    window.addEventListener('keydown', key, true);
+    onCleanup(() => window.removeEventListener('keydown', key, true));
+  });
+  const chooseCustom = (e) => {
+    if (!props.disabled && (!props.compact || customTarget === selectionRev()) &&
+        e.target.value !== current()) props.onChange(e.target.value);
+  };
   const current = () => (typeof props.color === 'string' ? props.color.toLowerCase() : props.color);
   const chipKind = () => (!props.color ? 'none' : props.color === 'mixed' ? 'mixed' : undefined);
   return (
     <>
       <button type="button" class="tablet-opt-btn tablet-opt-color" style={props.style}
-        classList={{ none: !props.color, mixed: props.color === 'mixed', text: props.kind === 'text' }}
+        title={props.label} classList={{ 'ptb-swatch': props.compact, none: !props.color, mixed: props.color === 'mixed', text: props.kind === 'text' }}
         data-option={props.option} data-value={props.color || 'none'} aria-haspopup="dialog" aria-expanded={String(!!anchor())}
         aria-label={props.label} disabled={props.disabled}
         onClick={(e) => setAnchor(anchor() ? null : e.currentTarget)}>
         <Show when={props.kind === 'text'}><span class="tablet-opt-letter" aria-hidden="true">A</span></Show>
         <SwatchChip color={props.color} kind={chipKind()} />
+        <Show when={props.compact}><span class="ptb-caret" innerHTML={lucide('chevron-down')} /></Show>
       </button>
       <input ref={custom} type="color" class="tablet-opt-native" tabIndex={-1} aria-hidden="true"
-        onInput={(e) => props.onChange(e.target.value)} />
+        onInput={chooseCustom} onChange={chooseCustom} />
       <Show when={anchor()}>
-        <TabletPopover anchor={anchor()} onClose={close} class="tablet-opt-pop" id={`tablet-opt-${props.option}`} label={props.label}>
-          <div class="tablet-opt-title">{props.label}</div>
-          <div class="tablet-palette" role="listbox" aria-label={props.label}
+        <TabletPopover anchor={anchor()} compact={props.compact} onClose={close} class="tablet-opt-pop" id={`tablet-opt-${props.option}`} label={props.label}>
+          <div class="tablet-opt-title">{props.label}
+            <Show when={props.compact && isHex(props.color)}><code>{props.color.toUpperCase()}</code></Show>
+          </div>
+          <div ref={palette} class="tablet-palette" role="listbox" aria-label={props.label}
             style={{ '--tablet-palette-rows': PALETTE_COLUMNS[0].length }}>
             <For each={PALETTE_COLUMNS}>{(column) => (
               <For each={column}>{(color) => (
@@ -62,7 +112,7 @@ export function TabletColorField(props) {
               </button>
             </Show>
             <button type="button" class="tablet-opt-action" data-action="custom"
-              onClick={() => { close(); custom.value = isHex(props.color) ? props.color : '#000000'; custom.click(); }}>
+              onClick={() => { close(); customTarget = selectionRev(); custom.value = isHex(props.color) ? props.color : '#000000'; custom.click(); }}>
               <span class="tablet-opt-icon" innerHTML={lucide('blend')} />
               <span>{t('moreColors')}</span>
             </button>

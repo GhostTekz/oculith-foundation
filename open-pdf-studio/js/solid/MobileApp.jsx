@@ -1,23 +1,26 @@
 import { createSignal, onMount, onCleanup, Show, For } from 'solid-js';
-import { documentName } from '../core/document-name.js';
+import { documentName, isContentUri } from '../core/document-name.js';
 import { typedNumber } from '../core/typed-number.js';
 import { useTranslation } from '../i18n/useTranslation.js';
-import { state, getActiveDocument } from '../core/state.js';
-import { isTauri, extractFileName } from '../core/platform.js';
-import { loadPDF, loadPDFIfNeeded } from '../pdf/loader.js';
-import { fitWidth, fitPage, goToPage, setZoom } from '../pdf/renderer.js';
+import { state, getActiveDocument, findDocumentByPath } from '../core/state.js';
+import { isTauri, mobileDocumentPick, mobileDocumentExists } from '../core/platform.js';
+import { loadPDFIfNeeded } from '../pdf/loader.js';
+import { goToPage, setZoom } from '../pdf/renderer.js';
 import { pageStepTarget } from '../pdf/page-step.js';
 import { draaiVanafKnop } from '../pdf/pagina-draaien.js';
-import { createTab } from '../ui/chrome/tabs.js';
+import { createTab, switchToTab } from '../ui/chrome/tabs.js';
 import { initDomElements } from '../ui/dom-elements.js';
 import { applyTheme, savePreferences } from '../core/preferences.js';
 import { getSelectedText } from '../text/text-selection.js';
 import { initPinchZoom, initDoubleTap, initSwipeNavigation } from '../mobile/touch-gestures.js';
-import { getRecentFiles, addRecentFile, clearRecentFiles } from '../mobile/recent-files.js';
+import { getRecentFiles, clearRecentFiles } from '../mobile/recent-files.js';
 import { LANGUAGES } from '../i18n/config.js';
 import { changeLanguage } from '../i18n/useTranslation.js';
 import LoadingOverlay from './components/LoadingOverlay.jsx';
+import TaskProgressLayer from './components/TaskProgress.jsx';
+import DialogHost from './components/DialogHost.jsx';
 import { edition } from '../editions/active.js';
+import { commandAvailable } from '../core/capabilities.js';
 
 export default function MobileApp() {
   const { t } = useTranslation('common');
@@ -37,6 +40,7 @@ export default function MobileApp() {
   let barsTimer = null;
 
   const hasDocument = () => state.documents && state.documents.length > 0;
+  const closedRecents = () => recentFiles().filter(file => findDocumentByPath(file.path) < 0);
   const currentDoc = () => hasDocument() ? state.documents[state.activeDocumentIndex] : null;
   const totalPages = () => state.documents[state.activeDocumentIndex]?.pdfDoc?.numPages || 0;
   const fileName = () => {
@@ -47,6 +51,22 @@ export default function MobileApp() {
   };
 
   onMount(() => {
+    // Android Back dispatches Escape for a menu. Close the phone surface
+    // before the editor can cancel a tool or close the underlying drawing.
+    const dismiss = (event) => {
+      if (event.key !== 'Escape' || document.querySelector('.modal-overlay, .modal-dialog')) return;
+      if (prefsOpen()) setPrefsOpen(false);
+      else if (gotoOpen()) setGotoOpen(false);
+      else if (toolsOpen()) setToolsOpen(false);
+      else if (drawerOpen()) setDrawerOpen(false);
+      else if (fullscreen()) handleToggleFullscreen();
+      else return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    window.addEventListener('keydown', dismiss, true);
+    onCleanup(() => window.removeEventListener('keydown', dismiss, true));
+
     // Read initial theme
     const currentTheme = document.documentElement.getAttribute('data-theme');
     setDarkMode(currentTheme === 'dark');
@@ -76,54 +96,41 @@ export default function MobileApp() {
 
   // --- File operations ---
 
-  // Strategy: Try Tauri dialog first (gives us a content:// URI we can save back to).
-  // If dialog plugin is unavailable or fails, fall back to HTML <input type="file">
-  // which works on every Android WebView (WRY implements onShowFileChooser).
+  async function openDocument(path) {
+    const { index } = createTab(path);
+    initDomElements();
+    // The loader fits once before painting. Opening a second time only
+    // switches tabs, preserving page, zoom and unsaved edits.
+    await loadPDFIfNeeded(path, index);
+    setRecentFiles(getRecentFiles());
+  }
 
   async function handleOpen() {
     setDrawerOpen(false);
-
-    // Attempt 1: Tauri dialog plugin (preferred — returns a path we can save to)
-    if (isTauri() && window.__TAURI__?.dialog) {
-      try {
-        const path = await window.__TAURI__.dialog.open({
-          multiple: false,
-          filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-        });
-        if (path) {
-          const { index } = createTab(path);
-          await new Promise(r => setTimeout(r, 0));
-          initDomElements();
-          // Picking a file that is already open only shows it: a reload
-          // would drop its unsaved annotations and undo history.
-          if (await loadPDFIfNeeded(path, index)) await fitPage();
-          addRecentFile(path, extractFileName(path));
-          setRecentFiles(getRecentFiles());
-          return; // Success — done
-        }
-        // path is null = user cancelled, don't fall through
-        return;
-      } catch (e) {
-        console.warn('Tauri dialog failed, falling back to HTML file input:', e);
-      }
+    if (!isTauri()) {
+      fileInputRef?.click();
+      return;
     }
-
-    // Attempt 2: HTML <input type="file"> (guaranteed fallback)
-    fileInputRef?.click();
+    let path;
+    try {
+      // Share the tablet's document picker and its persistent read grant.
+      // A cancelled pick must not bring up a second picker.
+      path = await mobileDocumentPick();
+    } catch {
+      fileInputRef?.click();
+      return;
+    }
+    if (path) await openDocument(path);
   }
 
   async function handleFileInput(e) {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const arrayBuffer = await file.arrayBuffer();
-      const data = new Uint8Array(arrayBuffer);
-      const { index } = createTab(file.name);
-      await new Promise(r => setTimeout(r, 0));
-      initDomElements();
-      await loadPDF(file.name, index, data);
-      await fitPage();
-      addRecentFile(file.name, file.name);
+      const { openFileInputPick } = await import('../mobile/file-input-open.js');
+      // No path to save back to: in the app it opens as a copy, and says so
+      // in this viewer's own way (file-input-open.js).
+      await openFileInputPick(file, { inApp: isTauri(), say: (text) => alert(text), beforeLoad: initDomElements });
       setRecentFiles(getRecentFiles());
     } catch (err) {
       alert('Failed to load PDF: ' + (err.message || err));
@@ -134,10 +141,18 @@ export default function MobileApp() {
 
   async function handleOpenRecent(recent) {
     setDrawerOpen(false);
-    // On mobile, content:// URI permissions expire after app restart, and
-    // HTML file input paths are just display names — neither can be reopened.
-    // Prompt the user to re-pick the file.
-    alert('Please use the Open button to reopen this file. Android does not allow apps to reopen files by path.');
+    const index = findDocumentByPath(recent.path);
+    if (index >= 0) {
+      switchToTab(index);
+      return;
+    }
+    if (isTauri() && isContentUri(recent.path)) {
+      const exists = await mobileDocumentExists(recent.path).catch(() => false);
+      if (exists) return openDocument(recent.path);
+    }
+    // A bare filename or expired grant needs a new system pick. Never
+    // resolve a filename against a different drawing with the same name.
+    await handleOpen();
   }
 
   function handleClearRecents() {
@@ -181,19 +196,54 @@ export default function MobileApp() {
     setZoom(newScale);
   }
 
-  function handleSave() {
+  // Save, Save As, Print and About run the commands the desktop and tablet
+  // menus run (commands/registry.js, commands/oculith.js): Save checks the
+  // file before it writes, Save As asks for a place. An item whose command
+  // is not offered here (capabilities.js: Print on a phone) is not shown.
+  const offered = (id) => commandAvailable(id);
+
+  function runMenuCommand(id) {
     setDrawerOpen(false);
-    window.dispatchEvent(new CustomEvent('save-document'));
+    import('./commands/index.js')
+      .then((m) => m.runCommand(id))
+      .catch((e) => console.error(`[mobile] ${id} failed:`, e));
+  }
+
+  function handleSave() {
+    runMenuCommand('file.save');
   }
 
   function handleSaveAs() {
-    setDrawerOpen(false);
-    window.dispatchEvent(new CustomEvent('save-document-as'));
+    runMenuCommand('file.saveAs');
+  }
+
+  function handleClose() {
+    runMenuCommand('file.close');
   }
 
   function handlePrint() {
-    setDrawerOpen(false);
-    window.dispatchEvent(new CustomEvent('print-document'));
+    runMenuCommand('file.print');
+  }
+
+  // The tools sheet runs what the desktop and tablet run: the markup
+  // commands (commands/tools.js, commands/markup-actions.js) and, for Select
+  // text, the tool the navigation bar picks. Highlight, Underline and
+  // Strikethrough mark the selected text, so they wait for a selection
+  // (Select text). An item whose command is not offered here is not shown.
+  const textSelected = () => !!state.textSelection?.hasSelection;
+
+  function runToolCommand(id) {
+    setToolsOpen(false);
+    import('./commands/index.js')
+      .then((m) => m.runCommand(id))
+      .catch((e) => console.error(`[mobile] ${id} failed:`, e));
+  }
+
+  function pickTool(tool) {
+    setToolsOpen(false);
+    import('../tools/manager.js')
+      .then((m) => m.setTool(tool))
+      .catch((e) => console.error(`[mobile] tool ${tool} failed:`, e));
   }
 
   // --- Dark mode toggle ---
@@ -304,7 +354,7 @@ export default function MobileApp() {
 
       {/* Top bar */}
       <div class="mobile-topbar">
-        <button class="mobile-topbar-btn" onClick={() => setDrawerOpen(true)} aria-label="Menu">
+        <button class="mobile-topbar-btn" onClick={() => { setRecentFiles(getRecentFiles()); setDrawerOpen(true); }} aria-label="Menu">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="3" y1="6" x2="21" y2="6" />
             <line x1="3" y1="12" x2="21" y2="12" />
@@ -459,27 +509,40 @@ export default function MobileApp() {
       <Show when={toolsOpen()}>
         <div class="mobile-tools-overlay" onClick={() => setToolsOpen(false)}>
           <div class="mobile-tools-menu" onClick={(e) => e.stopPropagation()}>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'highlight' } })); setToolsOpen(false); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="18" height="6" rx="1" /></svg>
-              <span>Highlight</span>
-            </button>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'underline' } })); setToolsOpen(false); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 006 6 6 6 0 006-6V3" /><line x1="4" y1="21" x2="20" y2="21" /></svg>
-              <span>Underline</span>
-            </button>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'strikethrough' } })); setToolsOpen(false); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="12" x2="20" y2="12" /><path d="M6 20V4" /></svg>
-              <span>Strikethrough</span>
-            </button>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'freehand' } })); setToolsOpen(false); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" /></svg>
-              <span>Freehand</span>
-            </button>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'text' } })); setToolsOpen(false); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7" /><line x1="9" y1="20" x2="15" y2="20" /><line x1="12" y1="4" x2="12" y2="20" /></svg>
-              <span>Text</span>
-            </button>
-            <button class="mobile-tools-item" onClick={() => { window.dispatchEvent(new CustomEvent('set-tool', { detail: { tool: 'textSelect' } })); setToolsOpen(false); }}>
+            <Show when={!textSelected()}>
+              <div class="mobile-tools-hint">Select text first to highlight, underline or strike it out.</div>
+            </Show>
+            <Show when={offered('tools.markup.highlightText')}>
+              <button class="mobile-tools-item" disabled={!textSelected()} onClick={() => runToolCommand('tools.markup.highlightText')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="18" height="6" rx="1" /></svg>
+                <span>Highlight</span>
+              </button>
+            </Show>
+            <Show when={offered('tools.markup.underlineText')}>
+              <button class="mobile-tools-item" disabled={!textSelected()} onClick={() => runToolCommand('tools.markup.underlineText')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3v7a6 6 0 006 6 6 6 0 006-6V3" /><line x1="4" y1="21" x2="20" y2="21" /></svg>
+                <span>Underline</span>
+              </button>
+            </Show>
+            <Show when={offered('tools.markup.strikeoutText')}>
+              <button class="mobile-tools-item" disabled={!textSelected()} onClick={() => runToolCommand('tools.markup.strikeoutText')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="12" x2="20" y2="12" /><path d="M6 20V4" /></svg>
+                <span>Strikethrough</span>
+              </button>
+            </Show>
+            <Show when={offered('tools.markup.pen')}>
+              <button class="mobile-tools-item" onClick={() => runToolCommand('tools.markup.pen')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z" /><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z" /></svg>
+                <span>Freehand</span>
+              </button>
+            </Show>
+            <Show when={offered('tools.markup.textBox')}>
+              <button class="mobile-tools-item" onClick={() => runToolCommand('tools.markup.textBox')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 7 4 4 20 4 20 7" /><line x1="9" y1="20" x2="15" y2="20" /><line x1="12" y1="4" x2="12" y2="20" /></svg>
+                <span>Text</span>
+              </button>
+            </Show>
+            <button class="mobile-tools-item" onClick={() => pickTool('selectText')}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3h14" /><path d="M5 21h14" /><path d="M12 3v18" /><path d="M8 7l4-4 4 4" /><path d="M8 17l4 4 4-4" /></svg>
               <span>Select Text</span>
             </button>
@@ -525,7 +588,7 @@ export default function MobileApp() {
         <div class="mobile-drawer" classList={{ open: drawerOpen() }} onClick={(e) => e.stopPropagation()}>
           <div class="mobile-drawer-header">
             <span>{edition.productName}</span>
-            <button class="mobile-drawer-close" onClick={() => setDrawerOpen(false)}>
+            <button class="mobile-drawer-close" aria-label={t('close')} onClick={() => setDrawerOpen(false)}>
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="18" y1="6" x2="6" y2="18" />
                 <line x1="6" y1="6" x2="18" y2="18" />
@@ -540,37 +603,66 @@ export default function MobileApp() {
               <span>{t('open')}</span>
             </button>
             <Show when={hasDocument()}>
-              <button class="mobile-drawer-item" onClick={handleSave}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
-                  <polyline points="17 21 17 13 7 13 7 21" />
-                  <polyline points="7 3 7 8 15 8" />
-                </svg>
-                <span>{t('save')}</span>
-              </button>
-              <button class="mobile-drawer-item" onClick={handleSaveAs}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
-                  <polyline points="17 21 17 13 7 13 7 21" />
-                  <polyline points="7 3 7 8 15 8" />
-                </svg>
-                <span>{t('saveAs')}</span>
-              </button>
-              <button class="mobile-drawer-item" onClick={handlePrint}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="6 9 6 2 18 2 18 9" />
-                  <path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
-                  <rect x="6" y="14" width="12" height="8" />
-                </svg>
-                <span>{t('print')}</span>
-              </button>
+              <Show when={offered('file.save')}>
+                <button class="mobile-drawer-item" onClick={handleSave}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+                    <polyline points="17 21 17 13 7 13 7 21" />
+                    <polyline points="7 3 7 8 15 8" />
+                  </svg>
+                  <span>{t('save')}</span>
+                </button>
+              </Show>
+              <Show when={offered('file.saveAs')}>
+                <button class="mobile-drawer-item" onClick={handleSaveAs}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z" />
+                    <polyline points="17 21 17 13 7 13 7 21" />
+                    <polyline points="7 3 7 8 15 8" />
+                  </svg>
+                  <span>{t('saveAs')}</span>
+                </button>
+              </Show>
+              <Show when={offered('file.close')}>
+                <button class="mobile-drawer-item" onClick={handleClose}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M5 3h10l4 4v14H5Z M9 10l6 6m0-6-6 6" />
+                  </svg>
+                  <span>{t('close')}</span>
+                </button>
+              </Show>
+              <Show when={offered('file.print')}>
+                <button class="mobile-drawer-item" onClick={handlePrint}>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <polyline points="6 9 6 2 18 2 18 9" />
+                    <path d="M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
+                    <rect x="6" y="14" width="12" height="8" />
+                  </svg>
+                  <span>{t('print')}</span>
+                </button>
+              </Show>
             </Show>
             <div class="mobile-drawer-divider"></div>
 
-            {/* Recent files */}
-            <Show when={recentFiles().length > 0}>
-              <div class="mobile-drawer-section-label">Recent Files</div>
-              <For each={recentFiles()}>
+            <Show when={state.documents.length > 1}>
+              <div class="mobile-drawer-section-label">{t('menu.palette.documents')}</div>
+              <For each={state.documents}>
+                {(doc, index) => (
+                  <button class="mobile-open-document" aria-current={index() === state.activeDocumentIndex ? 'true' : undefined}
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      if (index() !== state.activeDocumentIndex) switchToTab(index());
+                    }}>
+                    <span class="mobile-recent-item-name">{doc.fileName || documentName(doc.filePath)}</span>
+                    <span>{doc.modified ? '● ' : ''}{doc.currentPage} / {doc.pdfDoc?.numPages || '…'}</span>
+                  </button>
+                )}
+              </For>
+              <div class="mobile-drawer-divider"></div>
+            </Show>
+            <Show when={closedRecents().length > 0}>
+              <div class="mobile-drawer-section-label">{t('menu.palette.files')}</div>
+              <For each={closedRecents()}>
                 {(recent) => (
                   <button class="mobile-recent-item" onClick={() => handleOpenRecent(recent)}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -593,14 +685,16 @@ export default function MobileApp() {
               </svg>
               <span>Preferences</span>
             </button>
-            <button class="mobile-drawer-item" onClick={() => { setDrawerOpen(false); window.dispatchEvent(new CustomEvent('show-about')); }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="12" y1="16" x2="12" y2="12" />
-                <line x1="12" y1="8" x2="12.01" y2="8" />
-              </svg>
-              <span>About</span>
-            </button>
+            <Show when={offered('oculith.about')}>
+              <button class="mobile-drawer-item" onClick={() => runMenuCommand('oculith.about')}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="16" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12.01" y2="8" />
+                </svg>
+                <span>About</span>
+              </button>
+            </Show>
           </div>
         </div>
       </div>
@@ -610,6 +704,11 @@ export default function MobileApp() {
         <MobilePreferences onClose={() => setPrefsOpen(false)} onThemeChange={(theme) => setDarkMode(theme === 'dark')} />
       </Show>
 
+      {/* The editor's dialogs, as on the desktop and tablets (App.jsx). A
+          question asked here and not shown would leave what asked it (a
+          save, the close before it) waiting for an answer. */}
+      <DialogHost />
+      <TaskProgressLayer />
       <LoadingOverlay />
     </div>
   );

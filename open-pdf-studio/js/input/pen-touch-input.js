@@ -25,11 +25,13 @@ import {
 import { linkAtPoint, followLink, tapFollowsLink, createPenLinkTap, blocksNativeLinkClick } from '../pdf/link-tap.js';
 import { findAnnotationAt } from '../annotations/geometry.js';
 import { activeDrawingToolPreset } from '../tools/tool-chest-presets.js';
+import { onLeavingSheet } from '../core/document-lifecycle.js';
 import { cancelPointerGesture } from '../tools/tool-dispatcher.js';
 import { hideMenu } from '../bridge.js';
 import { showInkPrediction, clearInkPrediction } from './ink-prediction.js';
 import * as nav from './touch-navigation.js';
 import { isTabletLayout } from '../core/tablet-layout.js';
+import { isMobile } from '../core/platform.js';
 import { createPenButton } from './pen-button.js';
 import { setSnapPointer, snapRadiusPx } from '../tools/snap-engine.js';
 import { hasSnapGeometryAt, ensureSnapGeometryNear } from '../tools/pdf-snap-extractor.js';
@@ -56,8 +58,18 @@ const longPressMenus = new WeakSet(); // contextmenu events of a long press
 // not when it lands: a second finger (a pinch, a two-finger tap) that turns
 // the touch into a gesture then leaves no stray point behind.
 const POINT_TOOLS = new Set(['measureArea', 'measurePerimeter', 'measurePolylength', 'measureAngle',
-  'polyline', 'cloudPolyline', 'count', 'calibrationPick', 'spline', 'splineArrow', 'raceway']);
-const deferredPoints = new Map(); // touch pointer id -> the pointerdown it held back
+  'polyline', 'cloudPolyline', 'count', 'calibrationPick', 'spline', 'splineArrow', 'raceway',
+  'radius', 'diameter', 'measureRadius3', 'measureArc', 'measureVolume', 'addHole']);
+const deferredPoints = new Map(); // touch pointer id -> the tool awaiting the lift
+function deferFingerPoint(tool) {
+  if (POINT_TOOLS.has(tool)) return true;
+  // Length, Line and Arrow also accept a drag from their first point.
+  // Keep that preview live, but don't let the start of a pinch commit
+  // their second point, even if point one is waiting for snap geometry.
+  if (tool === 'measureDistance') return !!state.dimPoints?.length;
+  if (tool === 'line' || tool === 'arrow') return !!(state.isDrawing || activeDrawingToolPreset(tool));
+  return false;
+}
 // Tools whose points snap to the drawing: a point of theirs is not placed
 // before the drawing's snap geometry around it is read (holdForGeometry).
 const SNAP_WAIT_TOOLS = new Set([...LOUPE_TOOLS, ...POINT_TOOLS, 'line', 'arrow']);
@@ -87,6 +99,10 @@ const now = () => performance.now();
 const eventTime = (e) => (e.timeStamp > 0 ? e.timeStamp : now());
 const prefs = () => state.preferences || {};
 const tablet = isTabletLayout();
+// A touch device (a tablet, or a phone running the small viewer): in Auto a
+// finger draws with a drawing tool until a pen is seen (pointer-policy.js).
+// A phone has no pen; without this its drawing tools did nothing by finger.
+const touchDevice = (() => { try { return isMobile(); } catch { return false; } })();
 // A pen side button the page does not see as a pointer button (pen-button.js).
 const penButton = createPenButton({
   getTool: () => state.currentTool,
@@ -101,10 +117,10 @@ const penButton = createPenButton({
 function notePenSeen(e) {
   const p = state.preferences;
   if (!p || p.penSeen || !e.isTrusted) return;
-  const wasDrawing = fingerDraws(p, { tablet });
+  const wasDrawing = fingerDraws(p, { tablet: touchDevice });
   p.penSeen = true;
   import('../core/preferences.js').then((m) => m.savePreferences()).catch(() => {});
-  if (wasDrawing && !fingerDraws(p, { tablet })) {
+  if (wasDrawing && !fingerDraws(p, { tablet: touchDevice })) {
     window.dispatchEvent(new CustomEvent('ocudraw:pen-detected'));
   }
 }
@@ -584,6 +600,13 @@ function landHeld() {
       if (!h.lifted) { swallowed.add(h.id); if (penPoint?.id === h.id) penPoint = null; }
       continue;
     }
+    // The first end of a line may have landed while this finger waited.
+    // Give the second end the same pinch protection as a warm tap.
+    if (!h.lifted && h.down.pointerType === 'touch' && deferFingerPoint(h.tool)) {
+      if (activeStroke === h.id) activeStroke = null;
+      deferredPoints.set(h.id, h.tool);
+      continue;
+    }
     // A pen still down: what its down places counts from now, not from
     // when it touched (points held before it may have landed since).
     if (!h.lifted && penPoint?.id === h.id && keys) penPoint.before = keys.pointsInProgress();
@@ -706,7 +729,7 @@ let penSelectMore = null;
 function onPointerDown(e) {
   if (synthetic.has(e)) return;
   if (e.pointerType) setSnapPointer(e.pointerType);
-  const role = pointerRole(e, prefs(), { tool: state.currentTool, tablet });
+  const role = pointerRole(e, prefs(), { tool: state.currentTool, tablet: touchDevice });
   if (role === 'pen') notePenSeen(e);
   // A note is being typed (tablet): the drawing under it stays live for a
   // finger's pan and zoom (below); a pen or a mouse press on the drawing
@@ -728,7 +751,12 @@ function onPointerDown(e) {
     // The pen wins: a pan or pinch in progress ends, the fingers are ignored.
     if (gestures.count) { gestures.reset(); for (const id of touchOwned) swallowed.add(id); touchOwned.clear(); }
     if (touchDrawing.size) {
-      for (const id of touchDrawing.keys()) { swallowed.add(id); dropHeldContact(id); }
+      for (const id of touchDrawing.keys()) {
+        swallowed.add(id);
+        deferredPoints.delete(id);
+        dropHeldContact(id);
+      }
+      endLoupe();
       if (activeStroke != null && touchDrawing.has(activeStroke)) { cancelPointerGesture(); activeStroke = null; }
       touchDrawing.clear();
     }
@@ -784,9 +812,9 @@ function onPointerDown(e) {
     // Where and when it landed: a still, short tap on a link may follow it (followLinkOnDrawTap).
     touchDrawing.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: eventTime(e), far: 0 });
     if (LOUPE_TOOLS.has(state.currentTool)) startLoupe(e);
-    if (POINT_TOOLS.has(state.currentTool)) {
+    if (deferFingerPoint(state.currentTool)) {
       // The point comes on the lift (see POINT_TOOLS).
-      deferredPoints.set(e.pointerId, e);
+      deferredPoints.set(e.pointerId, state.currentTool);
       block(e);
       return;
     }
@@ -851,7 +879,7 @@ function onPointerMove(e) {
     // hovering pen (its snap marker and preview follow it), and so does
     // the loupe.
     block(e);
-    redispatch(e, 'pointermove', { button: -1, buttons: 0 });
+    if (deferredPoints.get(id) === state.currentTool) redispatch(e, 'pointermove', { button: -1, buttons: 0 });
     if (loupe?.id === id) queueLoupe();
   }
 }
@@ -904,8 +932,10 @@ function onPointerUp(e) {
       // The finger lifted alone: now its point, where it lifted (once the
       // drawing's snap geometry there is read, and after the points held
       // before it).
+      const tool = deferredPoints.get(id);
       deferredPoints.delete(id);
       block(e);
+      if (tool !== state.currentTool) return;
       const need = missingSnapGeometry(e);
       if (need || held.length) holdForGeometry(e, need, { lifted: true });
       else {
@@ -1031,3 +1061,25 @@ export function installPenTouchInput() {
   window.addEventListener('pointermove', onLoupeMoveBubble);
   window.addEventListener('ocudraw:pen-button', (e) => penButton.button(!!e.detail?.down, e.detail));
 }
+
+// Page navigation can arrive with the button still down. Consume the
+// ensuing release, even for a tool that never sets isDrawing (e.g. lasso).
+onLeavingSheet(() => {
+  state.activeContinuousCanvas = null;
+  state.activeContinuousPage = null;
+  // A Hand or middle-button pan can scroll through several sheets. Its
+  // release must still reach the pan handler.
+  if (state.isPanning || state.isMiddleButtonPanning) return;
+  for (const id of deferredPoints.keys()) {
+    swallowed.add(id);
+    touchDrawing.delete(id);
+  }
+  deferredPoints.clear();
+  if (loupe) endLoupe();
+  penSelectMore = null;
+  penPoint = null;
+  penLinkTap.cancel();
+  if (!cancelActiveStroke() && (state.isDragging || state.isResizing || state.isRubberBanding || state.isDrawing)) {
+    cancelPointerGesture();
+  }
+});

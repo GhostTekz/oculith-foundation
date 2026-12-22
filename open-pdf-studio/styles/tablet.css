@@ -246,11 +246,15 @@ html.tablet-ui .tablet-strip {
   flex: none;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  /* Auto margins center the column only when it fits. A short split
+     window keeps More at the start and can scroll to the last command. */
   width: calc(var(--tt-strip, var(--tt)) + 8px);
   background: var(--ox-chrome);
   border-left: 1px solid var(--ox-line);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
 }
 
 /* In the DOM before the page: right-handed moves it after the page. */
@@ -267,6 +271,7 @@ html.tablet-ui[data-strip-side='left'] .tablet-strip {
    writing hand's side, the inner one toward the page. */
 html.tablet-ui .tablet-strip[data-columns='2'] {
   flex-direction: row;
+  justify-content: center;
   align-items: center;
   gap: var(--tt-strip-gap, 20px);
   width: calc(2 * var(--tt-strip) + var(--tt-strip-gap, 20px) + 16px);
@@ -274,12 +279,14 @@ html.tablet-ui .tablet-strip[data-columns='2'] {
 }
 html.tablet-ui .tablet-strip[data-columns='2'][data-side='left'] { flex-direction: row-reverse; }
 html.tablet-ui .tablet-strip:is([data-columns='2'], [data-corner='0']) .tablet-strip-column { padding-bottom: 16px; }
-html.tablet-ui .tablet-strip[data-columns='2'] .tablet-strip-inner { align-self: flex-start; }
+html.tablet-ui .tablet-strip[data-columns='2'] .tablet-strip-inner { align-self: flex-start; margin-block: 0; }
 
 /* The bottom keeps one target free: no button in the screen's corner, where
    the hand resting on the edge would press it. */
 html.tablet-ui .tablet-strip-column {
   display: flex;
+  flex: none;
+  margin-block: auto;
   flex-direction: column;
   align-items: center;
   gap: var(--tt-strip-gap, 0px);
@@ -745,6 +752,17 @@ html.tablet-ui .modal-dialog {
   max-height: calc(100vh - 32px);
 }
 
+/* For the shared dialog the visible part of the WebView, including
+   keyboard and pan offsets, is the containing block. */
+html.tablet-ui .tablet-dialog-overlay > .modal-dialog {
+  max-width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+}
+
+html.tablet-ui .tablet-dialog-overlay .modal-header {
+  min-height: var(--tt);
+}
+
 html.tablet-ui .modal-dialog .modal-close-btn {
   width: var(--tt);
   height: var(--tt);
@@ -1097,6 +1115,16 @@ html.tablet-ui .tsi-sheet {
   box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
 }
 
+/* The index already overlays the page. In a short window the bars above
+   and below would leave no room for even one search result. */
+@media (max-height: 28rem) {
+  html.tablet-ui :is(.tsi-over, .tsi-sheet) {
+    top: 0;
+    bottom: 0;
+    height: auto;
+  }
+}
+
 html.tablet-ui .tsi-header {
   flex: none;
   display: flex;
@@ -1363,10 +1391,12 @@ html.tablet-ui .tml-sheet {
   box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
 }
 
+/* A selection can switch from Markups to Properties in split view.
+   Cover the drawing, leaving its selection controls above the backdrop. */
 html.tablet-ui .tml-scrim {
   position: fixed;
   inset: 0;
-  z-index: 45;
+  z-index: 41;
   background: rgb(0 0 0 / 0.32);
 }
 
@@ -1536,6 +1566,59 @@ html.tablet-ui .tml-list {
   touch-action: pan-y;
 }
 
+/* When the controls alone would fill the pane, let the search, filters
+   and rows scroll together. Keep Close visible beside the action strip. */
+@media (max-height: 31rem), (max-width: 839px) and (max-height: 48rem) {
+  html.tablet-ui .tml-body {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-top: calc(var(--tt) + 1px);
+  }
+
+  html.tablet-ui .tml-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex-wrap: nowrap;
+    min-height: calc(var(--tt) + 1px);
+    overflow-x: auto;
+    scroll-padding-right: var(--tt);
+    scrollbar-width: none;
+    background: var(--theme-panel-bg);
+  }
+
+  html.tablet-ui .tml-pane[data-narrow] .tml-header::after { display: none; }
+  html.tablet-ui .tml-pane[data-narrow] .tml-density { margin-left: 4px; }
+  html.tablet-ui .tml-pane[data-narrow] #tml-close {
+    position: sticky;
+    right: 0;
+    order: 4;
+    margin-left: auto;
+    background: var(--theme-panel-bg);
+  }
+
+  html.tablet-ui .tml-body .tml-list {
+    flex: none;
+    overflow: visible;
+  }
+  html.tablet-ui .tml-body .tml-group-header { position: static; }
+}
+
+/* A docked panel below a drawing would push the navigation bar off a
+   keyboard-height window. At that height open it above the bar instead. */
+@media (max-height: 25rem) {
+  html.tablet-ui .main-view :is(.tml-bottom, .tpp-bottom, .tml-sheet, .tpp-sheet) {
+    position: fixed;
+    z-index: 50;
+    inset-inline: 0;
+    bottom: calc(var(--tt) + 1px);
+    max-height: calc(100vh - var(--tt) - 1px);
+    min-height: min(18rem, calc(100vh - var(--tt) - 1px));
+    max-width: 640px;
+    margin-inline: auto;
+  }
+}
+
 /* A sheet heading: the arrow folds the group, the sheet's name goes to the sheet. */
 html.tablet-ui .tml-group-header {
   position: sticky;
@@ -1677,33 +1760,12 @@ html.tablet-ui .tml-detail-btn {
   font-size: 14px;
 }
 
-/* The Filters sheet: every filter at once, over the bottom of the window. */
-html.tablet-ui .tml-filter-scrim { position: fixed; inset: 0; z-index: 1700; background: rgb(0 0 0 / 0.32); }
-html.tablet-ui .tml-filter-sheet {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: auto;
-  bottom: 0;
-  z-index: 1701;
-  width: min(640px, 100vw);
-  max-width: none;
-  max-height: 70vh;
-  margin: 0 auto;
-  transform: none;
-  display: flex;
-  flex-direction: column;
-  border: 0;
-  border-radius: var(--ox-r-md, 7px) var(--ox-r-md, 7px) 0 0;
-  background: var(--theme-panel-bg);
-  color: var(--theme-text);
-  box-shadow: var(--ox-shadow-3, 0 -12px 32px rgb(0 0 0 / 0.45));
-}
-html.tablet-ui .tml-filter-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 16px; font-weight: 600; border-bottom: 1px solid var(--ox-line); }
-html.tablet-ui .tml-filter-head > span { flex: 1 1 auto; }
+/* The filter list uses the same scrolling dialog and fixed actions as
+   the tablet's other forms. */
+html.tablet-ui .tml-filter-sheet { width: 640px; }
 html.tablet-ui .tml-filter-body { overflow-y: auto; padding: 0 12px 12px; }
 html.tablet-ui .tml-filter-title { padding: 12px 0 4px; font-size: 14px; font-weight: 600; color: var(--theme-text-secondary); }
-html.tablet-ui .tml-filter-option { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 16px; }
+html.tablet-ui #tml-filter-sheet .tml-filter-option { display: flex; align-items: center; gap: 12px; min-height: var(--tt); font-size: 16px; }
 html.tablet-ui .tml-filter-option input { width: 20px; height: 20px; }
 html.tablet-ui .tml-empty { padding: 24px 16px; color: var(--theme-text-secondary); font-size: 15px; }
 
@@ -2076,9 +2138,11 @@ html.tablet-ui .tablet-preset { white-space: nowrap; }
 /* ── The selection bar (SelectionBar.jsx; js/core/selection-bar.js) ──────────
    Beside the selected markup: one touch target per action, 8 dp apart (20 dp
    in glove mode), Delete 24 dp from the rest. */
+/* Above the Markups backdrop (41), below other backdrops (45) and
+   the panes themselves (50). Keep Delete clear of their controls. */
 html.tablet-ui .tsb {
   position: fixed;
-  z-index: 54;
+  z-index: 42;
   display: flex;
   align-items: center;
   gap: var(--tsb-gap, 8px);
@@ -2160,7 +2224,7 @@ html.tablet-ui .tsb-menu .tsb-row .tablet-chip {
 
 html.tablet-ui .tsb-menu {
   position: fixed;
-  z-index: 56;
+  z-index: 43;
   display: flex;
   flex-direction: column;
   min-width: 232px;
@@ -2229,6 +2293,14 @@ html.tablet-ui:has(#tablet-select-more) .tablet-notice:not(.sheet-naming-bar) {
 
 html.tablet-ui:has(#tablet-select-more) .tablet-notice-upper {
   top: calc(4 * (var(--tt) + 1px) + 48px);
+}
+
+/* While the selection bar or its menu is up, the same notices move down by
+   what SelectionBar.jsx works out (noticeShift), clear of both: they are
+   above the bar in the stack, and over a bar near the top of the page a tap
+   on Properties landed on the notice. */
+html.tablet-ui .tablet-notice:not(.sheet-naming-bar) {
+  margin-top: var(--tablet-notice-shift, 0px);
 }
 
 /* ── The Properties pane (TabletPropertiesPane.jsx) ──────────────────────────
@@ -2706,8 +2778,95 @@ html.tablet-ui .sheet-naming-bar .tablet-notice-action:disabled {
   max-width: calc(100vw - 32px);
 }
 
-html.tablet-ui .sheet-names-dialog {
-  height: calc(100vh - 32px);
+/* The review can contain hundreds of sheets. The visible viewport sets
+   the cap, never the intrinsic height of the table or text fields. */
+html.tablet-ui .sheet-review-overlay {
+  container: sheet-review / size;
+}
+
+html.tablet-ui .sheet-review-overlay > .modal-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+html.tablet-ui .sheet-review-overlay > .sheet-names-dialog {
+  height: calc(100% - 32px);
+}
+
+html.tablet-ui .sheet-review-overlay .modal-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+html.tablet-ui .sheet-review-overlay .sheet-links-footer {
+  flex-wrap: wrap;
+}
+
+html.tablet-ui .sheet-review-overlay .sheet-links-footer > div:last-child {
+  margin-inline-start: auto;
+}
+
+html.tablet-ui .sheet-review-overlay .sheet-links-table-wrap {
+  min-height: 10rem;
+}
+
+/* With a short split window or the keyboard up, use one scroll area.
+   A nested list would consume the swipe needed to reach its own controls. */
+@container sheet-review (max-height: 40rem) {
+  html.tablet-ui .sheet-review-overlay .sheet-names-list,
+  html.tablet-ui .sheet-review-overlay .sheet-links-table-wrap {
+    flex: none;
+    height: auto;
+    min-height: 0;
+    max-height: none;
+    overflow: visible;
+  }
+
+  /* Put the selection and storage controls together above the rows.
+     Neither should be a whole drawing's worth of scrolling away. */
+  html.tablet-ui .sheet-review-overlay .sheet-names-body {
+    flex-flow: row wrap;
+    align-content: flex-start;
+    align-items: center;
+    gap: 4px 8px;
+    padding-block: 4px;
+  }
+
+  html.tablet-ui .sheet-review-overlay :is(.sheet-names-head, .sheet-names-tools, .sheet-names-where) {
+    display: contents;
+  }
+
+  html.tablet-ui .sheet-review-overlay .sheet-names-result {
+    flex-basis: 100%;
+    order: -2;
+  }
+
+  html.tablet-ui .sheet-review-overlay :is(.sheet-names-check, #sheet-names-read) {
+    order: -1;
+    margin-inline-end: auto;
+  }
+
+  html.tablet-ui .sheet-review-overlay .sheet-names-list {
+    order: 1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  html.tablet-ui .sheet-review-overlay .modal-body {
+    scroll-padding-top: 2rem;
+  }
+
+  html.tablet-ui .sheet-review-overlay .modal-footer {
+    padding-block: 4px;
+  }
+}
+
+/* At keyboard height even the column labels can cover an entire field. */
+@container sheet-review (max-height: 20rem) {
+  html.tablet-ui .sheet-review-overlay :is(.sheet-names-columns, .sheet-links-table th) {
+    position: static;
+  }
 }
 
 .sheet-names-body {

@@ -1,10 +1,16 @@
-import { createSignal } from 'solid-js';
-import { state, getActiveDocument, getAnnotationBounds } from '../core/state.js';
+import { batch, createSignal } from 'solid-js';
+import { getActiveDocument, getAnnotationBounds } from '../core/state.js';
 import { recordBulkModify } from '../core/undo-manager.js';
 import { cloneAnnotation } from './factory.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import { matchAnnotationSizes } from './size-matching.js';
-import { correctionKind } from './corrections/model.js';
+import { isTextAnchored } from './corrections/model.js';
+import { rawOf } from '../core/undo-stacks.js';
+import { applyMove } from './transforms.js';
+import { isMeasurement, isScaleSource, withMeasurementRefresh } from './measurement-refresh.js';
+import { isAnnotationPickableInView, metWeergaveDoorloop } from './view-filters.js';
+import { pageSlots } from './page-buckets.js';
+import { markupArcBounds } from './markup-arc.js';
 
 // Uitlijn-referentie (arr-align-to dropdown, issue #313):
 //  - 'selection' (default): uitlijnen op de collectieve bounding box
@@ -20,290 +26,142 @@ function redraw() {
   }
 }
 
-// Get selected annotations (multi-selection or single). Een
-// proefleescorrectie (#508) zit aan haar tekst vast: uitlijnen, verdelen en
-// maat gelijkmaken slaan haar over.
-function getSelected() {
-  const _alDoc = getActiveDocument();
-  const _alSel = (_alDoc ? _alDoc.selectedAnnotations : []).filter(a => correctionKind(a) === null);
-  if (_alSel.length >= 2) return _alSel;
-  return [];
+// A partial arc aligns by its visible sweep. Two-point polylines have no
+// closed contour, so use the same bounds as an ordinary line segment.
+function boundsOf(ann) {
+  if (ann.type === 'arc' && Number.isFinite(ann.startAngle) && Number.isFinite(ann.endAngle)) {
+    return markupArcBounds(ann);
+  }
+  if (ann.type === 'polyline' && ann.points?.length === 2) {
+    const [a, b] = ann.points;
+    return getAnnotationBounds({ type: 'line', startX: a.x, startY: a.y, endX: b.x, endY: b.y });
+  }
+  return getAnnotationBounds(ann);
 }
 
-// Snapshot annotations before modification (for single undo step)
-function snapshotAll(annotations) {
-  return annotations.map(a => cloneAnnotation(a));
+// A selection from the list can contain hidden marks or span pages. Keep
+// the selection order, including a visible locked reference when requested.
+function entries(lastReference = false) {
+  const doc = getActiveDocument();
+  if (!doc || doc.readOnly || (doc.pdfaCompliance && !doc.pdfADismissed)) return [];
+  const list = rawOf(doc.annotations);
+  const members = new Set(pageSlots(list, doc.currentPage).map(i => list[i]));
+  const ref = lastReference ? doc.selectedAnnotations.at(-1) : null;
+  const result = [];
+  metWeergaveDoorloop(() => {
+    for (const ann of doc.selectedAnnotations) {
+      const raw = rawOf(ann);
+      if (!members.delete(raw) || ann.page !== doc.currentPage || isTextAnchored(ann)
+          || ((ann.locked || ann.readOnly) && ann !== ref) || !isAnnotationPickableInView(ann)) continue;
+      const b = boundsOf(raw);
+      if (b && [b.x, b.y, b.width, b.height].every(Number.isFinite)) result.push({ ann, b });
+    }
+  });
+  // Never silently substitute another reference if the chosen one is hidden.
+  return ref && result.at(-1)?.ann !== ref ? [] : result;
 }
 
-// Move an annotation by delta, handling different position models
-function moveAnnotation(ann, dx, dy) {
-  if (dx === 0 && dy === 0) return;
-  ann.modifiedAt = new Date().toISOString();
-
-  switch (ann.type) {
-    case 'line':
-    case 'arrow':
-    case 'measureDistance':
-      ann.startX += dx;
-      ann.startY += dy;
-      ann.endX += dx;
-      ann.endY += dy;
-      break;
-    case 'draw':
-      if (ann.path) ann.path.forEach(p => { p.x += dx; p.y += dy; });
-      break;
-    case 'polyline':
-    case 'measureArea':
-    case 'measurePerimeter':
-      if (ann.points) ann.points.forEach(p => { p.x += dx; p.y += dy; });
-      break;
-    case 'callout':
-      ann.x += dx;
-      ann.y += dy;
-      if (ann.arrowX !== undefined) { ann.arrowX += dx; ann.arrowY += dy; }
-      if (ann.kneeX !== undefined) { ann.kneeX += dx; ann.kneeY += dy; }
-      break;
-    default:
-      if (ann.x !== undefined) { ann.x += dx; ann.y += dy; }
-      break;
+function move(items, axis, delta) {
+  const changes = items.map(({ ann, b }, i) => ({ ann, amount: delta(b, i) }))
+    .filter(({ ann, amount }) => !ann.locked && !ann.readOnly && Number.isFinite(amount) && amount !== 0);
+  if (!changes.length) return;
+  const targets = changes.map(c => c.ann);
+  const apply = () => {
+    const before = targets.map(a => cloneAnnotation(rawOf(a)));
+    for (const { ann, amount } of changes) applyMove(ann, axis === 'x' ? amount : 0, axis === 'y' ? amount : 0);
+    recordBulkModify(targets, before);
+  };
+  // Moving a scale or a measured item across scales needs one refresh
+  // in the move's undo step. It already repaints. A distance with its own
+  // scale moves rigidly without involving any of the page scales.
+  const refresh = targets.some(a => isScaleSource(a) || (isMeasurement(a)
+    && !a.extMeasure && !(a.type === 'measureDistance' && Number(a.measureScale) > 0)));
+  if (refresh) batch(() => withMeasurementRefresh(getActiveDocument(), apply, () => true));
+  else {
+    batch(apply);
+    redraw();
   }
 }
 
-// Wrapper: snapshot, apply operation, record single undo
-function withUndo(selected, applyFn) {
-  const originals = snapshotAll(selected);
-  applyFn();
-  recordBulkModify(selected, originals);
-  redraw();
-}
-
-// Bounds van de laatst geselecteerde annotatie wanneer de uitlijn-referentie
-// op 'last' staat; anders null (= collectieve bounding box gebruiken).
-function getRefBounds(selected, bounds) {
-  if (alignTarget() !== 'last') return null;
-  const ref = selected[selected.length - 1];
-  const entry = bounds.find(e => e.ann === ref);
-  return entry ? entry.b : null;
-}
-
-// --- Alignment ---
-
-export function alignLeft() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const minX = refB ? refB.x : Math.min(...bounds.map(e => e.b.x));
-    for (const { ann, b } of bounds) moveAnnotation(ann, minX - b.x, 0);
-  });
-}
-
-export function alignCenter() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const allMinX = Math.min(...bounds.map(e => e.b.x));
-    const allMaxX = Math.max(...bounds.map(e => e.b.x + e.b.width));
-    const centerX = refB ? refB.x + refB.width / 2 : (allMinX + allMaxX) / 2;
-    for (const { ann, b } of bounds) {
-      moveAnnotation(ann, centerX - (b.x + b.width / 2), 0);
+// The leading edge, centre and trailing edge use fractions 0, 1/2 and 1.
+function align(axis, fraction) {
+  const last = alignTarget() === 'last';
+  const items = entries(last);
+  if (items.length < 2) return;
+  const size = axis === 'x' ? 'width' : 'height';
+  const anchor = b => b[axis] + fraction * b[size];
+  let target = anchor(items.at(-1).b);
+  if (!last) {
+    let min = Infinity, max = -Infinity;
+    for (const { b } of items) {
+      min = Math.min(min, b[axis]);
+      max = Math.max(max, b[axis] + b[size]);
     }
+    target = min + fraction * (max - min);
+  }
+  move(items, axis, b => target - anchor(b));
+}
+
+export function alignLeft() { align('x', 0); }
+export function alignCenter() { align('x', 0.5); }
+export function alignRight() { align('x', 1); }
+export function alignTop() { align('y', 0); }
+export function alignMiddle() { align('y', 0.5); }
+export function alignBottom() { align('y', 1); }
+
+function distribute(axis, fraction) {
+  const items = entries();
+  if (items.length < 3) return;
+  const size = axis === 'x' ? 'width' : 'height';
+  const anchor = b => b[axis] + fraction * b[size];
+  items.sort((a, b) => anchor(a.b) - anchor(b.b));
+  const first = anchor(items[0].b);
+  const step = (anchor(items.at(-1).b) - first) / (items.length - 1);
+  move(items.slice(1, -1), axis, (b, i) => first + step * (i + 1) - anchor(b));
+}
+
+function distributeSpace(axis) {
+  const items = entries();
+  if (items.length < 3) return;
+  const size = axis === 'x' ? 'width' : 'height';
+  items.sort((a, b) => a.b[axis] - b.b[axis]);
+  const first = items[0].b, last = items.at(-1).b;
+  const span = last[axis] + last[size] - first[axis];
+  const gap = (span - items.reduce((sum, { b }) => sum + b[size], 0)) / (items.length - 1);
+  let position = first[axis] + first[size] + gap;
+  move(items.slice(1, -1), axis, b => {
+    const delta = position - b[axis];
+    position += b[size] + gap;
+    return delta;
   });
 }
 
-export function alignRight() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const maxX = refB ? refB.x + refB.width : Math.max(...bounds.map(e => e.b.x + e.b.width));
-    for (const { ann, b } of bounds) moveAnnotation(ann, maxX - (b.x + b.width), 0);
-  });
-}
-
-export function alignTop() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const minY = refB ? refB.y : Math.min(...bounds.map(e => e.b.y));
-    for (const { ann, b } of bounds) moveAnnotation(ann, 0, minY - b.y);
-  });
-}
-
-export function alignMiddle() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const allMinY = Math.min(...bounds.map(e => e.b.y));
-    const allMaxY = Math.max(...bounds.map(e => e.b.y + e.b.height));
-    const centerY = refB ? refB.y + refB.height / 2 : (allMinY + allMaxY) / 2;
-    for (const { ann, b } of bounds) {
-      moveAnnotation(ann, 0, centerY - (b.y + b.height / 2));
-    }
-  });
-}
-
-export function alignBottom() {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  withUndo(selected, () => {
-    const bounds = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const refB = getRefBounds(selected, bounds);
-    const maxY = refB ? refB.y + refB.height : Math.max(...bounds.map(e => e.b.y + e.b.height));
-    for (const { ann, b } of bounds) moveAnnotation(ann, 0, maxY - (b.y + b.height));
-  });
-}
-
-// --- Distribution ---
-
-export function distributeSpaceH() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => a.b.x - b.b.x);
-    const totalWidth = items.reduce((s, e) => s + e.b.width, 0);
-    const totalSpan = items[items.length - 1].b.x + items[items.length - 1].b.width - items[0].b.x;
-    const gap = (totalSpan - totalWidth) / (items.length - 1);
-    let x = items[0].b.x;
-    for (const { ann, b } of items) {
-      moveAnnotation(ann, x - b.x, 0);
-      x += b.width + gap;
-    }
-  });
-}
-
-export function distributeSpaceV() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => a.b.y - b.b.y);
-    const totalHeight = items.reduce((s, e) => s + e.b.height, 0);
-    const totalSpan = items[items.length - 1].b.y + items[items.length - 1].b.height - items[0].b.y;
-    const gap = (totalSpan - totalHeight) / (items.length - 1);
-    let y = items[0].b.y;
-    for (const { ann, b } of items) {
-      moveAnnotation(ann, 0, y - b.y);
-      y += b.height + gap;
-    }
-  });
-}
-
-export function distributeLeft() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => a.b.x - b.b.x);
-    const first = items[0].b.x;
-    const last = items[items.length - 1].b.x;
-    const step = (last - first) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      moveAnnotation(items[i].ann, first + step * i - items[i].b.x, 0);
-    }
-  });
-}
-
-export function distributeCenter() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => (a.b.x + a.b.width / 2) - (b.b.x + b.b.width / 2));
-    const firstC = items[0].b.x + items[0].b.width / 2;
-    const lastC = items[items.length - 1].b.x + items[items.length - 1].b.width / 2;
-    const step = (lastC - firstC) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      const cx = items[i].b.x + items[i].b.width / 2;
-      moveAnnotation(items[i].ann, firstC + step * i - cx, 0);
-    }
-  });
-}
-
-export function distributeRight() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => (a.b.x + a.b.width) - (b.b.x + b.b.width));
-    const first = items[0].b.x + items[0].b.width;
-    const last = items[items.length - 1].b.x + items[items.length - 1].b.width;
-    const step = (last - first) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      const right = items[i].b.x + items[i].b.width;
-      moveAnnotation(items[i].ann, first + step * i - right, 0);
-    }
-  });
-}
-
-export function distributeTop() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => a.b.y - b.b.y);
-    const first = items[0].b.y;
-    const last = items[items.length - 1].b.y;
-    const step = (last - first) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      moveAnnotation(items[i].ann, 0, first + step * i - items[i].b.y);
-    }
-  });
-}
-
-export function distributeMiddle() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => (a.b.y + a.b.height / 2) - (b.b.y + b.b.height / 2));
-    const firstC = items[0].b.y + items[0].b.height / 2;
-    const lastC = items[items.length - 1].b.y + items[items.length - 1].b.height / 2;
-    const step = (lastC - firstC) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      const cy = items[i].b.y + items[i].b.height / 2;
-      moveAnnotation(items[i].ann, 0, firstC + step * i - cy);
-    }
-  });
-}
-
-export function distributeBottom() {
-  const selected = getSelected();
-  if (selected.length < 3) return;
-  withUndo(selected, () => {
-    const items = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    items.sort((a, b) => (a.b.y + a.b.height) - (b.b.y + b.b.height));
-    const first = items[0].b.y + items[0].b.height;
-    const last = items[items.length - 1].b.y + items[items.length - 1].b.height;
-    const step = (last - first) / (items.length - 1);
-    for (let i = 0; i < items.length; i++) {
-      const bottom = items[i].b.y + items[i].b.height;
-      moveAnnotation(items[i].ann, 0, first + step * i - bottom);
-    }
-  });
-}
-
-// --- Grootte gelijkmaken (issue #313) ---
-// Referentie = de laatst geselecteerde annotatie; die blijft zelf ongewijzigd.
+export function distributeSpaceH() { distributeSpace('x'); }
+export function distributeSpaceV() { distributeSpace('y'); }
+export function distributeLeft() { distribute('x', 0); }
+export function distributeCenter() { distribute('x', 0.5); }
+export function distributeRight() { distribute('x', 1); }
+export function distributeTop() { distribute('y', 0); }
+export function distributeMiddle() { distribute('y', 0.5); }
+export function distributeBottom() { distribute('y', 1); }
 
 function matchDimensions(opts) {
-  const selected = getSelected();
-  if (selected.length < 2) return;
-  const reference = selected[selected.length - 1];
-  withUndo(selected, () => {
-    const entries = selected.map(a => ({ ann: a, b: getAnnotationBounds(a) })).filter(e => e.b);
-    const changed = matchAnnotationSizes(entries, reference, opts);
+  const items = entries(true);
+  if (items.length < 2) return;
+  const reference = items.at(-1).ann;
+  // Stretching calibrated geometry or a scale bar by its bounding box
+  // would silently change quantities without a measurement edit.
+  const targets = items.filter(({ ann }) => ann === reference
+    || (!isMeasurement(ann) && !isScaleSource(ann) && !ann.type?.startsWith('measure')));
+  if (targets.length < 2) return;
+  const originals = new Map(targets.slice(0, -1).map(({ ann }) => [ann, cloneAnnotation(rawOf(ann))]));
+  batch(() => {
+    const changed = matchAnnotationSizes(targets, reference, opts);
+    if (!changed.length) return;
     const now = new Date().toISOString();
     for (const ann of changed) ann.modifiedAt = now;
+    recordBulkModify(changed, changed.map(a => originals.get(a)));
+    redraw();
   });
 }
 

@@ -39,6 +39,8 @@ export {
 
 // ============= PROPERTIES PANEL =============
 export {
+  isShowingToolDefaults,
+  hideToolDefaults,
   storeShowProperties,
   storeHideProperties,
   storeClosePanel,

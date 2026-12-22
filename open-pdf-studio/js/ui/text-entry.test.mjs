@@ -86,3 +86,51 @@ test('on a tablet a text box opens with the caret at the end, not the whole text
   const src = readFileSync(new URL('../solid/components/TextEditOverlay.jsx', import.meta.url), 'utf8');
   assert.match(src, /if \(tablet\) \{[\s\S]*range\.collapse\(false\)[\s\S]*\} else \{\s*try \{ document\.execCommand\('selectAll'/);
 });
+
+// The opening tag of the JSX element that holds `anchor`, read with braces
+// and quotes balanced, so an arrow function's `>` does not end it early.
+function openingTag(src, anchor) {
+  const at = src.indexOf(anchor);
+  assert.ok(at >= 0, `anchor ${anchor} not found`);
+  const start = src.lastIndexOf('<', at);
+  let depth = 0;
+  let quote = null;
+  for (let i = start + 1; i < src.length; i += 1) {
+    const c = src[i];
+    if (quote) { if (c === quote && src[i - 1] !== '\\') quote = null; continue; }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    else if (c === '{') depth += 1;
+    else if (c === '}') depth -= 1;
+    else if (c === '>' && depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error(`no end to the tag of ${anchor}`);
+}
+
+test('the keyboard may not change text or exact values: autocorrect, suggestions and capitals are off', async () => {
+  // Chromium on Android: autocorrect="off" leaves out TYPE_TEXT_FLAG_AUTO_CORRECT,
+  // autocomplete="off" sets TYPE_TEXT_FLAG_NO_SUGGESTIONS, autocapitalize="off"
+  // leaves out TYPE_TEXT_FLAG_CAP_SENTENCES; spellcheck sets none of them.
+  const { readFileSync } = await import('node:fs');
+  const fields = [
+    ['../solid/components/TextEditOverlay.jsx', 'class="inline-text-editor"', 'div'],
+    ['../solid/components/PdfTextEditOverlay.jsx', 'class="pdf-text-editor"', 'div'],
+    ['../solid/components/FindBar.jsx', 'class="find-input"', 'input'],
+    ['../solid/components/tablet/TabletPropertiesPane.jsx', 'id={`tpp-size-${p.key}`}', 'input'],
+    ['../solid/components/properties-panel/RacewayFields.jsx', 'data-rw-prop="tag"', 'input'],
+    ['../solid/components/properties-panel/RacewayFields.jsx', 'data-rw-prop="gauge"', 'input'],
+    ['../solid/components/properties-panel/BetonbalkSection.jsx', 'id="prop-bb-tagtekst"', 'input'],
+    ['../solid/components/properties-panel/MeasurementSection.jsx', 'value={annotProps.opsRuimteNummer', 'input'],
+    ['../solid/components/dialogs/ScaleEquationEditor.jsx', 'inputmode={lengthInputMode(form().paperUnit)}', 'input'],
+    ['../solid/components/dialogs/ScaleEquationEditor.jsx', 'inputmode={lengthInputMode(form().realUnit)}', 'input'],
+    ['../solid/components/dialogs/ScaleCheckDialog.jsx', 'id="scale-check-known"', 'input'],
+  ];
+  for (const [file, anchor, tag] of fields) {
+    const el = openingTag(readFileSync(new URL(file, import.meta.url), 'utf8'), anchor);
+    assert.match(el, new RegExp(`^<${tag}\\s`), `${file} ${anchor}: is a <${tag}>`);
+    assert.match(el, /\sautocorrect="off"[\s/>]/, `${file} ${anchor}: autocorrect="off"`);
+    assert.match(el, /\sautocomplete="off"[\s/>]/, `${file} ${anchor}: autocomplete="off"`);
+    assert.match(el, /\sautocapitalize="off"[\s/>]/, `${file} ${anchor}: autocapitalize="off"`);
+  }
+  const editor = openingTag(readFileSync(new URL('../solid/components/TextEditOverlay.jsx', import.meta.url), 'utf8'), 'class="inline-text-editor"');
+  assert.match(editor, /contenteditable="true"/);
+});

@@ -14,7 +14,7 @@
 // soon as one is shown. Data-heavy tools may opt into first use only,
 // or release the body whenever it leaves the screen.
 
-import { For, Show, createEffect, createSignal, on, onMount, untrack } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, on, onMount, untrack } from 'solid-js';
 import { Dynamic, Portal } from 'solid-js/web';
 import {
   workspaceLayout, getHost, getPanelHost, setHostSize, saveWorkspaceLayout, showPanel, hidePanel, movePanel,
@@ -174,6 +174,9 @@ function PanelSlot(props) {
   const [mounted, setMounted] = createSignal(false);
   const zoom = () => clampPanelZoom(state.preferences?.panelZoom?.[props.panelId] ?? 1);
   const onScreen = () => { const host = getPanelHost(props.panelId); return !!host && isHostOpen(workspaceLayout(), host); };
+  // Whether the panel shows, worked out once here: a panel reads `panelVisible` anywhere (after an await, in a
+  // timer), and an expression in the prop itself would make a new computation each time it is read, outside any root.
+  const visible = createMemo(() => props.active && onScreen());
   createEffect(() => {
     const policy = entry()?.mount;
     if (policy === 'visible') setMounted(props.active && onScreen());
@@ -191,7 +194,7 @@ function PanelSlot(props) {
       </Show>
       <div class="ws-panel-body">
         <Show when={mounted() && entry()?.component}>
-          <Dynamic component={entry().component} panelVisible={props.active && onScreen()} />
+          <Dynamic component={entry().component} panelVisible={visible()} />
         </Show>
       </div>
       <Show when={entry()?.sizeSlider}>

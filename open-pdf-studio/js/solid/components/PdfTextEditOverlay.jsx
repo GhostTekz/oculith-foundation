@@ -286,6 +286,8 @@ export default function PdfTextEditOverlay() {
     };
   };
 
+  // autocorrect, autocomplete and autocapitalize off: the keyboard must not
+  // change the drawing's text (see TextEditOverlay.jsx).
   return (
     <Show when={active()}>
       <div
@@ -294,6 +296,9 @@ export default function PdfTextEditOverlay() {
         dir="auto"
         contenteditable="true"
         spellcheck={false}
+        autocorrect="off"
+        autocomplete="off"
+        autocapitalize="off"
         style={{ 'white-space': 'pre', ...withoutFlatTransform(editorStyle()) }}
         onInput={() => {
           syncFromDom();

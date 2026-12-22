@@ -8,7 +8,7 @@ import { useTranslation } from '../../i18n/useTranslation.js';
 import { pendingDocumentLine, pendingInDocument, valueChangeRevision } from '../../annotations/value-change-notice.js';
 import { polygonBoxLine, valueChangeTotalsNote } from '../../annotations/value-change-words.js';
 import { scheduleResultToCsv } from '../../quantities/schedule-csv.js';
-import { formatCell, fmtTotal } from '../../quantities/schedule-templates.js';
+import { approximateNote, formatCell, fmtTotal, overlapNote } from '../../quantities/schedule-templates.js';
 import { isTauri, saveFileDialog, writeBinaryFile } from '../../core/platform.js';
 import { showMessage } from '../stores/dialogStore.js';
 import {
@@ -98,7 +98,7 @@ export default function SchedulePanel() {
     for (const g of r.groups) {
       if (g.key !== null) rows.push({ group: true, cells: [`${g.key} (${g.rows.length})`] });
       if (r.itemize) for (const row of g.rows) rows.push({ cells: r.columns.map(c => formatCell(row.vals[c.key], c, row)) });
-      rows.push({ total: true, cells: r.columns.map((c, i) => i === 0 ? t('quantities.subtotal') : fmtTotal(g.subtotals[c.key], c)) });
+      rows.push({ total: true, cells: r.columns.map((c, i) => i === 0 ? t('quantities.subtotal') : fmtTotal(g.subtotals[c.key], c, g.approximate)) });
     }
     const ann = createAnnotation({
       type: 'scheduleTable', page: doc.currentPage, x: 50, y: 50,
@@ -173,7 +173,7 @@ export default function SchedulePanel() {
                         <Index each={scheduleResult().columns}>
                           {(col, i) => (
                             <td class={col().align === 'right' ? 'schedule-val' : ''}>
-                              {i === 0 ? (group().key !== null ? `Σ ${group().key}` : t('quantities.subtotal')) : fmtTotal(group().subtotals[col().key], col())}
+                              {i === 0 ? (group().key !== null ? `Σ ${group().key}` : t('quantities.subtotal')) : fmtTotal(group().subtotals[col().key], col(), group().approximate)}
                             </td>
                           )}
                         </Index>
@@ -187,7 +187,7 @@ export default function SchedulePanel() {
                       <Index each={scheduleResult().columns}>
                         {(col, i) => (
                           <td class={col().align === 'right' ? 'schedule-val' : ''}>
-                            {i === 0 ? t('quantities.grandTotal') : fmtTotal(scheduleResult().grandTotals[col().key], col())}
+                            {i === 0 ? t('quantities.grandTotal') : fmtTotal(scheduleResult().grandTotals[col().key], col(), scheduleResult().grandApproximate)}
                           </td>
                         )}
                       </Index>
@@ -195,6 +195,12 @@ export default function SchedulePanel() {
                   </tbody>
                 </Show>
               </table>
+              <Show when={approximateNote(scheduleResult())}>
+                <div class="schedule-approximate-note" role="status" id="schedule-approximate-note">{approximateNote(scheduleResult())}</div>
+              </Show>
+              <Show when={overlapNote(scheduleResult())}>
+                <div class="schedule-approximate-note" role="status" id="schedule-overlap-note">{overlapNote(scheduleResult())}</div>
+              </Show>
             </Show>
           </Show>
         </div>

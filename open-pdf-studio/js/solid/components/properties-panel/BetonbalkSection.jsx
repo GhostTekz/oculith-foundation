@@ -109,7 +109,7 @@ export default function BetonbalkSection() {
         <Show when={annotProps.tagTonen === true}>
           <div class="property-group">
             <label>Tagtekst</label>
-            <input type="text" id="prop-bb-tagtekst"
+            <input type="text" id="prop-bb-tagtekst" autocorrect="off" autocomplete="off" autocapitalize="off"
               placeholder={betonbalkProfielNaam(breedte(), hoogte())}
               value={annotProps.tagTekst || ''}
               disabled={locked()}

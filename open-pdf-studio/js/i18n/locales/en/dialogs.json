@@ -161,6 +161,21 @@
     "title": "Extract Pages",
     "pageRange": "Page Range:",
     "placeholder": "e.g. 1-3, 5, 8-10",
+    "description": "Save a new PDF with the current markups.",
+    "pagesAndMarkupsOnly": "Pages and markups only",
+    "copyHint": "Keep editable markups in the copy. Leave add-on project records in the original.",
+    "copySuggestion": "To make a copy without add-on project records, choose “Pages and markups only” and try again.",
+    "currentPage": "Current page ({{page}})",
+    "selection": "Pages selected  ·  {{selected}} / {{total}}",
+    "saving": "Extracting…",
+    "changed": "The document changed. Select the pages again.",
+    "invalid": "Enter valid page numbers and ranges, e.g. 1-3,5.",
+    "destination": "Choose a new filename. Extracting pages cannot replace an existing file.",
+    "failedWrite": "Could not write the extracted PDF. Choose another destination and try again.",
+    "failedDelete": "The extracted PDF was saved. Could not remove the pages from the original. Check the original before trying again.",
+    "failedRead": "Could not read the original PDF for extraction. Reopen the drawing and try again.",
+    "protected": "Protected documents cannot be extracted without removing their protection.",
+    "missing": "The extracted PDF would be incomplete. Save the drawing first and try again.",
     "documentHas": "Document has",
     "pagesCount": "pages.",
     "deleteAfterExtraction": "Delete pages from source after extraction"
@@ -352,6 +367,8 @@
     "clear": "Clear Scale"
   },
   "scaleCheck": {
+    "undone": "Undone: the scale check on page {{page}} (the scale was not changed by it)",
+    "redone": "Redone: the scale check on page {{page}}",
     "title": "Check the scale",
     "ask": "The scale is set. Check it against a second dimension you know: pick its two ends on the drawing.",
     "pick": "Pick a known dimension",
@@ -877,6 +894,7 @@
     "externalsUsed": "Read from outside the drawing: {{files}}",
     "externalsMissing": "Not found: {{files}}",
     "externalsRefused": "Refused or not usable: {{files}}",
+    "externalsAmbiguous": "Name matches more than one file (capital letters differ): {{files}}",
     "target": "Import into:",
     "targetNew": "New document",
     "targetAppend": "New page after the current page",
@@ -923,6 +941,7 @@
     "warn_imagesTooLarge": "{{n}} images too large (pixel count, file size or the total budget for images).",
     "warn_imagesUnsupported": "{{n}} images in an unsupported or damaged format.",
     "warn_oddNames": "{{n}} references refused: a file name the system reads differently (a device name such as NUL or COM1, or ending in a dot or space).",
+    "warn_namesAmbiguous": "{{n}} references not used: the drawing's folder holds more than one file with that name in different capital letters.",
     "warn_viewports3d": "{{n}} 3D viewports skipped.",
     "warn_viewportCoversPage": "{{n}} viewports cover the whole sheet: the model may be drawn across the sheet.",
     "warn_sheetByCoverage": "{{n}} viewports were taken for the sheet itself because they come first and cover the whole sheet; they are not drawn. Check that no view is missing.",
@@ -1303,7 +1322,8 @@
     "afterReload": "The drawing view stopped unexpectedly and was reloaded. Unsaved markups of {{count}} drawing(s) were kept. Restore them?",
     "afterRestart": "The app did not close normally last time. Unsaved markups of {{count}} drawing(s) were kept. Restore them?",
     "restore": "Restore",
-    "discard": "Discard"
+    "discard": "Discard",
+    "later": "Keep for later"
   },
   "calibration": {
     "summary": "Calibrated on two points: {{known}}.",

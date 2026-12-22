@@ -26,6 +26,53 @@ test('reads ask the staged copy for their range only', async () => {
   await assert.rejects(s.read(0, 1));
 });
 
+test('an opening tablet set shares page headers with the markup reader only until the open finishes', async () => {
+  const asked = [];
+  const source = new StagedRangeSource({ path: 'p', file: 'read-1.pdf', size: file.length, fetchImpl: server(asked) });
+  source.beginOpenReads();
+  const size = source.openChunkSize;
+  const first = await source.read(size, 2 * size);
+  structuredClone(first, { transfer: [first.buffer] });
+  assert.equal(first.byteLength, 0, 'the PDF worker took its answer');
+  const header = await source.read(size + 42, size + 77);
+  assert.deepEqual(header, file.slice(size + 42, size + 77));
+  header.fill(0);
+  assert.deepEqual(await source.read(size + 42, size + 77), file.slice(size + 42, size + 77));
+  assert.deepEqual(asked, [[size, 2 * size]]);
+  assert.deepEqual(await source.read(2 * size - 4, 2 * size + 4), file.slice(2 * size - 4, 2 * size + 4));
+  assert.equal(asked.length, 2, 'partial overlap still reads the whole requested range');
+  source.endOpenReads();
+  await source.read(size, size + 4);
+  assert.equal(asked.length, 3);
+  await source.close();
+});
+
+test('staged header reuse has a fixed ceiling and does not survive a lost copy', async () => {
+  let calls = 0;
+  const source = new StagedRangeSource({
+    path: 'p', file: 'read-1.pdf', size: 256 * 1024 * 1024,
+    fetchImpl: async (url) => {
+      const [, a, b] = /range=(\d+)-(\d+)/.exec(url);
+      calls++;
+      return { status: 206, arrayBuffer: async () => new ArrayBuffer(+b - +a + 1) };
+    },
+    again: async () => ({ size: 256 * 1024 * 1024 }),
+  });
+  source.beginOpenReads();
+  const size = source.openChunkSize;
+  const cap = 12 * 1024 * 1024;
+  for (let at = 0; at <= cap; at += size) await source.read(at, at + size);
+  const before = calls;
+  await source.read(0, 10);
+  assert.equal(calls, before);
+  await source.read(cap, cap + 10);
+  assert.equal(calls, before + 1, 'a header beyond the cap reads from the copy');
+  await source.stageAgain();
+  await source.read(0, 10);
+  assert.equal(calls, before + 2, 'after restaging, no bytes from the old copy');
+  await source.close();
+});
+
 test('adopted bytes are served from memory', async () => {
   const s = new StagedRangeSource({ path: 'p', file: 'read-2.pdf', size: 4, end: async () => {}, fetchImpl: () => assert.fail('fetched') });
   assert.equal(await s.adopt(new Uint8Array([1, 2, 3, 4])), true);
@@ -140,4 +187,37 @@ test('without a way to stage again the read fails as before', async () => {
   state.there = false;
   const s = new StagedRangeSource({ path: 'p', file: 'read-9.pdf', size: file.length, end: async () => {}, fetchImpl });
   await assert.rejects(s.read(0, 8), /HTTP 404/u);
+});
+
+test('closing a stage suppresses late retries and recovery notices', async () => {
+  for (const step of ['read', 'restage', 'success']) {
+    let started, reply;
+    const waiting = new Promise((resolve) => { started = resolve; });
+    const blocked = new Promise((resolve) => { reply = resolve; });
+    let retries = 0, notices = 0, ends = 0;
+    const source = new StagedRangeSource({
+      path: 'content://provider/drawing.pdf', file: 'read-1.pdf', size: file.length,
+      fetchImpl: async () => {
+        if (step === 'read') { started(); await blocked; }
+        return { status: 404 };
+      },
+      again: async () => {
+        retries++;
+        if (step !== 'read') { started(); await blocked; }
+        if (step === 'success') return { size: file.length };
+        throw new Error('no read under way');
+      },
+      end: async () => { ends++; },
+      onLost: () => { notices++; },
+    });
+    const pending = source.read(0, 1024);
+    await waiting;
+    await source.close();
+    reply();
+    await assert.rejects(pending, /closed/);
+    assert.equal(ends, 1);
+    assert.equal(retries, step === 'read' ? 0 : 1);
+    assert.equal(source.restaged, 0);
+    assert.equal(notices, 0);
+  }
 });

@@ -8,6 +8,7 @@
  *   snapshot    G        drag a rectangle: high-res capture to the clipboard,
  *                        Ctrl+V places it as an image (tools/screenshot.js)
  */
+import { drawingPage } from './drawing-page.js';
 import { applyToolTransform } from '../tool-context.js';
 import { weergaveVectorNaarPagina } from '../../pdf/weergave-ruimte.js';
 import { isKlikSleep } from '../../annotations/minimummaat.js';
@@ -42,24 +43,25 @@ function previewRect(ctx, rect, color) {
 // Drag a rectangle (or click for `clickSize` on screen, if given) and hand it
 // to `done(ctx, rect, page, e)`.
 function rectangleTool(name, { cursor = 'crosshair', color, clickSize = null, done }) {
-  let page = 1;
+  const gesture = drawingPage();
   return {
     name,
     cursor,
     onPointerDown(ctx, e) {
       if (e.button !== 0) return;
       ctx.state.isDrawing = true;
-      page = pageOf(ctx);
+      gesture.start(ctx);
     },
     onPointerMove(ctx) {
       const { state } = ctx;
-      if (!state.isDrawing) return;
+      if (!state.isDrawing || !gesture.matches(ctx)) return;
       previewRect(ctx, dragRect(state.startX, state.startY, ctx.x, ctx.y), color);
     },
     onPointerUp(ctx, e) {
       const { state } = ctx;
       if (!state.isDrawing) return false;
       state.isDrawing = false;
+      if (!gesture.matches(ctx)) { ctx.redraw(); return true; }
       let endX = ctx.x, endY = ctx.y;
       if (isKlikSleep(Math.abs(endX - state.startX), Math.abs(endY - state.startY), ctx.scale)) {
         if (!clickSize) { ctx.redraw(); return true; }
@@ -68,7 +70,7 @@ function rectangleTool(name, { cursor = 'crosshair', color, clickSize = null, do
         endY = state.startY + naar.y;
       }
       ctx.redraw();
-      done(ctx, dragRect(state.startX, state.startY, endX, endY), page, e);
+      done(ctx, dragRect(state.startX, state.startY, endX, endY), pageOf(ctx), e);
       return true;
     },
     onEscape(ctx) {
@@ -94,17 +96,20 @@ function addAndSelect(ctx, ann) {
   ctx.showProperties(ann);
 }
 
+const typewriterPage = drawingPage();
 export const typewriterTool = {
   name: 'typewriter',
   cursor: 'text',
   onPointerDown(ctx, e) {
     if (e.button !== 0) return;
+    typewriterPage.start(ctx);
     ctx.state.isDrawing = true;
   },
   onPointerUp(ctx, e) {
     const { state } = ctx;
     if (!state.isDrawing) return false;
     state.isDrawing = false;
+    if (!typewriterPage.matches(ctx)) return true;
     const fontSize = state.preferences?.typewriterFontSize || state.preferences?.textboxFontSize || 12;
     // One line, a little wider than the first words: the saver widens the
     // box to its longest line (typemachineVak), the canvas does not clip.
@@ -128,7 +133,10 @@ export const hyperlinkTool = rectangleTool('hyperlink', {
   color: '#2563eb',
   clickSize: [120, 24],
   done(ctx, rect, page, e) {
+    const source = getActiveDocument();
+    const pdf = source?.pdfDoc;
     const create = ({ url, page: targetPage }) => {
+      if (!source || getActiveDocument() !== source || source.pdfDoc !== pdf) return;
       const ann = ctx.createAnnotationFromTool('hyperlink', rect.x, rect.y, rect.x + rect.width, rect.y + rect.height, e);
       if (!ann) return;
       ann.page = page;
@@ -141,17 +149,20 @@ export const hyperlinkTool = rectangleTool('hyperlink', {
   },
 });
 
+const flagPage = drawingPage();
 export const flagTool = {
   name: 'flag',
   cursor: 'crosshair',
   onPointerDown(ctx, e) {
     if (e.button !== 0) return;
+    flagPage.start(ctx);
     ctx.state.isDrawing = true;
   },
   onPointerUp(ctx) {
     const { state } = ctx;
     if (!state.isDrawing) return false;
     state.isDrawing = false;
+    if (!flagPage.matches(ctx)) return true;
     // A Tool Chest flag tool supplies colour (and in Drawing Mode its size).
     const ann = ctx.createAnnotation(applyActiveToolPreset('flag', {
       type: 'comment',

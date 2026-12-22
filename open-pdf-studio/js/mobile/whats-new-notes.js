@@ -12,17 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'A size or length you type is stored exactly as typed, not as the rounded value the field shows.',
-    'An area counts overlapping parts once and keeps curved edges after a save; a stored area that was wrong is recalculated and marked.',
-    'Saving over a drawing that another app changed since you opened it asks first: save a copy, overwrite, reload or cancel.',
-    'Taps made while a sheet is still being read for snapping land in the order you made them; a text box keeps all its text after a save.',
-    'Move and Dynamic Fill use far less memory on a dense sheet, and a fill is about twice as fast.',
+    'Save includes the text you are still typing, even if the text box is open.',
+    'Look for Oculith Foundation and the orange eye on your Android home screen.',
+    'Pinching to zoom no longer erases ink or starts a measurement.',
+    'Large drawings open with fewer reads, and quick taps take you to the right sheet and its markups.',
+    'When naming sheets from a title block, you can scroll the list and still reach Apply and Cancel.',
   ]),
   nl: Object.freeze([
-    'Een maat of lengte die je typt, wordt precies zo opgeslagen, niet als de afgeronde waarde die het veld toont.',
-    'Een oppervlak telt overlap één keer en houdt gebogen randen na opslaan; een fout opgeslagen oppervlak wordt herberekend en gemarkeerd.',
-    'Opslaan over een tekening die een andere app sinds het openen wijzigde, vraagt eerst: kopie opslaan, overschrijven, herladen of annuleren.',
-    'Tikken terwijl het blad nog voor snappen wordt gelezen, komen in jouw volgorde; een tekstvak houdt na opslaan al zijn tekst.',
-    'Verplaatsen en Dynamische vulling gebruiken op een druk blad veel minder geheugen, en vullen gaat ongeveer twee keer zo snel.',
+    'Bij het opslaan wordt de tekst die je nog aan het typen bent meegenomen, ook als het tekstvak nog open is.',
+    'Op het Android-startscherm herken je Oculith Foundation aan het oranje oog.',
+    'Bij het zoomen met twee vingers wis je geen inkt meer en start je geen meting.',
+    'Grote tekeningen openen met minder leeswerk en ook na snel tikken zie je het juiste blad met de bijbehorende markeringen.',
+    'Bij het benoemen van bladen vanuit het titelblok blijven Toepassen en Annuleren bereikbaar terwijl je door de lijst bladert.',
   ]),
 });

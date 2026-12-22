@@ -18,6 +18,7 @@
 
 const closedListeners = new Set();
 const pathListeners = new Set();
+const leavingSheet = new Set();
 
 function subscribe(set, fn) {
   if (typeof fn !== 'function') throw new TypeError('A document lifecycle listener must be a function.');
@@ -54,4 +55,11 @@ export function documentClosed(doc, openDocuments = []) {
 export function documentPathChanged(doc, oldPath, newPath = doc?.filePath) {
   if (!doc || (oldPath || null) === (newPath || null)) return;
   emit(pathListeners, 'path change', doc, { oldPath: oldPath || null, newPath: newPath || null });
+}
+
+// Pointer edits need their original selection and sheet to roll back.
+// Fire synchronously, before the view drops either of them.
+export function onLeavingSheet(fn) { return subscribe(leavingSheet, fn); }
+export function beforeLeavingSheet(doc) {
+  if (doc) emit(leavingSheet, 'sheet change', doc, { page: doc.currentPage });
 }

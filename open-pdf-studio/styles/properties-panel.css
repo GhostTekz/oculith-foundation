@@ -201,6 +201,26 @@
   height: auto;
 }
 
+/* In the narrow Properties panel a number input's intrinsic width can
+   otherwise push the depth unit and the last caption choice out of view. */
+.measure-pair input[type="number"],
+.measure-pair select { min-width: 0; }
+.measure-pair select { flex-grow: 1.4; }
+.measure-caption-options {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.measure-caption-options .property-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: auto;
+  text-align: left;
+}
+
 /* Full-width property group (for special cases like buttons) */
 .property-group-full {
   grid-template-columns: 1fr;

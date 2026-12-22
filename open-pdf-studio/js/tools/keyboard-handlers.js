@@ -1,3 +1,5 @@
+import { batch } from 'solid-js';
+import { rawOf } from '../core/undo-stacks.js';
 import { state, getActiveDocument, selectAllOnPage, clearSelection } from '../core/state.js';
 import { useNativeClipboard } from '../core/system-clipboard.js';
 import { undo, redo, recordAdd, recordModify, recordBulkModify } from '../core/undo-manager.js';
@@ -13,7 +15,6 @@ import { hasRegionSelection } from './region-selection.js';
 import { redrawAnnotations, redrawContinuous } from '../annotations/rendering.js';
 import { applyMove } from '../annotations/transforms.js';
 import { cloneAnnotation } from '../annotations/factory.js';
-import { createMeasureAreaAnnotation, createMeasurePerimeterAnnotation } from './annotation-creators.js';
 import { openPDFFile, isPdfAReadOnly } from '../pdf/loader.js';
 import { actualSize, fitWidth, fitPage, goToPage } from '../pdf/renderer.js';
 import { draaiVanafKnop } from '../pdf/pagina-draaien.js';
@@ -34,7 +35,7 @@ import { tryStartGMove, isGMoveModeActive } from './g-move-mode.js';
 import { tryStartGRotate, isGRotateModeActive } from './g-rotate-mode.js';
 import { toggleFullscreen, exitFullscreen, getFullscreenState } from '../ui/chrome/fullscreen.js';
 import { typeLengthActive, consumeKey as typeLengthConsumeKey, typeLengthCursor } from './type-length-input.js';
-import { startGripLengteInvoer, stopGripLengteInvoer, herstelStramienMeeslepen } from './tool-dispatcher.js';
+import { startGripLengteInvoer, cancelPointerGesture } from './tool-dispatcher.js';
 import { tabDoorOnderdelen, verwijderOnderdeel } from '../gevelelement/app-bewerking.js';
 import { gevelPreset } from '../gevelelement/herkenning.js';
 import { isTextAnchored, expandCorrectionGroups, replaceParentOf } from '../annotations/corrections/model.js';
@@ -51,6 +52,38 @@ import { startFormatPainter } from './tools/format-painter-tool.js';
 function redraw() {
   if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
   else redrawAnnotations();
+}
+
+// Edits and undo steps stay synchronous. Like a drag, repeated arrows only
+// need to paint the latest position once per frame. Refresh the index and
+// panels after the last step, even if the keyup went to another window.
+let nudgeTarget = null;
+let nudgeFramePending = false;
+let nudgeTimer = 0;
+
+function paintNudgeFrame() {
+  nudgeFramePending = false;
+  if (!nudgeTarget || getActiveDocument() !== nudgeTarget) return;
+  if (nudgeTarget.viewMode === 'continuous') redrawContinuous(true);
+  else redrawAnnotations(true, { movingSelection: true });
+}
+
+function finishNudge() {
+  const doc = nudgeTarget;
+  nudgeTarget = null;
+  nudgeTimer = 0;
+  if (doc && getActiveDocument() === doc) redraw();
+}
+
+function redrawNudge(doc) {
+  if (typeof requestAnimationFrame !== 'function') return redraw();
+  nudgeTarget = doc;
+  if (!nudgeFramePending) {
+    nudgeFramePending = true;
+    requestAnimationFrame(paintNudgeFrame);
+  }
+  if (nudgeTimer) clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(finishNudge, 120);
 }
 
 // Paginarotatie via sneltoets. Zelfde undo-bare pad als de draaiknoppen op de
@@ -483,30 +516,10 @@ export async function handleKeydown(e) {
   // Delegate keydown to active tool (e.g. arc mode toggle for measureArea)
   const _activeTool = getTool(state.currentTool);
   if (_activeTool && _activeTool.onKeyDown) {
-    // Build a minimal context for tool key handlers
-    const _keyCtx = { state, redraw };
+    // Finishing a path from the keyboard must record the same edit as a pointer finish.
+    const _keyCtx = { state, redraw, recordAdd, scale: getActiveDocument()?.scale || 1 };
     _activeTool.onKeyDown(_keyCtx, e);
     if (e.defaultPrevented) return;
-  }
-
-  // Enter key - complete area/perimeter measurement
-  if (e.key === 'Enter' && state.measurePoints && state.measurePoints.length >= 2) {
-    e.preventDefault();
-    const points = [...state.measurePoints];
-    let ann;
-    if (state.currentTool === 'measureArea' && points.length >= 3) {
-      ann = createMeasureAreaAnnotation(points);
-    } else if (state.currentTool === 'measurePerimeter' && points.length >= 2) {
-      ann = createMeasurePerimeterAnnotation(points);
-    }
-    if (ann) {
-      const doc = getActiveDocument();
-      if (doc) doc.annotations.push(ann);
-      recordAdd(ann);
-    }
-    state.measurePoints = null;
-    redraw();
-    return;
   }
 
   // Shortcut table (shortcut-table.js): the external editor tool keys, measure keys and the
@@ -574,7 +587,7 @@ export async function handleKeydown(e) {
       // Een vervanging (#508) telt met beide helften, ook in de vraag.
       // Markeringen op een verborgen of vergrendelde laag (#468) blijven staan.
       const selected = expandCorrectionGroups(delDoc.annotations,
-        editableOnLayers(delDoc, [...delDoc.selectedAnnotations]));
+        editableOnLayers(delDoc, [...delDoc.selectedAnnotations]).filter(a => !a.locked && !a.readOnly));
       if (selected.length === 0) return;
       // Gevelelement met een geselecteerd onderdeel: Delete verwijdert de
       // STIJL (velden samengevoegd) of zet het standaardpaneel terug — nooit
@@ -624,6 +637,8 @@ export async function handleKeydown(e) {
         const title = selected.length > 1 ? 'Delete Annotations' : 'Delete Annotation';
         const confirmed = await showConfirm({ title, message: msg, confirm: 'delete', destructive: true, preferenceKey: 'confirmBeforeDelete' });
         if (!confirmed || !stillActive()) return;
+        const current = new Set(delDoc.annotations);
+        if (selected.some(a => !current.has(a) || a.locked || a.readOnly)) return;
       }
 
       // Een vervanging (#508) gaat in haar geheel, met één ongedaan-stap.
@@ -639,7 +654,7 @@ export async function handleKeydown(e) {
     else if ((getActiveDocument()?.selectedAnnotations || []).length > 0 && getActiveDocument()?.pdfDoc) {
       // Text markup annotations (and carets, #508) are anchored to text — skip nudge
       const movable = editableOnLayers(getActiveDocument(), getActiveDocument().selectedAnnotations)
-        .filter(a => !isTextAnchored(a));
+        .filter(a => !a.locked && !a.readOnly && !a.hidden && !isTextAnchored(a));
       if (movable.length === 0) return;
 
       e.preventDefault();
@@ -654,16 +669,15 @@ export async function handleKeydown(e) {
       // weergave (#200) is dat op de pagina een andere richting.
       ({ x: dx, y: dy } = weergaveVectorNaarPagina(dx, dy, nudgeDoc));
 
-      if (movable.length > 1) {
-        const originals = movable.map(a => ({ ...a }));
+      // applyMove also changes nested points in place (e.g. an angle's
+      // vertex). Snapshot their values before the first selected item moves.
+      const originals = movable.map(a => cloneAnnotation(rawOf(a)));
+      batch(() => {
         for (const ann of movable) applyMove(ann, dx, dy);
-        recordBulkModify(movable, originals);
-      } else {
-        const original = { ...movable[0] };
-        applyMove(movable[0], dx, dy);
-        recordModify(movable[0].id, original, movable[0]);
-      }
-      redraw();
+        if (movable.length > 1) recordBulkModify(movable, originals);
+        else recordModify(movable[0].id, originals[0], movable[0]);
+      });
+      redrawNudge(nudgeDoc);
     }
     // Inhoudsopgave (TOC / bladwijzers) actief → met pijl omhoog/omlaag pagina-voor-
     // pagina door het document lopen i.p.v. de bladwijzerlijst te scrollen (GitHub #248).
@@ -698,7 +712,7 @@ export async function handleKeydown(e) {
     if (cutSel.length > 0) {
       e.preventDefault();
       if (isPdfAReadOnly()) return;
-      if (cutSel.some(a => a.locked)) return;
+      if (cutSel.some(a => a.locked || a.readOnly)) return;
       if (cutSel.length > 1) copyAnnotations(cutSel);
       else copyAnnotation(cutSel[0]);
       deleteAnnotationsWithUndo(cutDoc, cutSel);
@@ -851,35 +865,15 @@ export async function handleKeydown(e) {
     e.preventDefault();
     // A pen, finger or mouse stroke in progress: drop it (no markup) and
     // keep the tool. The next Escape leaves the tool as usual.
-    if ((state.isDrawing || state.isDragging || state.isRubberBanding) && cancelActiveStroke()) return;
+    if ((state.isDrawing || state.isDragging || state.isResizing || state.isRubberBanding) && cancelActiveStroke()) return;
+    if (state.isDragging || state.isResizing || state.isRubberBanding) {
+      cancelPointerGesture();
+      return;
+    }
     // End an in-progress text edit (commit the typed text) and return to the
     // select tool — Esc as an alternative to right-click / clicking away.
     if (state.isEditingText) {
       import('./text-editing.js').then(m => { m.finishTextEditing(); setTool('select'); });
-      return;
-    }
-    // Cancel an in-progress grip-stretch / resize: restore the original
-    // annotation snapshot and exit resize mode without recording undo.
-    if (state.isResizing && state.originalAnnotation) {
-      stopGripLengteInvoer();
-      const _doc = getActiveDocument();
-      const _sel = _doc ? _doc.selectedAnnotations : [];
-      const ann = _sel.length === 1 ? _sel[0] : null;
-      if (ann) {
-        // Restore annotation to its pre-stretch state
-        Object.assign(ann, state.originalAnnotation);
-      }
-      // Meegeschoven stramienuiteinden gaan ook terug.
-      herstelStramienMeeslepen();
-      state.isResizing = false;
-      state.isDragging = false;
-      state.activeHandle = null;
-      state.originalAnnotation = null;
-      state.originalAnnotations = [];
-      state._editContourBefore = null;
-      state.lastSnapResult = null;
-      state.dragCursor = null;
-      redraw();
       return;
     }
     // Exit fullscreen first if active
@@ -1123,7 +1117,8 @@ export function finishDrawingInProgress() {
 /** Points placed so far by the multi-point drawing in progress. */
 export function pointsInProgress() {
   return (state.measurePoints?.length || 0)
-    + ((state.isDrawingPolyline || state.isDrawingCloudPolyline) ? (state.polylinePoints?.length || 0) : 0)
+    + (state.isDrawingPolyline ? (state.polylinePoints?.length || 0) : 0)
+    + (state.isDrawingCloudPolyline ? (state.cloudPolylinePoints?.length || 0) : 0)
     + (state.isDrawingDimension ? (state.dimPoints?.length || 0) : 0)
     + (state.isDrawingSpline ? (state.splinePoints?.length || 0) : 0)
     + (state.isDrawingSplineArrow ? (state.splineArrowPoints?.length || 0) : 0);
@@ -1141,9 +1136,13 @@ export function undoLastPoint() {
     state.measurePoints = state.measurePoints.slice(0, -1);
     if (!state.measurePoints.length && state.measurePhase !== 'holes') state.measurePoints = null;
     done = true;
-  } else if ((state.isDrawingPolyline || state.isDrawingCloudPolyline) && state.polylinePoints?.length) {
+  } else if (state.isDrawingCloudPolyline && state.cloudPolylinePoints?.length) {
+    state.cloudPolylinePoints = state.cloudPolylinePoints.slice(0, -1);
+    if (!state.cloudPolylinePoints.length) state.isDrawingCloudPolyline = false;
+    done = true;
+  } else if (state.isDrawingPolyline && state.polylinePoints?.length) {
     state.polylinePoints = state.polylinePoints.slice(0, -1);
-    if (!state.polylinePoints.length) { state.isDrawingPolyline = false; state.isDrawingCloudPolyline = false; }
+    if (!state.polylinePoints.length) state.isDrawingPolyline = false;
     done = true;
   } else if (state.isDrawingDimension && state.dimPoints?.length) {
     state.dimPoints = state.dimPoints.slice(0, -1);

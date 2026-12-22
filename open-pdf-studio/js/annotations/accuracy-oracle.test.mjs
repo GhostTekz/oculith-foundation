@@ -241,12 +241,13 @@ describe('accuracy oracle', { concurrency: false }, () => {
     openDocument();
     const { createMutable } = await import('solid-js/store');
     const { createRenderEffect, createRoot } = await import('solid-js');
-    const outline = [
-      { x: 0, y: 0 },
-      { x: 1, y: 0 },
-      { x: 1, y: 1 },
-      { x: 0, y: 1 },
-    ];
+    // An outline the built-in routine cannot measure exactly (the engine
+    // is asked only for such an outline): a star drawn in one stroke
+    // through 201 points, each joined to the one almost opposite.
+    const outline = Array.from({ length: 201 }, (_, i) => {
+      const a = (2 * Math.PI * ((i * 100) % 201)) / 201;
+      return { x: 20 + 10 * Math.cos(a), y: 20 + 10 * Math.sin(a) };
+    });
     const ann = {
       type: 'measureArea', page: 1, points: outline,
       measureValue: 1, measureUnit: 'pt²', measureText: 'Scale not set · 1 pt²',

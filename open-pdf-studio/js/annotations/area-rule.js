@@ -15,13 +15,16 @@
 //   * a regular polygon kept as a box: the box.
 
 import { unwrap } from 'solid-js/store';
-import { vlakRegion, earlierAreas } from './vlak-ringen.js';
+import { vlakRegion, earlierAreas, engineTotal } from './vlak-ringen.js';
 import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 /** The rule a value written today follows; written beside it in the file. */
 export const AREA_RULE = 2;
 
 export const REASON_POLYGON_BOX = 'polygon-bounding-box';
+
+/** The mark in front of an area that is only approximately measured. */
+export const APPROXIMATE_MARK = '\u2248 ';
 
 const SHAPES = new Set(['filledArea', 'polygon', 'cloudPolyline']);
 
@@ -44,7 +47,8 @@ export function shapePixelArea(ann) {
   if (!isAreaShape(ann)) return null;
   // The desktop engine's total, where it measured an outline the built-in
   // routine could not (quantities/categories.js reads the same).
-  if (Number.isFinite(ann.enginePixels)) return ann.enginePixels;
+  const engine = engineTotal(ann);
+  if (engine !== null) return engine;
   if (hasRing(ann)) return vlakRegion(ann.points, ann.holes).area;
   const ring = veelhoekGrondvorm(ann);
   return ring.length >= 3 ? vlakRegion(ring, undefined).area : null;
@@ -174,6 +178,6 @@ export function areaState(ann) {
   const region = vlakRegion(ann.points, ann.holes);
   if (region.invalid) return 'invalid';
   // The desktop engine measured what the built-in routine could not.
-  if (!region.exact && Number.isFinite(ann.enginePixels)) return null;
+  if (!region.exact && engineTotal(ann) !== null) return null;
   return region.exact ? null : 'approximate';
 }

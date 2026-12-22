@@ -29,7 +29,8 @@ import {
 import {
   quickAccessIds, isPinned, togglePinned, unpinCommand, movePinned, resetQuickAccess,
 } from '../stores/quickAccess.js';
-import { openPanelMenu } from './panels/PanelMenu.jsx';
+import { workflowDirection } from './workflow-navigation.js';
+import { openPanelMenu, panelMenu } from './panels/PanelMenu.jsx';
 import { lucide } from '../data/lucideIcons.js';
 import { createRowFit, planFitWithMenus, ROW_PADDING_PX, ICON_BUTTON_PX, MORE_PX } from './workflow-fit.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
@@ -76,7 +77,7 @@ export default function WorkflowBar() {
     const outside = (e) => {
       if (!ribbonOpen()) return;
       if (e.type === 'keydown') {
-        if (e.key === 'Escape') { setRibbonOpen(false); e.preventDefault(); e.stopImmediatePropagation(); }
+        if (e.key === 'Escape' && !panelMenu()) { setRibbonOpen(false); e.preventDefault(); e.stopImmediatePropagation(); }
         return;
       }
       if (e.target?.closest?.('#workflow-bar, .ws-menu-layer')) return;
@@ -214,24 +215,37 @@ export default function WorkflowBar() {
   const tabIds = () => shownWorkflowIds();
   const contextIds = () => contextualWorkflowIds();
 
+  const toolSelector = 'button:not(:disabled):not(.wf-hidden):not(.wf-measure)';
   const onTabsKeyDown = (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    if (!workflowDirection(e)) return;
+    if (e.key === 'ArrowDown') {
+      if (!toolsShown()) pickTab(activeWorkflow());
+      queueMicrotask(() => row?.querySelector(toolSelector)?.focus());
+      return;
+    }
+    if (e.key === 'ArrowUp') return;
     const tabs = [...tabsEl.querySelectorAll('[role="tab"]')];
     const at = tabs.indexOf(document.activeElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1
       : (at + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-    e.preventDefault();
     tabs[next]?.focus();
     tabs[next]?.click();
   };
   const onToolsKeyDown = (e) => {
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
-    const buttons = [...e.currentTarget.querySelectorAll('button:not(:disabled):not(.wf-hidden):not(.wf-measure)')];
+    if (!workflowDirection(e)) return;
+    if (e.key === 'ArrowUp') {
+      tabsEl.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.target.closest('button[aria-haspopup="menu"]')?.click();
+      return;
+    }
+    const buttons = [...e.currentTarget.querySelectorAll(toolSelector)];
     if (!buttons.length) return;
     const at = buttons.indexOf(document.activeElement);
     const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1
       : (at + (e.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
-    e.preventDefault();
     buttons[next].focus();
   };
 
@@ -363,7 +377,7 @@ export default function WorkflowBar() {
       <div class="wf-bar" id="workflow-bar" role="region" aria-label={t('workflow.bar')}
         classList={{ 'wf-contextual-active': !!getWorkflow(activeWorkflow())?.contextual, 'wf-tablet': tabletLayout, 'wf-tablet-open': tabletLayout && ribbonOpen() }}>
         <div class="wf-head">
-          <div class="wf-tabs" role="tablist" aria-label={t('workflow.tabs')} ref={tabsEl} onKeyDown={onTabsKeyDown}>
+          <div class="wf-tabs" role="tablist" aria-label={t('workflow.tabs')} ref={tabsEl} on:keydown={onTabsKeyDown}>
             <For each={tabIds()}>{(id) => {
               const wf = getWorkflow(id);
               const command = getCommand(`view.workflow.${id}`);
@@ -432,7 +446,7 @@ export default function WorkflowBar() {
         </div>
         <Show when={toolsShown()}>
           <div class="wf-tools" role="toolbar" classList={{ 'wf-fitting': !rowShown() }}
-            aria-label={workflow() ? t(workflow().label) : ''} ref={bindRow} onKeyDown={onToolsKeyDown}>
+            aria-label={workflow() ? t(workflow().label) : ''} ref={bindRow} on:keydown={onToolsKeyDown}>
             <For each={groups()}>{(group, gi) => (
               <Show when={group.items.some(({ index }) => index < visibleCount())}>
                 <Show when={gi() > 0}><span class="wf-sep" role="separator" /></Show>

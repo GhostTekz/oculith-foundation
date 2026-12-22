@@ -4,9 +4,10 @@
 // markups, acknowledging them, and the messages about an area that could
 // not be measured exactly.
 
+import { $RAW } from 'solid-js/store';
 import { state, getActiveDocument } from '../core/state.js';
 import {
-  acknowledgeValueChange, isDocumentLine, pendingValueChange, pendingValueChanges,
+  acknowledgeValueChange, isDocumentLine, pendingValueChange,
 } from './value-change.js';
 import { noteValueChanges, valueChangeRevision } from './value-change-revision.js';
 
@@ -14,9 +15,25 @@ export { noteValueChanges, valueChangeRevision };
 
 const REVIEWED = new Set(['measureArea', 'filledArea', 'polygon', 'cloudPolyline']);
 
+// A new mark or a selection refreshes the notice. Scan the raw slots so
+// reading an empty notice never constructs a proxy for every mark. Return
+// the actual store objects for the matches, including edits and undo.
+function pendingByScope(doc, documentLine) {
+  const list = doc?.annotations;
+  if (!Array.isArray(list)) return [];
+  const raw = list[$RAW] || list;
+  const pending = [];
+  for (let i = 0; i < raw.length; i++) {
+    if (!raw[i]?.valueChange) continue;
+    const change = pendingValueChange(list[i]);
+    if (change && isDocumentLine(change) === documentLine) pending.push(list[i]);
+  }
+  return pending;
+}
+
 /** The document's markups with an unacknowledged change of their own. */
 export function pendingInDocument(doc = getActiveDocument()) {
-  return pendingValueChanges(doc?.annotations).filter((ann) => !isDocumentLine(ann.valueChange));
+  return pendingByScope(doc, false);
 }
 
 /**
@@ -24,7 +41,7 @@ export function pendingInDocument(doc = getActiveDocument()) {
  * document (regular polygons that were scheduled as their box).
  */
 export function pendingDocumentLine(doc = getActiveDocument()) {
-  return pendingValueChanges(doc?.annotations).filter((ann) => isDocumentLine(ann.valueChange));
+  return pendingByScope(doc, true);
 }
 
 function redraw(doc) {

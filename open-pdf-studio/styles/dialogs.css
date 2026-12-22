@@ -2119,6 +2119,27 @@
   gap: 6px;
 }
 
+.page-copy-dialog .extract-pages-input-wide { min-width: 0; }
+.page-copy-dialog .extract-pages-form { font-size: var(--ox-fs-sm); }
+.page-copy-dialog .extract-pages-checkbox-label:has(:disabled) { color: var(--ox-text-2); }
+#extract-pages-only-hint {
+  margin: 4px 0 0;
+  margin-inline-start: 19px;
+  font-size: var(--ox-fs-xs);
+  color: var(--ox-text-2);
+  line-height: 1.4;
+}
+.page-copy-dialog [role="alert"] {
+  color: var(--ox-danger-ink);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 440px) {
+  .page-copy-dialog .extract-pages-row { flex-wrap: wrap; }
+  .page-copy-dialog .extract-pages-label { width: 100%; }
+  .page-copy-dialog .extract-pages-info { padding-left: 0; }
+}
+
 /* Merge PDFs Dialog */
 .merge-pdfs-overlay { }
 
@@ -3101,12 +3122,12 @@
 
 .set-scale-hint { margin: -4px 0 8px 78px; }
 
-.set-scale-detect-found { font-size: 12px; color: #107c10; }
-.set-scale-detect-notfound { font-size: 12px; color: #d83b01; }
+.set-scale-detect-found { font-size: 12px; color: var(--theme-success-text); }
+.set-scale-detect-notfound { font-size: 12px; color: var(--theme-error-text); }
 
 .set-scale-error {
   font-size: 11px;
-  color: #e81123;
+  color: var(--theme-error-text);
   margin: 0 0 6px 0;
 }
 
@@ -4280,6 +4301,50 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
   width: 82px;
 }
 
+/* Anchored just below the measured length, or above it near the page edge. */
+.distance-label-editor {
+  position: fixed;
+  z-index: 3100;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 6px;
+  width: min(284px, calc(100vw - 16px));
+  box-sizing: border-box;
+  padding: 9px;
+  border: 1px solid var(--ox-line-3);
+  background: var(--ox-surface-2);
+  color: var(--ox-text);
+  box-shadow: var(--ox-shadow-2);
+  font: 500 12px/1.35 var(--ox-font-ui, system-ui, sans-serif);
+}
+.distance-label-editor label { display: grid; gap: 4px; min-width: 0; }
+.distance-label-editor :is(input,button) {
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 1px solid var(--ox-line-3);
+  background: var(--ox-surface-1);
+  color: inherit;
+  font: inherit;
+}
+.distance-label-editor input {
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  user-select: text;
+}
+.distance-label-editor button[type=submit] {
+  background: var(--theme-accent);
+  border-color: var(--theme-accent);
+  color: var(--theme-app-menu-on-accent, var(--theme-file-tab-text));
+}
+.distance-label-editor :is(input,button):focus-visible { outline: 2px solid var(--ox-accent); outline-offset: 1px; }
+.distance-label-editor input[aria-invalid=true] { border-color: var(--ox-danger-ink); }
+.distance-label-editor [role=alert] { grid-column: 1 / -1; color: var(--ox-danger-ink); }
+.distance-label-editor [role=alert]:empty { display: none; }
+
 /* ── Add-on tool approval cards (non-modal, bottom-right) ── */
 .addon-tool-approvals {
   position: fixed;
@@ -4754,3 +4819,29 @@ select.ste-field { padding: 2px 4px; cursor: pointer; }
 .pref-btn.changed-on-disk-danger { color: var(--ox-danger-ink); border-color: var(--ox-danger); }
 .pref-btn.changed-on-disk-danger:hover:not(:disabled) { background: var(--ox-danger-soft); border-color: var(--ox-danger); }
 html.tablet-ui .changed-on-disk-dialog .modal-footer .pref-btn { min-height: var(--touch-target, 48px); min-width: 96px; }
+/* Wider than a phone: the four buttons in one row, each label on one line.
+   The dialog is as wide as its buttons need in the language shown (the
+   explanation above them adds no width of its own and wraps to the width
+   the buttons set), and never narrower than the row needs in English, so
+   both steps of the dialog keep one width. A window too narrow for the row
+   wraps it, labels still whole. */
+@media (min-width: 481px) {
+  .changed-on-disk-dialog { width: max-content; min-width: min(480px, calc(100vw - 24px)); }
+  html.tablet-ui .changed-on-disk-dialog { min-width: min(560px, calc(100vw - 24px)); }
+  .changed-on-disk-dialog .changed-on-disk-body { width: 0; min-width: 100%; }
+  .changed-on-disk-dialog .modal-footer { flex-wrap: wrap; }
+  .changed-on-disk-dialog .modal-footer .pref-btn { white-space: nowrap; }
+}
+/* A phone or a narrow window: the buttons stack, each the full width and
+   its label on one line. Save a copy (the primary) on top and Cancel at the
+   bottom, in Tab order, on every platform: the row's platform order
+   (dialog-footer.js, set inline on the pair) does not apply to a stack. */
+@media (max-width: 480px) {
+  .changed-on-disk-dialog .modal-footer { flex-direction: column; align-items: stretch; }
+  .changed-on-disk-dialog .modal-footer .pref-btn {
+    width: 100%; margin: 0 !important; min-height: var(--touch-target, 44px);
+    order: 0 !important;
+  }
+  .changed-on-disk-dialog .modal-footer [data-dialog-action="primary"] { order: -1 !important; }
+  .changed-on-disk-dialog .modal-footer [data-dialog-action="cancel"] { order: 1 !important; }
+}

@@ -9,7 +9,7 @@ import {
 import { documentSpaces } from '../../../stores/spacesStore.js';
 import { spacePathText } from '../../../../spaces/model.js';
 import { initScheduleDrop, SCHEDULE_DND_MIME } from '../../../../quantities/schedule-drop.js';
-import { formatCell, fmtTotal, isImageCell } from '../../../../quantities/schedule-templates.js';
+import { approximateNote, formatCell, fmtTotal, isImageCell, overlapNote } from '../../../../quantities/schedule-templates.js';
 import { scheduleResultToCsv } from '../../../../quantities/schedule-csv.js';
 import { saveFileDialog, writeBinaryFile } from '../../../../core/platform.js';
 import ScheduleWizard from '../../ScheduleWizard.jsx';
@@ -181,7 +181,7 @@ export default function SchedulesPanel() {
                                   <For each={r().columns}>
                                     {(col, i) => (
                                       <td class={col.align === 'right' ? 'sp-num' : ''}>
-                                        {i() === 0 ? (group.key !== null ? `Σ ${group.key}` : t('wizard.subtotal')) : fmtTotal(group.subtotals[col.key], col)}
+                                        {i() === 0 ? (group.key !== null ? `Σ ${group.key}` : t('wizard.subtotal')) : fmtTotal(group.subtotals[col.key], col, group.approximate)}
                                       </td>
                                     )}
                                   </For>
@@ -194,13 +194,19 @@ export default function SchedulesPanel() {
                               <For each={r().columns}>
                                 {(col, i) => (
                                   <td class={col.align === 'right' ? 'sp-num' : ''}>
-                                    {i() === 0 ? t('wizard.grandTotal') : fmtTotal(r().grandTotals[col.key], col)}
+                                    {i() === 0 ? t('wizard.grandTotal') : fmtTotal(r().grandTotals[col.key], col, r().grandApproximate)}
                                   </td>
                                 )}
                               </For>
                             </tr>
                           </tbody>
                         </table>
+                        <Show when={approximateNote(r())}>
+                          <div class="schedules-preview-foot" role="status">{approximateNote(r())}</div>
+                        </Show>
+                        <Show when={overlapNote(r())}>
+                          <div class="schedules-preview-foot" role="status">{overlapNote(r())}</div>
+                        </Show>
                         <div class="schedules-preview-foot">{r().count} {t('wizard.elements')}</div>
                       </Show>
                     </Show>

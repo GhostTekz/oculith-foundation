@@ -71,6 +71,7 @@ export function isAnnotationHiddenInOutput(ann) {
  * pakken? Niet als ze verborgen is, en niet als haar laag vergrendeld is.
  */
 export function isAnnotationPickableInView(ann) {
+  if (_doorloop) return !_doorloop.alles && pickableInView(ann, _doorloop.bron);
   if (allMarkupsHidden()) return false;
   return pickableInView(ann, bronnen());
 }

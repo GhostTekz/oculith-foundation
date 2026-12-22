@@ -14,7 +14,7 @@ import { createSignal } from 'solid-js';
 import {
   getToolChestSets, readToolSetContent, replaceToolSetTools, importToolSetContent, importToolSet,
   setToolSetEditGuard, addToolSet, setToolSetDisplay, setToolSetProfile, reorderToolSet, dropToolSet,
-  deleteToolSet, MAX_TOOL_SETS,
+  deleteToolSet, canAddToolSet,
 } from '../../tools/tool-chest-presets.js';
 import { ToolSetShareManager } from '../../tools/tool-set-share.js';
 import {
@@ -204,7 +204,7 @@ async function pickFile(extensions, maxBytes) {
 export async function addExistingToolSet({ display = true, allProfiles = true, profile = null, relativePath = false } = {}) {
   if (!sharingAvailable()) throw new Error('Add Existing needs the desktop app; in the browser use Import.');
   await startToolSetSharing();
-  if (getToolChestSets().length > MAX_TOOL_SETS) throw new Error('The Tool Chest has the maximum number of sets.');
+  if (!canAddToolSet()) throw new Error('The Tool Chest has the maximum number of sets.');
   const file = await pickFile([TOOL_SET_FILE_EXTENSION, 'json'], MAX_TOOL_SET_FILE_BYTES);
   if (!file) return null;
   const parsed = parseToolSetFile(file.bytes);
@@ -244,7 +244,7 @@ async function importToolPackBytes(bytes) {
   const skipped = [];
   let accepted = 0;
   for (const entry of entries) {
-    if (getToolChestSets().filter(set => !set.builtIn && !set.bundled).length >= MAX_TOOL_SETS) {
+    if (!canAddToolSet()) {
       skipped.push({ name: entry.name, error: 'The Tool Chest already has the maximum number of named sets.' });
       continue;
     }

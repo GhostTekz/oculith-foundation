@@ -51,6 +51,7 @@ const L = await import('./loader.js');
 const { savePDF } = await import('./saver.js');
 const { createAnnotation } = await import('../annotations/factory.js');
 const { readMarkupTextColumn } = await import('./markup-text-column.js');
+const { schrijfAnnotatieLagen } = await import('./saver/annotatie-lagen.js');
 const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
 
 console.log = () => {};
@@ -220,6 +221,14 @@ test('a large set opened by range: the worker reads the small file, sheets and c
   const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (x instanceof Uint8ClampedArray ? [...x] : x)));
   assert.equal(kept.length, 2);
   assert.deepEqual(plain(kept), plain(fromPdfjs.map(({ overlaidText, ...rest }) => rest)));
+  // Move the hyperlinks out of the recent-page cache, as on a long set.
+  const { keepPageAnnotations } = await import('./page-annotations.js');
+  const linkPage = await pdf.getPage(3);
+  for (let i = 10; i < 30; i++) keepPageAnnotations({ _transport: linkPage._transport, _pageIndex: i }, []);
+  const revisited = await pageAnnotations(linkPage);
+  assert.notEqual(revisited, kept, 'the original list was evicted');
+  assert.deepEqual(plain(revisited), plain(kept), 'the layer still has every destination in drawing order');
+  assert.equal(pdfjsReads.includes(3), false, 'revisiting a known link sheet skips the second drawing parse');
   assert.equal(doc._pagesNeedingColorUpdate.size, 0, 'no sheet waits for markup data');
   const catalog = await L.pdfLibCatalog(doc);
   assert.equal(catalog.textColumnName, 'Zone', 'the catalog fields come from the small file');
@@ -264,6 +273,42 @@ test('a large set opened by range lists its first sheets from the early small re
   assert.ok(sent[0].bytes < bytes.length / 5, 'with the small file');
   for (const p of [1, 2, 3]) assert.deepEqual(pageModels(doc, p), reference[p], `sheet ${p} as PDF.js lists it`);
   assert.equal(doc._pagesNeedingColorUpdate.size, 0, 'no sheet waits for markup data');
+});
+
+test('only desktop sends the reduced catalog for editor layers and mixed layers still go whole', async (t) => {
+  const { forgetPdfLibReads } = await import('./pdf-lib-session.js');
+  const previous = globalThis.__loaderTest;
+  t.after(() => { globalThis.__loaderTest = previous; });
+  const pdf = await PDFDocument.load(await drawingSet('C:/set/layered.pdf'));
+  schrijfAnnotatieLagen(pdf, [{ id: 'survey', name: 'Survey', visible: false }]);
+  const bytes = await pdf.save({ useObjectStreams: false });
+
+  async function open(data, desktop, mobile) {
+    globalThis.__loaderTest = { impl: { isTauri: () => desktop || mobile, isMobile: () => mobile } };
+    const reader = { length: data.length, read: async (a, b) => data.slice(a, b) };
+    const doc = editorDoc('C:/set/layers-by-range.pdf', { pdfDoc: { numPages: PAGES }, _rangeSource: reader });
+    sent.length = 0;
+    try {
+      const catalog = await L.pdfLibCatalog(doc);
+      assert.ok(catalog);
+      assert.equal(sent.length, 1);
+      return { bytes: sent[0].bytes, catalog };
+    } finally {
+      forgetPdfLibReads(doc, { now: true });
+    }
+  }
+
+  const desktop = await open(bytes, true, false);
+  assert.ok(desktop.bytes > 0 && desktop.bytes < bytes.length / 5, 'worker got only the metadata');
+  for (const mobile of [false, true]) {
+    const full = await open(bytes, false, mobile);
+    assert.equal(full.bytes, bytes.length);
+    assert.deepEqual(desktop.catalog, full.catalog);
+  }
+  const other = pdf.context.register(pdf.context.obj({ Type: 'OCG', Name: PDFString.of('Plan') }));
+  pdf.catalog.lookup(PDFName.of('OCProperties')).lookup(PDFName.of('OCGs')).push(other);
+  const mixed = await pdf.save({ useObjectStreams: true });
+  assert.equal((await open(mixed, true, false)).bytes, mixed.length);
 });
 
 test('a tab closed during range preparation cannot start a late pdf-lib worker', async (t) => {

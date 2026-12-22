@@ -4,11 +4,11 @@ import { setTool } from '../../tools/manager.js';
 import {
   getToolChestPresets, canSaveToolPreset, saveToolPreset, deleteToolPreset,
   activeToolPreset, getRecentTools, clearRecentTools,
-  DEFAULT_TOOL_SET_ID, MAX_TOOL_SETS, getToolChestSets, createToolSet, deleteToolSet, moveToolPreset,
+  DEFAULT_TOOL_SET_ID, canAddToolSet, canAddToolPresets, getToolChestSets, createToolSet, deleteToolSet, moveToolPreset,
   toggleToolPresetMode, canUpdateToolPreset, updateToolPresetFromAnnotation,
   reorderToolPreset, placeToolPresetAt, setToolPresetSequence, presetToolOf,
   setToolSetReferenceScale, referenceScaleRatio, cleanReferenceScale,
-  renameToolSet, renameToolPreset, copyToolPreset, setToolSetMode,
+  renameToolSet, renameToolPreset, copyToolPreset, copyToolSetToMyTools, setToolSetMode,
   setToolPresetLayer, setToolSetLayer, cleanToolLayerName, TOOL_LAYER_NAME_LIMIT,
   canEditToolSet, toolSetVisible, setToolPresetDetails, ALWAYS_DRAWING_TOOL_TYPES, MAX_TOOL_CHEST_TOOLS,
 } from '../../tools/tool-chest-presets.js';
@@ -386,7 +386,8 @@ function ToolChestSearch() {
 
 function SymbolContent(props) {
   const { t } = useTranslation('ribbon');
-  const [addingTo, setAddingTo] = createSignal(null); // set id whose "add selected" form is open
+  const [addForm, setAddForm] = createSignal(null);
+  const addingTo = () => addForm()?.setId;
   const [countFormFor, setCountFormFor] = createSignal(null); // set id whose "New Symbol Count" form is open
   const [toolName, setToolName] = createSignal('');
   const [includeTextboxTextAndSize, setIncludeTextboxTextAndSize] = createSignal(false);
@@ -522,31 +523,43 @@ function SymbolContent(props) {
   const iconFor = (tool) => tool.kind === 'symbol' ? colorizeSvg(tool.symbol.svg, tool.color) : presetIcon(tool.preset);
 
   // --- Adding the selected markup to a set ---
+  const canAddSelected = createMemo(() => canSaveToolPreset(countPresetSource(selectedMarkup()))
+    && canAddToolPresets());
+  const currentSource = () => {
+    const source = addForm();
+    const doc = getActiveDocument();
+    return source && doc && source.docId === doc.id && source.page === doc.currentPage
+      && source.markup === selectedMarkup() && canAddSelected() && editable(source.setId);
+  };
+  // A name and any opt-in text or geometry belong to this selection only.
+  createEffect(() => { if (addForm() && !currentSource()) setAddForm(null); });
   const startAdding = (setId) => {
     const markup = selectedMarkup();
-    if (!canSaveToolPreset(markup)) return;
+    if (!canAddSelected() || !editable(setId)) return;
     const tool = presetToolOf(markup);
     setToolName(`${toolTypeName(tool)} ${savedTools().length + 1}`);
     setIncludeTextboxTextAndSize(false);
     setIncludeCalloutGeometry(false);
     setPresetSaveError('');
     setCountFormFor(null);
-    setAddingTo(setId);
+    const doc = getActiveDocument();
+    setAddForm({ setId, docId: doc.id, page: doc.currentPage, markup });
     openSection(toolSetSectionId(setId));
   };
   // New Symbol Count… (set ⚙ menu): a count tool that places a symbol and
   // numbers it in its own category (SymbolCountPresetForm.jsx).
   const startCountTool = (setId) => {
-    setAddingTo(null);
+    setAddForm(null);
     setCountFormFor(setId);
     showChestMessage(null);
     openSection(toolSetSectionId(setId));
   };
   const saveSelectedTool = () => {
+    if (!currentSource()) { setAddForm(null); return; }
     const saved = saveToolPreset(countPresetSource(selectedMarkup()), toolName(), addingTo(),
       { includeTextAndSize: includeTextboxTextAndSize(), includeCalloutGeometry: includeCalloutGeometry() });
     if (saved) {
-      setAddingTo(null);
+      setAddForm(null);
       setPresetSaveError('');
     } else {
       setPresetSaveError(includeTextboxTextAndSize()
@@ -561,6 +574,8 @@ function SymbolContent(props) {
   const createSet = () => {
     const created = createToolSet(newSetName());
     if (!created) { showChestMessage(t('toolChest.setNameTaken'), true); return; }
+    // A new, empty section cannot match any active tool search.
+    setSearchQuery('');
     setNewSetName('');
     setNewSetFormOpen(false);
     showChestMessage(null);
@@ -588,15 +603,12 @@ function SymbolContent(props) {
     setToolSetReferenceScale(setId, reference);
     showChestMessage(t('toolChest.scaleSet', { scale: scaleText(reference) }));
   };
+  const copyFailed = () => showChestMessage(t('toolChest.chestFull', { limit: MAX_TOOL_CHEST_TOOLS }), true);
   const addSetToMyTools = (section) => {
-    let count = 0;
-    for (const tool of section.tools) {
-      if (!copyToolPreset(tool.id, DEFAULT_TOOL_SET_ID)) {
-        showChestMessage(t('toolChest.chestFull'), true);
-        return;
-      }
-      count++;
-    }
+    const count = copyToolSetToMyTools(section.setId);
+    if (!count) { copyFailed(); return; }
+    setSearchQuery('');
+    openSection(toolSetSectionId(DEFAULT_TOOL_SET_ID));
     showChestMessage(t('toolChest.copiedToMyTools', { count }));
   };
 
@@ -649,10 +661,10 @@ function SymbolContent(props) {
       { separator: true },
       displayItems(section),
       { label: t('toolChest.addSelected'), icon: lucide('plus'),
-        disabled: !canEdit || !canSaveToolPreset(selectedMarkup()) || savedTools().length >= MAX_TOOL_CHEST_TOOLS,
+        disabled: !canEdit || !canAddSelected(),
         run: () => startAdding(section.setId) },
       { label: t('common:symbolCountPresets.new'), icon: toolIcon('count'),
-        disabled: !canEdit || savedTools().length >= MAX_TOOL_CHEST_TOOLS, run: () => startCountTool(section.setId) },
+        disabled: !canEdit || !canAddToolPresets(), run: () => startCountTool(section.setId) },
       { separator: true },
       { label: t('common:markupLayers.assignSetToLayer', { name: section.name }), icon: lucide('layers'),
         disabled: !canEdit || !tools.length || tools.every(preset => preset.layer === cleanToolLayerName(section.name)),
@@ -665,7 +677,7 @@ function SymbolContent(props) {
     if (named) {
       items.push(
         { label: t('toolChest.rename'), disabled: !canEdit, run: () => { setRenameText(section.set.name); setRenaming(section.setId); } },
-        { label: t('toolChest.export'), icon: lucide('download'), disabled: transferBusy(),
+        { label: t('toolChest.export'), icon: lucide('download'), disabled: transferBusy() || !!section.set.bundled,
           run: () => exportToolSetToFile(section.setId) },
         { label: tShare('exportFile'), icon: lucide('share'), run: async () => {
           try {
@@ -679,7 +691,7 @@ function SymbolContent(props) {
         run: () => toggleScaleAware(section.setId, !section.set.referenceScale) },
         { label: t('toolChest.addToMyTools'), disabled: !section.tools.length, run: () => addSetToMyTools(section) },
         { separator: true },
-        { label: t('toolChest.remove'), icon: lucide('trash-2'), disabled: share.shared,
+        { label: t('toolChest.remove'), icon: lucide('trash-2'), disabled: share.shared || !canEdit,
           run: () => deleteToolSet(section.setId) });
     }
     items.push({ separator: true },
@@ -719,7 +731,10 @@ function SymbolContent(props) {
         icon: lucide('layers'), disabled: !canEdit, title: canEdit ? undefined : readOnlyHint(preset.setId),
         run: () => startToolLayer(preset) },
       { label: t('toolChest.copyTo'), icon: lucide('copy'), items: sets.map(set => ({ label: setName(set),
-        disabled: savedTools().length >= MAX_TOOL_CHEST_TOOLS || !editable(set.id), run: () => copyToolPreset(preset.id, set.id) })) },
+        disabled: !canAddToolPresets() || !editable(set.id), run: () => {
+          if (copyToolPreset(preset.id, set.id)) openSection(toolSetSectionId(set.id));
+          else copyFailed();
+        } })) },
       { label: t('toolChest.moveTo'), disabled: !canEdit, items: sets.filter(set => set.id !== preset.setId).map(set => ({ label: setName(set),
         disabled: !editable(set.id), run: () => { moveToolPreset(preset.id, set.id); openSection(toolSetSectionId(set.id)); } })) },
       { label: t('toolChest.moveUp', { name: preset.name }), icon: lucide('chevron-up'), disabled: index === 0 || !canEdit,
@@ -744,7 +759,7 @@ function SymbolContent(props) {
     let id = drag.id;
     if (event.ctrlKey || event.metaKey) {
       const copy = copyToolPreset(id, section.setId);
-      if (!copy) { showChestMessage(t('toolChest.chestFull'), true); return; }
+      if (!copy) { copyFailed(); return; }
       id = copy.id;
     } else if (drag.setId !== section.setId) {
       moveToolPreset(id, section.setId);
@@ -776,6 +791,15 @@ function SymbolContent(props) {
         aria-label={toolTooltip(tool, badge())} title={toolTooltip(tool, badge())}
         draggable={draggable ? 'true' : undefined}
         onClick={() => useTool(tool)}
+        on:keydown={(e) => {
+          // Keep Shift+F10 on the focused tile, away from the drawing's
+          // F10 shortcut for polar tracking.
+          if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const rect = e.currentTarget.getBoundingClientRect();
+          openPanelMenu(rect.left, rect.bottom, toolMenuItems(tileProps.section, tool, position()));
+        }}
         onDblClick={() => {
           // the external editor: double-click a tool to switch Drawing / Properties Mode.
           if (tool.kind === 'preset' && tool.preset.geometry && editable(tool.preset.setId) &&
@@ -861,7 +885,7 @@ function SymbolContent(props) {
         <div class="tc-section-header" role="button" tabIndex="0" aria-expanded={open()}
           onClick={() => { if (!section().searchOpen) toggleSection(section().id); }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!section().searchOpen) toggleSection(section().id); }
+            if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (!section().searchOpen) toggleSection(section().id); }
           }}
           onContextMenu={(e) => openGear(section(), e)}>
           <span class="tc-chevron" aria-hidden="true" innerHTML={open() ? chevronDownSvg : chevronRightSvg} />
@@ -904,6 +928,12 @@ function SymbolContent(props) {
               );
             })()}
           </Show>
+          <Show when={section().kind === 'set' && canAddSelected() && editable(section().setId)}>
+            <button type="button" class="tc-gear tc-add-selected"
+              title={t('toolChest.addSelected')} aria-label={t('toolChest.addSelected') + ' · ' + section().name}
+              onClick={(e) => { e.stopPropagation(); startAdding(section().setId); }}
+              innerHTML={lucide('plus')} />
+          </Show>
           <button type="button" class="tc-gear" aria-haspopup="menu"
             aria-label={t('toolChest.gear', { name: section().name })} title={t('toolChest.gear', { name: section().name })}
             onClick={(e) => openGear(section(), e)} innerHTML={settingsSvg} />
@@ -912,10 +942,13 @@ function SymbolContent(props) {
           <Show when={section().kind === 'set' && addingTo() === section().setId}>
             <form class="sp-my-tools-form tc-inline-form" onSubmit={(e) => { e.preventDefault(); saveSelectedTool(); }}>
               <input aria-label={t('toolChest.name')} maxLength="80" value={toolName()}
-                ref={(el) => queueMicrotask(() => el.focus())}
+                ref={(el) => queueMicrotask(() => { if (el.isConnected) { el.focus(); el.select(); } })}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAddForm(null); }
+                }}
                 onInput={(e) => setToolName(e.currentTarget.value)} />
               <button type="submit" disabled={!toolName().trim()}>{t('toolChest.save')}</button>
-              <button type="button" onClick={() => { setAddingTo(null); setPresetSaveError(''); }}>{t('toolChest.cancel')}</button>
+              <button type="button" onClick={() => { setAddForm(null); setPresetSaveError(''); }}>{t('toolChest.cancel')}</button>
               <Show when={selectedMarkup()?.type === 'textbox' || selectedMarkup()?.type === 'typewriter'}>
                 <label class="sp-my-tools-text-choice">
                   <input type="checkbox" checked={includeTextboxTextAndSize()}
@@ -1018,7 +1051,7 @@ function SymbolContent(props) {
             value={newSetName()} ref={(el) => queueMicrotask(() => el.focus())}
             onInput={(e) => setNewSetName(e.currentTarget.value)}
             onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNewSetFormOpen(false); } }} />
-          <button type="submit" disabled={!newSetName().trim() || namedSets().length > MAX_TOOL_SETS}>{t('toolChest.create')}</button>
+          <button type="submit" disabled={!newSetName().trim() || !canAddToolSet()}>{t('toolChest.create')}</button>
           <button type="button" onClick={() => setNewSetFormOpen(false)}>{t('toolChest.cancel')}</button>
         </form>
       </Show>

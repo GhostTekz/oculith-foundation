@@ -120,6 +120,13 @@
   color: var(--theme-text-secondary, #999);
 }
 
+/* What the mark on an approximate area means, under the table. */
+.schedule-approximate-note {
+  padding: 6px 10px;
+  font-size: var(--ox-fs-xs);
+  color: var(--theme-text-secondary, #999);
+}
+
 /* Groups */
 .schedule-group {
   border-bottom: 1px solid var(--theme-border, #eee);

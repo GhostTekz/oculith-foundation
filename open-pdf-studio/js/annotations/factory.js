@@ -2,6 +2,7 @@ import { unwrap } from 'solid-js/store';
 import { state } from '../core/state.js';
 import { normaliseerVormMaat } from './minimummaat.js';
 import { layerForNewAnnotation } from './annotatie-lagen.js';
+import { adoptCountCategoryId } from './count-category-ids.js';
 
 // Create annotation with default properties
 // All annotations share these common properties (General section):
@@ -61,6 +62,10 @@ export function createAnnotation(baseProps) {
   // rechthoek-vorm komt nooit met breedte/hoogte nul, negatief of NaN in het
   // model. Een vorm mag wel willekeurig klein zijn (technische ondergrens).
   normaliseerVormMaat(result);
+
+  // A count read or pasted with one of the earlier category ids joins the
+  // category of today's id; the file keeps its spelling (count-category-ids.js).
+  adoptCountCategoryId(result);
 
   return result;
 }

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, unionRect, sharedColorProp,
+  barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, noticeShift, unionRect, sharedColorProp,
   stepValue, stepFrom, stepField, propertiesDock, propertiesPaneSize, QUICK_COLORS, BAR_DELETE_GAP_DP,
 } from './selection-bar.js';
 import { steppedSize } from './box-size-entry.js';
@@ -93,6 +93,109 @@ test('a selection that fills the page area: the bar takes the edge away from its
 test('a selection scrolled out of the page area has no bar', () => {
   assert.equal(placeBar({ left: 100, top: -400, right: 300, bottom: -200 }, { width: 400, height: 56 }, area), null);
   assert.equal(placeBar({ left: 1300, top: 200, right: 1400, bottom: 300 }, { width: 400, height: 56 }, area), null);
+});
+
+// The notices over the page as the stylesheet places them (styles/tablet.css):
+// the first under the two toolbar rows, the second one row lower, each one
+// touch target high plus its padding and border.
+const noticeHome = (tt, both) => {
+  const top = 2 * (tt + 1) + 12;
+  return { top, bottom: (both ? 3 * (tt + 1) + 24 : top) + tt + 10 };
+};
+const overlaps = (a, b) => a.top < b.bottom && b.top < a.bottom;
+
+test('no notice lies on the selection bar: wherever the bar goes, portrait and landscape, the notices are clear of it and on screen', () => {
+  let moved = 0;
+  let stayed = 0;
+  for (const [w, h] of [[800, 1280], [1280, 800]]) {
+    for (const glove of [false, true]) {
+      const tt = glove ? 80 : 48;
+      const m = barMetrics(glove);
+      const bar = { width: barWidth(5, m), height: m.target + 2 * 4 + 2 };
+      // The page area: under the two toolbar rows, over the bottom bar.
+      const page = { left: tt + 1, top: 2 * (tt + 1), right: w, bottom: h - (tt + 1) };
+      const floor = h - 8;
+      for (const both of [false, true]) {
+        const home = noticeHome(tt, both);
+        const check = (sel, what) => {
+          const p = placeBar(sel, bar, page);
+          assert.ok(p, what);
+          const band = { top: p.y, bottom: p.y + bar.height };
+          const dy = noticeShift(home, [band], { floor });
+          const at = { top: home.top + dy, bottom: home.bottom + dy };
+          const where = `${what}, ${w}x${h}, target ${tt}, ${both ? 'two notices' : 'one notice'}, bar at ${p.y} (${p.place}), moved ${dy}`;
+          assert.ok(dy >= 0, `never up into the toolbars: ${where}`);
+          assert.ok(!overlaps(at, band), `clear of the bar: ${where}`);
+          assert.ok(at.top >= band.bottom + 8 || at.bottom + 8 <= band.top, `8 dp from the bar: ${where}`);
+          assert.ok(at.bottom <= floor, `on screen: ${where}`);
+          if (!overlaps(home, band) && (home.bottom + 8 <= band.top || home.top >= band.bottom + 8)) assert.equal(dy, 0, `not moved without need: ${where}`);
+          if (dy) moved++; else stayed++;
+          return { dy, band };
+        };
+        // A markup near the top of the page, the bar over it just under the
+        // toolbars (the device finding: Properties at y 124); one in the
+        // middle and one at the bottom.
+        const near = page.top + 8 + bar.height + 64 + 16;
+        const top = check({ left: 300, top: near, right: 460, bottom: near + 60 }, 'markup near the top');
+        assert.ok(overlaps(home, top.band) && top.dy > 0, `at its own place the notice lay on this bar (${w}x${h}, target ${tt})`);
+        // (In the middle the two large notices of glove mode reach the bar on a landscape tablet: moved there too.)
+        check({ left: 300, top: h / 2 + 100, right: 460, bottom: h / 2 + 200 }, 'markup in the middle');
+        assert.equal(check({ left: 300, top: page.bottom - 90, right: 460, bottom: page.bottom - 20 }, 'markup at the bottom').dy, 0);
+        // And every place between: the markup stepped down the page.
+        for (let y = page.top - 40; y < page.bottom; y += 4) check({ left: 300, top: y, right: 460, bottom: y + 60 }, `markup at ${y}`);
+        // A markup that fills the page: the bar at an edge of the area.
+        check({ left: 100, top: page.top + 10, right: w - 100, bottom: page.bottom - 10 }, 'markup filling the page');
+      }
+    }
+  }
+  assert.ok(moved > 0 && stayed > 0);
+});
+
+test('the notices keep clear of the bar\'s menu too, give the menu up before the bar, and stay put without room', () => {
+  const home = noticeHome(48, false); // 110..168
+  const bar = { top: 120, bottom: 178 };
+  assert.equal(noticeShift(home, []), 0);
+  assert.equal(noticeShift(home, [{ top: 400, bottom: 458 }]), 0);
+  assert.equal(noticeShift(home, [bar]), 178 + 8 - 110);
+  // A bar that ends at half a pixel: the whole 8 dp, rounded away from the bar.
+  assert.equal(noticeShift(home, [{ top: 120, bottom: 177.5 }]), 76);
+  // The menu under the bar: under the menu.
+  const menu = { top: 186, bottom: 486 };
+  assert.equal(noticeShift(home, [bar, menu], { floor: 792 }), 486 + 8 - 110);
+  // A bar lower down with its menu over it, reaching into the notice: under the bar.
+  assert.equal(noticeShift(home, [{ top: 420, bottom: 478 }, { top: 112, bottom: 412 }], { floor: 792 }), 478 + 8 - 110);
+  // The menu fills the height: only the bar is kept clear.
+  assert.equal(noticeShift(home, [bar, { top: 186, bottom: 780 }], { floor: 792 }), 76);
+  // Clear of the bar already, and no room under a menu that covers the notice: it stays.
+  assert.equal(noticeShift(home, [{ top: 600, bottom: 658 }, { top: 100, bottom: 592 }], { floor: 700 }), 0);
+  // No room under the bar above the keyboard: it stays, never off screen and never up.
+  assert.equal(noticeShift(home, [bar], { floor: 200 }), 0);
+  assert.equal(noticeShift(null, [bar]), 0);
+});
+
+test('the notices take the move from the bar: one margin on both, set while the bar is up and taken back with it', () => {
+  const css = readFileSync(new URL('../../styles/tablet.css', import.meta.url), 'utf8');
+  const body = (selector) => {
+    const at = css.indexOf(`${selector} {`);
+    assert.ok(at >= 0, `rule ${selector}`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  const z = (selector) => Number(body(selector).match(/z-index: (\d+);/u)?.[1]);
+  // Why the move is needed: the notices are above the bar and its menu in the stack.
+  assert.ok(z('html.tablet-ui .tablet-notice') > z('html.tablet-ui .tsb-menu') && z('html.tablet-ui .tsb-menu') > z('html.tablet-ui .tsb'));
+  assert.match(body('html.tablet-ui .tablet-notice:not(.sheet-naming-bar)'), /margin-top: var\(--tablet-notice-shift, 0px\);/u);
+  // Nothing takes the pointer from the notice's own buttons.
+  assert.doesNotMatch(css, /\.tablet-notice[^{]*\{[^}]*pointer-events: none/u);
+  const bar = readFileSync(new URL('../solid/components/tablet/SelectionBar.jsx', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../solid/components/tablet/TabletShell.jsx', import.meta.url), 'utf8');
+  const ids = bar.match(/const NOTICES = \[([^\]]+)\];/u)?.[1].match(/[a-z-]+/gu) || [];
+  assert.deepEqual(ids, ['tablet-pen-notice', 'tablet-undo-notice']);
+  for (const id of ids) assert.match(shell, new RegExp(`class="tablet-notice[^"]*" id="${id}"`, 'u'), id);
+  assert.match(bar, /root\.setProperty\('--tablet-notice-shift', `\$\{dy\}px`\); else root\.removeProperty\('--tablet-notice-shift'\);/u);
+  assert.match(bar, /if \(!notices\.length \|\| !shown\(\) \|\| !barEl\?\.isConnected\) \{ shiftNotices\(0\); return; \}/u, 'no bar on screen (Select more, a drag, typing): the notices at their own place');
+  assert.match(bar, /const loop = \(\) => \{ place\(\); clearNotices\(\);/u, 'followed every frame, as the bar follows the markup');
+  assert.match(bar, /noticeShift\(\{ top: at\.top - noticeDy, bottom: at\.bottom - noticeDy \}, bands, \{ floor \}\)/u, 'from the notices\' own place, not from where the last move put them');
+  assert.match(bar, /onCleanup\(\(\) => shiftNotices\(0\)\);/u);
 });
 
 test('a menu opens under the bar, or over it at the bottom, inside the area', () => {

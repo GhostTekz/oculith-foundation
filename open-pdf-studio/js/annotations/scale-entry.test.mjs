@@ -70,7 +70,7 @@ test('metric and bare input', () => {
 });
 
 test('units the measurements cannot use, zero and junk are rejected', () => {
-  for (const bad of ['5 km', '3 yd', '2 mi', '10 px', '0', '0 m', '', '  ', 'abc', '-3 m', '10\'-x"']) {
+  for (const bad of ['5 km', '3 yd', '2 mi', '12 constructor', '10 px', '0', '0 m', '', '  ', 'abc', '-3 m', '10\'-x"']) {
     assert.equal(parseLengthInput(bad, 'mm'), null, bad);
   }
 });
@@ -316,7 +316,9 @@ test('plain forms that are unambiguous are taken: 5. and +5 and the field\'s own
   assert.equal(parseLengthInUnit('72pt', 'pt'), 72);
   assert.equal(parseLengthInUnit('72 pt', 'mm'), null, 'page points are no length of the drawing');
   assert.equal(parseLengthInUnit('72 mm', 'pt'), null);
-  for (const text of ['1e3', '12abc', '5 km', '5 yd']) assert.equal(parseLengthInUnit(text, 'mm'), null, text);
+  assert.equal(parseLengthInUnit('10 mm', 'constructor'), null);
+  assert.equal(parseLengthInUnit('12 ft 4 in', 'constructor'), null);
+  for (const text of ['1e3', '12abc', '5 km', '5 yd', '12 constructor']) assert.equal(parseLengthInUnit(text, 'mm'), null, text);
   assert.equal(parseLengthInUnit('0', 'mm'), null);
   assert.equal(parseLengthInUnit('0', 'mm', { zero: true }), 0);
 });

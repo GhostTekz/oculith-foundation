@@ -296,15 +296,28 @@ export function annotationsOnLayer(doc, id) {
  */
 export function annotationsInDocument(doc, anns) {
   const eigen = Array.isArray(doc?.annotations) ? doc.annotations : [];
-  const perId = new Map();
-  for (const a of eigen) if (a && a.id !== undefined && !perId.has(a.id)) perId.set(a.id, a);
-  const uit = [];
-  for (const a of anns || []) {
-    if (!a || typeof a !== 'object') continue;
-    const echt = (a.id !== undefined && perId.get(a.id)) || (eigen.includes(a) ? a : null);
-    if (echt && !uit.includes(echt)) uit.push(echt);
+  // Resolve ids without proxying every item on every sheet. Return
+  // actual store objects for the hits so property edits remain reactive.
+  const raw = eigen[$RAW] || eigen;
+  // Index only the requested ids. Several panel fields resolve the same
+  // selection, often just one or two marks on a very large sheet.
+  const wanted = anns?.[$RAW] || anns || [];
+  const byId = new Map();
+  for (const a of wanted) {
+    if (a && typeof a === 'object' && a.id !== undefined) byId.set(a.id, -1);
   }
-  return uit;
+  let remaining = byId.size;
+  for (let i = 0; remaining && i < raw.length; i++) {
+    const id = raw[i]?.id;
+    if (byId.get(id) === -1) { byId.set(id, i); remaining--; }
+  }
+  const slots = new Set();
+  for (const a of wanted) {
+    if (!a || typeof a !== 'object') continue;
+    const slot = a.id !== undefined ? byId.get(a.id) : raw.indexOf(a[$RAW] || a);
+    if (slot >= 0) slots.add(slot);
+  }
+  return Array.from(slots, i => eigen[i]);
 }
 
 /**

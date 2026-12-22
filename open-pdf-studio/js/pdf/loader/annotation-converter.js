@@ -14,7 +14,7 @@ import { cleanStampDesign, stampDesignText } from '../../annotations/stamp-templ
 import { STAVENREEKS_DEFAULTS } from '../../annotations/stavenreeks.js';
 import { knipselUitExtra } from './vector-snippet-load.js';
 import { hatchUitExtra } from '../saver/hatch-meta.js';
-import { applyOuterArcs, holeArc, measuredAreaRings } from '../saver/area-arcs.js';
+import { applyOuterArcs, holeArc, measuredAreaRings, slackCeiling } from '../saver/area-arcs.js';
 import { wandJoinUitExtra } from '../saver/wand-join-meta.js';
 import { wolkVakUitHoeken, wolkVakUitZeshoek } from '../saver/veelhoek-grondvorm.js';
 import { vlakOmhullende } from '../../annotations/vlak-ringen.js';
@@ -139,7 +139,9 @@ export async function convertPdfAnnotation(annot, pageNum, viewport, stampImageM
   // outline (annotations/area-rule.js unsettledOutline). A curve kept in the
   // file that no longer fits its polygon was noted where the rings were read.
   const outlineNote = extraVoorAnnotatie(annotColorMap, annot)?.outlineNote;
-  if (result && result.type === 'measureArea' && outlineNote && !result.outlineNote) result.outlineNote = outlineNote;
+  if (result && result.type === 'measureArea' && outlineNote && !result.outlineNote) {
+    result.outlineNote = heldOutlineNote(outlineNote, result, viewport);
+  }
   // The markup's id as the file gives it (durable-markup-id.js): its
   // /OPS_MarkupIdV1, else an id its own data names, else a valid /NM. The
   // page's uniqueness pass (convert-page.js) settles duplicates.
@@ -752,6 +754,13 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
             }
           }
           mdProps.measureText = mdText;
+          // Earlier two-click dimensions stored the symbol only in their
+          // label. Recover it only for our own straight, unextended marks.
+          if (typeof mdText === 'string' && extraColors.opsSubtype === 'measureDistance' && !extraColors.measureExtra
+              && mdProps.leaderStartX == null && mdProps.endHead === 'closed') {
+            if (mdText.startsWith('R ') && ['none', 'openCircle'].includes(mdProps.startHead)) mdProps.measureDimension = 'radius';
+            if (mdText.startsWith('⌀ ') && mdProps.startHead === 'closed') mdProps.measureDimension = 'diameter';
+          }
           return createAnnotation(mdProps);
         }
 
@@ -1845,4 +1854,20 @@ async function converteerPdfAnnotatie(annot, pageNum, viewport, stampImageMap, a
   }
 
   return null;
+}
+
+// A note read from /OPS_OutlineNoteV1 on a measured area (annotations/
+// area-rule.js): its rounding slack held to the most the rounding of this
+// outline's coordinates to whole page units could give (saver/area-arcs.js
+// slackCeiling), the most this editor itself ever derives. A larger one
+// widens nothing past that.
+function heldOutlineNote(note, model, viewport) {
+  if (!(Number.isFinite(note?.slack) && note.slack > 0)) return note;
+  const rings = [model.points, ...(Array.isArray(model.holes) ? model.holes : [])].filter((r) => Array.isArray(r) && r.length >= 3);
+  const [ox, oy] = viewport.convertToViewportPoint(0, 0);
+  const [ux, uy] = viewport.convertToViewportPoint(1, 0);
+  const ceiling = slackCeiling(rings, Math.hypot(ux - ox, uy - oy));
+  if (note.slack <= ceiling) return note;
+  const { slack: _slack, ...rest } = note;
+  return ceiling > 0 ? { ...rest, slack: ceiling } : rest;
 }

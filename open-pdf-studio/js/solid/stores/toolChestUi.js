@@ -4,12 +4,13 @@
 // portable set import/export with its status message.
 
 import { createSignal } from 'solid-js';
+import { setSearchQuery } from './symbolStore.js';
 import {
   readSectionState, writeSectionState, isSectionOpen, withSectionToggled, withSectionOpen,
   withAllSections, sectionView, withSectionView, pruneSectionState,
 } from '../components/tool-chest/tool-chest-view.js';
 import {
-  DEFAULT_TOOL_SET_ID, MAX_TOOL_SETS, getToolChestSets, exportToolSet, importToolSet,
+  DEFAULT_TOOL_SET_ID, canAddToolSet, getToolChestSets, exportToolSet, importToolSet,
 } from '../../tools/tool-chest-presets.js';
 import { MAX_PORTABLE_SET_BYTES, suggestedPortableToolSetName } from '../../tools/tool-set-portable.js';
 import { isTauri, openFileDialog, saveFileDialog, readBinaryFile, writeBinaryFile } from '../../core/platform.js';
@@ -79,7 +80,11 @@ export async function exportToolSetToFile(setId) {
 
 /** Import a portable JSON set as a new named set (panel menu ▸ Import Tool Set…). */
 export async function importToolSetFromFile() {
-  if (transferBusy() || getToolChestSets().length > MAX_TOOL_SETS) return null;
+  if (transferBusy()) return null;
+  if (!canAddToolSet()) {
+    showChestMessage('The Tool Chest already has the maximum number of named sets.', true);
+    return null;
+  }
   showChestMessage(null);
   setTransferBusy(true);
   try {
@@ -92,6 +97,8 @@ export async function importToolSetFromFile() {
     }
     const bytes = await readBinaryFile(path);
     const result = importToolSet(bytes);
+    // Show the imported tools even if the previous search excludes them.
+    setSearchQuery('');
     openSection(`set:${result.set.id}`);
     showChestMessage(`${result.set.name} imported with ${result.tools.length} tools.`);
     return result;

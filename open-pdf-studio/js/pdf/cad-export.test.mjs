@@ -232,3 +232,18 @@ test("viewports are read from a PDF and the innermost one wins", async () => {
   assert.equal(viewportOp(vps[1], 20, 20).ratio, "1:1");
   assert.equal(viewportOp(vps[1], 500, 20), null);
 });
+
+test("a viewport whose measure names no unit is read as millimetres and marked as assumed", async () => {
+  const doc = await PDFDocument.create();
+  const page = doc.addPage([400, 300]);
+  const measure = (c, u) => doc.context.obj({ Type: "Measure", Subtype: "RL", R: PDFString.of(""),
+    X: [doc.context.obj({ U: PDFString.of(u), C: c, D: 1 })] });
+  page.node.set(PDFName.of("VP"), doc.context.obj([
+    doc.context.obj({ Type: "Viewport", BBox: [10, 10, 390, 290], Measure: measure(0.88889, " ") }),
+    doc.context.obj({ Type: "Viewport", BBox: [100, 100, 200, 200], Measure: measure(17.639, "mm") }),
+  ]));
+  const vps = leesPdfViewports(await PDFDocument.load(await doc.save()))[1];
+  assert.equal(vps[0].unit, "mm");
+  assert.equal(vps[0].unitAssumed, true, "a blank label: the unit is the reader's assumption");
+  assert.equal(vps[1].unitAssumed, undefined, "a named unit is the file's own");
+});

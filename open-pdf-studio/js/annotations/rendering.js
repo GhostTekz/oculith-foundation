@@ -1046,8 +1046,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       ctx.beginPath();
       ctx.ellipse(ellipseCX, ellipseCY, Math.abs(ellipseW / 2), Math.abs(ellipseH / 2), 0, 0, 2 * Math.PI);
 
-      // Fill if fillColor is set and not 'none'
-      if (annotation.fillColor && annotation.fillColor !== 'none' && annotation.fillColor !== null) {
+      if (annHasFill) {
         ctx.fillStyle = annFill;
         ctx.fill();
       }
@@ -1138,8 +1137,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
         ctx.closePath();
       };
 
-      // Fill if fillColor is set and not 'none'
-      if (annotation.fillColor && annotation.fillColor !== 'none' && annotation.fillColor !== null) {
+      if (annHasFill) {
         ctx.fillStyle = annFill;
         boxPath();
         ctx.fill();
@@ -3111,9 +3109,9 @@ function notifyRedrawn(lightweight) {
   for (const fn of _redrawListeners) { try { fn(); } catch { /* a listener never breaks drawing */ } }
 }
 
-export function redrawAnnotations(lightweight = false) {
+export function redrawAnnotations(lightweight = false, options) {
   const perfT0 = performance.now();
-  try { return redrawAnnotationsNow(lightweight); } finally { perfRecord(lightweight ? 'redraw.frame' : 'redraw.full', performance.now() - perfT0); }
+  try { return redrawAnnotationsNow(lightweight, options); } finally { perfRecord(lightweight ? 'redraw.frame' : 'redraw.full', performance.now() - perfT0); }
 }
 
 // ── Markup-layer cache (zie redrawAnnotationsNow) ──
@@ -3126,6 +3124,15 @@ function laagCanvas(w, h) {
   if (_laagCanvas.width !== w || _laagCanvas.height !== h) { _laagCanvas.width = w; _laagCanvas.height = h; }
   return _laagCanvas.getContext('2d');
 }
+// In continuous view the page canvas can be huge. Borrow the existing
+// markup layer for ONE dense visible sheet, only when its backing fits
+// within 12 MiB. Never allocate a layer per page or retain a closed sheet.
+const previewPixelBudget = 3 * 1024 * 1024;
+function matrixOf(ctx) {
+  const { a, b, c, d, e, f } = ctx.getTransform();
+  return [a, b, c, d, e, f];
+}
+
 const selectieSleutel = (ids) => [...ids].sort().join('|');
 function inverteerMatrix([a, b, c, d, e, f]) {
   const det = a * d - b * c || 1e-12;
@@ -3163,10 +3170,52 @@ export function forgetDocumentDrawState(doc) {
 export function invalidateMarkupLayer() { _laagVers = true; }
 
 
-function redrawAnnotationsNow(lightweight = false) {
+// A nudge can bring a previously culled item into view. Only reuse the
+// cached background when the selected objects are painted live over it.
+function selectionIsLive(doc, page) {
+  const pending = new Set();
+  for (const ann of doc.selectedAnnotations || []) {
+    if (ann?.page === page) pending.add(ann[$RAW] || ann);
+  }
+  for (const item of _laag.live) pending.delete(item.ann);
+  return pending.size === 0;
+}
+
+// The tools opt in only when no existing markup changed. A regular redraw,
+// even with identical ids and geometry, must still pick up in-place edits.
+const appendTypes = new Set(['box', 'circle', 'line', 'arrow', 'draw']);
+function lastPaintableMark(change, annotations, page) {
+  const added = change?.appended;
+  if (!added || added.page !== page || !appendTypes.has(added.type)
+      || added.blendMode === 'multiply' || edition.rendering?.isUnderlay?.(added)) return null;
+  const last = annotations.at(-1);
+  return last && (last[$RAW] || last) === (added[$RAW] || added) ? last : null;
+}
+
+function paintLastMark(ctx, mark, matrix) {
+  ctx.save();
+  try {
+    ctx.setTransform(...matrix);
+    metWeergaveDoorloop(() => metSchaalBronnen(() => drawAnnotation(ctx, mark)));
+  } finally {
+    ctx.restore();
+  }
+}
+
+function redrawAnnotationsNow(lightweight = false, change) {
+  const movingSelection = change?.movingSelection;
   bumpAnnotationFrame();
   notifyRedrawn(lightweight);
   if (!annotationCtx || !annotationCanvas) return;
+  // A pointer preview is drawn directly over the restored sheet. A
+  // delayed pan/zoom repaint would erase it if the operator paused to
+  // check a dimension. Settle any pending viewport change before drawing.
+  const preview = lightweight && _inPointerBeweging > 0;
+  if (_laagTimer && (!lightweight || movingSelection || preview)) {
+    if (preview || change) _laagVers = true;
+    clearTimeout(_laagTimer);
+    _laagTimer = 0;
+  }
   if (_naHertekenen) _naHertekenen();
 
   // Read scale and annotations from the active document directly
@@ -3182,8 +3231,9 @@ function redrawAnnotationsNow(lightweight = false) {
   // Pan and zoom call the lightweight path each frame. Reuse the spatial
   // lookup then; rebuild after edits, document changes, or count changes.
   if (doc !== _drawLookupDoc || annotations.length !== _lastIndexedCount || spatialIndex.isVerouderd) {
+    if (spatialIndex.isVerouderd) _laagVers = true;
     rebuildDrawLookup(doc, annotations);
-  } else if (!lightweight) {
+  } else if (!lightweight && !(change?.overlayOnly && _laag.source === annotations && !_laagVers)) {
     const current = drawLookupCurrent(doc, annotations);
     if (current !== true) rebuildDrawLookup(doc, annotations, current || undefined);
   }
@@ -3194,12 +3244,30 @@ function redrawAnnotationsNow(lightweight = false) {
 
   annotationCtx.clearRect(0, 0, annotationCanvas.width, annotationCanvas.height);
 
+  // Blank docs (no filePath) bypass the viewport singleton — their pixels are
+  // painted directly to #pdf-canvas via PDF.js, and the annotation overlay
+  // must match doc.scale, NOT the viewport zoom that belongs to a previously-
+  // open real PDF.
+  const vp = window.__pdfViewport;
+  const useViewport = vp && vp.active && doc?.filePath;
+  // CRITICAL: in vector viewport mode, key the annotation page off
+  // viewport.pageNum (what's currently drawn on #pdf-canvas) NOT
+  // doc.currentPage (what the user *asked* for). When the user wheels to a
+  // new uncached page, doc.currentPage updates immediately but the PDF takes
+  // hundreds of ms to extract draw commands; if we used doc.currentPage we'd
+  // draw the new page's annotations on top of the old page's PDF for that
+  // entire window. viewport.pageNum only updates after setPage() runs, so it
+  // always matches the visible PDF.
+  const curPage = useViewport
+    ? (vp.pageNum || (doc ? doc.currentPage : 1))
+    : (doc ? doc.currentPage : 1);
+
   // Sync the dedicated text-highlight canvas with the annotation canvas.
   // It uses CSS mix-blend-mode: multiply so it blends with #pdf-canvas below.
   // A page without text highlights or multiply markups (most sheets) parks
   // it at 0 x 0: no viewport-sized backing store and no full clear per redraw.
   const hlNodig = textHighlightCanvas && textHighlightCtx
-    && pageNeedsHighlightCanvas(annotations, doc?.currentPage);
+    && pageNeedsHighlightCanvas(annotations, curPage);
   if (textHighlightCanvas && textHighlightCtx && !hlNodig) {
     textHighlightCanvas.dataset.parked = '1';
     if (textHighlightCanvas.width !== 0 || textHighlightCanvas.height !== 0) {
@@ -3221,14 +3289,6 @@ function redrawAnnotationsNow(lightweight = false) {
     textHighlightCtx.clearRect(0, 0, textHighlightCanvas.width, textHighlightCanvas.height);
   }
 
-  // Apply scale transformation for zooming.
-  // Blank docs (no filePath) bypass the viewport singleton — their pixels are
-  // painted directly to #pdf-canvas via PDF.js, and the annotation overlay
-  // must match doc.scale, NOT the viewport zoom that belongs to a previously-
-  // open real PDF.
-  const vp = window.__pdfViewport;
-  const _activeDoc = state.documents[state.activeDocumentIndex];
-  const useViewport = vp && vp.active && _activeDoc?.filePath;
   // Backing pixels per CSS px of the overlay: normally the dpr, but capped on
   // a deep zoom (overlay-canvas-size.js OVERLAY_MAX_AXIS_PX), so read it off
   // the canvas itself.
@@ -3242,18 +3302,6 @@ function redrawAnnotationsNow(lightweight = false) {
   // backingScale = dpr, overlay-canvas-size.js), the viewport math is in CSS
   // px. Sizes meant to stay screen-constant keep using effectiveScale (CSS px).
   const _vpBacking = useViewport ? (parseFloat(annotationCanvas.dataset?.backingScale) || 1) : 1;
-
-  // CRITICAL: in vector viewport mode, key the annotation page off
-  // viewport.pageNum (what's currently drawn on #pdf-canvas) NOT
-  // doc.currentPage (what the user *asked* for). When the user wheels to a
-  // new uncached page, doc.currentPage updates immediately but the PDF takes
-  // hundreds of ms to extract draw commands; if we used doc.currentPage we'd
-  // draw the new page's annotations on top of the old page's PDF for that
-  // entire window. viewport.pageNum only updates after setPage() runs, so it
-  // always matches the visible PDF.
-  const curPage = useViewport
-    ? (vp.pageNum || (doc ? doc.currentPage : 1))
-    : (doc ? doc.currentPage : 1);
 
   // Weergave draaien (#200): annotaties staan in de paginaruimte; de
   // transform legt ze gedraaid op het scherm, net als de pagina zelf.
@@ -3409,13 +3457,37 @@ function redrawAnnotationsNow(lightweight = false) {
   // De markeringenlaag (layer-cache.js): bij een pan- of zoomframe het
   // laatst volledig getekende beeld, verplaatst en geschaald naar de nieuwe
   // weergave, in plaats van elke markering opnieuw te tekenen (op een blad
-  // met tienduizenden markeringen honderden ms per frame). Geselecteerde
+  // met tienduizenden markeringen honderden ms per frame). Bewegende
   // markeringen en die op de vermenigvuldig-laag worden altijd live getekend;
   // 150 ms na het laatste zulke frame volgt een scherpe, volledige tekening.
-  const laagMag = useViewport && !!_vpMatrix && annotations.length > 200;
-  const geselecteerd = new Set((doc?.selectedAnnotations || []).map(a => a?.id).filter(Boolean));
-  const laagGeldig = laagMag && lightweight && !_laagVers && _laag.doc === doc && _laag.page === curPage
-    && _laag.count === annotations.length && _laag.selectie === selectieSleutel(geselecteerd) && !!_laag.canvas;
+  // A PDF.js or blank page has no vector viewport. During a preview
+  // reuse its exact transform only, with no extra margin or zoom scaling.
+  const appended = lastPaintableMark(change, annotations, curPage);
+  const exact = !!(change?.overlayOnly || appended);
+  const fixedPreview = !useViewport && (preview || exact) && annotations.length > 200
+    && annotationCanvas.width * annotationCanvas.height <= previewPixelBudget;
+  const layerMatrix = fixedPreview ? matrixOf(annotationCtx) : _vpMatrix;
+  const laagMag = !!layerMatrix && annotations.length > 200 && !state._previewJoinAnn;
+  // A stationary multi-selection keeps document paint order, as in
+  // continuous view. Its grips go on top. Split out the moving objects
+  // before the first drag or arrow step so their old pixels never follow.
+  const selectedMarks = doc?.selectedAnnotations || [];
+  const separate = movingSelection || state.isDragging || state.isResizing || state.gMoveMode || state.gRotateMode;
+  const single = selectedMarks.length === 1 ? selectedMarks[0] : null;
+  const geselecteerd = new Set(separate || (single && !fixedPreview)
+    ? selectedMarks.map(a => a?.id).filter(Boolean) : []);
+  const laagGeldig = laagMag && (lightweight || exact) && !_laagVers && _laag.doc === doc && _laag.page === curPage
+    && !_laag.continuous && _laag.fixedPreview === fixedPreview
+    && _laag.source === annotations && (!fixedPreview || _laag.single === single)
+    && (!(fixedPreview || exact) || (layerMatrix.every((v, i) => _laag.matrix[i] === v)
+      && annotationCanvas.width + 2 * _laag.pad === _laag.canvas?.width
+      && annotationCanvas.height + 2 * _laag.pad === _laag.canvas?.height
+      && _laag.vpX === vpX && _laag.vpY === vpY && _laag.vpW === vpW && _laag.vpH === vpH
+      && (!exact || (!apAlGetekend.size && !_laag.hasAppearance))))
+    && (!appended || !geselecteerd.has(appended.id))
+    && _laag.count === annotations.length - (appended ? 1 : 0)
+    && _laag.selectie === selectieSleutel(geselecteerd) && !!_laag.canvas
+    && (!movingSelection || selectionIsLive(doc, curPage));
   drawExtensionUnderlays(annotationCtx, curPage, doc);
   const tekenOp = (targetCtx, annotation) => {
     // Wrap each annotation in save/restore to prevent clip leaks between annotations
@@ -3424,9 +3496,19 @@ function redrawAnnotationsNow(lightweight = false) {
     targetCtx.restore();
   };
   const laagT0 = performance.now();
+  const pad = laagMag && !fixedPreview ? Math.round(Math.min(800, 0.2 * Math.max(annotationCanvas.width, annotationCanvas.height))) : 0;
+  const padPagina = laagMag ? pad / ((vp?.zoom || 1) * _vpBacking) : 0;
   if (laagGeldig) {
+    if (appended) {
+      if (!_buitenBeeld(appended, vpX - padPagina, vpY - padPagina, vpW + 2 * padPagina, vpH + 2 * padPagina)) {
+        paintLastMark(_laag.canvas.getContext('2d'), appended,
+          vermenigvuldigMatrix([1, 0, 0, 1, pad, pad], layerMatrix));
+      }
+      _laag.count++;
+    }
     annotationCtx.save();
-    annotationCtx.setTransform(...vermenigvuldigMatrix(_vpMatrix, vermenigvuldigMatrix(inverteerMatrix(_laag.matrix), [1, 0, 0, 1, -_laag.pad, -_laag.pad])));
+    if (exact || fixedPreview) annotationCtx.setTransform(1, 0, 0, 1, -_laag.pad, -_laag.pad);
+    else annotationCtx.setTransform(...vermenigvuldigMatrix(layerMatrix, vermenigvuldigMatrix(inverteerMatrix(_laag.matrix), [1, 0, 0, 1, -_laag.pad, -_laag.pad])));
     annotationCtx.drawImage(_laag.canvas, 0, 0);
     annotationCtx.restore();
     metWeergaveDoorloop(() => metSchaalBronnen(() => {
@@ -3435,11 +3517,10 @@ function redrawAnnotationsNow(lightweight = false) {
         tekenOp(doelCtx, annotation.ann);
       }
     }));
-    planLaagVernieuwing();
+    // Keyboard movement schedules its own full redraw when the keys settle.
+    if (lightweight && !movingSelection && !preview) planLaagVernieuwing();
     perfRecord('redraw.layerReuse', performance.now() - laagT0);
   } else {
-    const pad = laagMag ? Math.round(Math.min(800, 0.2 * Math.max(annotationCanvas.width, annotationCanvas.height))) : 0;
-    const padPagina = laagMag ? pad / ((vp?.zoom || 1) * _vpBacking) : 0;
     const drawAnnotations = useViewport && annotations.length > 200
       ? visibleDrawItems(spatialIndex, _drawLookup, curPage, vpX - padPagina, vpY - padPagina, vpW + 2 * padPagina, vpH + 2 * padPagina, doc?.selectedAnnotations, annotations)
       : annotations;
@@ -3448,7 +3529,7 @@ function redrawAnnotationsNow(lightweight = false) {
       laagCtx = laagCanvas(annotationCanvas.width + 2 * pad, annotationCanvas.height + 2 * pad);
       laagCtx.setTransform(1, 0, 0, 1, 0, 0);
       laagCtx.clearRect(0, 0, laagCtx.canvas.width, laagCtx.canvas.height);
-      laagCtx.setTransform(...vermenigvuldigMatrix([1, 0, 0, 1, pad, pad], _vpMatrix));
+      laagCtx.setTransform(...vermenigvuldigMatrix([1, 0, 0, 1, pad, pad], layerMatrix));
     }
     const live = [];
     metWeergaveDoorloop(() => metSchaalBronnen(() => eachUnderlayFirst(drawAnnotations, curPage, (a) => { if (!apAlGetekend.has(a.id) && !_buitenBeeld(a, vpX - padPagina, vpY - padPagina, vpW + 2 * padPagina, vpH + 2 * padPagina)) tekenOp(laagCtx || annotationCtx, a); })));
@@ -3458,7 +3539,7 @@ function redrawAnnotationsNow(lightweight = false) {
       if (apAlGetekend.has(annotation.id)) return;
       if (_buitenBeeld(annotation, vpX - padPagina, vpY - padPagina, vpW + 2 * padPagina, vpH + 2 * padPagina)) return;
       const vermenigvuldig = annotation.blendMode === 'multiply' && !!textHighlightCtx && !overlaptEerdere(annotation);
-      if (annotation.blendMode !== 'multiply' && annotation.type !== 'textHighlight') {
+      if (hlNodig && annotation.blendMode !== 'multiply' && annotation.type !== 'textHighlight') {
         const b = annotationBounds(annotation, { goedkoop: true });
         if (b) eerdereVakken.push(b);
       }
@@ -3478,11 +3559,15 @@ function redrawAnnotationsNow(lightweight = false) {
       metWeergaveDoorloop(() => metSchaalBronnen(() => {
         for (const item of live) tekenOp(item.__laagOpMarkeer ? textHighlightCtx : annotationCtx, item.ann);
       }));
-      _laag = { canvas: laagCtx.canvas, matrix: _vpMatrix.slice(), pad, doc, page: curPage, count: annotations.length, selectie: selectieSleutel(geselecteerd), live };
+      _laag = {
+        canvas: laagCtx.canvas, matrix: layerMatrix.slice(), fixedPreview, vpX, vpY, vpW, vpH, pad,
+        doc, page: curPage, source: annotations, count: annotations.length, hasAppearance: !!apAlGetekend.size,
+        single, selectie: selectieSleutel(geselecteerd), live,
+      };
       _laagVers = false;
       perfRecord('redraw.layerBuild', performance.now() - laagT0);
     } else if (!laagMag) {
-      _laag.canvas = null;
+      _laag = { canvas: null };
     }
   }
 
@@ -3523,15 +3608,15 @@ function redrawAnnotationsNow(lightweight = false) {
   // Draw selection highlight and handles (use selectedAnnotations array as source of truth)
   const _renderDoc = getActiveDocument();
   const selected = _renderDoc ? _renderDoc.selectedAnnotations : [];
-  if (selected.length > 0) {
-    for (const ann of selected) {
+  if (selected.length > 0) metWeergaveDoorloop(() => {
+    for (const ann of selected[$RAW] || selected) {
       if (ann.page !== curPage) continue;
       // A hidden markup can be selected in the Markups List, but the canvas
       // shows nothing of it: no frame, no grips (docs/reference/editor/layers.md).
       if (isAnnotationHiddenInView(ann)) continue;
       drawSelectionHandles(annotationCtx, ann);
     }
-  }
+  });
   drawMarkupFlash(annotationCtx, curPage);
   drawJustPlaced(annotationCtx, curPage);
 
@@ -3672,20 +3757,20 @@ function drawRubberBand(ctx, effectiveScale) {
 // weergaveruimte van een gedraaide weergave (#200, weergaveTransform()).
 // Dan zijn `renderOffset`, `pageDims` en de canvasmaat weergavematen; de
 // annotaties zelf blijven in de paginaruimte en draaien via deze matrix mee.
-export function renderAnnotationsForPage(ctx, pageNum, width, height, overrideDpr, renderOffset, pageDims, opties, weergave, pageAnnotations = null) {
+export function renderAnnotationsForPage(ctx, pageNum, width, height, overrideDpr, renderOffset, pageDims, opties, weergave, pageAnnotations = null, preview = false, appended = null) {
   const lagen = weergaveLagen(opties);
   // Alleen tijdens deze (synchrone) rendering, zodat drawAnnotation weet dat
   // er geen bewerkingstoestand in de uitvoer hoort.
   _lagen = opties ? lagen : null;
   try {
     tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset, pageDims, lagen, weergave, opties?.snippetBitmaps,
-      opties?.opPagina === true, pageAnnotations);
+      opties?.opPagina === true, pageAnnotations, preview, appended);
   } finally {
     _lagen = null;
   }
 }
 
-function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset, pageDims, lagen, weergave, snippetBitmaps, opPagina = false, pageAnnotations = null) {
+function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset, pageDims, lagen, weergave, snippetBitmaps, opPagina = false, pageAnnotations = null, preview = false, appended = null) {
   bumpAnnotationFrame();
   // opPagina: de markeringen komen direct op een canvas waar de pagina al op
   // staat (exporter.js), zodat Vermenigvuldigen met de tekening mengt.
@@ -3734,26 +3819,62 @@ function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset
     cvX = r.x; cvY = r.y; cvW = r.width; cvH = r.height;
   }
 
-  // In de weergave (geen afdruk/export: _lagen leeg) tekent de pagina-bitmap
-  // onbewerkte ingelezen markeringen al uit hun /AP (pdf/ap-render-state.js).
-  const apAlGetekend = _lagen ? null : apInBitmap(doc, pageNum);
-  // Alleen de markeringen van deze pagina (page-buckets.js), niet per
-  // zichtbare pagina de hele lijst.
-  const dezePagina = pageAnnotations && annotations === pageAnnotations
-    ? annotations
-    : pageSlots(annotations, pageNum).map(slot => annotations[slot]);
-  if (lagen.bewerkhulp) drawExtensionUnderlays(ctx, pageNum, doc);
-  metWeergaveDoorloop(() => metSchaalBronnen(() => eachUnderlayFirst(dezePagina, pageNum, (a) => { if (!apAlGetekend?.has(a.id) && !_buitenBeeld(a, cvX, cvY, cvW, cvH)) { ctx.save(); drawAnnotation(ctx, a, snippetBitmaps); ctx.restore(); } })));
-  metWeergaveDoorloop(() => metSchaalBronnen(() => dezePagina.forEach(annotation => {
-    if (!annotation || annotation.page !== pageNum) return;
-    if (edition.rendering?.isUnderlay?.(annotation)) return;
-    if (apAlGetekend?.has(annotation.id)) return;
-    if (_buitenBeeld(annotation, cvX, cvY, cvW, cvH)) return;
-    // Mengmodus en clip lekken niet naar de volgende markering.
+  // Only overlay-only moves opt into this path. An edit or any normal
+  // repaint invalidates the snapshot. Keep transient grips, marquees and
+  // previews out of it. Capture the exact composite, including blend modes.
+  const matrix = preview ? matrixOf(ctx) : null;
+  const source = preview && doc ? (doc.annotations?.[$RAW] || doc.annotations) : null;
+  const single = preview && doc?.selectedAnnotations?.length === 1 ? doc.selectedAnnotations[0] : null;
+  if (_laag.continuous && _laag.page === pageNum && !preview && !_lagen) _laagVers = true;
+  if (preview && !_laagVers && _laag.continuous && _laag.doc === doc && _laag.page === pageNum
+      && _laag.source === source && _laag.single === single && (_inPointerBeweging || !_laag.hasAppearance)
+      && _laag.count === annotations.length - (appended ? 1 : 0)
+      && _laag.canvas?.width === width && _laag.canvas.height === height
+      && matrix.every((v, i) => _laag.matrix[i] === v)) {
+    const start = performance.now();
+    if (appended) {
+      if (!_buitenBeeld(appended, cvX, cvY, cvW, cvH)) paintLastMark(_laag.canvas.getContext('2d'), appended, matrix);
+      _laag.count++;
+    }
     ctx.save();
-    drawAnnotation(ctx, annotation, snippetBitmaps);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'copy';
+    ctx.drawImage(_laag.canvas, 0, 0);
     ctx.restore();
-  })));
+    perfRecord('redraw.layerReuse', performance.now() - start);
+  } else {
+    // In de weergave (geen afdruk/export: _lagen leeg) tekent de pagina-bitmap
+    // onbewerkte ingelezen markeringen al uit hun /AP (pdf/ap-render-state.js).
+    const apAlGetekend = _lagen ? null : apInBitmap(doc, pageNum);
+    // Alleen de markeringen van deze pagina (page-buckets.js), niet per
+    // zichtbare pagina de hele lijst.
+    const dezePagina = pageAnnotations && annotations === pageAnnotations
+      ? annotations
+      : pageSlots(annotations, pageNum).map(slot => annotations[slot]);
+    if (lagen.bewerkhulp) drawExtensionUnderlays(ctx, pageNum, doc);
+    metWeergaveDoorloop(() => metSchaalBronnen(() => eachUnderlayFirst(dezePagina, pageNum, (a) => { if (!apAlGetekend?.has(a.id) && !_buitenBeeld(a, cvX, cvY, cvW, cvH)) { ctx.save(); drawAnnotation(ctx, a, snippetBitmaps); ctx.restore(); } })));
+    metWeergaveDoorloop(() => metSchaalBronnen(() => dezePagina.forEach(annotation => {
+      if (!annotation || annotation.page !== pageNum) return;
+      if (edition.rendering?.isUnderlay?.(annotation)) return;
+      if (apAlGetekend?.has(annotation.id)) return;
+      if (_buitenBeeld(annotation, cvX, cvY, cvW, cvH)) return;
+      // Mengmodus en clip lekken niet naar de volgende markering.
+      ctx.save();
+      drawAnnotation(ctx, annotation, snippetBitmaps);
+      ctx.restore();
+    })));
+    if (preview) {
+      const layer = laagCanvas(width, height);
+      layer.save();
+      layer.setTransform(1, 0, 0, 1, 0, 0);
+      layer.globalCompositeOperation = 'copy';
+      layer.drawImage(ctx.canvas, 0, 0);
+      layer.restore();
+      _laag = { continuous: true, doc, page: pageNum, source, single, hasAppearance: !!apAlGetekend?.size,
+        count: annotations.length, matrix, canvas: layer.canvas };
+      _laagVers = false;
+    }
+  }
 
   // Draw watermarks in front of content
   renderWatermarksInFront(ctx, pageNum, wmW, wmH);
@@ -3772,13 +3893,13 @@ function tekenPaginaLagen(ctx, pageNum, width, height, overrideDpr, renderOffset
   // tekstblokken en geen visuele bevestiging na knippen/plakken. Zelfde bron
   // (selectedAnnotations) en zelfde volgorde als de enkelpagina-render.
   const selected = lagen.selectie && doc ? doc.selectedAnnotations : [];
-  if (selected && selected.length > 0) {
-    for (const ann of selected) {
+  if (selected && selected.length > 0) metWeergaveDoorloop(() => {
+    for (const ann of selected[$RAW] || selected) {
       if (ann.page !== pageNum) continue;
       if (isAnnotationHiddenInView(ann)) continue;
       drawSelectionHandles(ctx, ann);
     }
-  }
+  });
   if (lagen.selectie) { drawMarkupFlash(ctx, pageNum); drawJustPlaced(ctx, pageNum); }
 
   // Rubber-band selection marquee on the page the drag started on (continuous).
@@ -3925,12 +4046,12 @@ export function updateAllContinuousSharpOverlays() {
 // hertekenen en de ribbon-/knoppen-verversing overslaan. Zonder die vlag
 // draaide elke muisbeweging een volledige annotatie-scan per pagina — op een
 // document van 200 bladen is dat 200x de hele array per frame.
-export function redrawContinuous(lightweight = false) {
+export function redrawContinuous(lightweight = false, change) {
   const perfT0 = performance.now();
-  try { return redrawContinuousNow(lightweight); } finally { perfRecord(lightweight ? 'redraw.continuous.frame' : 'redraw.continuous.full', performance.now() - perfT0); }
+  try { return redrawContinuousNow(lightweight, change); } finally { perfRecord(lightweight ? 'redraw.continuous.frame' : 'redraw.continuous.full', performance.now() - perfT0); }
 }
 
-function redrawContinuousNow(lightweight = false) {
+function redrawContinuousNow(lightweight = false, change) {
   if (_naHertekenen) _naHertekenen();
   notifyRedrawn(lightweight);
   // A tool preview (rubber band, polyline, measurement, raceway, hover snap)
@@ -3962,11 +4083,18 @@ function redrawContinuousNow(lightweight = false) {
   if (doc && annotationsByPage.size) {
     // Per page from its slots (page-buckets.js): only that page's markups
     // are read through the store.
-    const all = doc.annotations;
+    const all = doc.annotations?.[$RAW] || doc.annotations;
     for (const pageNum of annotationsByPage.keys()) {
       annotationsByPage.set(pageNum, pageSlots(all, pageNum).map((slot) => all[slot]));
     }
   }
+  // The active pointer page is the only candidate. Panning and live
+  // mutations (drag, resize, erase) always use the regular page painter.
+  const appended = doc && lastPaintableMark(change, doc.annotations, doc.currentPage);
+  const overlay = change?.overlayOnly || appended || (lightweight && _inPointerBeweging);
+  const previewPage = overlay && !state.isDragging && !state.isResizing
+    && !state._previewJoinAnn && !state.isPanning ? doc?.currentPage : null;
+  if (!previewPage && _laag.continuous) _laagVers = true;
   resident.forEach(({ canvas, pageNum }) => {
     if (canvas) {
       const ctx = canvas.getContext('2d');
@@ -3982,7 +4110,10 @@ function redrawContinuousNow(lightweight = false) {
         Number.isFinite(backingScale) ? backingScale : undefined,
         { x: (parseFloat(canvas.dataset.clipX) || 0) / schaal, y: (parseFloat(canvas.dataset.clipY) || 0) / schaal },
         ccW > 0 && ccH > 0 ? { w: ccW / schaal, h: ccH / schaal } : undefined,
-        undefined, weergaveTransform(pageNum, doc), annotationsByPage.get(pageNum));
+        undefined, weergaveTransform(pageNum, doc), annotationsByPage.get(pageNum),
+        previewPage === pageNum && annotationsByPage.get(pageNum).length > 200
+          && canvas.width * canvas.height > 0 && canvas.width * canvas.height <= previewPixelBudget,
+        previewPage === pageNum ? appended : null);
     }
   });
   updateAllContinuousSharpOverlays();

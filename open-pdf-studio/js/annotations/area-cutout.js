@@ -86,4 +86,5 @@ export function applyAreaCutout(annotation, result) {
     }
   }
   delete annotation.enginePixels;
+  delete annotation.engineOutline;
 }

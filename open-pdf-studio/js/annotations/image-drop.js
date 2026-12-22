@@ -8,6 +8,7 @@ import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { visibleCenterOnPage } from './clipboard.js';
 import { readBinaryFile, authorizePath } from '../core/platform.js';
 import i18next from '../i18n/config.js';
+import { capturePlacementTarget } from './capture-target.js';
 import { layerForNewAnnotation } from './annotatie-lagen.js';
 
 const MIME_BY_EXT = {
@@ -151,13 +152,14 @@ export async function addImageFromFile(filePath, opts = {}) {
     return;
   }
 
+  const current = capturePlacementTarget();
+  if (!current) { updateStatusMessage(i18next.t('capture.locked', { ns: 'common' })); return; }
   try {
     // This entry point is reached only from a picker or a native drop event.
     await authorizePath(filePath);
+    if (!current()) return;
     const { img, dataUrl } = await _loadImageFromPath(filePath);
-
-    const imageId = generateImageId();
-    imageCache.set(imageId, img);
+    if (!current()) return;
 
     let width = img.naturalWidth;
     let height = img.naturalHeight;
@@ -179,8 +181,7 @@ export async function addImageFromFile(filePath, opts = {}) {
     const y = center ? center.y - height / 2 : 10;
 
     plaatsAfbeeldingAnnotatie(img, dataUrl, {
-      imageId,
-      page: getActiveDocument()?.currentPage || 1,
+      page: pageNum,
       x: Math.max(10, x),
       y: Math.max(10, y),
       width,
@@ -204,10 +205,11 @@ export async function pickAndAddImage() {
     updateStatusMessage('Open a PDF first to add images');
     return;
   }
-  const { isPdfAReadOnly } = await import('../pdf/loader.js');
-  if (isPdfAReadOnly()) return;
+  const current = capturePlacementTarget();
+  if (!current) { updateStatusMessage(i18next.t('capture.locked', { ns: 'common' })); return; }
   const { openFileDialog } = await import('../core/platform.js');
+  if (!current()) return;
   const filePath = await openFileDialog(Object.keys(MIME_BY_EXT));
-  if (!filePath) return;
+  if (!filePath || !current()) return;
   await addImageFromFile(filePath);
 }

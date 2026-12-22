@@ -23,6 +23,7 @@ installeerCanvas();
 const { state } = await import('../core/state.js');
 const { createAnnotation } = await import('../annotations/factory.js');
 const { savePDF } = await import('./saver.js');
+const { FileRangeSource } = await import('./file-range.js');
 const { getDialogs, closeDialog } = await import('../solid/stores/dialogStore.js');
 const I = await import('./disk-identity.js');
 const H = await import('./range-save.testhulp.mjs');
@@ -301,6 +302,69 @@ for (const route of ['whole', 'appended']) {
   });
 }
 
+test('a rewrite caches the serialized file without another full-size buffer', async (t) => {
+  const opened = await sheet();
+  const d = disk([[PATH, opened]]);
+  const { doc, cache } = open(opened, d);
+  const serialize = PDFDocument.prototype.save;
+  let serialized, written;
+  t.mock.method(PDFDocument.prototype, 'save', async function (...args) {
+    serialized = await serialize.apply(this, args);
+    return serialized;
+  });
+  globalThis.__saverTest.impl.writeBinaryFileAtomic = (path, data, options) => {
+    written = data;
+    return d.impl.writeBinaryFileAtomic(path, data, options);
+  };
+  assert.equal((await saveAnswering(doc, null)).saved, true);
+  assert.ok(serialized instanceof Uint8Array);
+  assert.ok(written === serialized, 'the writer receives the owned serializer buffer');
+  assert.ok(cache.get(PATH) === serialized, 'the cache takes ownership after the write');
+  assert.notEqual(serialized.buffer, opened.buffer);
+  assert.deepEqual(cache.get(PATH), d.files.get(PATH));
+});
+
+test('two appends keep the opened view of a large set without pinning the original buffer', async () => {
+  const opened = await sheet();
+  const d = disk([[PATH, opened]]);
+  const { doc, cache } = open(opened, d, { route: 'appended' });
+  const reader = new FileRangeSource(PATH, null, opened.length);
+  await reader.adopt(opened);
+  doc._rangeSource = reader;
+  // An open sheet can still be waiting for its original annotations.
+  doc._pdfLibSource = { bytes: opened };
+  const expected = opened.slice();
+  for (let i = 0; i < 2; i++) {
+    doc.annotations[0].x += 1;
+    doc.modified = true;
+    state.preferences.incrementalSave = true;
+    assert.equal((await saveAnswering(doc, null)).saved, true);
+    assert.equal(d.log.writes[i].how, 'appended');
+    const saved = cache.get(PATH);
+    assert.deepEqual(saved, d.files.get(PATH));
+    assert.ok(saved.length > expected.length);
+    assert.ok(reader.memory.buffer === saved.buffer, 'one file buffer after each append');
+    assert.ok(doc._pdfLibSource.bytes.buffer === saved.buffer);
+    assert.deepEqual(doc._pdfLibSource.bytes, expected, 'the catalog reader sees no appended objects');
+    assert.deepEqual(await reader.readAll(), expected);
+    const part = await reader.read(0, 512);
+    structuredClone(part, { transfer: [part.buffer] });
+    assert.deepEqual(saved, d.files.get(PATH), 'transferring a range leaves the cache intact');
+  }
+});
+
+test('a rewrite or an unrelated source never borrows the saved file buffer', async () => {
+  for (const route of ['whole', 'appended']) {
+    const opened = await sheet();
+    const d = disk([[PATH, opened]]);
+    const { doc } = open(opened, d, { route });
+    const source = route === 'whole' ? opened : opened.slice();
+    doc._pdfLibSource = { bytes: source };
+    assert.equal((await saveAnswering(doc, null)).saved, true);
+    assert.ok(doc._pdfLibSource.bytes === source);
+  }
+});
+
 test('a save that wrote the file and then failed in its own bookkeeping is not taken for another program at the next save', async () => {
   const opened = await sheet();
   const d = disk([[PATH, opened]]);
@@ -471,6 +535,145 @@ test('an entry from a version before the identity was kept leaves the reopened f
   assert.ok(I.matchesIdentity(I.diskIdentityOf(PATH), opened));
   // A damaged one is not taken either.
   await R.applyRecoveredMarkups(doc, { ...entry, diskIdentity: { length: 5, head: 'zz' } }, { ensurePage: async () => {} });
+  assert.ok(I.matchesIdentity(I.diskIdentityOf(PATH), opened));
+});
+
+// A drawing on a working copy (after a page edit it shows the copy and saves
+// to the real file) whose entry has no identity: written by an earlier
+// version, or for a file the editor had not read whole yet. After the crash
+// the copy is opened again and the real file is never read, so nothing was
+// known of the file a save writes, and the save wrote over it unchecked.
+
+const WORK = 'C:/cache/opds-edit-1766140800000-1.pdf';
+
+/** The parts of a file on the fake disk, read as FileRangeSource reads them. */
+function rangeOf(d, path) {
+  const held = d.files.get(path);
+  if (!(held instanceof Uint8Array)) throw new Error('No such file');
+  const reads = (d.log.rangeReads ??= []);
+  return { length: held.length, read: async (b, e) => { reads.push(e - b); return held.slice(b, e); }, close: async () => {} };
+}
+
+async function crashOnWorkingCopy(opened, edited, d, { identityInEntry = false } = {}) {
+  const R = await import('../core/crash-recovery.js');
+  const { fileIdentityNow } = await import('../core/crash-recovery-runtime.js');
+  const before = open(opened, d);
+  // The page edit: the tab shows a working copy and saves to the real file.
+  before.cache.set(WORK, edited);
+  before.doc.filePath = WORK;
+  before.doc.saveTargetPath = PATH;
+  before.doc._renderTemp = true;
+  const entry = R.parseRecovery(JSON.stringify(R.recoverySnapshot([before.doc]))).documents[0];
+  if (!identityInEntry) delete entry.diskIdentity;
+  // The crash; the app opens the working copy again (only that file is read).
+  I.forgetDiskIdentity(PATH);
+  state.documents = [];
+  const after = open(edited, d);
+  I.forgetDiskIdentity(PATH);
+  after.cache.set(WORK, edited);
+  after.doc.filePath = WORK;
+  after.doc.annotations = [];
+  after.doc.modified = false;
+  I.rememberDiskIdentity(WORK, edited);
+  const result = await R.applyRecoveredMarkups(after.doc, entry, {
+    ensurePage: async () => {},
+    identityNow: (path) => fileIdentityNow(path, { allowed: async () => true, openRange: async (p) => rangeOf(d, p) }),
+  });
+  assert.equal(result.restored, 1);
+  assert.equal(after.doc.saveTargetPath, PATH);
+  return after.doc;
+}
+
+test('restored onto a working copy without an identity: the real file is known as it is at the restore, read in parts only', async () => {
+  // A file well past the parts the identity is made of (about 130 KB).
+  const opened = concat(await sheet(), H.noise(2_000_000, 9));
+  const d = disk([[PATH, opened]]);
+  await crashOnWorkingCopy(opened, await sheet(), d);
+  assert.ok(I.matchesIdentity(I.diskIdentityOf(PATH), opened));
+  // The parts of the identity only (both ends and the spread blocks), not the whole file.
+  const read = d.log.rangeReads.reduce((n, size) => n + size, 0);
+  assert.equal(read, I.HEAD_BYTES + I.TAIL_BYTES + I.PROBE_BLOCKS * I.PROBE_BLOCK_BYTES, `${read} of ${opened.length} bytes read`);
+  // The identity read in parts is the identity of the whole file, at every size.
+  for (const length of [0, 1, 1024, 1025, 66560, 66561, 132096, 132097, 140000, 2_090_453]) {
+    const bytes = H.noise(length, 3);
+    assert.deepEqual(await I.identityFromReads(length, async (b, e) => bytes.slice(b, e)), I.identityOf(bytes), `length ${length}`);
+  }
+  await assert.rejects(I.identityFromReads(5000, async () => new Uint8Array(3)), /short read/u);
+});
+
+test('restored onto a working copy without an identity, then the file changed by another program, save: refused, their file untouched', async () => {
+  const opened = await sheet();
+  const d = disk([[PATH, opened]]);
+  const doc = await crashOnWorkingCopy(opened, await sheet(), d);
+  const theirs = concat(opened, new TextEncoder().encode('\n% their markups, saved after the restore\n'));
+  d.files.set(PATH, theirs);
+  const { saved, shown } = await saveAnswering(doc, null);
+  assert.equal(saved, false);
+  assert.equal(shown?.how, 'content');
+  assert.deepEqual(d.log.writes, []);
+  assert.equal(d.files.get(PATH), theirs);
+  assert.equal(doc.modified, true);
+});
+
+test('restored onto a working copy without an identity, the file untouched, save: the same bytes as a save with no check', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-19T10:00:00Z') });
+  let drawn = 0;
+  t.mock.method(globalThis.crypto, 'randomUUID', () => `00000000-0000-4000-8000-${String(++drawn).padStart(12, '0')}`);
+  const opened = await sheet();
+  const edited = await sheet();
+  const checked = disk([[PATH, opened]]);
+  const a = await crashOnWorkingCopy(opened, edited, checked);
+  a.annotations[0].id = 'fixed-markup-id-0001';
+  drawn = 0;
+  const first = await saveAnswering(a, null);
+  assert.equal(first.saved, true);
+  assert.equal(first.shown, null);
+  assert.deepEqual(checked.log.writes, [{ path: PATH, how: 'whole, checked' }]);
+  // The same restore and save where the file cannot be read at the restore: unchecked, as before.
+  const plain = disk([[PATH, opened]]);
+  const { fileIdentityNow } = await import('../core/crash-recovery-runtime.js');
+  assert.equal(await fileIdentityNow(PATH, { allowed: async () => false, openRange: () => assert.fail('not opened') }), null,
+    'a path that may not be read unasked is not read');
+  assert.equal(await fileIdentityNow('content://provider/document/E-101.pdf', { allowed: () => assert.fail('not asked'), openRange: () => assert.fail('not opened') }), null,
+    'a tablet document is not read at restore');
+  const R = await import('../core/crash-recovery.js');
+  const real = R.applyRecoveredMarkups;
+  const b = await (async () => {
+    const before = open(opened, plain);
+    before.cache.set(WORK, edited);
+    Object.assign(before.doc, { filePath: WORK, saveTargetPath: PATH, _renderTemp: true });
+    const entry = R.parseRecovery(JSON.stringify(R.recoverySnapshot([before.doc]))).documents[0];
+    delete entry.diskIdentity;
+    I.forgetDiskIdentity(PATH);
+    const after = open(edited, plain);
+    I.forgetDiskIdentity(PATH);
+    after.cache.set(WORK, edited);
+    Object.assign(after.doc, { filePath: WORK, annotations: [], modified: false });
+    await real(after.doc, entry, { ensurePage: async () => {}, identityNow: async () => { throw new Error('No such file'); } });
+    return after.doc;
+  })();
+  assert.equal(I.diskIdentityOf(PATH), null);
+  b.annotations[0].id = 'fixed-markup-id-0001';
+  drawn = 0;
+  assert.equal((await saveAnswering(b, null)).saved, true);
+  assert.deepEqual(plain.log.writes, [{ path: PATH, how: 'whole, unchecked' }]);
+  assert.deepEqual(checked.files.get(PATH), plain.files.get(PATH), 'the check does not change what is written');
+});
+
+test('an entry that has the identity still wins over the file as it is at the restore', async () => {
+  const opened = await sheet();
+  const theirs = concat(opened, new TextEncoder().encode('\n% their markups, saved while this app was down\n'));
+  const d = disk([[PATH, opened]]);
+  const R = await import('../core/crash-recovery.js');
+  const before = open(opened, d);
+  before.cache.set(WORK, await sheet());
+  Object.assign(before.doc, { filePath: WORK, saveTargetPath: PATH, _renderTemp: true });
+  const entry = R.parseRecovery(JSON.stringify(R.recoverySnapshot([before.doc]))).documents[0];
+  d.files.set(PATH, theirs);
+  I.forgetDiskIdentity(PATH);
+  let asked = 0;
+  await R.applyRecoveredMarkups(before.doc, entry, { ensurePage: async () => {}, identityNow: async () => { asked++; return null; } });
+  assert.equal(asked, 0, 'the file is not read when the entry knows it');
   assert.ok(I.matchesIdentity(I.diskIdentityOf(PATH), opened));
 });
 

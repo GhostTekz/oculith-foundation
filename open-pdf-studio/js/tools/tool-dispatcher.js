@@ -46,6 +46,7 @@ import { getMeasureScale } from '../annotations/measurement.js';
 import { parseCoordBuffer } from './coord-invoer.js';
 import { eventWithHeldModifiers, heldModifiers, queuedModifiers } from './measure-axis.js';
 import { liftMove } from './lift-position.js';
+import { distanceLabelEditorOpen, openDistanceLabelEditor } from './distance-label-editor.js';
 import {
   gripLengteEindpunten,
   pixelsPerEenheidVoor,
@@ -57,6 +58,7 @@ import {
   isStramien, startMeeslepen, sleepMee, meesleepWijzigingen, herstelMeeslepen,
 } from '../annotations/stramien-koppeling.js';
 import { magMeeVeranderen } from '../annotations/stramien-slot.js';
+import { snapOptionsForTool, snapOptionsForGrip } from './snap-aim.js';
 
 // ── Gekoppelde stramienuiteinden meeslepen ─────────────────────────────────
 // Sleep je de maatgreep aan het uiteinde van een stramienlijn waarvan dat
@@ -211,6 +213,8 @@ export function handlePointerDown(e) {
   flushWachtendeMove();
   _dropHoverRetry();
   _lastDragMove = null;
+  state._distanceLabelPress = null;
+  _shapeCursor = null;
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
   // Middelknop: de pan loopt via de centrale middelmuis-pan
@@ -233,16 +237,7 @@ export function handlePointerDown(e) {
 
   // Safety: reset stuck drag/resize state
   if (state.isDragging || state.isResizing) {
-    console.warn('[dispatcher] pointerdown with stuck state — resetting');
-    stopGripLengteInvoer();
-    state.isDragging = false;
-    state.isResizing = false;
-    state.activeHandle = null;
-    state.originalAnnotation = null;
-    state.originalAnnotations = [];
-    state._ctrlDragCopy = false;
-    state._ctrlCopiesCreated = false;
-    _stramienMee = null;
+    cancelPointerGesture();
   }
 
   // Finish inline text editing. A left-click while editing is the user
@@ -265,7 +260,8 @@ export function handlePointerDown(e) {
   const scale = doc?.scale || 1.5;
   let startSnap;
   try {
-    startSnap = performSnap(coords.x, coords.y, doc?.annotations || [], coords.pageNum, scale);
+    startSnap = performSnap(coords.x, coords.y, doc?.annotations || [], coords.pageNum, scale, undefined, undefined,
+      snapOptionsForTool(state.currentTool));
   } catch (err) {
     console.error('Snap failed; the click still reaches the tool.', err);
     startSnap = { x: coords.x, y: coords.y, snapped: false };
@@ -347,7 +343,7 @@ export function handlePointerDown(e) {
     try { coords.canvas.setPointerCapture(e.pointerId); } catch (_) {}
   }
 
-  if (tool.onPointerDown) tool.onPointerDown(ctx, e);
+  if (tool.onPointerDown) tool.onPointerDown(ctx, _shapeShift(e));
 }
 
 /**
@@ -369,11 +365,37 @@ let _toetsAlt = false;
 let _toetsMeta = false;
 let _toetsLuister = false;
 
+const _SHIFT_SHAPES = new Set(['ellipse', 'circle', 'box', 'line', 'arrow']);
+let _shapeCursor = null;
+
+function _shapeShift(e, mods) {
+  if (!_SHIFT_SHAPES.has(state.currentTool)) return e;
+  mods ??= queuedModifiers(e);
+  return eventWithHeldModifiers(e, { ...mods, shiftKey: mods.shiftKey || _toetsShift });
+}
+
+// Redraw at the last screen position when Shift changes without a move.
+// Never hold onto a pointer event, page canvas or document between frames.
+function _refreshShapeShift() {
+  if (!state.isDrawing || !_SHIFT_SHAPES.has(state.currentTool)) return;
+  if (_wachtendeMods) {
+    _wachtendeMods.shiftKey = _toetsShift;
+    return;
+  }
+  const doc = getActiveDocument();
+  const pos = _shapeCursor;
+  if (!pos || !doc || pos.tool !== state.currentTool || pos.id !== doc.id || pos.page !== doc.currentPage) return;
+  const target = doc.viewMode === 'continuous' ? state.activeContinuousCanvas : document.getElementById('annotation-canvas');
+  if (target && target.isConnected !== false) handlePointerMove({ clientX: pos.x, clientY: pos.y, target, shiftKey: _toetsShift });
+}
+
 function _zetToets(e) {
   const neer = e.type === 'keydown';
   if (neer && e.key === 'Escape') _dropHoverRetry();
-  if (e.key === 'Shift') _toetsShift = neer;
-  else if (e.key === 'Control') _toetsCtrl = neer;
+  if (e.key === 'Shift' && _toetsShift !== neer) {
+    _toetsShift = neer;
+    _refreshShapeShift();
+  } else if (e.key === 'Control') _toetsCtrl = neer;
   else if (e.key === 'Alt') _toetsAlt = neer;
   else if (e.key === 'Meta') _toetsMeta = neer;
 }
@@ -387,6 +409,7 @@ function _luisterToetsen() {
   // reaches the handlers here (pen-touch-input.js holds some back).
   window.addEventListener('pointerdown', _dropHoverRetry, { capture: true, passive: true });
   window.addEventListener('blur', () => {
+    _shapeCursor = null;
     _toetsShift = false;
     _toetsCtrl = false;
     _toetsAlt = false;
@@ -395,14 +418,14 @@ function _luisterToetsen() {
 }
 _luisterToetsen();
 
-// Only measurement legs read the restored Shift. Other tools keep the raw event.
+// Measurements also use the other held modifiers.
 const _MEET_SHIFT = new Set([
   'measureDistance', 'measureArea', 'measurePerimeter', 'addHole',
   'measurePolylength', 'measureVolume',
 ]);
 
 function _meetShiftFrame(ev, queued) {
-  if (!_MEET_SHIFT.has(state.currentTool)) return ev;
+  if (!_MEET_SHIFT.has(state.currentTool)) return _shapeShift(ev, queued);
   return eventWithHeldModifiers(ev, heldModifiers(queued, {
     shiftKey: _toetsShift,
     ctrlKey: _toetsCtrl,
@@ -528,6 +551,16 @@ function _repeatHover(r) {
   alsPointerBeweging(() => batch(() => _handlePointerMoveNu(r.e)));
 }
 
+// Only these move handlers paint a temporary overlay on an unchanged
+// sheet. Erasing, editing, extensions and every commit keep a full redraw.
+const previewTools = new Set([
+  'box', 'mask', 'circle', 'ellipse', 'highlight', 'cloud', 'polygon', 'textbox',
+  'callout', 'line', 'arrow', 'arc', 'spline', 'splineArrow', 'polyline', 'cloudPolyline',
+  'measureDistance', 'measureArea', 'measurePerimeter', 'measureAngle', 'measurePolylength',
+  'measureVolume', 'measureArc', 'measureRadius3', 'radius', 'diameter', 'addHole',
+  'array', 'filledArea', 'raceway', 'spaceRect', 'spacePolygon', 'offset', 'viewport', 'scaleRegion',
+]);
+
 function _handlePointerMoveNu(e) {
   _dropHoverRetry();
   if (!getActiveDocument()?.pdfDoc) return;
@@ -535,7 +568,9 @@ function _handlePointerMoveNu(e) {
   if (state.isPanning) return;
 
   const coords = resolvePointerCoords(e);
-  const ctx = buildToolContext(e, coords);
+  const preview = state.isRubberBanding || previewTools.has(state.currentTool)
+    || (state.currentTool === 'lasso' && e.buttons !== 0);
+  const ctx = buildToolContext(e, coords, preview);
   // Pen: de tussenposities van dit frame (zonder de laatste, dat is e zelf).
   if (Array.isArray(e._penPunten)) {
     ctx.penTussenpunten = e._penPunten.slice(0, -1).map((p) => {
@@ -582,6 +617,9 @@ function _handlePointerMoveNu(e) {
   takeHoverSnapPage();
   const tool = getTool(state.currentTool);
   if (tool && tool.onPointerMove) {
+    if (state.isDrawing && _SHIFT_SHAPES.has(state.currentTool)) {
+      _shapeCursor = { x: e.clientX, y: e.clientY, id: _dragDoc.id, page: _dragDoc.currentPage, tool: state.currentTool };
+    }
     tool.onPointerMove(ctx, e);
   } else {
     // Plugin tool fallback: drag/polyline-mode preview
@@ -602,6 +640,7 @@ function _handlePointerMoveNu(e) {
  */
 export function handlePointerUp(e) {
   flushWachtendeMove();
+  _shapeCursor = null;
   _dropHoverRetry();
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
@@ -641,7 +680,7 @@ export function handlePointerUp(e) {
   // Delegate to the active tool
   const tool = getTool(state.currentTool);
   if (tool && tool.onPointerUp) {
-    const handled = tool.onPointerUp(ctx, e);
+    const handled = tool.onPointerUp(ctx, _shapeShift(e));
     if (handled) return;
   } else {
     // Plugin tool fallback: shape tool up
@@ -668,6 +707,13 @@ export function handlePointerUp(e) {
  * Double-click handler (replaces handleDblClick + handleContinuousDblClick)
  */
 export function handleDblClick(e) {
+  // Tapping an already selected markup sends a double-click after release.
+  // The release already opened the field. Re-selecting the markup clears
+  // the text selection, so the first digit would be inserted into the value.
+  if (state.currentTool === 'select' && distanceLabelEditorOpen()) {
+    e.preventDefault?.();
+    return;
+  }
   if (!getActiveDocument()?.pdfDoc) return;
   if (isModalOpen()) return;
   if (isPdfAReadOnly()) return;
@@ -681,12 +727,13 @@ export function handleDblClick(e) {
     if (dblClickDoc) dblClickDoc.currentPage = coords.pageNum;
   }
 
-  // Delegate to current tool first — multi-click tools (polyline, spline, arc,
-  // measureArea, ...) listen for `e.detail === 2` to finish a shape. PointerDown
-  // events have detail=0 in Chromium so without this delegation a real
-  // dblclick never finalises the in-progress geometry.
+  // Chromium pointerdown has detail 0. Only tools that finish a path
+  // on detail 2 need the extra event. A third press on an ordinary tool
+  // places an extra item or starts a stroke with no matching release.
   const activeTool = state.currentTool && getTool(state.currentTool);
-  if (activeTool && typeof activeTool.onPointerDown === 'function') {
+  const finishPath = ['polyline', 'cloudPolyline', 'spline', 'splineArrow',
+    'raceway', 'spacePolygon', 'dynamicFill'].includes(state.currentTool);
+  if (finishPath && typeof activeTool?.onPointerDown === 'function') {
     const synth = { detail: 2, button: 0, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, altKey: e.altKey, metaKey: e.metaKey, clientX: e.clientX, clientY: e.clientY, target: e.target, preventDefault: ()=>e.preventDefault?.(), stopPropagation: ()=>e.stopPropagation?.() };
     const ctx = buildToolContext(synth, coords);
     if (ctx) {
@@ -700,6 +747,7 @@ export function handleDblClick(e) {
       if (!was.dragging && state.isDragging) { state.isDragging = false; state.originalAnnotation = null; state.originalAnnotations = []; state._commentPopupPending = null; }
       if (!was.band && state.isRubberBanding) state.isRubberBanding = false;
     }
+    return;
   }
 
   const clicked = findAnnotationAt(coords.x, coords.y);
@@ -816,7 +864,8 @@ function _handleResize(ctx, e, coords) {
     : (resizeDoc?.annotations || []);
   const snap = skipResizeSnap
     ? { snapped: false }
-    : performSnap(coords.x, coords.y, snapAnnotations, coords.pageNum, resizeScale, ann.id);
+    : performSnap(coords.x, coords.y, snapAnnotations, coords.pageNum, resizeScale, ann.id, undefined,
+      snapOptionsForGrip(ann, state.activeHandle));
   const snappedX = snap.snapped ? snap.x : coords.x;
   const snappedY = snap.snapped ? snap.y : coords.y;
   state.lastSnapResult = snap.snapped ? snap : null;
@@ -1195,10 +1244,35 @@ function _annotationChanged(oldState, newState) {
   return false;
 }
 
+// A Ctrl-drag inserts provisional copies for live painting. Only release
+// records them. Cancellation must remove them and select the originals.
+let copyGesture = null;
+function discardDragCopies() {
+  const pending = copyGesture;
+  copyGesture = null;
+  if (!pending) return;
+  const { doc, ids, originals, primary } = pending;
+  doc.annotations = doc.annotations.filter(a => !ids.has(a.id));
+  const remaining = new Set(doc.annotations);
+  doc.selectedAnnotations = originals.filter(a => remaining.has(a));
+  doc.selectedAnnotation = doc.selectedAnnotations.includes(primary) ? primary : doc.selectedAnnotations[0] || null;
+  if (doc === getActiveDocument()) {
+    if (doc.selectedAnnotations.length === 1) showProperties(doc.selectedAnnotation);
+    else if (doc.selectedAnnotations.length > 1) showMultiSelectionProperties();
+  }
+}
+
 // Maakt de Ctrl-kopieën van de huidige selectie: de originelen krijgen hun
 // begintoestand terug, de kopieën worden de selectie (en het sleepdoel).
 function _maakCtrlKopieen(doc, selected) {
+  if (!doc) return;
   const originals = state.originalAnnotations;
+  const insert = copies => {
+    copyGesture = { doc, ids: new Set(copies.map(c => c.id)), originals: [...selected], primary: doc.selectedAnnotation };
+    doc.annotations.push(...copies);
+    doc.selectedAnnotations = copies;
+    doc.selectedAnnotation = copies[0];
+  };
   try {
     if (selected.length > 1) {
       for (let i = 0; i < selected.length; i++) {
@@ -1207,8 +1281,7 @@ function _maakCtrlKopieen(doc, selected) {
       const copies = originals.map(orig => cloneForInsert(orig));
       // A copied group is a new group (markup-groups.js).
       relinkCopiedGroups(originals, copies);
-      if (doc) doc.annotations.push(...copies);
-      if (doc) { doc.selectedAnnotations = copies; doc.selectedAnnotation = copies[0] || null; }
+      insert(copies);
       state.originalAnnotations = copies.map(c => cloneAnnotation(c));
       state._ctrlCopiesCreated = true;
     } else if (selected.length === 1) {
@@ -1219,8 +1292,7 @@ function _maakCtrlKopieen(doc, selected) {
         const copy = cloneForInsert(orig);
         // One member copied alone is not a member of its group.
         relinkCopiedGroups([orig], [copy]);
-        if (doc) doc.annotations.push(copy);
-        if (doc) { doc.selectedAnnotations = [copy]; doc.selectedAnnotation = copy; }
+        insert([copy]);
         state.originalAnnotation = cloneAnnotation(copy);
         state.originalAnnotations = [cloneAnnotation(copy)];
         state._ctrlCopiesCreated = true;
@@ -1228,6 +1300,7 @@ function _maakCtrlKopieen(doc, selected) {
       }
     }
   } catch (err) {
+    discardDragCopies();
     console.error('[dispatcher] copy error:', err);
   }
 }
@@ -1235,6 +1308,14 @@ function _maakCtrlKopieen(doc, selected) {
 function _finishDragResize(ctx, e, coords) {
   const _fDoc = getActiveDocument();
   const _fSel = _fDoc ? _fDoc.selectedAnnotations : [];
+  const press = state._distanceLabelPress;
+  state._distanceLabelPress = null;
+  const labelPress = press && state.currentTool === 'select' && state.isResizing
+    && state.activeHandle === 'label_move' && _fSel.length === 1 && _fSel[0].type === 'measureDistance'
+    && press.id === _fSel[0].id && press.page === _fSel[0].page && press.docId === _fDoc.id;
+  const editLength = labelPress && !state._dragExitedDeadzone && e.button === 0
+    && coords.pageNum === press.page && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey
+    && Math.max(Math.abs(coords.x - state.dragStartX), Math.abs(coords.y - state.dragStartY)) * (ctx.scale || 1) < 3;
   // Ctrl+klik op een geselecteerd object zónder te slepen: nieuwe instantie
   // op dezelfde plek, die meteen de selectie wordt. Ctrl+klik op een NIET
   // geselecteerd object blijft alleen aan de selectie toevoegen.
@@ -1259,13 +1340,16 @@ function _finishDragResize(ctx, e, coords) {
   state._ctrlClickOpGeselecteerd = false;
   if (state._ctrlDragCopy && state._ctrlCopiesCreated) {
     recordBulkAdd(_fSelNa);
+    copyGesture = null;
     markDocumentModified();
   } else {
     const modifiedScaleBars = _fSel.filter(a => a.type === 'scaleBar');
     const hasScaleBarChange = modifiedScaleBars.length > 0;
     // Moving a viewport, scale bar or scale region (or a measurement into
     // another one) changes measured values: recompute them in this undo step.
-    const scaleMoved = hasScaleBarChange || _fSel.some(a => isScaleSource(a) || isMeasurement(a));
+    // A label press or offset drag leaves the measured points and scale
+    // alone. Recalculating the document here could change values on a tap.
+    const scaleMoved = !labelPress && (hasScaleBarChange || _fSel.some(a => isScaleSource(a) || isMeasurement(a)));
     const measureSnapshot = scaleMoved ? snapshotMeasurements(_fDoc) : null;
     if (scaleMoved) beginUndoTransaction();
     const upAnn = _fSel.length === 1 ? _fSel[0] : null;
@@ -1311,6 +1395,12 @@ function _finishDragResize(ctx, e, coords) {
     }
   }
 
+  // Whether the press moved the markup it grabbed (a click on the selection
+  // at the same spot steps to the next markup of the stack: afterDrag).
+  const _cycleUp = _fSel.length === 1 ? _fSel[0] : null;
+  const _cycleMoved = !_cycleUp || !state.originalAnnotation || _annotationChanged(state.originalAnnotation, _cycleUp);
+  const _wasDragging = state.isDragging && !state.isResizing;
+
   state.isDragging = false;
   state.isResizing = false;
   state.activeHandle = null;
@@ -1332,10 +1422,14 @@ function _finishDragResize(ctx, e, coords) {
   // Repaint once so any image-alignment guides that were showing during the
   // drag are cleared now that state._imageAlignGuides is null (the redraw pass
   // is what draws them, so it is also what removes them).
+  const _cycled = _wasDragging ? getTool(state.currentTool)?.afterDrag?.(state, _cycleMoved) : null;
+  if (!_wasDragging) state._cycleOnRelease = null;
+  if (_cycled) _fSelNa = [_cycled];
   redraw();
 
-  if (_fSelNa.length === 1) showProperties(_fSelNa[0]);
+  if (_fSelNa.length === 1) showProperties(_fSelNa[0], { redraw: false });
   else if (_fSelNa.length > 1) showMultiSelectionProperties();
+  if (editLength) openDistanceLabelEditor(_fSelNa[0], _fDoc, press.initial);
   void import('../annotations/geos-area.js').then((mod) => mod.scheduleAreaRefine(_fSelNa));
 }
 
@@ -1344,7 +1438,8 @@ function _finishDrawing(ctx, e, coords) {
   const rawEndX = coords.x, rawEndY = coords.y;
   const drawDoc = getActiveDocument();
   const drawScale = drawDoc?.scale || 1.5;
-  const endSnap = performSnap(rawEndX, rawEndY, drawDoc?.annotations || [], coords.pageNum, drawScale);
+  const endSnap = performSnap(rawEndX, rawEndY, drawDoc?.annotations || [], coords.pageNum, drawScale, undefined, undefined,
+    snapOptionsForTool(state.currentTool));
   const endX = endSnap.snapped ? endSnap.x : snapToGrid(rawEndX);
   const endY = endSnap.snapped ? endSnap.y : snapToGrid(rawEndY);
   state.lastSnapResult = null;
@@ -1389,6 +1484,8 @@ function _finishDrawing(ctx, e, coords) {
  * @returns {boolean} whether a gesture was running
  */
 export function cancelPointerGesture() {
+  state._distanceLabelPress = null;
+  state._justPlacedTap = null;
   if (_moveRafId) { cancelAnimationFrame(_moveRafId); _moveRafId = 0; }
   _dropHoverRetry();
   _wachtendeMove = null;
@@ -1404,8 +1501,17 @@ export function cancelPointerGesture() {
     running = true;
     const doc = getActiveDocument();
     const sel = doc ? doc.selectedAnnotations : [];
-    if (state.isResizing && state.originalAnnotation && sel.length === 1) {
-      Object.assign(sel[0], state.originalAnnotation);
+    if (copyGesture) {
+      discardDragCopies();
+    } else if (state.isResizing && state.originalAnnotation && sel.length === 1) {
+      // Inserting a contour grip happens before the resize snapshot.
+      Object.assign(sel[0], state._editContourBefore || state.originalAnnotation);
+      if (state.activeHandle === 'label_move' && sel[0].type === 'measureDistance') {
+        // Object.assign cannot remove offsets introduced by this drag.
+        for (const key of ['textOffsetX', 'textOffsetY', 'modifiedAt']) {
+          if (!Object.hasOwn(state.originalAnnotation, key)) delete sel[0][key];
+        }
+      }
     } else {
       const byId = new Map((state.originalAnnotations || []).map((o) => [o.id, o]));
       for (const ann of sel) { const o = byId.get(ann.id); if (o) Object.assign(ann, cloneAnnotation(o)); }
@@ -1419,6 +1525,11 @@ export function cancelPointerGesture() {
     state.originalAnnotations = [];
     state._ctrlDragCopy = false;
     state._ctrlCopiesCreated = false;
+    state._ctrlClickOpGeselecteerd = false;
+    state._commentPopupPending = null;
+    state._cycleOnRelease = null;
+    state._imageAlignGuides = null;
+    state._imageAlignGuidesPage = null;
     state._editContourBefore = null;
     state.dragCursor = null;
   }

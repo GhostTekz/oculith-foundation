@@ -102,6 +102,10 @@ export function startBoxPicking(onBox) {
     box.hidden = true;
     target.dispatchEvent(new WheelEvent('wheel', e));
   };
+  // Pointer events already handle both drawing and pinching. Suppress the
+  // native touch gesture here too: the WebView can otherwise consume the
+  // next tap on Use this to stop a fling after the box drag.
+  layer.addEventListener('touchstart', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   layer.addEventListener('pointerdown', down);
   layer.addEventListener('pointermove', move);
   layer.addEventListener('pointerup', up);

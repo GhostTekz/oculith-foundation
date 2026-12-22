@@ -2,11 +2,15 @@
  * Shape tool — handles box, circle, highlight, cloud, polygon, redaction, textbox, callout
  * All use the same drag-to-create pattern via buildAnnotationProps + drawShapePreview
  */
+import { drawingPage } from './drawing-page.js';
 import { isKlikSleep } from '../../annotations/minimummaat.js';
 import { weergaveVectorNaarPagina } from '../../pdf/weergave-ruimte.js';
 import { activeDrawingToolPreset } from '../tool-chest-presets.js';
 import { paintHoverSnap } from '../pointer-snap.js';
+import { isSquareDrag } from '../drawing-constraints.js';
 import { edition } from '../../editions/active.js';
+
+const gesture = drawingPage();
 
 export const shapeTool = {
   name: 'shape',
@@ -14,6 +18,7 @@ export const shapeTool = {
 
   onPointerDown(ctx, e) {
     if (e.button !== 0) return;
+    gesture.start(ctx);
     const { state } = ctx;
     state.isDrawing = true;
     // Start the marching-ants animation as soon as a redaction drag begins so
@@ -33,29 +38,21 @@ export const shapeTool = {
       return;
     }
 
-    // Snap cursor position for shape preview
-    const snap = ctx.snap(x, y);
-    let previewX = snap.snapped ? snap.x : x;
-    let previewY = snap.snapped ? snap.y : y;
-    state.lastSnapResult = snap.snapped ? snap : null;
-    // Circle tool: constrain the drag to a 1:1 square so it previews a true circle.
-    if (state.currentTool === 'circle') {
-      const sq = _squareEnd(state.startX, state.startY, previewX, previewY);
-      previewX = sq.x; previewY = sq.y;
-      state.lastSnapResult = null;
-    }
-    ctx.drawShapePreview(previewX, previewY, e);
+    if (!gesture.matches(ctx)) return;
+    const end = shapeEnd(ctx, e, true);
+    ctx.drawShapePreview(end.x, end.y, e);
   },
 
   onPointerUp(ctx, e) {
     const { state } = ctx;
     if (!state.isDrawing) return false;
+    if (!gesture.matches(ctx)) {
+      state.isDrawing = false;
+      ctx.redraw();
+      return true;
+    }
 
-    const rawX = ctx.x, rawY = ctx.y;
-    const endSnap = ctx.snap(rawX, rawY);
-    let endX = endSnap.snapped ? endSnap.x : ctx.snapToGrid(rawX);
-    let endY = endSnap.snapped ? endSnap.y : ctx.snapToGrid(rawY);
-    state.lastSnapResult = null;
+    let { x: endX, y: endY } = shapeEnd(ctx, e, false);
     state.isDrawing = false;
 
     const tool = state.currentTool;
@@ -104,19 +101,13 @@ export const shapeTool = {
       return false;
     }
 
-    // Circle tool: square the bbox so the committed shape is a true circle.
-    if (tool === 'circle') {
-      const sq = _squareEnd(state.startX, state.startY, endX, endY);
-      endX = sq.x; endY = sq.y;
-    }
-
     const ann = ctx.createAnnotationFromTool(tool, state.startX, state.startY, endX, endY, e);
     if (ann) {
       const doc = state.documents[state.activeDocumentIndex];
       if (doc) doc.annotations.push(ann);
       ctx.recordAdd(ann);
     }
-    ctx.redraw();
+    ctx.redraw({ appended: ann });
 
     // Auto-start text editing for textbox/callout
     if (ann && ['textbox', 'callout'].includes(ann.type)) {
@@ -133,12 +124,20 @@ export const shapeTool = {
   },
 };
 
-/** Constrain (ex,ey) so |dx| == |dy| relative to (sx,sy) — yields a square
- *  bounding box (a true circle) while preserving the drag direction. */
-function _squareEnd(sx, sy, ex, ey) {
-  const dx = ex - sx, dy = ey - sy;
-  const s = Math.max(Math.abs(dx), Math.abs(dy));
-  return { x: sx + (dx < 0 ? -s : s), y: sy + (dy < 0 ? -s : s) };
+// The creator squares the bounds for both preview and placement. Keep the
+// snapped anchor, but let an explicit Shift drag choose its size and quadrant.
+function shapeEnd(ctx, e, preview) {
+  const { state, x, y } = ctx;
+  const square = isSquareDrag(state.currentTool, e);
+  if (square && e.shiftKey) {
+    state.lastSnapResult = null;
+    return { x, y };
+  }
+  const snap = ctx.snap(x, y);
+  state.lastSnapResult = preview && !square && snap.snapped ? snap : null;
+  if (snap.snapped) return snap;
+  if (preview && !square) return { x, y };
+  return { x: ctx.snapToGrid(x), y: ctx.snapToGrid(y) };
 }
 
 function _drawHoverSnap(ctx, x, y) {

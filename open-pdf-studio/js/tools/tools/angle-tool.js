@@ -1,8 +1,11 @@
+import { pickedSheet, onPickedSheet } from '../measure-sheet.js';
 import { getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
 import { zetRechtopRond } from '../../pdf/weergave-ruimte.js';
 import { setMeasureReadout, clearMeasureReadout } from '../measure-readout.js';
 import { hergebruikKlikSnap, paintHoverSnap } from '../pointer-snap.js';
+
+let angleSheet = null;
 
 /**
  * Angle measurement tool — 3-click: point1, vertex, point2
@@ -23,12 +26,14 @@ export const measureAngleTool = {
       return;
     }
 
+    if (state.dimPoints.length && !onPickedSheet(angleSheet, ctx)) _cancelAngleDrawing(ctx);
     const snap = hergebruikKlikSnap(ctx, x, y, state.dimPoints);
     const ptX = snap.snapped ? snap.x : x;
     const ptY = snap.snapped ? snap.y : y;
 
     if (state.dimPoints.length === 0) {
       // Click 1: first point on first ray
+      angleSheet = pickedSheet(ctx);
       state.dimPoints.push({ x: ptX, y: ptY });
       state.isDrawingDimension = true;
     } else if (state.dimPoints.length === 1) {
@@ -73,6 +78,7 @@ export const measureAngleTool = {
       const doc = state.documents[state.activeDocumentIndex];
       if (doc) doc.annotations.push(ann);
       ctx.recordAdd(ann);
+      clearMeasureReadout();
       state.dimPoints = [];
       state.isDrawingDimension = false;
       ctx.redraw();
@@ -84,6 +90,7 @@ export const measureAngleTool = {
 
   onPointerMove(ctx, e) {
     const { x, y, state, canvasCtx, scale } = ctx;
+    if (state.dimPoints.length && !onPickedSheet(angleSheet, ctx)) { clearMeasureReadout(); return; }
     if (!state.isDrawingDimension || state.dimPoints.length === 0) {
       clearMeasureReadout();
       paintHoverSnap(ctx, x, y);
@@ -180,6 +187,7 @@ export const measureAngleTool = {
   onDeactivate(ctx) {
     const { state } = ctx;
     if (state.isDrawingDimension) {
+      clearMeasureReadout();
       state.dimPoints = [];
       state.isDrawingDimension = false;
       ctx.redraw();
@@ -191,6 +199,7 @@ export const measureAngleTool = {
 // geklikte hoekpunten weg. Retourneert true als er een hoekmeting bezig was.
 function _cancelAngleDrawing(ctx) {
   const { state } = ctx;
+  clearMeasureReadout();
   const hadDrawing = state.isDrawingDimension || (state.dimPoints && state.dimPoints.length > 0);
   state.dimPoints = [];
   state.isDrawingDimension = false;

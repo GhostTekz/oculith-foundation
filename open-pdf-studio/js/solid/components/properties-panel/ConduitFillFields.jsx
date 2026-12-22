@@ -2,13 +2,14 @@ import { Show, For, createSignal } from 'solid-js';
 import { annotProps, updateAnnotProp } from '../../stores/propertiesStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import {
-  CONDUCTOR_SIZES, INSULATIONS, INSULATION_IDS, MAX_CONDUCTOR_ROWS, conduitFill, smallestConduitFor, fillPercentText,
+  CONDUCTOR_SIZES, FILL_TABLE_EDITIONS, INSULATIONS, INSULATION_IDS, MAX_CONDUCTOR_ROWS, conduitFill, smallestConduitFor, fillPercentText,
 } from '../../../annotations/conduit-fill.js';
 
 // Conduit fill of a conduit run (annotations/conduit-fill.js, NEC Chapter 9):
 // the conductor rows (count, size, insulation), the fill against the Table 1
 // limit, and "Size conduit", which sets the run's trade size to the smallest
-// size of its type the conductors fit in. Rows live in raceway.conductors.
+// size of its type the conductors fit in; under it, the code edition of the
+// tables (FILL_TABLE_EDITIONS). Rows live in raceway.conductors.
 
 const sizeLabel = (s) => (s.includes('/') || Number(s) < 100 ? `${s} AWG` : `${s} kcmil`);
 const narrow = { flex: '0 0 40px', 'min-width': '0' };
@@ -84,6 +85,13 @@ export default function ConduitFillFields() {
               onClick={sizeConduit}>{t('racewayFill.sizeConduit')}</button>
           </div>
         )}
+      </Show>
+      <Show when={fill()}>
+        <div class="property-group">
+          <label />
+          <span data-rw-prop="tables" style={{ flex: '1', 'font-size': 'var(--ox-fs-xs)', color: 'var(--theme-text-secondary)' }}>
+            {t('racewayFill.tables', { edition: FILL_TABLE_EDITIONS.conductorAreas })}</span>
+        </div>
       </Show>
       <Show when={noFit()}>
         <div class="property-group">

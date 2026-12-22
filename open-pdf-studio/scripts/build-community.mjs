@@ -12,7 +12,22 @@ function git(root, ...args) {
   return result.stdout.trim();
 }
 
-export function foundationSourceRoute(root = path.resolve(project, '..')) {
+/**
+ * The version a build is: a published release (OCUDRAW_RELEASE_VERSION,
+ * <major>.<minor>.<run number>, the version the installers and the APK are
+ * stamped with) or else the source's package version.
+ */
+export function foundationBuildVersion(packageVersion, env = process.env) {
+  const release = env.OCUDRAW_RELEASE_VERSION;
+  if (!release) return packageVersion;
+  const base = String(packageVersion).split('.').slice(0, 2).join('.');
+  if (!/^\d+\.\d+\.\d+$/.test(release) || !release.startsWith(`${base}.`)) {
+    throw new Error(`Release version ${release} is not a build of ${packageVersion}.`);
+  }
+  return release;
+}
+
+export function foundationSourceRoute(root = path.resolve(project, '..'), env = process.env) {
   // A downloaded source archive has no Git metadata; it remains buildable,
   // but it cannot claim the revision of an installed release.
   const remote = spawnSync('git', ['-C', root, 'remote', 'get-url', 'origin'], { encoding: 'utf8' });
@@ -31,7 +46,9 @@ export function foundationSourceRoute(root = path.resolve(project, '..')) {
   if (typeof version !== 'string' || !version) throw new Error('Foundation version is missing.');
   return {
     schemaVersion: 1,
-    version,
+    // What About shows and the package audit checks: the release's own
+    // version, not the source's x.y.0.
+    version: foundationBuildVersion(version, env),
     repository: publicRepository,
     commit,
     tree,
@@ -40,9 +57,9 @@ export function foundationSourceRoute(root = path.resolve(project, '..')) {
   };
 }
 
-export function writeFoundationSourceRoute(root = path.resolve(project, '..')) {
+export function writeFoundationSourceRoute(root = path.resolve(project, '..'), env = process.env) {
   const destination = path.join(root, 'open-pdf-studio', 'public', 'foundation-source.json');
-  const route = foundationSourceRoute(root);
+  const route = foundationSourceRoute(root, env);
   // The bundle always needs this resource, including builds from source
   // archives without Git metadata. An empty object makes About show its
   // unrecorded-source fallback and cannot pass the installed release audit.
@@ -109,7 +126,7 @@ export function communityBuildCommand(args = [], env = process.env) {
   // `npm run build` and that script's desktop prebuild step.
   if (mobile) {
     return { command: process.execPath, args: [path.join(project, 'node_modules', 'vite', 'bin', 'vite.js'), 'build'],
-      env: { OCUDRAW_EDITION: 'community' } };
+      env: { OCUDRAW_EDITION: 'community', OCUDRAW_MOBILE: '1' } };
   }
   return frontendOnly
     ? { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', args: ['run', 'build'],

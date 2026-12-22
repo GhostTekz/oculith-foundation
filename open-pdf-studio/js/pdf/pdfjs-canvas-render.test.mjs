@@ -166,3 +166,21 @@ test('C: a base of the same content at a far zoom shows stretched and lets the c
   assert.ok(!volgorde.some((v) => v.startsWith('stretched')), 'superseded: no stretch of a stale view');
   assert.equal(canvas.style.width, '640px');
 });
+
+test('a failed pixel transfer releases its bitmap and invalidates the old page', async () => {
+  let closed = 0;
+  let fail = false;
+  const rasterizer = { renderPagina: async () => ({ width: 120, height: 60, close: () => closed++ }) };
+  const canvas = { style: {}, getContext: () => ({ drawImage() { if (fail) throw Error('transfer'); } }) };
+  const first = {};
+  const draw = page => renderPdfJsPageToCanvas({ page, viewport: { width: 120, height: 60 },
+    dpr: 1, rasterizer, canvas, renderKey: 'sheet' });
+  assert.equal(await draw(first), true);
+  fail = true;
+  await assert.rejects(draw({}), /transfer/);
+  assert.equal(closed, 2);
+  assert.equal(canvas._pdfjsBitmap, null);
+  fail = false;
+  assert.equal(await draw(first), true);
+  assert.equal(closed, 3, 'returning to the previous page drew fresh pixels');
+});

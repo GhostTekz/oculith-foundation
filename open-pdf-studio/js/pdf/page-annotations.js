@@ -17,6 +17,19 @@ const MAX_PAGES = 16;
 // the order of last use.
 const perDocument = new WeakMap();
 
+// A page the file reader can list without parsing the drawing again.
+// Only page numbers and the shared reader function survive eviction.
+// Never keep a closed document, a page proxy or the lists here.
+const readers = new WeakMap();
+
+async function readAgain(page, reader) {
+  try {
+    const list = await reader(page);
+    if (Array.isArray(list)) return list;
+  } catch { /* the optional reader closed or could not reproduce the list */ }
+  return page.getAnnotations();
+}
+
 function cacheOf(page) {
   const key = page?._transport;
   if (!key) return null;
@@ -40,7 +53,8 @@ export function pageAnnotations(page) {
     cache.set(index, pending);
     return pending;
   }
-  pending = page.getAnnotations();
+  const reader = readers.get(page._transport)?.get(index);
+  pending = reader ? readAgain(page, reader) : page.getAnnotations();
   cache.set(index, pending);
   // A failed read is asked again next time.
   pending.catch(() => { if (cache.get(index) === pending) cache.delete(index); });
@@ -54,13 +68,19 @@ export function pageAnnotations(page) {
  * answer stays. Returns the list to use.
  * @param {object} page  PDFPageProxy
  * @param {object[]} list
+ * @param {(page: object) => Promise<object[] | null>} [reader] Shared function to reproduce a verified list after eviction.
  * @returns {object[]}
  */
-export function keepPageAnnotations(page, list) {
+export function keepPageAnnotations(page, list, reader) {
   const cache = cacheOf(page);
   if (!cache) return list;
   const index = page._pageIndex ?? (page.pageNumber - 1);
   if (!cache.has(index)) {
+    if (reader) {
+      let known = readers.get(page._transport);
+      if (!known) readers.set(page._transport, known = new Map());
+      known.set(index, reader);
+    }
     cache.set(index, Promise.resolve(list));
     while (cache.size > MAX_PAGES) cache.delete(cache.keys().next().value);
   }
@@ -71,6 +91,11 @@ export function keepPageAnnotations(page, list) {
 export function forgetPageAnnotations(pdfDoc, pageNum) {
   const cache = pdfDoc?._transport && perDocument.get(pdfDoc._transport);
   if (!cache) return;
-  if (pageNum == null) cache.clear();
-  else cache.delete(pageNum - 1);
+  if (pageNum == null) {
+    cache.clear();
+    readers.delete(pdfDoc._transport);
+  } else {
+    cache.delete(pageNum - 1);
+    readers.get(pdfDoc._transport)?.delete(pageNum - 1);
+  }
 }

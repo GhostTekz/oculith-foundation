@@ -1,0 +1,218 @@
+{
+ "named": {
+  "nothing set": {
+   "points": "cdbca4c0819964cae9c2e9a58439ebb382e0d3a3e026638a9a4b7a86857e48aa",
+   "pages": "b30c74f8cf47e7b7047a68ef9287b245df56af5ae43f3a3c5519101e42241a16",
+   "measured": "9a6076ec1572d826883befd2c3c63ebe309b824933eb6bca9b4f0f57d4b9a42d",
+   "resolved": "70aad24e8e58460edb05a0e8034b2ce7b764907a1f712f85076f285cee065c53",
+   "stored": "0af3e72d9f5e1227e2eb4e1acfe519dd8480c6fa216f2ebe623915577c4de143"
+  },
+  "invalid bar and invalid document scale": {
+   "points": "cdbca4c0819964cae9c2e9a58439ebb382e0d3a3e026638a9a4b7a86857e48aa",
+   "pages": "b30c74f8cf47e7b7047a68ef9287b245df56af5ae43f3a3c5519101e42241a16",
+   "measured": "9a6076ec1572d826883befd2c3c63ebe309b824933eb6bca9b4f0f57d4b9a42d",
+   "resolved": "70aad24e8e58460edb05a0e8034b2ce7b764907a1f712f85076f285cee065c53",
+   "stored": "0af3e72d9f5e1227e2eb4e1acfe519dd8480c6fa216f2ebe623915577c4de143"
+  },
+  "unsupported document and preference units": {
+   "points": "cdbca4c0819964cae9c2e9a58439ebb382e0d3a3e026638a9a4b7a86857e48aa",
+   "pages": "b30c74f8cf47e7b7047a68ef9287b245df56af5ae43f3a3c5519101e42241a16",
+   "measured": "9a6076ec1572d826883befd2c3c63ebe309b824933eb6bca9b4f0f57d4b9a42d",
+   "resolved": "70aad24e8e58460edb05a0e8034b2ce7b764907a1f712f85076f285cee065c53",
+   "stored": "0af3e72d9f5e1227e2eb4e1acfe519dd8480c6fa216f2ebe623915577c4de143"
+  },
+  "document scale without a unit": {
+   "points": "dfee8e9d67615e3c02a5382fdb68a64a0646b6778af9c60f2900f5956192431e",
+   "pages": "75dfd00db676bc19e5baec36cf35582d96b86ebae0e726868f113af94b59edc8",
+   "measured": "513745438bc38a31bf1f86c2b6f43e0b6ad6420e8149727c99acc4b5efe5faaa",
+   "resolved": "9f65e918b25ca7a45189e11ae0672c9a497808df8a61542b1882747de946c4f0",
+   "stored": "ccbe30e52d394709a7e0eeb4c12d11a4da57254ae06bb8ffe44e556fdef68ece"
+  },
+  "document scale and a region in cm": {
+   "points": "255fb7f3f9956350138a0b46c593153ade537bfaf1dac0cc98c7f00bf126f2ea",
+   "pages": "f955d61bd9175df2f1cad59f4e50efdf86518705d27a4acdf9c351f899b1d541",
+   "measured": "513745438bc38a31bf1f86c2b6f43e0b6ad6420e8149727c99acc4b5efe5faaa",
+   "resolved": "07e7df67e696c51a02e82bba025370dab1501a1baa8c21e83db7863ba929c173",
+   "stored": "ccbe30e52d394709a7e0eeb4c12d11a4da57254ae06bb8ffe44e556fdef68ece"
+  },
+  "document scale in feet": {
+   "points": "94b3ed2788de7a47b90373b59048c2017b2c4bc80b09ad2eae8c967cb5cbca72",
+   "pages": "d32cae08ddf63186b6dd24188ec8846e0db936a3a8305d5a5b5c40087cf261c4",
+   "measured": "632008e1ece000eca86529f75fc5e41678e542ebca6777433a4de8c79210683c",
+   "resolved": "25434615492ebaeebfa93172b8bc1075454dd5bf49befb4896cfb179d1d340ca",
+   "stored": "0f55c8176b610cbb1269d26eb045a6f0e95f5b1a71223ea1493cc2a504cac39c"
+  },
+  "PDF viewports over the document scale": {
+   "points": "ca650a04a65caaa10437bc206c747a2d713b345f54e12d84fe52c39a38ead7ff",
+   "pages": "dd01998ed06c73e230708a49ca8287013258dff9de5b2d93bbc51b6620d1cc84",
+   "measured": "51d9449adda2a9c1d07a97303fba265a9bdd4a19d135eaef1fad0d882c7c8219",
+   "resolved": "c564ec1ec4d0b5358e1b25be9b6a2730616c65c3c4c04db5c716f6d16ec95624",
+   "stored": "c558bf14711b33b558543d8ed78934051aa47253888aa8b44d22f74a38e46f6f"
+  },
+  "PDF viewport with its own outline": {
+   "points": "22f828da7bb0f22e9be6da39a4bb6623a7cb2539fac32936d9377f3f7aafd25b",
+   "pages": "dd01998ed06c73e230708a49ca8287013258dff9de5b2d93bbc51b6620d1cc84",
+   "measured": "51d9449adda2a9c1d07a97303fba265a9bdd4a19d135eaef1fad0d882c7c8219",
+   "resolved": "c564ec1ec4d0b5358e1b25be9b6a2730616c65c3c4c04db5c716f6d16ec95624",
+   "stored": "c558bf14711b33b558543d8ed78934051aa47253888aa8b44d22f74a38e46f6f"
+  },
+  "app viewport before the PDF viewport": {
+   "points": "bb9ab67c473b0fd85f62766b2fcfcd32765b81eff6bb7af5ab0a96f0a97e722a",
+   "pages": "849b41dac9e8ab7215c51781519c6c8196cc1dfce8440d258044a7fbf9366f32",
+   "measured": "9a6076ec1572d826883befd2c3c63ebe309b824933eb6bca9b4f0f57d4b9a42d",
+   "resolved": "9dc7adc1a8ae6e29dfc68ed217d34ac255ce9ca7601cbeb76b1cc673c6740915",
+   "stored": "0af3e72d9f5e1227e2eb4e1acfe519dd8480c6fa216f2ebe623915577c4de143"
+  },
+  "bar on the page before the PDF viewport": {
+   "points": "0a8d76deb50ca136f37aa3398c117224b503518271320517251071f542af1654",
+   "pages": "59c9a2184841072013f2d309e761e1aefda29bd713479dcf9f94168674d1cdbe",
+   "measured": "b66fd569032a5272a38e5fad89ac3a1d110e39b7861421fa5c683bdd035a2723",
+   "resolved": "f9235989abf1d619f7c1d1e0cc5f7dba0ffe9931ad0f7dc3f526962eda27aac0",
+   "stored": "b142f07331ac7dd67d8fc8e2e6be695da9caee7743c57cf3e1b8a394916d597f"
+  },
+  "bar on another page after the PDF viewport": {
+   "points": "5e92b0e05b024b70cad8e83c7907022fb2ddce52ac053e12edc1f6e1d6dd6301",
+   "pages": "ea78c4470071a83f719483362109b35e50b5ae3baebca1155b56431b2c10c1d3",
+   "measured": "419dda38404ca6077331196589cee61f181e199af19339645ed8986777ec4d68",
+   "resolved": "bc10dcd94a952b5aefb7c5d30b9c948e7df545954973a53883774ddb0c28ffbc",
+   "stored": "36353d828ab278965d01362d136e1567627c733141b4bb93e224cc480a695f3a"
+  },
+  "bar on another page after the document scale": {
+   "points": "b8ff0dec4cc54eb7aa6a3a47bcca7849681a0a4d84719b1fd7dff8a81ed07f3e",
+   "pages": "f0e84a811b7d27dd7d96bdf6cac6be2d7d7cb48ff25b92aa838bc5291cca136b",
+   "measured": "51d9449adda2a9c1d07a97303fba265a9bdd4a19d135eaef1fad0d882c7c8219",
+   "resolved": "45edf58d763303c720605c71c869643b10c2f28520c81b166d712bd866150328",
+   "stored": "c558bf14711b33b558543d8ed78934051aa47253888aa8b44d22f74a38e46f6f"
+  },
+  "bar on another page alone": {
+   "points": "fa4dac80c29fab73d31676bbad47bfbdacf267494ba8a1d3f653594cc5d32748",
+   "pages": "91383d622be874a1e4f0948d696e40c4dba15ba8eba53b5d552b4a91c9a10f8a",
+   "measured": "419dda38404ca6077331196589cee61f181e199af19339645ed8986777ec4d68",
+   "resolved": "053ab026ff7bdef3579b0c36fc876c207c2af82030e2ce3a717db36e544a6c54",
+   "stored": "36353d828ab278965d01362d136e1567627c733141b4bb93e224cc480a695f3a"
+  },
+  "unsupported document unit does not mask a bar elsewhere": {
+   "points": "5919483b18186f41f021f40989816bb3e0c22c5cc66a3031b788c213cdd8aaa6",
+   "pages": "0e77b393eaacdc72bca75dad948172635be4f942bde2f29ee9b5723d68335201",
+   "measured": "0d5a9f84fbbbc862cde927b106ee0674e34cf4d176b3815298ef4bde098561b0",
+   "resolved": "d816f68b9a4b7fc5706363cdbf93d11f365d476e02176bd779516504c07cc990",
+   "stored": "4a05198a80c0111b118b7610507aa7a75f440f07a29ebbd1b3a6d98d53ec216c"
+  },
+  "invalid sources beside valid ones": {
+   "points": "5919483b18186f41f021f40989816bb3e0c22c5cc66a3031b788c213cdd8aaa6",
+   "pages": "a17266559fc35ca694726b147a4b5d95675315530f444c0609f8604d160a2aaf",
+   "measured": "0d5a9f84fbbbc862cde927b106ee0674e34cf4d176b3815298ef4bde098561b0",
+   "resolved": "c23997851966f98261925d88f88e17da6deabecfa9fce5c71881f5083a1f9799",
+   "stored": "4a05198a80c0111b118b7610507aa7a75f440f07a29ebbd1b3a6d98d53ec216c"
+  },
+  "page 1:100 with a detail region": {
+   "points": "8ed481ec700dddbb81ebf69ac4fa385b17112a32108c4b4186f5eb0289ceef2f",
+   "pages": "5a0e181fc6f02c0146d7fb40baff421751f004bb35cc9d8d934175950c6f7862",
+   "measured": "2a18804b159323c17e1b70c1ba65f75cc9ba03db93554e7b444fde7469c733df",
+   "resolved": "ccddc7faf607900e102fd37f36ea9d106fdbd0373675a356a159c7910ce0b363",
+   "stored": "6ba6a074eb938261c7d1679304e0e2be07c405b2bf3612f8ed7850b21a603ddb"
+  },
+  "all nine levels": {
+   "points": "cc6ab032af7e99f2a2269d1364bbf58dae48ff40a222a05201276d5cd85d7ce2",
+   "pages": "0fadd7c1261c737c6a2db8de9d4810f011f05bfde4c60441d314a00e21e39bf4",
+   "measured": "19eacbc39d203c6140312199a7e9e60fe5f78869261542b6ad120e6047d52ef6",
+   "resolved": "51f57b4962311c09f3c347687f48af56ae4721dfa16e7b93d13f2993b3ffd788",
+   "stored": "8abeabde06eec7d6057f0a9386f7db4a1bcfcc10241ef2297fbf902b0fc48ecf"
+  },
+  "no bar on the page": {
+   "points": "b34e82b640eea9c70aba69b8c7070cffb41dd644729c19bf4e333c5790ab4da4",
+   "pages": "1735f79795984f1510a7b096d6f3db5e70f11aca157e175bd92a3280e10ee13d",
+   "measured": "26410c1599ce61af753e7a162abfece3142247b1228cda79deba5b338a0c3c08",
+   "resolved": "c9b268bc9ea47e4757be855ca9815ef6fb76795345b5e602300a902e55461d7e",
+   "stored": "1cd5bc16fc47c0ec5b04d64e8099db678488ccb4aea6db4185fb9366cba1a243"
+  },
+  "no bar on the page, no page scale": {
+   "points": "b0413f18b8f3e4c83122d1376e17cb49657dd9fcd20a2b1a40873c1b5dd5615b",
+   "pages": "3c3363d2ce8bdc7888a9581207676faeedeee2858f259c694f9e0d4a74e0155a",
+   "measured": "37a8db53ceae5682dda546e6010b650cae86f51f4f47d94c7228362d9e081c12",
+   "resolved": "be18f1f8252e743515c9882b2f68a5b9ad6a69f87f79ed19568cd2079c290ec4",
+   "stored": "05b004dd764672a532d412e8e7edad95bb8c37a1a0cddc11ecd89345680c2349"
+  },
+  "no bar on the page, no page or document scale": {
+   "points": "f6e63caf7a9d91663b4a68b015c586c3321f53568b15d998659acf48a904fd08",
+   "pages": "67e4c513fea3853c195eb8751aade2c450515b33c06da591bb5222f61e2471dd",
+   "measured": "651f86a1e56df9ced5d935fcaf723d655bebe63f3362e69ac359545ebe370baa",
+   "resolved": "075b61ad91bde4a3ee8681e258950aefe0ae65daab8958e94e29315dbdd4f730",
+   "stored": "f2b0fcfbdd29487a37556ee87d1cb421ba5ec1ed929a378b46408603d369a700"
+  },
+  "only the preference and local scales": {
+   "points": "4254ad684bc48af3de7abb4e30aa8dbe023415032ae36526bc3e585ad76fdb36",
+   "pages": "6994706e940c5956682161d8f9b12fdcee182f4367e2ed4ae6763406a047f734",
+   "measured": "211561d3c4028240148a134ef0e21ac1dc7fe7bb61e3f83cdb8241fe9d9d5de6",
+   "resolved": "e593954497a1dede6b2bfb2d53473517cf6e6a403422d441564ebe52628021ab",
+   "stored": "b98adaff1289a2b134bd30a54820a0bb5fafb1a5e9984a6fd4eee3aa85478ad9"
+  },
+  "only the preference": {
+   "points": "7f3d9932e7bd16465c793e16278d3618b5e0560d6459a1a7322a74a59dab962b",
+   "pages": "1d32186f01c629889124ebbc0a09c1f0c35f0e00f857492ccac55d0cc55a6d0f",
+   "measured": "c9fb8db10d1b5b82d788985c31e35f92e1d00c269016cc1cda80b5db1d56fa0e",
+   "resolved": "6f187bf5240ecd5908089689f778cd371c1c18966db6ad128f982b93e6f058c6",
+   "stored": "6287f7aec521f7e6de53319ab040a07e406e760485b810493dabc1d66ae907f6"
+  },
+  "preference without a unit": {
+   "points": "0577a00c3208d2ca0b6b8481b358f08d1c3532634e7ca4492560ede01835bf02",
+   "pages": "655e1423378133705c374668ccf64dec789f15247c3de808f7a048bee1b00905",
+   "measured": "9afb7b6c16541d8a7b61d1206acf59ad0fb4307823ebaec15f9212b06302d7cd",
+   "resolved": "ce6a070aa4647330079da9fc74a4df508bf268a1bed39058162c9d7266ee0bf0",
+   "stored": "50c3fc3382c31ad9bff2faa925fd1fbb84c81c34d81900fad6125ee76e7b8857"
+  },
+  "only local scales": {
+   "points": "7889928672ab146623bf191433363b46776188ad84a7371bf6fb00938154ad13",
+   "pages": "849b41dac9e8ab7215c51781519c6c8196cc1dfce8440d258044a7fbf9366f32",
+   "measured": "40ec1201a3a6ca8508ea355fbbbe3ba8e666d63832d94600ef01f76ee277dac9",
+   "resolved": "96e3f1411550f214d722a10c32e6add1fb244da5c747e109ac3963f01c765401",
+   "stored": "9b8f91f0472e3481d59be038fc554b688a3fd71401d2b6b7a77b852fed204932"
+  },
+  "page scale cleared": {
+   "points": "fafdd08f81769d83324bf2b71f243ed06bf08cb4e303c774711e4df50a2dd1aa",
+   "pages": "16e8d003e69b531104fd6d001612c698f7a24230e450a03d9322d1dd955ccf61",
+   "measured": "40ec1201a3a6ca8508ea355fbbbe3ba8e666d63832d94600ef01f76ee277dac9",
+   "resolved": "96e3f1411550f214d722a10c32e6add1fb244da5c747e109ac3963f01c765401",
+   "stored": "9b8f91f0472e3481d59be038fc554b688a3fd71401d2b6b7a77b852fed204932"
+  },
+  "page scale cleared, bar on the page": {
+   "points": "cc6ab032af7e99f2a2269d1364bbf58dae48ff40a222a05201276d5cd85d7ce2",
+   "pages": "44e84c97dc6ea41a21b6b4aa98de00ee626e764842b45d44b74075f1da04a968",
+   "measured": "19eacbc39d203c6140312199a7e9e60fe5f78869261542b6ad120e6047d52ef6",
+   "resolved": "51f57b4962311c09f3c347687f48af56ae4721dfa16e7b93d13f2993b3ffd788",
+   "stored": "8abeabde06eec7d6057f0a9386f7db4a1bcfcc10241ef2297fbf902b0fc48ecf"
+  },
+  "sheet scale from the file": {
+   "points": "3295cd9af75388d4ea00a46a647301bb8c964d17b312dd8c56cda7c86efc4d0f",
+   "pages": "dfb433a8f1dfae191b2e33ccaa6622120fb9e71eb7303c14f2adbd5598183549",
+   "measured": "21ac8ee842ca7ef5f57a687189feac657da2d4dd4f42bec4da8e14fd1a76f328",
+   "resolved": "e95d8bdbabae5beb2b973d9552bf7eb5ea0bad863c6332d89be27e6ee79f65c6",
+   "stored": "98f313cc66dc3e6b7ee09eb84c34ce0dce78ae76e08eb779d9219cf63e8c9d0b"
+  },
+  "sheet scale from the file behind one set here": {
+   "points": "b34e82b640eea9c70aba69b8c7070cffb41dd644729c19bf4e333c5790ab4da4",
+   "pages": "1735f79795984f1510a7b096d6f3db5e70f11aca157e175bd92a3280e10ee13d",
+   "measured": "26410c1599ce61af753e7a162abfece3142247b1228cda79deba5b338a0c3c08",
+   "resolved": "c9b268bc9ea47e4757be855ca9815ef6fb76795345b5e602300a902e55461d7e",
+   "stored": "1cd5bc16fc47c0ec5b04d64e8099db678488ccb4aea6db4185fb9366cba1a243"
+  },
+  "two bars in the document": {
+   "points": "1c18c4f1de29e118c9a700f22162a32ff57494d0bbc5e401d29c481affda83c4",
+   "pages": "6ea59f6633c4c4c1bc342c6a5f0e8b7c338d81e74729def3cc297b9de2a0c48f",
+   "measured": "78b3671a7d1429532ed493a5531ea02d2f540e5822bd4f140c58b327959b3b0f",
+   "resolved": "df0a99e7bf55d6c2d34f3bf8a6fdf1101a9a5636c0c2688fb597b94b8319e499",
+   "stored": "c880337f06f2b8979246e028b0610b219fff2cb6265e61f405d9c81c2c82c1f4"
+  },
+  "one bar, on the page": {
+   "points": "a2a947c3faabd551e54d22f9f5a51e5b0cee2a8d9b5898dba6f7e41b96b84197",
+   "pages": "987f52f9f5889f5b3c28cf470b93efc56d12dbabdcf3131de8b5759a65b2f9eb",
+   "measured": "dfc415dfd7550297d7ddcc7af4b8611ffb0dab5957ed8a9387483cd19d07aefb",
+   "resolved": "125c06867224f3b45aa958f61b3375bd30054b2b2aaf1cd52286db38509b5694",
+   "stored": "f3f475d78531dce44be782da89ca616edb3059626856eaa72dead2d9a6d05ac6"
+  }
+ },
+ "sweep": {
+  "lookups": 7500,
+  "sha256": "c7803f597733f2bc31af3bd6d736c423d6af8662a5fa79950a8400fa83eae903"
+ }
+}

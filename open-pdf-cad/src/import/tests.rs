@@ -2727,6 +2727,48 @@ fn an_image_is_clipped_on_its_frame_and_faded() {
 }
 
 #[test]
+fn an_image_named_in_other_capitals_is_embedded_and_two_such_files_are_reported_not_guessed() {
+    let dir = TempDir::new("beeld-hoofdletters");
+    std::fs::write(dir.path().join("kaart.png"), super::image::tests_sample_png()).unwrap();
+    // Met een lijn erbij: zonder het beeld is de modelruimte dan niet leeg.
+    let with_line = |file: &str| {
+        let mut t = TestDoc::new();
+        t.layer("Beeld", 1, |_| {});
+        t.line(None, "Beeld", Color::ByLayer, (0.0, 0.0), (1000.0, 1000.0));
+        t.add(None, EntityType::RasterImage(image_entity(file, (0.0, 0.0))));
+        t.drawing_at(dir.path().join("hoofd.dxf"))
+    };
+    // Getekend op Windows, waar KAART.PNG en kaart.png hetzelfde bestand zijn.
+    let drawing = with_line("C:\\project\\KAART.PNG");
+    let pdf = dir.path().join("hoofd.pdf");
+    let result = convert(&drawing, &ImportOptions::default(), &pdf, &AtomicBool::new(false), |_| {}).unwrap();
+    assert_eq!((result.stats.images_embedded, result.stats.images_missing, result.stats.ambiguous_names), (1, 0, 0), "{:?}", result.warnings);
+    assert!(String::from_utf8_lossy(&std::fs::read(&pdf).unwrap()).contains("/Subtype /Image"));
+    assert!(result.externals.iter().any(|f| f.name.eq_ignore_ascii_case("kaart.png") && f.status == ExternalStatus::Loaded), "{:?}", result.externals);
+    let scanned = scan::scan(&drawing, &AtomicBool::new(false)).unwrap();
+    assert_eq!(scanned.externals.iter().map(|f| f.status).collect::<Vec<_>>(), vec![ExternalStatus::Found], "{:?}", scanned.externals);
+
+    // Een tweede bestand dat er alleen in letters van verschilt (waar de schijf dat kent).
+    std::fs::write(dir.path().join("Kaart.png"), super::image::tests_sample_png()).unwrap();
+    if dir.path().join("KAART.PNG").exists() {
+        eprintln!("deze schijf maakt geen onderscheid in hoofdletters; de rest van de test geldt hier niet");
+        return;
+    }
+    let pdf = dir.path().join("twee.pdf");
+    let result = convert(&drawing, &ImportOptions::default(), &pdf, &AtomicBool::new(false), |_| {}).unwrap();
+    assert_eq!((result.stats.images_embedded, result.stats.images_missing, result.stats.ambiguous_names), (0, 0, 1));
+    assert!(result.warnings.iter().any(|w| w == "namesAmbiguous:1"), "{:?}", result.warnings);
+    assert_eq!(listed(&result.externals), vec![("KAART.PNG".to_string(), ExternalKind::Image, ExternalStatus::Ambiguous)]);
+    assert!(!String::from_utf8_lossy(&std::fs::read(&pdf).unwrap()).contains("/Subtype /Image"), "niet gegokt");
+    let scanned = scan::scan(&drawing, &AtomicBool::new(false)).unwrap();
+    assert_eq!(listed(&scanned.externals), vec![("KAART.PNG".to_string(), ExternalKind::Image, ExternalStatus::Ambiguous)]);
+    // Precies zo genoemd: dan telt dat bestand, zonder twijfel.
+    let exact = with_line("Kaart.png");
+    let result = convert(&exact, &ImportOptions::default(), &dir.path().join("precies.pdf"), &AtomicBool::new(false), |_| {}).unwrap();
+    assert_eq!((result.stats.images_embedded, result.stats.ambiguous_names), (1, 0));
+}
+
+#[test]
 fn an_image_in_an_external_reference_is_found_next_to_that_reference() {
     let dir = TempDir::new("beeld-xref");
     let sub = dir.path().join("onderdelen");

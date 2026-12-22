@@ -4,6 +4,19 @@ set -euo pipefail
 app_path="${1:?usage: macos-startup-smoke.sh /path/to/App.app}"
 test -d "$app_path"
 
+# STARTUP_SMOKE_OPEN_PDF=1: start the app with a small generated PDF and wait
+# up to STARTUP_SMOKE_PAGE_SECONDS (90) for its page to be drawn
+# (startup-smoke-pdf.sh, beside this script).
+pdf_dir=""
+pdf=""
+if [[ "${STARTUP_SMOKE_OPEN_PDF:-0}" == "1" ]]; then
+  # shellcheck source=startup-smoke-pdf.sh
+  source "$(dirname -- "${BASH_SOURCE[0]}")/startup-smoke-pdf.sh"
+  pdf_dir="$(mktemp -d)"
+  pdf="$pdf_dir/startup-smoke.pdf"
+  write_startup_smoke_pdf "$pdf"
+fi
+
 existing_diagnostics="$(find "$HOME/Library/Logs" "$HOME/Library/Application Support" -name startup-diagnostics.jsonl -type f -print -quit 2>/dev/null || true)"
 baseline_lines=0
 if [[ -n "$existing_diagnostics" ]]; then
@@ -16,6 +29,7 @@ pid=""
 cleanup() {
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
   rm -f "$crash_baseline"
+  if [[ -n "$pdf_dir" ]]; then rm -rf "$pdf_dir"; fi
 }
 trap cleanup EXIT
 
@@ -44,7 +58,11 @@ assert_process_healthy() {
   fi
 }
 
-open "$app_path"
+if [[ -n "$pdf" ]]; then
+  open "$app_path" --args "$pdf"
+else
+  open "$app_path"
+fi
 for _ in {1..30}; do
   pid="$(pgrep -f "$app_path/Contents/MacOS/" | head -n 1 || true)"
   if [[ -n "$pid" ]]; then break; fi
@@ -140,6 +158,31 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 
+opened=""
+if [[ -n "$pdf" && "$window_status" == 2 && "${MACOS_SMOKE_ALLOW_NO_GUI:-}" == 1 ]]; then
+  # Without a window server the web view draws nothing, so no page can be
+  # shown: the same limit as the visible-window check above, said the same way.
+  echo "::warning::macOS startup smoke: opened-PDF page check skipped, this runner has no usable GUI session"
+  opened=", opened PDF not checked (no GUI session)"
+elif [[ -n "$pdf" ]]; then
+  shown=false
+  for ((second = 0; second < ${STARTUP_SMOKE_PAGE_SECONDS:-90}; second += 1)); do
+    assert_process_healthy
+    if tail -n "+$first_new_line" "$diagnostics" | startup_smoke_page_shown; then
+      shown=true
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$shown" != true ]]; then
+    echo "The page of the opened PDF was not drawn within ${STARTUP_SMOKE_PAGE_SECONDS:-90}s"
+    tail -n 20 "$diagnostics"
+    exit 1
+  fi
+  echo "The opened PDF's page was drawn about ${second}s after frontend-ready"
+  opened=", opened PDF drawn"
+fi
+
 # A frontend-ready marker is only meaningful if the native process remains
 # healthy afterwards. Catch immediate post-start crashes before accepting it.
 survival_seconds=10
@@ -149,4 +192,4 @@ for ((second = 0; second < survival_seconds; second += 1)); do
 done
 assert_process_healthy
 
-echo "macOS startup smoke passed: ${window_result}, frontend-ready, and ${survival_seconds}s survival"
+echo "macOS startup smoke passed: ${window_result}, frontend-ready${opened}, and ${survival_seconds}s survival"

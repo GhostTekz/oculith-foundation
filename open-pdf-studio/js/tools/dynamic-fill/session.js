@@ -12,6 +12,7 @@ import { createSignal } from 'solid-js';
 import { state, getActiveDocument } from '../../core/state.js';
 import {
   regionContains, polylineSegments, DYNAMIC_FILL_OUTPUTS, boundarySegments as weightedSegments,
+  findFillRegion, regionArea,
 } from './fill-region.js';
 import * as engine from './fill-engine.js';
 import { exactClosedFace } from './fill-exact.js';
@@ -73,7 +74,7 @@ function initialOptions() {
 
 const [options, setOptionsSignal] = createSignal(initialOptions());
 // fills/boundaries counts, the last message key and busy flag for the bar.
-const [status, setStatus] = createSignal({ fills: 0, boundaries: 0, drafting: false, message: '', busy: false });
+const [status, setStatus] = createSignal({ fills: 0, boundaries: 0, drafting: false, message: '', messageParams: null, busy: false });
 export { options, status };
 
 const session = {
@@ -86,13 +87,13 @@ const session = {
 };
 let requestToken = 0;
 
-function sync(message) {
+function sync(message, messageParams = null) {
   setStatus((s) => ({
     ...s,
     fills: session.regions.length,
     boundaries: session.boundaries.length,
     drafting: session.draft.length > 0,
-    ...(message !== undefined ? { message } : {}),
+    ...(message !== undefined ? { message, messageParams } : {}),
   }));
 }
 
@@ -199,6 +200,7 @@ export async function fillAt(page, x, y, additive, loadEdges = defaultLoadEdges)
   if (token !== requestToken || session.page !== page) return { status: 'stale' };
   if (!edges) { sync('extractFailed'); return { status: 'extractFailed' }; }
   if (!edgeCount(edges)) { sync('noVector'); return { status: 'noVector' }; }
+  const loaded = edges;
   edges = weighted(edges);
   const boundaries = boundarySegments();
   const { gap } = options();
@@ -233,7 +235,109 @@ export async function fillAt(page, x, y, additive, loadEdges = defaultLoadEdges)
   else session.regions = [result];
   sync('');
   redraw();
+  // A click (not paint): say so when thinner lines split the region.
+  if (additive !== 'paint') {
+    pendingHint = splitHint(loaded, result, { x, y }, { gap, boundaries }, page, token).catch(() => {});
+  }
   return result;
+}
+
+// ── What split the region ───────────────────────────────────────────────
+// A fill stops at every line that bounds it: a room crossed by an egress
+// path, furniture or a hatch line is filled up to that line, and its area
+// is the part around the click (finding: a 1696 SF room gave 1475 ft²).
+// The region shown is what the linework closes, and it stays so. But when
+// the lines that stop it include thinner stroked lines than others near
+// it, the fill is tried again without them, and when that gives a larger
+// closed region the bar says so: which line weight, and how large the
+// region is without it. The person decides (Settings ▸ Ignore lines
+// thinner than, Shift+click the other part, or a boundary line).
+
+const MAX_SPLIT_PROBES = 3;
+let pendingHint = Promise.resolve();
+/** For tests: the hint of the last click has been worked out. */
+export const settleSplitHint = () => pendingHint;
+// Grown by less than this share of the region: furniture or a symbol, not a split.
+const SPLIT_GROWTH = 0.02;
+
+/** The distinct weights of stroked-only lines near `box` that bound a fill at `min`, ascending. */
+function strokeWeightsNear(loaded, box, min) {
+  const weights = new Set();
+  const near = (x1, y1, x2, y2) => Math.max(x1, x2) >= box.minX && Math.min(x1, x2) <= box.maxX
+    && Math.max(y1, y2) >= box.minY && Math.min(y1, y2) <= box.maxY;
+  const take = (pen) => {
+    if (pen && pen.paint === 's' && Number.isFinite(pen.w) && pen.w > 0 && !(min > 0 && pen.w < min)) {
+      weights.add(Math.round(pen.w * 1e6) / 1e6);
+    }
+  };
+  if (isPackedGeometry(loaded)) {
+    const { ec, epen, pens, edgeCount } = loaded;
+    for (let i = 0; i < edgeCount; i++) {
+      const o = i * 4;
+      if (epen[i] >= 0 && near(ec[o], ec[o + 1], ec[o + 2], ec[o + 3])) take(pens[epen[i]]);
+    }
+  } else {
+    for (const s of loaded) if (near(s.x1, s.y1, s.x2, s.y2)) take(s);
+  }
+  return [...weights].sort((a, b) => a - b);
+}
+
+// The page's lines near the region that bound a fill at `min`, as segment
+// objects: only those (a window three times the region's size), so a probe
+// neither sends the page to the worker again nor makes an object per edge
+// of the page. A region that grows past the window is open for the probe.
+function probeSegments(loaded, box, min) {
+  const out = [];
+  const near = (x1, y1, x2, y2) => Math.max(x1, x2) >= box.minX && Math.min(x1, x2) <= box.maxX
+    && Math.max(y1, y2) >= box.minY && Math.min(y1, y2) <= box.maxY;
+  const bounds = (pen) => !pen || (pen.paint !== 'n' && !(min > 0 && pen.paint === 's' && Number.isFinite(pen.w) && pen.w < min));
+  if (isPackedGeometry(loaded)) {
+    const { ec, epen, pens, edgeCount } = loaded;
+    for (let i = 0; i < edgeCount; i++) {
+      const o = i * 4;
+      if (!near(ec[o], ec[o + 1], ec[o + 2], ec[o + 3])) continue;
+      if (bounds(epen[i] >= 0 ? pens[epen[i]] : null)) out.push({ x1: ec[o], y1: ec[o + 1], x2: ec[o + 2], y2: ec[o + 3] });
+    }
+  } else {
+    for (const s of loaded) if (near(s.x1, s.y1, s.x2, s.y2) && bounds(s)) out.push(s);
+  }
+  return out;
+}
+
+const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Without lines thinner than which weight the click fills a larger closed region; null when none. */
+export async function splitProbe(loaded, region, seed, opts, min = 0) {
+  if (!region?.outer?.length || !(region.area > 0)) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of region.outer) {
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+  }
+  const pad = Math.max(1, (region.cell || 0) * 4);
+  const weights = strokeWeightsNear(loaded, { minX: minX - pad, minY: minY - pad, maxX: maxX + pad, maxY: maxY + pad }, min);
+  const reach = Math.max(maxX - minX, maxY - minY);
+  const window = { minX: minX - reach, minY: minY - reach, maxX: maxX + reach, maxY: maxY + reach };
+  let found = null;
+  for (let k = 0; k < weights.length && k < MAX_SPLIT_PROBES; k++) {
+    // Lines of this weight and thinner are left out; the next weight stays.
+    const threshold = k + 1 < weights.length ? weights[k + 1] : Math.ceil((weights[k] + 0.01) * 20) / 20;
+    await pause(); // the page stays live between probes
+    const probe = findFillRegion(probeSegments(loaded, window, threshold), seed, opts);
+    if (probe.status !== 'ok') break;
+    if (regionArea(probe) > region.area * (1 + SPLIT_GROWTH)) found = { weight: threshold, region: probe };
+  }
+  return found;
+}
+
+async function splitHint(loaded, result, seed, opts, page, token) {
+  const found = await splitProbe(loaded, result, seed, opts, options().minWeight);
+  if (!found || token !== requestToken || session.page !== page || !session.regions.includes(result)) return;
+  const { calculateArea, formatMeasurement } = await import('../../annotations/measurement.js');
+  if (token !== requestToken || !session.regions.includes(result)) return;
+  const area = formatMeasurement(calculateArea(found.region.outer, found.region.holes, page));
+  const weight = String(Math.round(found.weight * 1000) / 1000);
+  sync('split', { weight, area });
 }
 
 /**

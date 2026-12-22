@@ -155,6 +155,9 @@ export async function renderPdfJsPageToCanvas({ page, viewport, canvas, dpr, opt
     return true;
   }
   job.taken = true;
+  // Resizing clears the backing store even if the pixel transfer fails.
+  // Going back must redraw that page instead of reusing an empty canvas.
+  canvas._pdfjsBitmap = null;
   showRaster(canvas, rendered);
   canvas.style.width = cssWidth;
   canvas.style.height = cssHeight;

@@ -10,9 +10,10 @@
 //   unsaved the file is removed.
 
 import i18next from '../i18n/config.js';
-import { isTauri, invoke, isContentUri, mobileDocumentExists } from './platform.js';
+import { isTauri, invoke, mobileDocumentExists, authorizePath } from './platform.js';
+import { isContentUri } from './document-name.js';
 import { state, findDocumentByPath } from './state.js';
-import { undoStackOf } from './undo-stacks.js';
+import { rawOf, undoStackOf } from './undo-stacks.js';
 import { applyRecoveredMarkups, parseRecovery, recoverySignature, recoverySnapshot, withCarried } from './crash-recovery.js';
 
 export const AUTOSAVE_INTERVAL_MS = 5000;
@@ -36,17 +37,45 @@ export async function clearCrashRecovery() {
   try { await invoke('crash_recovery_clear'); } catch (e) { console.warn('[crash-recovery] clear failed', e); }
 }
 
+/**
+ * What an answer of the recovery question asks for. Only the Restore and
+ * Discard buttons are answers; anything else (Keep for later, and a question
+ * closed without a button: a tap beside it or Back on a tablet, Escape or the
+ * window's close on the desktop, all of which the dialog plugin reports as
+ * its cancel button) keeps the markups for the next start. A box that gives
+ * its standard answer for a labelled button ('Yes', 'No') is read as that
+ * button.
+ * @param {string} answer the dialog's answer (a button's label)
+ * @param {{restore: string, discard: string}} labels
+ * @returns {'restore'|'discard'|'later'}
+ */
+export function recoveryChoice(answer, labels) {
+  if (answer === labels.restore || answer === 'Yes') return 'restore';
+  if (answer === labels.discard || answer === 'No') return 'discard';
+  return 'later';
+}
+
+/** @returns {Promise<'restore'|'discard'|'later'>} */
 async function ask(message, title) {
+  const labels = {
+    restore: i18next.t('dialogs:crashRecovery.restore', { defaultValue: 'Restore' }),
+    discard: i18next.t('dialogs:crashRecovery.discard', { defaultValue: 'Discard' }),
+    later: i18next.t('dialogs:crashRecovery.later', { defaultValue: 'Keep for later' }),
+  };
   const dialog = window.__TAURI__?.dialog;
-  if (dialog?.ask) {
-    return dialog.ask(message, {
+  // Three buttons, so that closing the question is not Discard: with two
+  // (Restore and Discard as the cancel button) the plugin answers Discard for
+  // a box closed without a choice, and the markups were deleted by a tap
+  // beside the question.
+  if (dialog?.message) {
+    const answer = await dialog.message(message, {
       title,
       kind: 'warning',
-      okLabel: i18next.t('dialogs:crashRecovery.restore', { defaultValue: 'Restore' }),
-      cancelLabel: i18next.t('dialogs:crashRecovery.discard', { defaultValue: 'Discard' }),
+      buttons: { yes: labels.restore, no: labels.discard, cancel: labels.later },
     });
+    return recoveryChoice(answer, labels);
   }
-  return window.confirm(message);
+  return window.confirm(message) ? 'restore' : 'discard';
 }
 
 async function redraw() {
@@ -78,9 +107,34 @@ export async function documentPresence(path, { exists = mobileDocumentExists, fi
 }
 
 /**
+ * What the file at `path` holds now (pdf/disk-identity.js), read without
+ * asking and only in the parts the identity is made of (about 130 KB,
+ * whatever the size). Null when the path may not be read without a question,
+ * and for a tablet document: its provider has no range read here, and a
+ * whole read of a large set at restore is not worth the memory (as before,
+ * nothing is known of it then).
+ */
+export async function fileIdentityNow(path, {
+  allowed = (p) => authorizePath(p),
+  openRange = async (p) => (await import('../pdf/file-range.js')).FileRangeSource.open(p),
+} = {}) {
+  if (typeof path !== 'string' || !path || isContentUri(path)) return null;
+  if (!await allowed(path)) return null;
+  const { identityFromReads } = await import('../pdf/disk-identity.js');
+  const source = await openRange(path);
+  try {
+    return await identityFromReads(source.length, (begin, end) => source.read(begin, end));
+  } finally {
+    await source.close();
+  }
+}
+
+/**
  * Offer the unsaved markups of the crash-recovery file. `openFiles(paths)`
  * opens drawings and resolves when they are loaded (main.js).
- * @returns {Promise<{offered: number, restored: number}>}
+ * `kept`: the file stays as it was (not answered, or not checkable);
+ * `carried`: the entries every later write of the file keeps.
+ * @returns {Promise<{offered: number, restored: number, kept?: boolean, carried?: object[]}>}
  */
 export async function offerCrashRecovery({ openFiles, notice = null }) {
   if (!isTauri()) return { offered: 0, restored: 0 };
@@ -117,9 +171,16 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
       count,
       defaultValue: 'The app did not close normally last time. Unsaved markups of {{count}} drawing(s) were kept. Restore them?',
     });
-  let restore = false;
-  try { restore = await ask(message, title); } catch { restore = false; }
-  if (!restore) {
+  // A question that could not be shown is not an answer either.
+  let choice = 'later';
+  try { choice = await ask(message, title); } catch { choice = 'later'; }
+  if (choice === 'later') {
+    // Nothing restored and nothing given up: the file stays as it is, and
+    // every drawing it holds rides along in the writes that follow, so the
+    // question comes again at the next start.
+    return { offered: count, restored: 0, kept: true, carried: [...present, ...unchecked] };
+  }
+  if (choice === 'discard') {
     await clearCrashRecovery();
     // Discard is for what was offered; the unchecked drawings stay.
     return { offered: count, restored: 0, carried: unchecked };
@@ -137,6 +198,7 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
         ensurePage: (page, d) => ensureAnnotationsForPage(page, d),
         // What the load reads after the first sheet (loader.js expectFileReads).
         wholeFile: (d) => d._catalogApplied,
+        identityNow: fileIdentityNow,
       });
       if (result.skipped) console.warn(`[crash-recovery] markups of a drawing not restored (${result.skipped})`);
       restored += result.restored;
@@ -168,7 +230,10 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
     if (busy) { again = true; return; }
     busy = true;
     try {
-      const documents = state.documents;
+      // Synchronous read only. Copying thousands of marks through reactive
+      // getters creates proxies for every vertex and can stall the canvas.
+      // recoverySnapshot still detaches each record before the first await.
+      const documents = state.documents.map(rawOf);
       const signature = recoverySignature(documents, (doc) => undoStackOf(doc)?.length || 0);
       const anyUnsaved = documents.some((doc) => doc?.modified);
       const due = anyUnsaved && Date.now() - lastWrite >= AUTOSAVE_FORCE_MS;
@@ -185,18 +250,38 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
         hasFile = false;
       }
     } catch (e) {
+      // A failed write has no durable signature. Retry even if the drawing
+      // stays unchanged, instead of waiting for the forced refresh.
+      lastSignature = null;
       console.warn('[crash-recovery] autosave failed', e);
     } finally {
       busy = false;
       if (again) { again = false; lastSignature = null; void tick(); }
     }
   };
-  const timer = setInterval(() => { void tick(); }, intervalMs);
+  // Start each periodic check a little early. During a drag, reserve the
+  // remaining time for the gesture. Never delay a check past the original
+  // interval, even if the operator keeps drawing.
+  const margin = Math.min(400, Math.floor(intervalMs / 10));
+  let pending = null;
+  const timer = setInterval(() => {
+    if (pending !== null) return;
+    if (margin > 0 && (state.isDrawing || state.isDragging || state.isResizing || state.isPanning || state.isRubberBanding)) {
+      pending = setTimeout(() => { pending = null; void tick(); }, margin);
+    } else {
+      void tick();
+    }
+  }, intervalMs - margin);
   // Leaving the app (another app on top, the app swiped away, the screen
   // off): write now. The system may end a process in the background at any
   // moment, and swiping it away gives no warning at all. The Android shell
   // also says so when the activity stops (MainActivity.kt, ocudraw:app-stop).
-  const now = () => { lastSignature = null; void tick(); };
+  const now = () => {
+    clearTimeout(pending);
+    pending = null;
+    lastSignature = null;
+    void tick();
+  };
   const onVisibility = () => { if (document.visibilityState === 'hidden') now(); };
   document.addEventListener('visibilitychange', onVisibility);
   window.addEventListener('pagehide', now);
@@ -210,6 +295,7 @@ export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, 
   window.addEventListener('ocudraw:document-discarded', now);
   return () => {
     clearInterval(timer);
+    clearTimeout(pending);
     document.removeEventListener('visibilitychange', onVisibility);
     window.removeEventListener('pagehide', now);
     window.removeEventListener('ocudraw:document-saved', now);

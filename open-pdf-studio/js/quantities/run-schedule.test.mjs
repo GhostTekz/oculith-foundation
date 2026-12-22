@@ -7,6 +7,7 @@ import test from 'node:test';
 import { computeMeasureExtras } from '../annotations/measure-extras.js';
 import {
   runTakeoff, runTakeoffTable, runTakeoffCsv, runLengthText, runAreaText, runSchedulesPresent, runParts,
+  RUN_SCHEDULE_TITLES, runScheduleTitleKey,
 } from './run-schedule.js';
 import { normalizeRaceway } from '../annotations/raceway.js';
 
@@ -170,4 +171,34 @@ test('Properties: the sheet metal area through the sheet format', async () => {
   const duct = { raceway: { kind: 'duct', widthIn: 24, heightIn: 12 }, measureDuctArea: 25806400, measureAreaUnit: 'mm²' };
   assert.match(runQuantitiesText(duct), /sheet metal 25806400 mm²/);
   assert.match(runQuantitiesText(duct, (m) => `${(m.value / 1e6).toFixed(2)} m²`), /sheet metal 25\.81 m²/);
+});
+
+test('pipe and duct are not raceways: the all-runs view is the Run schedule; conduit, tray and wireway stay the Raceway schedule', async () => {
+  const { readFileSync } = await import('node:fs');
+  const bundle = (lang) => JSON.parse(readFileSync(new URL(`../i18n/locales/${lang}/properties.json`, import.meta.url), 'utf8')).racewaySchedule;
+  const en = bundle('en');
+  assert.deepEqual(RUN_SCHEDULE_TITLES, { all: 'Run schedule', raceway: 'Raceway schedule', piping: 'Piping schedule', duct: 'Duct schedule' });
+  assert.deepEqual([en.titleAll, en.title, en.titlePipe, en.titleDuct], ['Run schedule', 'Raceway schedule', 'Piping schedule', 'Duct schedule']);
+  const nl = bundle('nl');
+  assert.equal(nl.titleAll, 'Tracéstaat');
+  assert.equal(nl.title, 'Kabelgotenstaat');
+  // One name per tab, and the all-runs tab is named as its section: no separate tab label.
+  for (const b of [en, nl]) {
+    const tabs = [b.titleAll, b.title, b.titlePipe, b.titleDuct];
+    assert.equal(new Set(tabs).size, tabs.length);
+    assert.equal(b.tabAll, undefined);
+    for (const k of ['title', 'titleAll', 'titlePipe', 'titleDuct']) assert.notEqual(b[k], 'Takeoff');
+  }
+  // Which title a view takes. With pipe or duct on the drawing, all runs are the Run schedule.
+  const anns = sample();
+  assert.equal(runScheduleTitleKey('all', runSchedulesPresent(anns)), 'all');
+  for (const k of ['raceway', 'piping', 'duct']) assert.equal(runScheduleTitleKey(k, runSchedulesPresent(anns)), k);
+  // Only conduit, tray and wireway: the all-runs view is one family, the Raceway schedule.
+  const electrical = anns.filter((a) => ['conduit', 'tray', 'wireway'].includes(a.raceway.kind));
+  assert.deepEqual(runSchedulesPresent(electrical), ['all', 'raceway']);
+  assert.equal(runScheduleTitleKey('all', runSchedulesPresent(electrical)), 'raceway');
+  // Only pipe: the Piping schedule, never Raceway.
+  assert.equal(runScheduleTitleKey('all', runSchedulesPresent(anns.filter((a) => a.raceway.kind === 'pipe'))), 'piping');
+  // Nothing there: the all-runs title.
+  assert.equal(runScheduleTitleKey('all', []), 'all');
 });

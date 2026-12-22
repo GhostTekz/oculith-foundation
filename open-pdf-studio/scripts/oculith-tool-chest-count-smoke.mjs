@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDocument, PDFName, degrees } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
@@ -14,13 +14,12 @@ target.setCropBox(36, 40, 540, 720);
 target.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-count-toolchest-'));
-const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true,
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -40,13 +39,14 @@ try {
     doc.selectedAnnotations = [source]; doc.selectedAnnotation = source;
     return source.id;
   }, input);
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Door count');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.open();
+  await chest.saveSelected().click();
+  await chest.name.fill('Door count');
+  await chest.save();
   const savedState = await page.evaluate(() => localStorage.getItem('oculith-tool-chest-presets-v1'));
-  assert.ok(savedState, `count preset was not saved: ${await page.locator('.sp-tool-set-error').allTextContents()}`);
+  assert.ok(savedState, `count preset was not saved: ${await chest.error.allTextContents()}`);
   assert.equal(JSON.parse(savedState)[0]?.tool, 'count');
-  const use = page.getByRole('button', { name: /Draw count with Door count style \(Properties Mode\)/u });
+  const use = chest.preset('Door count', 'Count', 'Properties');
   await use.waitFor();
   const stored = await page.evaluate(() => localStorage.getItem('oculith-tool-chest-presets-v1'));
   for (const secret of ['SOURCE CATEGORY', 'SOURCE AUTHOR', 'SOURCE COMMENT', 'SOURCE REPLY']) {
@@ -56,6 +56,7 @@ try {
   assert.deepEqual(JSON.parse(stored)[0].style, { color: '#a81d48', strokeColor: '#a81d48',
     opacity: 0.65, markerStyle: 'dot' });
   await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
   await page.evaluate(async bytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -66,7 +67,7 @@ try {
     await loadPDF('count-target.pdf', index, Uint8Array.from(bytes));
     await goToPage(2);
     state.documents[index].annotations.push(createAnnotation({ type: 'count', page: 2,
-      x: 80, y: 80, categoryId: 'deuren', number: 1, markerStyle: 'dot', color: '#e11d48' }));
+      x: 80, y: 80, categoryId: 'doors', number: 1, markerStyle: 'dot', color: '#e11d48' }));
   }, input);
   await use.click();
   assert.equal(await use.getAttribute('aria-pressed'), 'true');
@@ -84,7 +85,7 @@ try {
   });
   const fresh = placed.find(a => a.number === 2);
   assert.ok(fresh, `placement allocates the next target-category number: ${JSON.stringify(placed)}`);
-  assert.equal(fresh.categoryId, 'deuren');
+  assert.equal(fresh.categoryId, 'doors');
   assert.equal(fresh.color, '#a81d48');
   assert.equal(fresh.opacity, 0.65);
   assert.equal(fresh.markerStyle, 'dot');
@@ -108,7 +109,7 @@ try {
     assert.equal(counts.length, 2);
     assert.deepEqual(counts.map(dict => dict.get(PDFName.of('OPS_CountNumber')).asNumber()).sort(), [1, 2]);
     const savedFresh = counts.find(dict => dict.get(PDFName.of('OPS_CountNumber')).asNumber() === 2);
-    assert.equal(savedFresh.get(PDFName.of('OPS_CountCategory')).decodeText(), 'deuren');
+    assert.equal(savedFresh.get(PDFName.of('OPS_CountCategory')).decodeText(), 'doors');
     assert.equal(savedFresh.get(PDFName.of('OPS_MarkerStyle')).decodeText(), 'dot');
     assert.equal(savedFresh.get(PDFName.of('CA')).asNumber(), 0.65);
     const color = savedFresh.lookup(PDFName.of('C'), PDFArray).asArray().map(value => value.asNumber());
@@ -131,7 +132,7 @@ try {
     const values = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument()
       .annotations.filter(a => a.type === 'count' && a.page === 2)
       .map(a => [a.number, a.categoryId, a.color, a.opacity, a.subject]).sort((a, b) => a[0] - b[0]));
-    assert.deepEqual(values, [[1, 'deuren', '#e11d48', 1, ''], [2, 'deuren', '#a81d48', 0.65, '']]);
+    assert.deepEqual(values, [[1, 'doors', '#e11d48', 1, ''], [2, 'doors', '#a81d48', 0.65, '']]);
   };
   const first = await save();
   await inspect(first);

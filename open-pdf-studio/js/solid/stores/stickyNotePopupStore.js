@@ -1,14 +1,21 @@
 import { createMutable } from 'solid-js/store';
+import { getActiveDocument } from '../../core/state.js';
+import { markupReadOnly } from '../../annotations/markup-read-only.js';
+import { rawOf } from '../../core/undo-stacks.js';
 import { recordModify } from '../../core/undo-manager.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
 
 // Store: array of open popup entries
-// Each entry: { annotationId, annotation, textSnapshot }
+// Each entry: { annotationId, annotation, textSnapshot, typed }
 // Mutable, like the document state: the first store that reads a markup
 // wraps it for every store. A read-only store would wrap a new note's markup
 // before the document state does (the panels read the markups raw), and
 // every write to it after that, the note's text included, was dropped.
 const popups = createMutable([]);
+
+export function noteReadOnly(annotation, doc = getActiveDocument()) {
+  return markupReadOnly(doc, annotation);
+}
 
 export function openStickyPopup(annotation) {
   if (!annotation) return;
@@ -22,6 +29,7 @@ export function openStickyPopup(annotation) {
   popups.push({
     annotationId: annotation.id,
     annotation,
+    typed: false,
     textSnapshot: annotation.text || ''
   });
 }
@@ -33,27 +41,39 @@ export function closeStickyPopup(annotationId) {
   const ann = entry.annotation;
   ann.popupOpen = false;
 
-  // Record undo if text changed
-  if (ann.text !== entry.textSnapshot) {
-    const oldClone = cloneAnnotation(ann);
-    oldClone.text = entry.textSnapshot;
-    recordModify(ann.id, oldClone, ann);
-  }
+  commitPopupText(entry);
 
   const idx = popups.findIndex(p => p.annotationId === annotationId);
   if (idx !== -1) popups.splice(idx, 1);
 }
 
+// Finish a typing step before another change to the note (e.g. locking).
+export function commitPopupText(entry) {
+  if (!entry.typed) return;
+  entry.typed = false;
+  const ann = entry.annotation;
+  if (!rawOf(getActiveDocument()?.annotations)?.includes(rawOf(ann))) return;
+  if ((ann.text || '') === entry.textSnapshot) return;
+  const oldClone = cloneAnnotation(ann);
+  oldClone.text = entry.textSnapshot;
+  entry.textSnapshot = ann.text || '';
+  recordModify(ann.id, oldClone, ann);
+}
+
 export function updatePopupText(annotationId, text) {
   const entry = popups.find(p => p.annotationId === annotationId);
-  if (!entry) return;
+  if (!entry || entry.annotation.locked || noteReadOnly(entry.annotation)) return;
+  if ((entry.annotation.text || '') === text) return;
+  // Undo or a panel edit can change the note between typing sessions.
+  if (!entry.typed) entry.textSnapshot = entry.annotation.text || '';
+  entry.typed = true;
   entry.annotation.text = text;
   entry.annotation.modifiedAt = new Date().toISOString();
 }
 
 export function updatePopupPosition(annotationId, x, y) {
   const entry = popups.find(p => p.annotationId === annotationId);
-  if (!entry) return;
+  if (!entry || entry.annotation.locked || noteReadOnly(entry.annotation)) return;
   entry.annotation.popupX = x;
   entry.annotation.popupY = y;
 }

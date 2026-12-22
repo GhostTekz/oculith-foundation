@@ -7,6 +7,7 @@ import { choiceColumn, choiceValue } from './custom-choice-column.js';
 import { measureKindType } from './measure-extras.js';
 import {
   expressionColumns, columnSources, evaluateExpressionColumns, expressionColumnTotals, measurementQuantities,
+  expressionResultCell, expressionColumnHeader,
 } from './formula-captions.js';
 
 const fixed = (value, decimals) => (value === null || value === undefined || !Number.isFinite(value)
@@ -24,7 +25,7 @@ export function takeoffRows(annotations, doc) {
   const choices = [choiceColumn(doc?.markupChoiceColumn), choiceColumn(doc?.markupChoiceColumn2)];
   const header = ['Page', 'Type', 'Subject', 'Comment', 'Measurement', 'Unit', 'Scale',
     ...choices.filter(Boolean).map(c => c.name), ...numbers.filter(Boolean).map(n => n.name),
-    ...columns.map(c => (c.unit ? `${c.name} (${c.unit})` : c.name))];
+    ...columns.map(expressionColumnHeader)];
   const rows = [header];
   for (const ann of annotations || []) {
     const q = measurementQuantities(ann);
@@ -40,7 +41,7 @@ export function takeoffRows(annotations, doc) {
       ...(choices[1] ? [choiceValue(ann.markupChoiceValue2, choices[1].options)] : []),
       ...(numbers[0] ? [numberText(ann.markupNumberValue)] : []),
       ...(numbers[1] ? [numberText(ann.markupNumberValue2)] : []),
-      ...results.map((r, i) => fixed(r.value, columns[i].decimals)),
+      ...results.map((r, i) => expressionResultCell(r.value, columns[i])),
     ]);
   }
   if (columns.length) {

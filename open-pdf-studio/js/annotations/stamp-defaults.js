@@ -17,6 +17,19 @@ export const SYMBOL_STAMP_DEFAULT_SIZE = 400;
 export const BUILTIN_STAMP_DEFAULT_WIDTH = 1600;
 export const BUILTIN_STAMP_DEFAULT_HEIGHT = 500;
 
+// The nominal size is for large drawings. On a letter-size sheet it
+// extended past both edges. Size new text stamps in the displayed axes,
+// keeping the click as their centre and saved Tool Chest sizes intact.
+export function textStampSize(page, rotation = 0) {
+  const turned = Math.abs(rotation % 180) === 90;
+  const w = turned ? page?.hoogte : page?.breedte;
+  const h = turned ? page?.breedte : page?.hoogte;
+  const scale = w > 0 && h > 0
+    ? Math.min(1, w / (4 * BUILTIN_STAMP_DEFAULT_WIDTH), h / (4 * BUILTIN_STAMP_DEFAULT_HEIGHT))
+    : 0.1;
+  return { width: BUILTIN_STAMP_DEFAULT_WIDTH * scale, height: BUILTIN_STAMP_DEFAULT_HEIGHT * scale };
+}
+
 // Fallback-hoogte voor override-stempels zonder expliciete grootte
 // (bv. extensie-stempels). Was 80, nu 10x = 800. Breedte volgt uit aspect.
 export const OVERRIDE_STAMP_DEFAULT_HEIGHT = 800;

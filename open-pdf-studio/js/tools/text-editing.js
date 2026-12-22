@@ -4,15 +4,16 @@ import { hasFill } from '../annotations/fill-utils.js';
 import { showProperties } from '../ui/panels/properties-panel.js';
 import { recordAdd, recordModify, execute } from '../core/undo-manager.js';
 import { cloneAnnotation } from '../annotations/factory.js';
+import { rawOf } from '../core/undo-stacks.js';
 import { markDocumentModified } from '../ui/chrome/tabs.js';
 import { injectSyntheticTextSpans } from '../text/text-layer.js';
-import { invertPageRotation, resolveTextEditPageGeometry } from '../text/text-edit-appearance.js';
+import { invertPageRotation, normalizeRuns, resolveTextEditPageGeometry } from '../text/text-edit-appearance.js';
 import { annotationCanvas } from '../ui/dom-elements.js';
 import { viewport as vpState } from '../pdf/pdf-viewport.js';
 import { paginaNaarClient, weergaveRotatie } from '../pdf/weergave-ruimte.js';
 import { hasMixedRuns, textboxLineRuns } from '../annotations/rendering/textbox-layout.js';
 import { editorVakOpmaak } from './text-edit-vak.js';
-import { layerForNewAnnotation } from '../annotations/annotatie-lagen.js';
+import { isLayerLocked, layerForNewAnnotation } from '../annotations/annotatie-lagen.js';
 import {
   showTextEditOverlay, hideTextEditOverlay,
   getTextEditValue as getTextValue, getTextEditHeightGrowth as getHeightGrowth,
@@ -20,17 +21,58 @@ import {
   openStickyPopup,
 } from '../bridge.js';
 
-// Start inline text editing for textbox/callout
-// Inline opmaak (deels vet/cursief) uit de editor overnemen: alleen bewaren
-// als er echt iets afwijkt van de basisstijl; anders blijft het vlak een
-// gewoon plat tekstvlak. Gedeeld door de commit-bij-blur en finishTextEditing.
-function neemInlineOpmaakOver(ann, newText) {
-  const runs = getLineRuns();
-  if (Array.isArray(runs) && runs.length && hasMixedRuns({ ...ann, text: newText, textRuns: runs })) {
-    ann.textRuns = runs;
-  } else {
-    delete ann.textRuns;
+// Only compare styles the markup editor exposes. An untouched imported
+// box may have additional colours and decorations that the editor does not
+// reproduce. Opening and closing it must leave those runs and its size alone.
+function inlineStyles(lines) {
+  return JSON.stringify(lines.map(line => normalizeRuns(line.map(({ text, bold, italic }) => ({ text, bold, italic })))));
+}
+
+function canEditText(doc, ann) {
+  return !!doc && !doc.readOnly && !(doc.pdfaCompliance && !doc.pdfADismissed)
+    && !ann.locked && !ann.readOnly && !isLayerLocked(doc, ann);
+}
+
+// Same commit for blur, Escape and switching tools. An unchanged edit
+// cannot mark the drawing dirty, erase Redo or trigger a thumbnail refresh.
+export function commitInlineText(ann, before, text, runs, growth) {
+  const doc = getActiveDocument();
+  if (!before || !ann?.id || !canEditText(doc, ann) ||
+      !rawOf(doc.annotations)?.includes(rawOf(ann))) return false;
+  const changed = text !== (before.text || '') ||
+    (Array.isArray(runs) && inlineStyles(runs) !== inlineStyles(textboxLineRuns(before)));
+  if (!changed && !!ann.fontUnderline === !!before.fontUnderline) return false;
+  if (changed) {
+    ann.text = text;
+    if (runs?.length && hasMixedRuns({ ...ann, textRuns: runs })) ann.textRuns = runs;
+    else delete ann.textRuns;
+    if (growth > 0) ann.height = (ann.height || 50) + growth / (doc.scale || 1.5);
   }
+  ann.modifiedAt = new Date().toISOString();
+  // The panel already recorded its own formatting changes. The inline
+  // editor itself toggles underline, which belongs to this undo step.
+  for (const key of ['fontBold', 'fontItalic', 'textColor', 'fontFamily', 'fontSize',
+    'fillColor', 'strokeColor', 'lineWidth', 'textAlign', 'lineSpacing', 'rotation', 'opacity']) {
+    if (key in ann) before[key] = ann[key];
+  }
+  recordModify(ann.id, before, ann);
+  return true;
+}
+
+function endInlineEdit(text, cancel = false) {
+  if (!state.isEditingText || !state.editingAnnotation) return;
+  const ann = state.editingAnnotation;
+  const before = state._textEditSnapshot;
+  if (!cancel) commitInlineText(ann, before, text, getLineRuns(), getHeightGrowth());
+  else if (before && !!ann.fontUnderline !== !!before.fontUnderline) ann.fontUnderline = !!before.fontUnderline;
+  state.isEditingText = false;
+  state.editingAnnotation = null;
+  state.textEditElement = null;
+  state._textEditSnapshot = null;
+  const doc = getActiveDocument();
+  if (doc?.viewMode === 'continuous') redrawContinuous();
+  else redrawAnnotations();
+  if (doc?.selectedAnnotation === ann) showProperties(ann);
 }
 
 export function startTextEditing(annotation) {
@@ -45,7 +87,7 @@ export function startTextEditing(annotation) {
   }
 
   if (!['textbox', 'callout'].includes(annotation.type)) return;
-  if (annotation.locked) return;
+  if (!canEditText(getActiveDocument(), annotation)) return;
 
   // In de doorlopende weergave is het enkelpagina-canvas 0x0 op de
   // vensteroorsprong; de overlay moet daar tegen het canvas van de PAGINA
@@ -165,130 +207,15 @@ export function startTextEditing(annotation) {
   // Inline opmaak meegeven; alleen geldig als de runs bij de tekst horen.
   const initialRuns = hasMixedRuns(annotation) ? textboxLineRuns(annotation) : null;
 
-  // Commit function: update annotation and refresh display
-  const commitFn = (newText) => {
-    if (!state.isEditingText || !state.editingAnnotation) return;
-
-    const ann = state.editingAnnotation;
-    ann.text = newText;
-    neemInlineOpmaakOver(ann, newText);
-    ann.modifiedAt = new Date().toISOString();
-
-    // Apply auto-grown height back to annotation
-    const growth = getHeightGrowth();
-    if (growth > 0) {
-      const commitDoc = getActiveDocument();
-      const commitScale = commitDoc?.scale || 1.5;
-      ann.height = (ann.height || 50) + growth / commitScale;
-    }
-
-    if (state._textEditSnapshot && ann.id) {
-      // Formatting toggles (bold/italic/underline/textColor/fontFamily/fontSize)
-      // are recorded by their own panel-edit recordModify calls. The text-edit
-      // session should only record text + height changes, so align the snapshot's
-      // formatting fields with the current annotation before recording.
-      const snap = state._textEditSnapshot;
-      ['fontBold', 'fontItalic', 'fontUnderline', 'textColor', 'fontFamily', 'fontSize',
-       'fillColor', 'strokeColor', 'lineWidth', 'textAlign', 'lineSpacing', 'rotation', 'opacity']
-        .forEach(k => { if (k in ann) snap[k] = ann[k]; });
-      recordModify(ann.id, snap, ann);
-    }
-
-    state.isEditingText = false;
-    state.editingAnnotation = null;
-    state.textEditElement = null;
-    state._textEditSnapshot = null;
-
-    if (getActiveDocument()?.viewMode === 'continuous') {
-      redrawContinuous();
-    } else {
-      redrawAnnotations();
-    }
-
-    const _doc = getActiveDocument();
-    if (_doc && _doc.selectedAnnotation === ann) {
-      showProperties(ann);
-    }
-  };
-
-  // Cancel function: restore original text, reset state, refresh display
-  const cancelFn = () => {
-    if (!state.isEditingText || !state.editingAnnotation) return;
-
-    const ann = state.editingAnnotation;
-
-    state.isEditingText = false;
-    state.editingAnnotation = null;
-    state.textEditElement = null;
-    state._textEditSnapshot = null;
-
-    if (getActiveDocument()?.viewMode === 'continuous') {
-      redrawContinuous();
-    } else {
-      redrawAnnotations();
-    }
-
-    const _doc = getActiveDocument();
-    if (_doc && _doc.selectedAnnotation === ann) {
-      showProperties(ann);
-    }
-  };
-
-  showTextEditOverlay(styleObj, initialText, commitFn, cancelFn, initialRuns);
+  showTextEditOverlay(styleObj, initialText, endInlineEdit, () => endInlineEdit(null, true), initialRuns);
   state.textEditElement = true;
 }
 
 // Finish inline text editing (called externally, e.g. when switching tools)
 export function finishTextEditing() {
   if (!state.isEditingText || !state.editingAnnotation) return;
-
-  const annotation = state.editingAnnotation;
-
-  // Get the current text value from the Solid store
-  const currentText = getTextValue();
-  annotation.text = currentText;
-  neemInlineOpmaakOver(annotation, currentText);
-  annotation.modifiedAt = new Date().toISOString();
-
-  // Apply auto-grown height back to annotation
-  const growth = getHeightGrowth();
-  if (growth > 0) {
-    const doc = getActiveDocument();
-    const finishScale = doc?.scale || 1.5;
-    annotation.height = (annotation.height || 50) + growth / finishScale;
-  }
-
-  if (state._textEditSnapshot && annotation.id) {
-    // Align formatting fields with the current annotation so this recordModify
-    // only captures text/height changes — formatting toggles have their own
-    // recordModify entries from the property panel/keyboard shortcuts.
-    const snap = state._textEditSnapshot;
-    ['fontBold', 'fontItalic', 'fontUnderline', 'textColor', 'fontFamily', 'fontSize',
-     'fillColor', 'strokeColor', 'lineWidth', 'textAlign', 'lineSpacing', 'rotation', 'opacity']
-      .forEach(k => { if (k in annotation) snap[k] = annotation[k]; });
-    recordModify(annotation.id, snap, annotation);
-  }
-
+  endInlineEdit(getTextValue());
   hideTextEditOverlay();
-
-  // Reset state
-  state.isEditingText = false;
-  state.editingAnnotation = null;
-  state.textEditElement = null;
-  state._textEditSnapshot = null;
-
-  // Refresh display
-  if (getActiveDocument()?.viewMode === 'continuous') {
-    redrawContinuous();
-  } else {
-    redrawAnnotations();
-  }
-
-  // Update properties panel
-  const _doc2 = getActiveDocument();
-  if (_doc2 && _doc2.selectedAnnotation === annotation) {
-    showProperties(annotation);
-  }
 }
 
 // Show the text annotation dialog and return a promise with the result

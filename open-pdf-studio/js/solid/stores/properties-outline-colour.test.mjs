@@ -7,7 +7,7 @@ const { installeerBrowserStubs } = await import('../../core/app-test-hooks.mjs')
 installeerBrowserStubs();
 const { state } = await import('../../core/state.js');
 const { createAnnotation } = await import('../../annotations/factory.js');
-const { storeShowProperties, storeHideProperties, sectionVis } = await import('./propertiesStore.js');
+const { storeShowProperties, storeShowMultiSelection, storeHideProperties, sectionVis, annotProps, updateAnnotProp } = await import('./propertiesStore.js');
 const { STROKE_COLOR_TYPES } = await import('../../annotations/stroke-color-types.js');
 const { fieldsForType } = await import('../components/properties-toolbar-fields.js');
 
@@ -45,4 +45,35 @@ test('the pane and the properties toolbar offer the outline colour for the same 
     const line = fieldsForType(type).find((f) => f.id === 'lineColor');
     assert.equal(line?.prop, 'strokeColor', `${type}: the toolbar's line colour is strokeColor`);
   }
+});
+
+test('No fill explicitly removes an imported shape appearance even when its PDF colour was absent', async () => {
+  const undo = await import('../../core/undo-manager.js');
+  for (const spec of [shapes.box, shapes.circle]) {
+    const a = show({ ...spec, fillColor: null });
+    const doc = state.documents[0];
+    Object.assign(doc, { _extBron: new Map([[a.id, { eigenAp: true }]]), undoStack: [], redoStack: [], savedUndoStackLength: 0 });
+    updateAnnotProp('fillColor', null);
+    assert.equal(doc.annotations[0].fillColor, 'none');
+    assert.equal(annotProps.fillColor, null);
+    await undo.undo();
+    assert.equal(doc.annotations[0].fillColor, null);
+    await undo.redo();
+    assert.equal(doc.annotations[0].fillColor, 'none');
+    storeHideProperties();
+  }
+});
+
+test('transparent, none and empty fills agree on the toolbar, including mixed imported and local shapes', () => {
+  const a = show({ ...shapes.box, fillColor: 'transparent' });
+  assert.equal(annotProps.fillColor, null);
+  const b = createAnnotation({ ...base, ...shapes.circle, fillColor: 'none' });
+  const doc = state.documents[0];
+  Object.assign(doc, { annotations: [a, b], selectedAnnotations: [a, b], _extBron: new Map([[a.id, { eigenAp: true }]]), undoStack: [], redoStack: [] });
+  storeShowMultiSelection(doc.selectedAnnotations);
+  assert.equal(annotProps.fillColor, null);
+  updateAnnotProp('fillColor', null);
+  assert.deepEqual(doc.annotations.map(x => x.fillColor), ['none', null]);
+  assert.equal(annotProps.fillColor, null);
+  storeHideProperties();
 });

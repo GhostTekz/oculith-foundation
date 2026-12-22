@@ -108,6 +108,8 @@ export default function FindBar() {
               class="find-input"
               placeholder={t('findPlaceholder')}
               autocomplete="off"
+              autocorrect="off"
+              autocapitalize="off"
               ref={inputRef}
               value={state.search.query}
               onInput={handleInput}

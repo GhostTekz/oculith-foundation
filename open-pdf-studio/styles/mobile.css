@@ -275,6 +275,20 @@
   background: var(--hover-bg);
 }
 
+/* Highlight, Underline and Strikethrough wait for selected text. */
+.mobile-tools-item:disabled {
+  color: var(--text-secondary, var(--text-primary));
+  opacity: 0.5;
+}
+
+.mobile-tools-hint {
+  max-width: 220px;
+  padding: 8px 16px 4px;
+  color: var(--text-secondary, var(--text-primary));
+  font-size: 13px;
+  line-height: 1.35;
+}
+
 /* Slide-out drawer */
 .mobile-drawer-overlay {
   position: fixed;
@@ -381,6 +395,7 @@
   color: var(--text-secondary);
 }
 
+.mobile-open-document,
 .mobile-recent-item {
   display: flex;
   align-items: center;
@@ -396,6 +411,17 @@
   cursor: default;
 }
 
+.mobile-open-document {
+  min-height: 48px;
+}
+
+.mobile-open-document[aria-current="true"] {
+  font-weight: 600;
+  background: var(--hover-bg);
+  box-shadow: inset 3px 0 #f26b1f;
+}
+
+.mobile-open-document:active,
 .mobile-recent-item:active {
   background: var(--hover-bg);
 }

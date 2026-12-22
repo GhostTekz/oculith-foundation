@@ -310,8 +310,10 @@ function hasAppearance(r, dict) {
   return r.lookup(n.get(as)) instanceof PDFStream;
 }
 
-// PDF.js Annotation.#setOptionalContent with parseMarkedContentProps (an
-// OCG only; a membership dictionary is not reproduced).
+// PDF.js Annotation.#setOptionalContent with parseMarkedContentProps.
+// Layered drawings often put links in an OCMD. Reconstruct only group
+// memberships whose group references and policy are unambiguous. A miss
+// makes PDF.js walk the entire sheet to find text underneath every link.
 function optionalContent(r, dict) {
   if (!has(dict, 'OC')) return undefined;
   const raw = dict.get(key('OC'));
@@ -320,7 +322,21 @@ function optionalContent(r, dict) {
   const type = r.get(oc, 'Type');
   const typeName = type instanceof PDFName ? nameOf(type) : undefined;
   if (typeName === 'OCG') return { type: 'OCG', id: raw instanceof PDFRef ? refId(raw) : null };
-  if (typeName === 'OCMD') fallback();
+  if (typeName === 'OCMD') {
+    if (has(oc, 'VE')) fallback();
+    const groups = r.get(oc, 'OCGs');
+    const refs = groups instanceof PDFArray ? groups.asArray() : [oc.get(key('OCGs'))];
+    if (!refs.length) fallback();
+    const ids = refs.map(ref => {
+      if (!(ref instanceof PDFRef)) fallback();
+      const group = r.lookup(ref);
+      if (!(group instanceof PDFDict) || nameOf(r.get(group, 'Type')) !== 'OCG') fallback();
+      return refId(ref);
+    });
+    const policy = has(oc, 'P') ? nameOf(r.get(oc, 'P')) : null;
+    if (has(oc, 'P') && !['AnyOn', 'AllOn', 'AnyOff', 'AllOff'].includes(policy)) fallback();
+    return { type: 'OCMD', ids, policy, expression: null };
+  }
   return null;
 }
 const has = (dict, k) => dict.get(key(k)) !== undefined;

@@ -8,7 +8,9 @@
 //
 // PDFs are local, untrusted input: the rasters never leave this process.
 
-import { state, getActiveDocument, getPageRotation } from '../../core/state.js';
+import { state, getActiveDocument } from '../../core/state.js';
+import { holdPage } from '../../pdf/page-holds.js';
+import { onDocumentClosed } from '../../core/document-lifecycle.js';
 import { renderPageRaster, appPageSize, searchScale } from './page-raster.js';
 import { nativeOcgPdfJsConfig } from '../../pdf/native-ocg-selection.js';
 import { rgbaToInk, cropInk, thumbnail } from './matcher.js';
@@ -23,6 +25,19 @@ import {
 } from '../../solid/stores/countStore.js';
 
 let searchGen = 0;
+
+// The store outlives a tab. A full scan can leave thousands of thumbnails.
+onDocumentClosed((doc, { openDocuments }) => {
+  const key = docKey(doc);
+  if (key == null || openDocuments.some(other => docKey(other) === key)) return;
+  if (resultsDocId() === key) {
+    cancelSearch(false);
+    setResults([]);
+    setResultsDocId(null);
+    setStatus('idle');
+  }
+  if (template()?.docId === key) setTemplate(null);
+});
 
 function redraw() {
   return import('../../annotations/rendering.js').then((m) => {
@@ -40,10 +55,35 @@ export const redrawResults = () => redraw();
  * @returns {Promise<{ width:number, height:number, rgba:Uint8ClampedArray, scale:number }>}
  */
 export async function renderSearchPage(doc, pageNum, scale, createCanvas) {
-  const page = await doc.pdfDoc.getPage(pageNum);
-  // Only the PDF layers that are shown (docs/foundation/PDF-LAYERS.md).
-  return renderPageRaster(page, scale, { extraRotation: getPageRotation(pageNum) || 0, createCanvas,
-    optionalContentConfigPromise: nativeOcgPdfJsConfig(doc) });
+  return searchRasterForPage(doc, pageNum, { scale, createCanvas });
+}
+
+// A raster owns its pixels. Once copied, release the page's cached operator
+// lists and decoded images. PDF.js defers cleanup while other renders or
+// operator-list reads are running. Recheck visibility after the async work.
+async function searchRasterForPage(doc, pageNum, { scale, createCanvas, rect }) {
+  const pdfDoc = doc.pdfDoc;
+  const release = holdPage(pdfDoc, pageNum);
+  let page;
+  try {
+    page = await pdfDoc.getPage(pageNum);
+    if (doc.pdfDoc !== pdfDoc) throw new Error('PDF replaced during visual search');
+    const extraRotation = doc.pageRotations?.[pageNum] || 0;
+    return await renderPageRaster(page, scale ?? searchScale(rect, appPageSize(page, extraRotation)), {
+      extraRotation, createCanvas, optionalContentConfigPromise: nativeOcgPdfJsConfig(doc),
+    });
+  } finally {
+    if (release() && page && !page.destroyed && !pageShown(pdfDoc, pageNum)) {
+      try { page.cleanup(); } catch { /* a close may already be tearing down the worker */ }
+    }
+  }
+}
+
+function pageShown(pdfDoc, pageNum) {
+  if (state.documents.some(tab => tab.pdfDoc === pdfDoc && (tab.currentPage || 1) === pageNum)) return true;
+  const active = getActiveDocument();
+  return active?.pdfDoc === pdfDoc && active.viewMode === 'continuous'
+    && globalThis.document?.querySelector?.(`#continuous-container .page-wrapper[data-page="${pageNum}"] canvas`);
 }
 
 /**
@@ -52,11 +92,8 @@ export async function renderSearchPage(doc, pageNum, scale, createCanvas) {
  */
 export async function buildTemplate(doc, pageNum, rect, createCanvas) {
   if (!doc?.pdfDoc || !(rect?.width > 0) || !(rect?.height > 0)) return null;
-  const page = await doc.pdfDoc.getPage(pageNum);
-  const size = appPageSize(page, getPageRotation(pageNum) || 0);
-  const scale = searchScale(rect, size);
-  const raster = await renderPageRaster(page, scale, { extraRotation: getPageRotation(pageNum) || 0, createCanvas,
-    optionalContentConfigPromise: nativeOcgPdfJsConfig(doc) });
+  const raster = await searchRasterForPage(doc, pageNum, { rect, createCanvas });
+  const { scale } = raster;
   const image = { width: raster.width, height: raster.height, data: rgbaToInk(raster.rgba, raster.width, raster.height) };
   const crop = cropInk(image, rect.x * scale, rect.y * scale, rect.width * scale, rect.height * scale);
   if (!(crop.width >= 3) || !(crop.height >= 3)) return null;
@@ -82,15 +119,21 @@ export async function pickSymbol() {
   if (!doc?.pdfDoc) return null;
   cancelSearch(false);
   const before = status();
+  const pdfDoc = doc.pdfDoc;
+  const stillHere = () => getActiveDocument() === doc && doc.pdfDoc === pdfDoc;
   setStatus('picking');
   setLastMessage(null);
   const { pickPageRegion } = await import('../region-pick.js');
   const pick = await pickPageRegion();
-  if (!pick) {
-    setStatus(before === 'picking' ? 'idle' : before);
+  if (!pick || !stillHere()) {
+    if (status() === 'picking') setStatus(before === 'picking' ? 'idle' : before);
     return null;
   }
   const t = await buildTemplate(doc, pick.page, pick.rect);
+  if (!stillHere()) {
+    if (status() === 'picking') setStatus('idle');
+    return null;
+  }
   if (!t) {
     setStatus('idle');
     setLastMessage({ key: 'emptyPick' });
@@ -121,6 +164,13 @@ export async function runSearch(opts = {}) {
   if (!doc?.pdfDoc || !t || t.docId !== docKey(doc)) return [];
   cancelSearch(false);
   const gen = ++searchGen;
+  const pdfDoc = doc.pdfDoc;
+  const stopped = () => {
+    if (gen !== searchGen) return true;
+    if (getActiveDocument() === doc && doc.pdfDoc === pdfDoc) return false;
+    cancelSearch();
+    return true;
+  };
   const pages = opts.pages
     || (scope() === 'all' ? Array.from({ length: doc.pdfDoc.numPages }, (_, i) => i + 1) : [doc.currentPage || 1]);
   const searchOpts = { rotations: rotations(), scaleStep: scaleStep() };
@@ -139,12 +189,12 @@ export async function runSearch(opts = {}) {
     let next = render(pages[0]);
     for (let i = 0; i < pages.length; i++) {
       const raster = await next;
-      if (gen !== searchGen) return found;
+      if (stopped()) return found;
       next = i + 1 < pages.length ? render(pages[i + 1]) : null;
       // An unhandled rejection of a page we no longer await is reported below.
       next?.catch(() => {});
       const matches = await searchRaster(raster, t, searchOpts);
-      if (gen !== searchGen) return found;
+      if (stopped()) return found;
       for (const m of matches) {
         found.push({ id: nextId++, ...matchToResult(m, pages[i], t.scale), included: true, thumb: m.thumb });
       }
@@ -156,7 +206,7 @@ export async function runSearch(opts = {}) {
     setStatus('done');
     setElapsedMs(Math.round(now() - t0));
   } catch (err) {
-    if (gen !== searchGen || err?.cancelled) return found;
+    if (stopped() || err?.cancelled) return found;
     console.error('[visualSearch]', err);
     setStatus('error');
   }

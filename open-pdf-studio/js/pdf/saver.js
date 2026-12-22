@@ -7,12 +7,13 @@ import { hexToColorArray } from '../utils/colors.js';
 import { hasFill, hasStroke, colorWithoutStroke } from '../annotations/fill-utils.js';
 import { validDurableMarkupId, uniqueDurableMarkupId } from '../annotations/durable-markup-id.js';
 import { carriedFromText } from '../annotations/carried-from.js';
+import { storedCountCategoryId } from '../annotations/count-category-ids.js';
 import { layoutTextboxForExport, verticaleTekstVerschuiving } from '../annotations/rendering/shapes.js';
 import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile, mobileDocumentAppend } from '../core/platform.js';
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration } from './loader.js';
-import { diskIdentityOf, rememberDiskIdentity, isChangedOnDisk, asChangedOnDisk } from './disk-identity.js';
+import { diskIdentityOf, matchesIdentity, rememberDiskIdentity, isChangedOnDisk, asChangedOnDisk } from './disk-identity.js';
 import { CHANGED_ON_DISK as SOURCE_CHANGED } from './file-range.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } from 'pdf-lib';
@@ -25,8 +26,10 @@ import { inspectSource, snapshotObjects, reserveObjectNumbers, buildIncrement, p
 import { extPaginaPlan, extHoudtPlek, extVoorRegistratie, extPlekkenVanPagina } from './saver/ext-behoud.js';
 import { untouchedMarkupPlan, keepsUntouched } from './saver/untouched-markups.js';
 import { volgExtBronNaOpslaan } from './ext-interop.js';
-import { rangeSaveBlocker, openRangeSave, rangeCleanupGuard, spaceShortfall, missReason, RANGE_SAVE_REASONS } from './saver/range-save.js';
+import { rangeSaveBlocker, openRangeSave, trackMisses, rangeCleanupGuard, spaceShortfall, missReason, RANGE_SAVE_REASONS } from './saver/range-save.js';
 import { correctDerivedMeasures } from './saver/measure-userunit.js';
+import { saveFailureMessage, isEncryptedRefusal } from './saver/save-failure.js';
+import { openProtectedForSave, saveProtectedBytes } from './saver/protected-save.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
 import { writeValueChange, writeAreaRule, writeOutlineNote } from './value-change-pdf.js';
@@ -70,6 +73,7 @@ import { hexToRgb, buildBorderStyle, computeAnnotFlags, mapFontToPdfName,
   ensureAcroFormFonts, stripPdfAMetadata, generateAppearanceStream, zetDoorzichtigheidInAp, tekstvakFontDict, boogHoekenNaRotatie,
   randSleutelZonderRand, markeerZonderRand, onzichtbaarVlak, vlakRect } from './saver/utils.js';
 import { saveTextEditsToPages } from './saver/text-edits.js';
+import { commitOpenTextEdit } from './saver/open-text-edit.js';
 import { hasMixedRuns, textboxLineRuns, runsToText, dsMargeUitInzet } from '../annotations/rendering/textbox-layout.js';
 import { saveWatermarksToPages } from './saver/watermarks.js';
 import { writeOcrResults } from './saver/ocr-text-layer.js';
@@ -113,6 +117,7 @@ import { buildFilledAreaAP, buildMeasureAreaAP, buildPolylineMeasureAP, buildRac
   buildStavenreeksAP, buildBetonbalkAP, buildSysteemrasterAP, buildLineAP, buildPolylineAP, polylijnOmhullende, lijnOmhullende, buildLeiderAP, leiderOmhullende, apLijndikte,
   cloudRectOutlinePts, cloudPolyOutlinePts } from './saver/appearance-vectors.js';
 import { veelhoekGrondvorm } from './saver/veelhoek-grondvorm.js';
+import { isBoxPolygon } from '../annotations/area-rule.js';
 import { _rotVisualMapper, _remapRect } from './saver/rotatie-mapper.js';
 import { stampDesignRect, writeStampDesignAppearance } from './saver/stamp-design-ap.js';
 import { stampAnnotObject } from './saver/stamp-annot.js';
@@ -160,6 +165,29 @@ function winAnsiTekstvak(ann) {
 function typemachineVoorOpslag(ann) {
   if (ann?.type !== 'textbox' || !ann.noWrap || !ann.text) return ann;
   return typemachineVak(ann, layoutTextboxForExport(winAnsiTekstvak(ann)));
+}
+
+// A regular polygon starts at the top centre of its box in the displayed
+// sheet. Remapping the box first would put that vertex on another edge.
+// Generate the points on a save-only copy. The normal page mapper then
+// treats them exactly like vertices supplied by an imported polygon.
+function polygonForSave(ann) {
+  if (!isBoxPolygon(ann)) return ann;
+  const points = veelhoekGrondvorm(ann);
+  if (ann.rotation || ann.flipX || ann.flipY) {
+    // Match drawAnnotation's canvas transform about the box centre.
+    const cx = ann.x + ann.width / 2;
+    const cy = ann.y + ann.height / 2;
+    const angle = (ann.rotation || 0) * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (const p of points) {
+      const dx = (p.x - cx) * (ann.flipX ? -1 : 1);
+      const dy = (p.y - cy) * (ann.flipY ? -1 : 1);
+      p.x = cx + dx * cos - dy * sin;
+      p.y = cy + dx * sin + dy * cos;
+    }
+  }
+  return { ...ann, points };
 }
 
 function remapAnnotationForRotatedPage(annRaw, rot, cw, ch) {
@@ -399,6 +427,20 @@ function pageModelHash(models) {
   const h = { a: 0x811c9dc5, b: 0x9e3779b9 };
   snapshotValue(h, models, 0);
   return `${h.a.toString(36)}.${h.b.toString(36)}`;
+}
+
+// appendBytes copied the entire old file unchanged at offset zero. The
+// readers for still-unread sheets must keep seeing the opened version, even
+// after several appends. Share that exact prefix of the new cache instead
+// of holding a second file for the lifetime of the tab. The range reader
+// copies each request before PDF.js takes ownership of its buffer.
+function shareOpenedPrefix(doc, original, saved) {
+  const isPrefix = (bytes) => bytes instanceof Uint8Array && bytes.buffer === original.buffer
+    && bytes.byteOffset === original.byteOffset && bytes.byteLength <= original.byteLength;
+  const range = doc._rangeSource;
+  const catalog = doc._pdfLibSource;
+  if (isPrefix(range?.memory)) range.memory = saved.subarray(0, range.memory.byteLength);
+  if (isPrefix(catalog?.bytes)) catalog.bytes = saved.subarray(0, catalog.bytes.byteLength);
 }
 
 /** Why this save cannot be incremental, or null when it can be tried. */
@@ -643,6 +685,24 @@ export async function savedPdfBytes(activeDoc = getActiveDocument(), refs = new 
   return bytes instanceof Uint8Array ? bytes : null;
 }
 
+// Run on the same queue as Save. The selected pages are copied directly
+// from the assembled document, without serializing and reparsing the set.
+// Any refusal must reach the caller. Falling back to the open bytes here
+// would silently lose markups and could then delete them from the source.
+export async function extractedPdfBytes(activeDoc, numbers, options = {}) {
+  const pdf = activeDoc.pdfDoc;
+  while (_saveBezig) await _saveBezig.catch(() => {});
+  if (!pdf || activeDoc.pdfDoc !== pdf || getActiveDocument() !== activeDoc) {
+    throw new Error(i18next.t('dialogs:extractPages.changed'));
+  }
+  const extract = { numbers, total: pdf.numPages, selected: new Set(numbers),
+    pagesAndMarkupsOnly: options.pagesAndMarkupsOnly === true };
+  const run = _savePDFNu(null, activeDoc, { refs: new Map(), extract });
+  _saveBezig = run.then(() => true, () => false).finally(() => { _saveBezig = null; });
+  const { bytes, editSnapshot } = await run;
+  return { bytes, editsUnchanged: () => saveEditSnapshot(activeDoc) === editSnapshot };
+}
+
 // The render revision of a path as the loader stamps a read with it
 // (loader.js pdfLibSource): -1 (no version) while a write to it runs.
 function renderRevisieVan(pad) {
@@ -659,6 +719,7 @@ function renderRevisieVan(pad) {
 // chose to write over it; the file is then replaced whatever it holds.
 async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false, overwriteChanged = false } = {}) {
   const currentPath = activeDoc?.filePath;
+  const extract = alleenBytes?.extract;
   // A save by range moves the open document to the file it wrote.
   let sourcePdf = activeDoc?.pdfDoc;
   const stillCurrent = () => state.documents.includes(activeDoc)
@@ -672,7 +733,12 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
   let rendererForRefresh = null;
   let releaseMarkupReads = null;
   try {
-    showLoading('Saving PDF...');
+    // Text being typed in this document goes into the file (open-text-edit.js).
+    if (state.isEditingText) {
+      const { finishTextEditing } = await import('../tools/text-editing.js');
+      commitOpenTextEdit(state, activeDoc, finishTextEditing);
+    }
+    showLoading(extract ? i18next.t('dialogs:extractPages.saving') : 'Saving PDF...');
 
     // The loader's catalog reads (spaces, columns, presets, viewports) fill
     // the model after the document opens. Take the snapshot after they land:
@@ -686,6 +752,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
 
     let existingPdfBytes = null;
     let pdfDocLib;
+    // The protection of an encrypted file this save writes back (saver/protected-save.js).
+    let protection = null;
     // A save by range: the small document of what the saver reads, the
     // source's cross-reference, and the record of what it left out.
     let range = null;
@@ -713,10 +781,25 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       if (range.leftOut.size) console.info(`[saver] save by range: ${range.leftOut.size} stream(s) too long to read in one piece left out unread (${[...range.leftOut.values()].map((b) => `${(b / 1048576).toFixed(0)} MB`).join(', ')})`);
     }
     let basisVanPad = false;
-    if (!range) {
+    let selectedRefs = null;
+    const extractSource = extract && activeDoc._rangeSource;
+    if (extractSource && !getCachedPdfBytes(currentPath) && !extractSource.memory) {
+      const { readRangeSaveDocument } = await import('./range-document.js');
+      const read = await readRangeSaveDocument(extractSource, { extract });
+      if (read.reason === 'encrypted') throw new Error(i18next.t('dialogs:extractPages.protected'));
+      if (read.reason) throw new Error(i18next.t('dialogs:extractPages.failedRead'));
+      if (read.leftOut.size) throw new Error(i18next.t('dialogs:extractPages.missing'));
+      if (!stillCurrent() || activeDoc._rangeSource !== extractSource) throw changedDuringSave();
+      pdfDocLib = await PDFDocument.load(read.bytes, { updateMetadata: false, throwOnInvalidObject: true });
+      // Unselected pages refer to streams absent from this temporary PDF.
+      // Never let a new markup occupy one of those object numbers.
+      reserveObjectNumbers(pdfDocLib.context, read.xref.size);
+      selectedRefs = read.selected;
+    } else if (!range) {
       // Get original PDF bytes (from cache or disk, with memory key fallback for untitled docs)
       const _svBytes = performance.now();
-      existingPdfBytes = getCachedPdfBytes(currentPath) || await getPdfBytes(currentPath);
+      const cacheKey = extract && !currentPath ? `__memory__${activeDoc.id}` : currentPath;
+      existingPdfBytes = getCachedPdfBytes(cacheKey) || extractSource?.memory || await getPdfBytes(cacheKey);
       // Only bytes of the file at currentPath can take an appended update.
       basisVanPad = !!existingPdfBytes;
       if (!existingPdfBytes) {
@@ -725,7 +808,13 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         }
       }
       if (!existingPdfBytes) {
+        if (extract && !currentPath) throw new Error(i18next.t('dialogs:extractPages.failedRead'));
         existingPdfBytes = await readBinaryFile(currentPath);
+        if (extract) {
+          const identity = diskIdentityOf(currentPath);
+          if (!existingPdfBytes?.length) throw new Error(i18next.t('dialogs:extractPages.failedRead'));
+          if (identity && !matchesIdentity(identity, existingPdfBytes)) throw changedDuringSave();
+        }
         basisVanPad = !!existingPdfBytes;
       }
 
@@ -734,7 +823,15 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       // The file's own info dictionary as it is: pdf-lib would replace
       // /Producer on load, and the next open tells the external editor's
       // markups by it (ext-interop.js producerIsExt).
-      pdfDocLib = await PDFDocument.load(existingPdfBytes, { updateMetadata: false });
+      try {
+        pdfDocLib = await PDFDocument.load(existingPdfBytes, { updateMetadata: false });
+      } catch (loadError) {
+        // A protected (encrypted) file: saved from a decrypted copy and written
+        // back with its own protection (saver/protected-save.js), or refused.
+        if (!isEncryptedRefusal(loadError)) throw loadError;
+        if (extract) throw new Error(i18next.t('dialogs:extractPages.protected'));
+        ({ pdfDoc: pdfDocLib, protection } = await openProtectedForSave(existingPdfBytes, loadError));
+      }
       perfRecord('save.parse', performance.now() - _svParse);
     }
     // Incremental save: check the file's cross-reference chain and remember
@@ -753,7 +850,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       range.measures = correctDerivedMeasures(pdfDocLib, { isRead: (n) => (activeDoc._annotationPagesReady
         ? activeDoc._annotationPagesReady.has(n) : (activeDoc._loadedAnnotationPages ? activeDoc._loadedAnnotationPages.has(n) : true)) });
     } else {
-      const blocker = incrementalBlocker(activeDoc, { saveAsPath, alleenBytes, currentPath, basisVanPad });
+      // A protected file is always a full rewrite: every object encrypted again.
+      const blocker = protection ? 'protected' : incrementalBlocker(activeDoc, { saveAsPath, alleenBytes, currentPath, basisVanPad });
       if (!blocker) {
         const _svInc = performance.now();
         const source = inspectSource(existingPdfBytes);
@@ -811,6 +909,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Get the PDF pages
     const pages = pdfDocLib.getPages();
     const context = pdfDocLib.context;
+    if (extract && (pages.length !== extract.total || selectedRefs?.some((ref, i) =>
+      pages[extract.numbers[i] - 1]?.ref.objectNumber !== ref))) throw changedDuringSave();
 
     // Persist interactive form field values from AnnotationStorage
     const storage = getAnnotationStorage(activeDoc);
@@ -857,7 +957,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       savedMarkupTextColumn, savedMarkupChoiceColumn);
     if (!doc.markupNumberColumn && savedMarkupNumberColumn) doc.markupNumberColumn = savedMarkupNumberColumn;
     const savedMarkupStatusSet = markupStatusSetForSave(doc, pdfDocLib);
-    const savedExtensionWorkspace = edition.pdf?.workspaceForSave?.(doc, pdfDocLib);
+    const savedExtensionWorkspace = extract?.pagesAndMarkupsOnly
+      ? undefined : edition.pdf?.workspaceForSave?.(doc, pdfDocLib);
     if (!doc.markupStatusSet && doc.markupStatusSet !== false && savedMarkupStatusSet) doc.markupStatusSet = savedMarkupStatusSet;
     const savedMarkupCheckmarkColumn = markupCheckmarkColumnForSave(doc, pdfDocLib,
       savedMarkupTextColumn, savedMarkupChoiceColumn, savedMarkupNumberColumn);
@@ -884,7 +985,11 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // (markup-read-hold.js), instead of failing it as an edit, and so do
     // automatic updates of derived content (derived-updates.js).
     releaseMarkupReads = holdMarkupReads(activeDoc);
-    const docAnnotations = [...(doc?.annotations || [])];
+    // Keep an extract's ID repairs and other save-time changes off the
+    // original markups. Other sheets stay as they were in the source.
+    const docAnnotations = extract
+      ? (doc.annotations || []).filter(a => extract.selected.has(a.page)).map(a => ({ ...a }))
+      : [...(doc?.annotations || [])];
     // A missing template cannot reproduce its existing /AP appearance. Check
     // the same snapshot this save will write, after asynchronous page loading
     // and before any annotation dictionaries are changed.
@@ -994,6 +1099,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Process each page
     for (let pageIndex = 0; pageIndex < pages.length; pageIndex++) {
       const pageNum = pageIndex + 1;
+      if (extract && !extract.selected.has(pageNum)) continue;
       const page = pages[pageIndex];
 
       // Apply page rotation if set (combine with existing PDF rotation)
@@ -1170,9 +1276,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         // On rotated pages, remap visual coords into the unrotated page frame
         // so the convert helpers below produce correct PDF coordinates. rot 0
         // returns the annotation unchanged (non-rotated pages untouched).
-        // Het vak van een typemachine-tekst eerst op zijn regels (in de
-        // weergave, vóór het omrekenen); al het andere blijft hetzelfde object.
-        const annVak = typemachineVoorOpslag(annRaw);
+        // Resolve the visible polygon and typewriter box before page rotation.
+        const annVak = annRaw.type === 'polygon' ? polygonForSave(annRaw) : typemachineVoorOpslag(annRaw);
         // A curved edge of an area whose bulge is no finite number is saved
         // as the straight edge (saver/area-arcs.js): the markup is kept.
         const ann = withFileArcs(pageRot ? remapAnnotationForRotatedPage(annVak, pageRot, cropBox.width * userUnit, cropBox.height * userUnit) : annVak);
@@ -1395,7 +1500,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
               M: PDFString.of(new Date().toISOString()),
               F: computeAnnotFlags(ann),
               OPS_Subtype: PDFString.of('count'),
-              OPS_CountCategory: pdfTextString(ann.categoryId || ''),
+              OPS_CountCategory: pdfTextString(storedCountCategoryId(ann)),
               OPS_CountNumber: number,
               OPS_MarkerStyle: pdfTextString(ann.markerStyle || 'dot'),
               ...(ann.symbolId ? { OPS_SymbolId: pdfTextString(ann.symbolId) } : {}),
@@ -3883,6 +3988,16 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       }
     }
 
+    // An extract is a standalone file. Include the selected sheets' text
+    // without recording pending bake information on the original edits.
+    if (extract) {
+      const textEdits = (activeDoc.textEdits || []).filter(e => e && extract.selected.has(e.page)).map(e => ({ ...e }));
+      await saveTextEditsToPages(pdfDocLib, pages, { textEdits });
+      const ocr = Object.entries(activeDoc.ocrResults || {}).filter(([n]) => extract.selected.has(Number(n)));
+      if (ocr.length) await writeOcrResults(pdfDocLib, pages, Object.fromEntries(ocr));
+      await saveWatermarksToPages(pdfDocLib, pages, activeDoc);
+    }
+
     // Burn text edits into the PDF (cover-and-replace)
     if (!alleenBytes) await saveTextEditsToPages(pdfDocLib, pages, activeDoc);
 
@@ -3933,11 +4048,28 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     saveMarkupSecondNumberColumn(pdfDocLib, savedMarkupSecondNumberColumn);
     saveMarkupCheckmarkColumn(pdfDocLib, savedMarkupCheckmarkColumn);
     saveMarkupStatusSet(pdfDocLib, savedMarkupStatusSet);
-    edition.pdf?.saveWorkspace?.(pdfDocLib, savedExtensionWorkspace);
+    if (!extract?.pagesAndMarkupsOnly) edition.pdf?.saveWorkspace?.(pdfDocLib, savedExtensionWorkspace);
     saveMarkupFormulaColumn(pdfDocLib, savedMarkupFormulaColumn);
     // Formula columns and Custom Captions (formula-captions-pdf.js).
     saveFormulaCaptions(pdfDocLib, formulaCaptionsForSave(doc, pdfDocLib));
     saveAssemblies(pdfDocLib, assembliesForSave(doc, pdfDocLib));
+
+    if (extract) {
+      // The copier writes only reachable objects. A full-file cleanup would
+      // walk unrelated page resources that a range extract does not hold.
+      await pdfDocLib.flush();
+      const { extractPdfLibPages } = await import('./extract-pages-core.js');
+      const tracker = trackMisses(context, () => true);
+      const output = await extractPdfLibPages(pdfDocLib, extract.numbers, {
+        pagesAndMarkupsOnly: extract.pagesAndMarkupsOnly,
+      });
+      if (tracker.missed.size || output.getPageCount() !== extract.numbers.length) {
+        throw new Error(i18next.t('dialogs:extractPages.missing'));
+      }
+      const bytes = await output.save();
+      if (!stillCurrent() || !editsUnchanged() || activeDoc._rangeSource !== extractSource) throw changedDuringSave();
+      return { bytes, editSnapshot };
+    }
 
     // Vectorknipsels: opruimen wat de vorige stempels en het inbedden achter-
     // lieten, anders groeit het bestand per save met de hele bronpagina. Eerst
@@ -4029,7 +4161,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // the source and the appended bytes.
     const savedBytes = range ? null : increment
       ? appendBytes(existingPdfBytes, increment)
-      : new Uint8Array(await pdfDocLib.save());
+      : protection ? await saveProtectedBytes(pdfDocLib, protection) : await pdfDocLib.save();
     perfRecord(increment ? 'save.serializeIncremental' : 'save.serialize', performance.now() - _svSer);
     const outputPath = saveAsPath || activeDoc?.saveTargetPath || currentPath;
     // Structural edits replace the PDF and often move its working path. A
@@ -4195,11 +4327,13 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // Update cache so subsequent saves use the latest PDF as base (a save by
     // range: the document's range source is the saved file now).
     if (savedBytes) {
-      const cachedBytes = savedBytes.slice();
-      setCachedPdfBytes(outputPath, cachedBytes);
+      // Both pdf-lib and appendBytes return a fresh Uint8Array. The writer
+      // only reads it, and reloadFromBytes passes a copy to PDF.js. Keep
+      // this buffer instead of allocating another copy of the entire set.
+      setCachedPdfBytes(outputPath, savedBytes);
       if (activeDoc) {
         activeDoc._saveBaseline = nieuweBasis
-          ? { path: outputPath, bytes: new WeakRef(cachedBytes), docHash: nieuweBasis.docHash, pages: nieuweBasis.pages }
+          ? { path: outputPath, bytes: new WeakRef(savedBytes), docHash: nieuweBasis.docHash, pages: nieuweBasis.pages }
           : null;
       }
     } else if (activeDoc) {
@@ -4208,6 +4342,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // A close/reload during the atomic write cannot be undone here. Keep the
     // new live document dirty, and never publish the old save as its state.
     if (!stillCurrent() || !editsUnchanged()) throw changedDuringSave();
+    if (increment && savedBytes) shareOpenedPrefix(activeDoc, existingPdfBytes, savedBytes);
     // The file now carries the page scales just written (/VP). Read them back
     // as a reopen would, so the document's view of "the PDF's scale" (used
     // where a page has no entry of its own, and by Undo of a scale change)
@@ -4375,6 +4510,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (_svAfter) perfRecord('save.afterWrite', performance.now() - _svAfter);
     return true;
   } catch (error) {
+    if (extract) throw error;
     if (rewrittenSource && rendererForRefresh && stillCurrent() && getActiveDocument() === activeDoc) {
       refreshVisibleSource(rendererForRefresh, activeDoc);
     }
@@ -4407,7 +4543,8 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         return false;
       }
     }
-    showMessage(i18next.t('failedToSavePdf', { error: error?.message || String(error) }));
+    const failure = saveFailureMessage(error);
+    showMessage(i18next.t(failure.key, failure.values));
     return false;
   } finally {
     releaseMarkupReads?.();

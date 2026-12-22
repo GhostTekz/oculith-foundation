@@ -7,6 +7,7 @@ import RBush from '../vendor/rbush.js';
 import { annotationBounds } from './spatial-index.js';
 import { bandWidthIn, normalizeRaceway, drawPxPerIn } from './raceway.js';
 import { maatTekstMarge } from './maat-label.js';
+import { KORTE_MAAT_TEKSTAFSTAND } from './maatlijn-inline.js';
 
 const cache = new WeakMap();
 
@@ -261,12 +262,11 @@ function expandedBox(ann, b) {
     }
     // The number sits off the line, on the readable side. A click on that
     // plate is a click on the measurement, including when the label was dragged.
-    // Inline text sits on the line, which the centreline box already covers.
+    // Inline captions may be displaced by a short line or dragged by hand.
     if (ann.measureText
-        && ann.dimTextPosition !== 'inline'
         && [ann.startX, ann.startY, ann.endX, ann.endY].every(Number.isFinite)) {
       const fs = Number(ann.fontSize) > 0 ? Number(ann.fontSize) : 11;
-      const marge = maatTekstMarge({
+      const marge = ann.dimTextPosition === 'inline' ? KORTE_MAAT_TEKSTAFSTAND * fs : maatTekstMarge({
         fontSize: fs,
         startHead: ann.startHead,
         endHead: ann.endHead,

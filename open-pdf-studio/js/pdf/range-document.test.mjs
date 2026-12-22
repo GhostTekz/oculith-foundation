@@ -15,6 +15,7 @@ import { toCloneable } from './pdf-lib-clone.js';
 import { saveToolSequencesToCatalog } from './saver/tool-sequences-catalog.js';
 import { saveMarkupTextColumn } from './markup-text-column.js';
 import { saveMarkupChoiceColumn } from './markup-choice-column.js';
+import { laagVanOc, leesAnnotatieLagen, schrijfAnnotatieLagen, zonderPaginaInhoud, onbekendeOcgs } from './saver/annotatie-lagen.js';
 
 console.log = () => {};
 
@@ -92,6 +93,91 @@ async function reads(bytes) {
   return { catalog: JSON.stringify(catalog, (k, v) => (v instanceof Map ? [...v] : v)), pages, ownKeys: own?.keys?.sort() || null };
 }
 
+// The same group can control an annotation and ordinary page content.
+// Keep its real content and default visibility in the file used for saves.
+async function layeredDrawing() {
+  const pdf = await PDFDocument.load(await drawingSet());
+  const layers = [
+    { id: 'default', name: '', visible: true, printable: true },
+    { id: 'survey', name: 'Survey', visible: false, printable: false, locked: true, color: '#214365' },
+  ];
+  const refs = schrijfAnnotatieLagen(pdf, layers, { huidigeLaag: 'survey' });
+  const page = pdf.getPage(1), ctx = pdf.context;
+  const layer = refs.get('survey');
+  ctx.lookup(page.node.Annots().get(0)).set(PDFName.of('OC'), layer);
+  page.node.Resources().set(PDFName.of('Properties'), ctx.obj({ Survey: layer }));
+  page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream('/OC /Survey BDC 10 10 m 40 50 l S EMC')));
+  return pdf;
+}
+
+function layerState(pdf) {
+  const { lagen, huidigeLaag, ocgIds } = leesAnnotatieLagen(pdf);
+  const square = pdf.context.lookup(pdf.getPage(1).node.Annots().get(0));
+  return { lagen, huidigeLaag, ocgIds, membership: laagVanOc(pdf.context, square.get(PDFName.of('OC'))) };
+}
+
+for (const useObjectStreams of [false, true]) {
+  test(`desktop layer metadata survives shared page use and save/reopen (object streams ${useObjectStreams})`, async () => {
+    const source = await layeredDrawing();
+    const before = layerState(source);
+    assert.equal(before.membership, 'survey');
+    assert.equal(before.huidigeLaag, 'survey');
+    assert.equal(before.lagen[0].visible, true);
+    assert.equal(before.lagen[1].visible, false);
+    assert.equal(before.lagen[1].printable, false);
+    assert.equal(before.lagen[1].locked, true);
+    let bytes = await source.save({ useObjectStreams });
+    for (let cycle = 0; cycle < 2; cycle++) {
+      assert.equal(await readRangeDocument(rangeSource(bytes)), null, 'callers must opt in');
+      const small = await readRangeDocument(rangeSource(bytes), { allowOwnLayers: true });
+      assert.ok(small, 'the desktop can follow the layer list');
+      assert.ok(small.bytesRead < bytes.length, 'drawing streams stayed on disk');
+      const part = await PDFDocument.load(small.bytes);
+      zonderPaginaInhoud(part.context);
+      assert.deepEqual(onbekendeOcgs(part.context), []);
+      assert.deepEqual(layerState(part), before);
+      assert.deepEqual(await reads(small.bytes), await reads(bytes));
+
+      const full = await PDFDocument.load(bytes);
+      assert.deepEqual(layerState(full), before);
+      const resources = full.getPage(1).node.Resources();
+      const used = resources.lookup(PDFName.of('Properties')).get(PDFName.of('Survey'));
+      assert.equal(used, leesAnnotatieLagen(full).refs.get('survey'));
+      const model = layerState(part);
+      schrijfAnnotatieLagen(full, model.lagen, { huidigeLaag: model.huidigeLaag });
+      bytes = await full.save({ useObjectStreams });
+    }
+  });
+}
+
+test('desktop keeps a whole read for ambiguous, external or malformed layer sets', async () => {
+  const pdf = await layeredDrawing();
+  const name = PDFName.of;
+  const list = pdf.catalog.lookup(name('OPS_AnnotLayers'));
+  const groups = pdf.catalog.lookup(name('OCProperties')).lookup(name('OCGs'));
+  const own = groups.lookup(1);
+  const check = async (why) => {
+    const bytes = await pdf.save({ useObjectStreams: false });
+    assert.equal(await readRangeDocument(rangeSource(bytes), { allowOwnLayers: true }), null, why);
+  };
+  pdf.catalog.delete(name('OPS_AnnotLayers'));
+  await check('a private id without a matching catalog list');
+  pdf.catalog.set(name('OPS_AnnotLayers'), list);
+  groups.push(pdf.context.register(pdf.context.obj({ Type: 'OCG', Name: PDFString.of('Other') })));
+  await check('a drawing layer mixed with editor layers');
+  groups.remove(2);
+  const id = own.get(name('OPS_LayerId'));
+  own.delete(name('OPS_LayerId'));
+  await check('a listed external layer shared with page content');
+  own.set(name('OPS_LayerId'), PDFString.of(''));
+  await check('empty id');
+  own.set(name('OPS_LayerId'), PDFString.of('default'));
+  await check('duplicate id');
+  own.set(name('OPS_LayerId'), id);
+  groups.set(1, groups.get(0));
+  await check('duplicate reference');
+});
+
 for (const objectStreams of [false, true]) {
   test(`the small file reads as the whole one (${objectStreams ? 'cross-reference stream' : 'classic table'})`, async () => {
     const bytes = await drawingSet({ objectStreams });
@@ -111,6 +197,86 @@ for (const objectStreams of [false, true]) {
     const a = await PDFDocument.load(bytes);
     const b = await PDFDocument.load(small.bytes);
     assert.deepEqual(b.getPage(1).node.Annots().asArray().map(String), a.getPage(1).node.Annots().asArray().map(String));
+  });
+}
+
+test('opening a page with many marks bounds each joined read and keeps every reference', async () => {
+  const pdf = await PDFDocument.create();
+  const ctx = pdf.context;
+  const page = pdf.addPage([800, 600]);
+  const appearance = ctx.register(ctx.stream('0 0 20 20 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20] }));
+  const marks = [];
+  const contents = [];
+  const gap = new Uint8Array(4096).fill(32);
+  // Short content streams interleaved with marks, close enough to join into
+  // one read of almost the whole file if the page is processed all at once.
+  for (let i = 0; i < 1300; i++) {
+    marks.push(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: [0, 0, 20, 20],
+      P: page.ref, NM: PDFString.of(`mark-${i}`), AP: { N: appearance } })));
+    contents.push(ctx.register(ctx.stream(gap)));
+  }
+  page.node.set(PDFName.of('Annots'), ctx.obj(marks));
+  page.node.set(PDFName.of('Contents'), ctx.obj(contents));
+  const bytes = await pdf.save({ useObjectStreams: false });
+  let largest = 0;
+  const small = await readRangeDocument({
+    length: bytes.length,
+    async read(begin, end) {
+      largest = Math.max(largest, end - begin);
+      return bytes.slice(begin, end);
+    },
+  });
+  assert.ok(small);
+  assert.ok(largest < bytes.length / 2, `largest read was ${largest} of ${bytes.length}`);
+  // The tablet's very-large-set mode used to turn batching off. Even
+  // with a read limit and the missing-stream check, the output is identical.
+  const checked = await readRangeDocument({
+    length: bytes.length,
+    async read(begin, end) {
+      if (end - begin >= bytes.length / 2) throw new Error('joined read too long');
+      return bytes.slice(begin, end);
+    },
+  }, { optionalContent: true, leaveOutOver: 256 * 1024 });
+  assert.ok(checked);
+  assert.deepEqual(checked.bytes, small.bytes);
+  assert.equal(checked.leftOutPages.size, 0);
+  const copy = await PDFDocument.load(small.bytes);
+  const kept = copy.getPage(0).node.Annots().asArray();
+  assert.deepEqual(kept.map(String), marks.map(String));
+  for (const [i, ref] of kept.entries()) {
+    const mark = copy.context.lookup(ref);
+    assert.equal(mark.get(PDFName.of('NM')).decodeText(), `mark-${i}`);
+    assert.equal(String(mark.get(PDFName.of('AP')).get(PDFName.of('N'))), String(appearance));
+  }
+  assert.ok(copy.context.lookup(appearance));
+});
+
+for (const useObjectStreams of [false, true]) {
+  test(`a long appearance follows markup links without following page or parent links (object streams ${useObjectStreams})`, async () => {
+    const pdf = await PDFDocument.create();
+    const ctx = pdf.context;
+    const [first, second, third] = [pdf.addPage(), pdf.addPage(), pdf.addPage()];
+    const image = ctx.register(ctx.stream(new Uint8Array(384 * 1024), { Type: 'XObject', Subtype: 'Image' }));
+    const form = ctx.register(ctx.stream('q /Img Do Q', {
+      Type: 'XObject', Subtype: 'Form', Resources: { XObject: { Img: image } },
+    }));
+    const mark = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', P: first.ref, AP: { N: form } }));
+    first.node.set(PDFName.of('Annots'), ctx.register(ctx.obj([mark])));
+    // The popup's parent holds the long appearance, as does the markup
+    // on its link destination. Neither makes this sheet unreadable.
+    const popup = ctx.obj({
+      Type: 'Annot', Subtype: 'Popup', P: second.ref, Parent: mark,
+      A: { S: 'GoTo', D: [first.ref, 'Fit'] },
+    });
+    const popupRef = ctx.register(popup);
+    popup.set(PDFName.of('Cycle'), popupRef);
+    second.node.set(PDFName.of('Annots'), ctx.obj([popupRef]));
+    third.node.set(PDFName.of('Annots'), ctx.obj([ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Stamp', AP: { N: form } }))]));
+    const bytes = await pdf.save({ useObjectStreams });
+    const small = await readRangeDocument(rangeSource(bytes), { optionalContent: true, leaveOutOver: 256 * 1024 });
+    assert.ok(small);
+    assert.deepEqual([...small.leftOut.keys()], [image.objectNumber]);
+    assert.deepEqual(small.leftOutPages, new Set([first.ref.objectNumber, third.ref.objectNumber]));
   });
 }
 

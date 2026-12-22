@@ -794,6 +794,9 @@ impl WorkerPool {
             "scale": scale,
             "rotation": rotation,
         });
+        // A sidecar predating this hint ignores unknown fields. Keep the
+        // foreground wire request unchanged, including region and tile work.
+        if matches!(priority, Priority::Background) { req["background"] = json!(true); }
         if !visibility.is_empty() { req["ocg_visibility"] = json!(visibility); }
         if let Some(show) = annot_appearance {
             if !worker_supports(&worker, show) {

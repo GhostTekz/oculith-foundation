@@ -409,6 +409,19 @@ test('markeringen verplaatsen gebeurt op de annotaties van het document zelf', (
   assert.deepEqual(annotationsInDocument(doc, [{ id: 'weg' }, null]), []);
 });
 
+test('property targets preserve selection order, identity and first document match', () => {
+  const first = { id: 'same' };
+  const duplicate = { id: 'same' };
+  const other = { id: 'other' };
+  const anonymous = {};
+  const doc = { annotations: [first, duplicate, anonymous, other] };
+  const targets = annotationsInDocument(doc, [other, { id: 'gone' }, anonymous, {}, duplicate, first, other]);
+  assert.equal(targets.length, 3);
+  assert.equal(targets[0], other);
+  assert.equal(targets[1], anonymous);
+  assert.equal(targets[2], first);
+});
+
 test('alle lagen tegelijk tonen, verbergen, vergrendelen en ontgrendelen', () => {
   const doc = leegDoc();
   const a = addLayer(doc, { name: 'A' }).layer;

@@ -188,6 +188,19 @@ pub fn token_accepted(headers: &axum::http::HeaderMap, expected: Option<&str>) -
     !expected.is_empty() && same_token(given.as_bytes(), expected.as_bytes())
 }
 
+/// Why a request was refused for its token, in words its user can act on.
+/// The add-on route hands its token to the add-on that starts the agent; a
+/// request there without any token comes from an add-on older than this
+/// editor, which never sends one: the fix is to update that add-on.
+pub fn token_refusal(route: &str, headers: &axum::http::HeaderMap) -> &'static str {
+    let sent = headers.get(axum::http::header::AUTHORIZATION).is_some();
+    if route == "addon-route" && !sent {
+        "This add-on did not send the AI link token, so the editor refused it. The add-on is older than the editor: update the add-on, then start the agent again."
+    } else {
+        "missing or wrong AI link token: send it as 'Authorization: Bearer <token>'"
+    }
+}
+
 /// Where the token of the server on `port` is kept for local clients of the
 /// same user (the bundled stdio bridge reads it; see mcp-stdio/brug.mjs,
 /// which must name the same file). `OPS_MCP_TOKEN_FILE` overrides it.
@@ -1214,7 +1227,7 @@ fn handle_tools_list() -> Value {
             },
             {
                 "name": "app_set_measure_scale",
-                "description": "Set the active document's measurement scale calibration (pixels per unit + unit, e.g. ~2.835 px/mm for 1:1 at 72 dpi) and recalculate every measurement annotation.",
+                "description": "Set the current page's measurement scale and recalculate measurements on that page. The calibration is written to the PDF when saved. Other pages and local viewports retain their own scales.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -1283,7 +1296,7 @@ fn handle_tools_list() -> Value {
                         "levelMarkers": { "type": "boolean", "description": "Place a spot elevation per floor bay when a level is given (default true)." },
                         "tags":         { "type": "boolean", "description": "Tag each element with position number, section and level (default true)." },
                         "schedule":     { "description": "false to omit, or { name, x, y, itemize } for the quantity schedule." },
-                        "setMeasureScale": { "type": "boolean", "description": "Also calibrate the document's measuring scale to this drawing scale (default true)." },
+                        "setMeasureScale": { "type": "boolean", "description": "Also calibrate the target page to this drawing scale (default true)." },
                         "dryRun":       { "type": "boolean", "description": "Only compute and report; draw nothing." }
                     },
                     "required": ["origin", "baysX", "baysY"],
@@ -2247,11 +2260,7 @@ async fn mcp_handler(
         return refuse(StatusCode::FORBIDDEN, jsonrpc_error::INVALID_REQUEST, "only local clients may use this server");
     }
     if !token_accepted(&headers, state.token.as_deref()) {
-        return refuse(
-            StatusCode::UNAUTHORIZED,
-            jsonrpc_error::INVALID_REQUEST,
-            "missing or wrong AI link token: send it as 'Authorization: Bearer <token>'",
-        );
+        return refuse(StatusCode::UNAUTHORIZED, jsonrpc_error::INVALID_REQUEST, token_refusal(state.route, &headers));
     }
     if let Some(gate) = state.gate.as_ref() {
         if !gate.is_open() {
@@ -3334,6 +3343,18 @@ mod tests {
         assert!(!same_token(b"", a.as_bytes()));
         assert!(token_accepted(&axum::http::HeaderMap::new(), None), "a server without a token");
         assert!(!token_accepted(&bearer(""), Some("")), "an empty token never matches");
+    }
+
+    /// An add-on that sends no token at all is told to update itself;
+    /// a wrong token, or any other route, keeps the plain refusal.
+    #[test]
+    fn a_tokenless_add_on_request_is_told_to_update_the_add_on() {
+        let none = axum::http::HeaderMap::new();
+        let mut wrong = axum::http::HeaderMap::new();
+        wrong.insert(axum::http::header::AUTHORIZATION, "Bearer wrong".parse().unwrap());
+        assert!(token_refusal("addon-route", &none).contains("update the add-on"));
+        assert!(token_refusal("addon-route", &wrong).starts_with("missing or wrong AI link token"));
+        assert!(token_refusal("link", &none).starts_with("missing or wrong AI link token"));
     }
 
     #[tokio::test]

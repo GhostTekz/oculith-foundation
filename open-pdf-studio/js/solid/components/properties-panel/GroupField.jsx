@@ -1,3 +1,4 @@
+import { $RAW } from 'solid-js/store';
 import { Show, untrack, createMemo } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { getActiveDocument } from '../../../core/state.js';
@@ -17,12 +18,13 @@ export default function GroupField() {
     selectionRev();
     const doc = getActiveDocument();
     const doelen = panelTargets();
-    const cg = untrack(() => correctionGroupIds(doc?.annotations || []));
+    const cg = doelen.some(a => a.groupId)
+      ? untrack(() => correctionGroupIds(doc?.annotations?.[$RAW] || doc?.annotations || [])) : null;
     const paden = doelen.map((a) => groupPathOf(a, cg));
     const units = new Set(doelen.map((a, i) => paden[i][0]?.id || `m:${a.id}`));
     const tops = new Set(paden.map((p) => p[0]?.id).filter(Boolean));
     const top = tops.size === 1 && units.size === 1 ? paden.find((p) => p.length)[0] : null;
-    return { kanGroeperen: units.size >= 2 && !doelen.some((a) => a.locked), kanOntbinden: tops.size > 0, top };
+    return { visible: doelen.length > 0, kanGroeperen: units.size >= 2 && !doelen.some((a) => a.locked), kanOntbinden: tops.size > 0, top };
   });
   const ververs = async () => {
     const doc = getActiveDocument();
@@ -32,7 +34,7 @@ export default function GroupField() {
   };
   const doe = async (id) => { await runCommand(id); await ververs(); };
   return (
-    <Show when={(selectionRev(), panelTargets().length > 0)}>
+    <Show when={stand().visible}>
       <div class="property-group property-group-markup-group">
         <label>{tCommon('markupGroups.group')}</label>
         <div style="display:flex;gap:4px;align-items:center;min-width:0">

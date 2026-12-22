@@ -1,6 +1,7 @@
 import { For, Show, onMount, onCleanup, createSignal, createEffect, untrack } from 'solid-js';
 import {
   getOpenPopups, closeStickyPopup, updatePopupText, updatePopupPosition, setTypingNote, clearTypingNote,
+  commitPopupText, noteReadOnly,
 } from '../stores/stickyNotePopupStore.js';
 import { showAnnotationMenu } from '../stores/contextMenuStore.js';
 import { storeShowProperties, updateAnnotProp } from '../stores/propertiesStore.js';
@@ -78,24 +79,23 @@ function StickyNotePopup(props) {
   const [size, setSize] = createSignal({ w: initW, h: initH });
   const [hovered, setHovered] = createSignal(false);
   const [focused, setFocused] = createSignal(true); // starts focused on mount
-  const [locked, setLocked] = createSignal(props.entry.annotation?.locked || false);
-
   const ann = () => props.entry.annotation;
+  const locked = () => !!ann()?.locked || noteReadOnly(ann());
   const isActive = () => hovered() || focused() || dragging();
 
-  // Tablet: where the note is shown. Its own place on the sheet, moved the
+  // Where the note is shown. Its own place on the sheet, moved the
   // least that keeps all of it between the bars at the top and the keyboard
   // (the window gets shorter when the keyboard comes up). The place stored
   // with the note does not change.
   const [windowTick, setWindowTick] = createSignal(0);
   const shownPos = () => {
     const p = localPos();
-    if (!tablet || dragging()) return p;
+    if (dragging()) return p;
     windowTick();
     const top = document.getElementById('pdf-container')?.getBoundingClientRect().top || 0;
     return clampIntoBand(p, size(), visibleBand(window, { top, margin: 8 }), window.innerWidth);
   };
-  if (tablet) {
+  {
     const onWindow = () => setWindowTick((n) => n + 1);
     window.addEventListener('resize', onWindow);
     window.visualViewport?.addEventListener('resize', onWindow);
@@ -244,10 +244,10 @@ function StickyNotePopup(props) {
   });
 
   const handlePointerDown = (e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || locked()) return;
     const before = cloneAnnotation(ann());
     // Drag from where the note is shown (a tablet may have moved it on screen).
-    if (tablet) setLocalPos(shownPos());
+    setLocalPos(shownPos());
     setDragging(true);
     const pos = localPos();
     setDragOffset({ x: e.clientX - pos.x, y: e.clientY - pos.y });
@@ -296,11 +296,11 @@ function StickyNotePopup(props) {
   const minW = tablet ? TABLET_MIN.w : 160;
   const minH = tablet ? TABLET_MIN.h : 100;
   const handleEdgeResize = (edge, e) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || locked()) return;
     const startX = e.clientX;
     const startY = e.clientY;
     const startSize = size();
-    const startPos = localPos();
+    const startPos = shownPos();
     const before = cloneAnnotation(ann());
     let resized = false;
 
@@ -348,7 +348,7 @@ function StickyNotePopup(props) {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      closeStickyPopup(ann().id);
+      handleClose();
     }
     // Prevent keyboard shortcuts while typing
     e.stopPropagation();
@@ -369,6 +369,18 @@ function StickyNotePopup(props) {
     if (tablet) void lowerKeyboardIfIdle();
     if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
     else redrawAnnotations();
+  };
+
+  const handleReply = async () => {
+    const doc = getActiveDocument();
+    const id = ann()?.id;
+    if (!doc || !id || locked()) return;
+    handleClose();
+    const { switchLeftPanelTab } = await import('../../ui/panels/left-panel.js');
+    const { startMarkupReply } = await import('../../ui/panels/annotations-list.js');
+    if (getActiveDocument() !== doc) return;
+    switchLeftPanelTab('annotations');
+    startMarkupReply(id);
   };
 
   // Cancel: the note gets back the text it had when it was opened.
@@ -476,10 +488,14 @@ function StickyNotePopup(props) {
       <textarea
         ref={textareaRef}
         class="sticky-popup-textarea"
+        readOnly={locked()}
         dir="auto"
         style={{ background: bgColor() }}
         value={ann()?.text || ''}
         onInput={handleInput}
+        // Desktop notes may stay open while the user moves to Save or Undo.
+        // A tablet explicitly commits or cancels when the popup closes.
+        onBlur={() => { if (!tablet) commitPopupText(props.entry); }}
         onKeyDown={handleKeyDown}
       />
       <div class="sticky-popup-footer" style={{ background: headerBg(), 'border-color': borderColor() }}>
@@ -497,22 +513,24 @@ function StickyNotePopup(props) {
           >&#8230;</button>
           <button
             class="sticky-popup-lock-btn"
+            disabled={noteReadOnly(ann())}
             title={locked() ? 'Locked' : 'Unlocked'}
             onClick={(e) => {
               e.stopPropagation();
               const a = ann();
               if (!a) return;
+              commitPopupText(props.entry);
               const newVal = !a.locked;
               // Update via properties store for undo support + panel sync
               const _d3 = getActiveDocument();
               if (_d3) { _d3.selectedAnnotations = [a]; _d3.selectedAnnotation = a; }
               storeShowProperties(a);
               updateAnnotProp('locked', newVal);
-              setLocked(newVal);
             }}
           >{locked() ? '\u{1F512}' : '\u{1F513}'}</button>
         </div>
-        <Show when={tablet} fallback={<button class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}>Reply</button>}>
+        <Show when={tablet} fallback={<button type="button" class="sticky-popup-reply-btn" style={{ 'border-color': borderColor() }}
+            disabled={locked()} onClick={handleReply}>{t('properties:markupsList.reply')}</button>}>
           <div class="sticky-popup-actions">
             <button type="button" class="sticky-popup-cancel" data-note="cancel" onClick={handleCancel}>{t('cancel')}</button>
             <button type="button" class="sticky-popup-done" data-note="done" onClick={() => handleClose()}>{t('textEntry.done')}</button>

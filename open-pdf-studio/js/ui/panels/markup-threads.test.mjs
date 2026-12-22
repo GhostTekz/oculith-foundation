@@ -78,3 +78,65 @@ test('a locked markup takes no reply', () => {
   assert.equal(list.addMarkupReply('a', 'Nope'), false);
   assert.equal(markup.replies, undefined);
 });
+
+test('a layer lock refreshes cached rows and blocks list edits without altering the markup lock', async () => {
+  showList();
+  const markup = { ...box('a'), layer: 'survey', text: 'Original' };
+  openDoc([markup]);
+  const doc = state.documents[0];
+  doc.annotationLayers = [{ id: 'survey', name: 'Survey', locked: false }];
+  list.startMarkupReply('a');
+  assert.equal(markupRows()[0].locked, false);
+  doc.annotationLayers[0].locked = true;
+  list.updateAnnotationsListIfChanged();
+  assert.equal(markupRows()[0].readOnly, true);
+  assert.equal(markupRows()[0].locked, true);
+  assert.equal(markupRows()[0].ownLock, false);
+  assert.equal(store.items().find(item => item.isReplyInput).locked, true);
+  assert.equal(list.addMarkupReply('a', 'Reply'), false);
+  assert.equal(list.setMarkupStatus('a', 'accepted'), false);
+  assert.equal(list.setMarkupField('a', 'text', 'Changed'), false);
+  assert.equal(list.setMarkupsSubject([markup], 'Changed'), 0);
+  assert.equal(await list.dropMarkupsOnCategory(['a'], { sortMode: 'author', groupKey: 'Other' }), 0);
+  assert.equal(markup.text, 'Original');
+  assert.equal(markup.author, 'Ann');
+  assert.equal(markup.replies, undefined);
+  assert.equal(markup.status, undefined);
+  assert.equal(doc.undoStack?.length || 0, 0);
+  doc.annotationLayers[0].locked = false;
+  list.updateAnnotationsListIfChanged();
+  assert.equal(markupRows()[0].locked, false);
+  assert.equal(list.addMarkupReply('a', 'Now editable'), true);
+  assert.equal(markup.replies.length, 1);
+});
+
+test('review controls respect read-only drawings and PDF/A until explicitly dismissed', () => {
+  showList();
+  openDoc([box('a')]);
+  const doc = state.documents[0];
+  doc.readOnly = true;
+  list.updateAnnotationsList();
+  assert.equal(markupRows()[0].readOnly, true);
+  assert.equal(list.setMarkupField('a', 'text', 'Changed'), false);
+  doc.readOnly = false;
+  doc.pdfaCompliance = 'PDF/A-1b';
+  list.updateAnnotationsList();
+  assert.equal(list.addMarkupReply('a', 'No'), false);
+  assert.equal(markupRows()[0].readOnly, true);
+  doc.pdfADismissed = true;
+  list.updateAnnotationsListIfChanged();
+  assert.equal(markupRows()[0].readOnly, false);
+  assert.equal(list.setMarkupField('a', 'text', 'Edited'), true);
+});
+
+test('switching to another copy of the sheet does not carry the reply editor across', () => {
+  showList();
+  openDoc([box('shared')]);
+  list.startMarkupReply('shared');
+  assert.equal(store.replyTarget(), 'shared');
+  state.documents.push({ id: 'copy', currentPage: 1, annotations: [box('shared')], selectedAnnotations: [] });
+  state.activeDocumentIndex = 1;
+  list.updateAnnotationsList();
+  assert.equal(store.replyTarget(), null);
+  assert.equal(store.items().some(row => row.isReplyInput), false);
+});

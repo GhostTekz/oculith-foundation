@@ -900,6 +900,9 @@ const BUITEN_GROEPEN = Object.freeze([
   { sleutel: 'externalsUsed', statussen: ['loaded'] },
   { sleutel: 'externalsMissing', statussen: ['missing'] },
   { sleutel: 'externalsRefused', statussen: ['refused', 'oddName', 'tooLarge', 'unsupported'] },
+  // Niet precies zo gevonden, en meer dan één bestand in de map van de
+  // tekening verschilt er alleen in hoofd- en kleine letters van: er is niet gekozen.
+  { sleutel: 'externalsAmbiguous', statussen: ['ambiguous'] },
 ]);
 
 /**

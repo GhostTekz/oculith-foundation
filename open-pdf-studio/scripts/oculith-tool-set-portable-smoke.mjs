@@ -1,17 +1,20 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PDFArray, PDFDocument, PDFName } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
 const sourceBytes = Array.from(await fixture.save());
-const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const directory = await mkdtemp(join(tmpdir(), 'tool-chest-'));
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, acceptDownloads: true });
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -30,17 +33,18 @@ try {
     doc.selectedAnnotation = source;
   }, sourceBytes);
 
-  await page.getByRole('button', { name: 'Create tool set' }).click();
-  const name = page.getByRole('textbox', { name: 'New tool set name' });
-  await name.fill('Electrical review');
-  await name.press('Enter');
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Orange line');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
-  await page.getByRole('button', { name: 'Draw line with Orange line style' }).waitFor();
+  await chest.open();
+  const search = page.getByRole('searchbox', { name: 'Search tools' });
+  await search.fill('No matching tools');
+  await chest.create('Electrical review', true);
+  assert.equal(await search.inputValue(), '', 'the new section is visible despite the previous search');
+  await chest.saveSelected('Electrical review').click();
+  await chest.name.fill('Orange line');
+  await chest.save();
+  await chest.preset('Orange line', 'Line', 'Properties', 'Electrical review').waitFor();
 
   const exportedPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export set' }).click();
+  await chest.exportSet('Electrical review');
   const exported = await exportedPromise;
   assert.equal(exported.suggestedFilename(), 'Electrical_review.ocudraw-tools.json');
   const jsonBytes = await readFile(await exported.path());
@@ -51,20 +55,21 @@ try {
   assert.equal(jsonBytes.includes(Buffer.from('Private plan note')), false);
   assert.equal(jsonBytes.includes(Buffer.from('private-source.pdf')), false);
 
+  await search.fill('No matching tools');
   const chooserPromise = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import set' }).click();
+  await chest.importSet();
   const chooser = await chooserPromise;
   await chooser.setFiles({ name: 'electrical.ocudraw-tools.json', mimeType: 'application/json', buffer: jsonBytes });
-  await page.getByRole('status').getByText(/Electrical review \(2\) imported with 1 tools/u).waitFor();
-  const selector = page.getByRole('combobox', { name: 'Tool set', exact: true });
-  assert.equal(await selector.locator('option').count(), 3);
+  await chest.status.getByText(/Electrical review \(2\) imported with 1 tools/u).waitFor();
+  assert.equal(await search.inputValue(), '', 'the imported section is visible despite the previous search');
+  assert.equal(await chest.localSets.count(), 3);
   await page.evaluate(async content => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
     const { index } = createTab('review-output.pdf');
     await loadPDF('review-output.pdf', index, Uint8Array.from(content));
   }, sourceBytes);
-  await page.getByRole('button', { name: 'Draw line with Orange line style' }).click();
+  await chest.preset('Orange line', 'Line', 'Properties', 'Electrical review (2)').click();
   await page.evaluate(async () => {
     const { state } = await import('/js/core/state.ts');
     const { createAnnotationFromTool } = await import('/js/tools/annotation-creators.js');
@@ -85,18 +90,39 @@ try {
 
   const invalid = Buffer.from(JSON.stringify({ ...document, sourcePdf: 'private-source.pdf' }));
   const badChooserPromise = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import set' }).click();
+  await chest.importSet();
   await (await badChooserPromise).setFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: invalid });
-  await page.locator('.sp-tool-set-error').getByText(/extra fields/u).waitFor();
-  assert.equal(await selector.locator('option').count(), 3, 'invalid import cannot create a partial set');
+  await chest.error.getByText(/extra fields/u).waitFor();
+  assert.equal(await chest.localSets.count(), 3, 'invalid import cannot create a partial set');
   const largeChooserPromise = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import set' }).click();
+  await chest.importSet();
   await (await largeChooserPromise).setFiles({ name: 'oversized.json', mimeType: 'application/json', buffer: Buffer.alloc(65537) });
-  await page.locator('.sp-tool-set-error').getByText(/exceeds the 65536-byte limit/u).waitFor();
-  assert.equal(await selector.locator('option').count(), 3);
+  await chest.error.getByText(/exceeds the 65536-byte limit/u).waitFor();
+  assert.equal(await chest.localSets.count(), 3);
+  // Leave two named-set slots for a creation and a real import. Built-in
+  // electrical packs must not take either slot away.
+  const limit = await page.evaluate(async () => {
+    const { MAX_TOOL_SETS } = await import('/js/tools/tool-chest-presets.js');
+    const sets = JSON.parse(localStorage.getItem('oculith-tool-chest-sets-v1'));
+    while (sets.length < MAX_TOOL_SETS - 2) sets.push({ id: 'set_' + sets.length, name: 'Synthetic ' + sets.length });
+    localStorage.setItem('oculith-tool-chest-sets-v1', JSON.stringify(sets));
+    return MAX_TOOL_SETS;
+  });
+  await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
+  await chest.create('Last created');
+  const lastChooser = page.waitForEvent('filechooser');
+  await chest.importSet();
+  await (await lastChooser).setFiles({ name: 'last.json', mimeType: 'application/json', buffer: jsonBytes });
+  await chest.status.getByText(/Electrical review \(3\) imported with 1 tools/u).waitFor();
+  assert.equal(await chest.localSets.count(), limit + 1, 'named sets plus My Tools');
+  await chest.importSet();
+  await chest.error.getByText(/maximum number of named sets/u).waitFor();
+  assert.equal(await chest.localSets.count(), limit + 1);
   assert.deepEqual(errors, []);
   console.log('Portable Tool Chest smoke passed: export, validated import, duplicate name, real PDF save, invalid and oversized files rejected');
 } finally {
   await browser.close();
   await server.close();
+  await rm(directory, { recursive: true, force: true });
 }

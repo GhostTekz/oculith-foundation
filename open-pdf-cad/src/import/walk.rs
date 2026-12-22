@@ -301,6 +301,10 @@ pub struct WalkStats {
     /// het systeem leest hem als apparaat (`NUL`, `COM1.dwg`) of knipt er een
     /// punt of spatie af.
     pub odd_names: u64,
+    /// Externe verwijzingen en afbeeldingen die niet gebruikt zijn: niet
+    /// precies zo gevonden, en de eigen map houdt twee of meer bestanden die
+    /// alleen in hoofd- en kleine letters van de naam verschillen.
+    pub ambiguous_names: u64,
     pub viewports_drawn: u64,
     pub viewports_3d_skipped: u64,
     /// Getekende viewports die (nagenoeg) het hele blad beslaan.
@@ -349,6 +353,7 @@ impl WalkStats {
         self.images_too_large += other.images_too_large;
         self.images_unsupported += other.images_unsupported;
         self.odd_names += other.odd_names;
+        self.ambiguous_names += other.ambiguous_names;
         self.viewports_drawn += other.viewports_drawn;
         self.viewports_3d_skipped += other.viewports_3d_skipped;
         self.viewports_cover_page += other.viewports_cover_page;
@@ -394,6 +399,7 @@ impl WalkStats {
             images_too_large: self.images_too_large.saturating_sub(before.images_too_large),
             images_unsupported: self.images_unsupported.saturating_sub(before.images_unsupported),
             odd_names: self.odd_names.saturating_sub(before.odd_names),
+            ambiguous_names: self.ambiguous_names.saturating_sub(before.ambiguous_names),
             viewports_drawn: self.viewports_drawn.saturating_sub(before.viewports_drawn),
             viewports_3d_skipped: self.viewports_3d_skipped.saturating_sub(before.viewports_3d_skipped),
             viewports_cover_page: self.viewports_cover_page.saturating_sub(before.viewports_cover_page),
@@ -2505,6 +2511,10 @@ impl<'a> Walker<'a> {
             }
             Lookup::OddName => {
                 self.stats.odd_names += 1;
+                return true;
+            }
+            Lookup::Ambiguous => {
+                self.stats.ambiguous_names += 1;
                 return true;
             }
             Lookup::TooLarge => {

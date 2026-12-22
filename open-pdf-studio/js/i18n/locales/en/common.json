@@ -368,6 +368,9 @@
   "noPagesSelected": "No pages selected for extraction.",
   "selectedPdfNoPages": "The selected PDF has no pages.",
   "failedToSavePdf": "Failed to save PDF: {{error}}",
+  "saveProtectedPdf": "This PDF is protected (encrypted), so markups cannot be saved into it. Your markups are still open: to keep them, use File > Export > Markups to XFDF…",
+  "saveProtectedNoMarkups": "This PDF is protected, and its permissions do not allow markups, so they cannot be saved into it. Your markups are still open: to keep them, use File > Export > Markups to XFDF…",
+  "saveProtectedSigned": "This PDF is protected and digitally signed. Saving markups into it would invalidate its signatures, so nothing was saved. Your markups are still open: to keep them, use File > Export > Markups to XFDF…",
   "annotationSourceUnreadable": "A markup in this PDF is damaged and could not be read back from the file, so the drawing was not saved. The file is unchanged and your markups are still open.",
   "tabletSaveTooLarge": "This set is too large to save on the tablet yet. Your markups are kept in recovery.",
   "tabletSetTooLargeToSave": "Large set: markups save on the tablet; page, text and form changes need a computer.",
@@ -403,6 +406,10 @@
   "interruptedSaveRemove": "Remove it here",
   "interruptedSaveKeepHere": "Keep it here too",
   "tabletLargeSaveUnreadable": "This set cannot be saved on a tablet ({{reason}}). Save it on a computer. Your markups are kept in recovery.",
+  "tabletReadingFile": "Reading drawing · {{amount}} MB",
+  "tabletPreparingPage": "Preparing the first sheet…",
+  "tabletOpeningPage": "Opening page {{page}}…",
+  "tabletPageFailed": "Could not display page {{page}}.",
   "tabletSetOpenAgain": "The tablet lost its working copy of this set and could not make it again. Close the set and open it again. Your markups are kept in recovery.",
   "markupsUnreadSheet": "The markups on sheet {{page}} could not be read. They stay in the file as they are, and new markups on this sheet cannot be saved. Close the drawing and open it again.",
   "markupsUnreadDrawing": "The markups of this drawing could not be read. They stay in the file as they are, and new markups on sheets that already have markups or links cannot be saved. Close the drawing and open it again.",
@@ -1584,7 +1591,8 @@
       "extractFailed": "The page linework could not be read",
       "nothingInside": "Nothing closed lies wholly inside that loop",
       "removed": "Region removed",
-      "applied": "Markup created"
+      "applied": "Markup created",
+      "split": "Thinner lines split this region. Without lines under {{weight}} pt (Settings: Ignore lines thinner than) it fills {{area}}; or Shift+click the other part"
     }
   },
   "racewayFill": {
@@ -1602,7 +1610,8 @@
     "noArea": "No Table 4 area for this size",
     "sizeConduit": "Size conduit",
     "sizeConduitTitle": "Set the trade size to the smallest size of this conduit type the conductors fit in",
-    "noFit": "No size of this type fits"
+    "noFit": "No size of this type fits",
+    "tables": "Conductor areas: {{edition}}, Chapter 9 Table 5. Conduit areas (Table 4) and limits (Table 1): code edition not recorded."
   },
   "raceway": {
     "title": "Run",
@@ -2037,6 +2046,11 @@
     "unknownType": "{{name}} is not an SVG, PDF, PNG or JPEG file.",
     "removeShort": "Remove"
   },
+  "countCategories": {
+    "doors": "Doors",
+    "windows": "Windows",
+    "receptacles": "Receptacles"
+  },
   "tally": {
     "command": "Count Tally",
     "title": "Count tally",
@@ -2047,7 +2061,10 @@
     "plus": "Count {{name}}: tap the sheet",
     "minus": "Remove the last {{name}}",
     "addSymbol": "Symbols…",
-    "total": "Total"
+    "total": "Total",
+    "newCategory": "Category",
+    "noCategory": "(no category)",
+    "pieces": "pcs"
   },
   "scaleMismatch": {
     "titleBlock": "This page is measured at {{applied}}, but its title block says {{text}} ({{printed}}). Check the scale before you trust these measurements.",
@@ -2248,7 +2265,8 @@
     "refused": "This drawing could not be saved over: it is read-only here. Your markups are still open. Save a copy you choose?",
     "saveCopy": "Save a copy",
     "cancel": "Not now",
-    "large": "This set is read-only here and too large to save as a copy on the tablet. Your changes are kept in recovery on this tablet. To keep your markups safely, export them now as an XFDF file and import that file into the drawing on a computer."
+    "large": "This set is read-only here and too large to save as a copy on the tablet. Your changes are kept in recovery on this tablet. To keep your markups safely, export them now as an XFDF file and import that file into the drawing on a computer.",
+    "openedAsCopy": "Opened as a copy: this file was picked without a place the app can save to. Save asks where to save a copy; the original stays as it is."
   },
   "snapKinds": {
     "endpoint": "Endpoint",
@@ -2289,6 +2307,18 @@
       "ringRoles": "A part and a cut-out were mixed up.",
       "curveStale": "The stored value was not the area of the outline in the file."
     }
+  },
+  "scaleSource": {
+    "scaleRegion": "region",
+    "viewport": "viewport",
+    "scaleBar": "bar",
+    "pdfViewport": "viewport (from the file)",
+    "page": "page",
+    "document": "legacy (this document)",
+    "scaleBarElsewhere": "bar (another page)",
+    "preference": "legacy",
+    "none": "uncalibrated",
+    "markup": "markup"
   },
   "toolSetSharing": {
     "manage": "Manage Tool Sets…",

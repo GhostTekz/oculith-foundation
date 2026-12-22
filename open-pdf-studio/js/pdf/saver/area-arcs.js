@@ -256,12 +256,16 @@ const sameRing = (read, kept) => read.length === kept.length
  * outline from /Vertices, then the holes); null when the shape in the
  * standard keys is another one.
  */
-function restoreCurve(curve, fileRings, toApp) {
-  if (curve.rings.length !== fileRings.length) return null;
-  const rings = curve.rings.map((ring) => ring.map((pt) => {
+function curveInApp(curve, toApp) {
+  return curve.rings.map((ring) => ring.map((pt) => {
     const [x, y] = toApp(pt.x, pt.y);
     return pt.arc ? { x, y, arc: true, bulge: pt.bulge } : { x, y };
   }));
+}
+
+function restoreCurve(curve, fileRings, toApp) {
+  if (curve.rings.length !== fileRings.length) return null;
+  const rings = curveInApp(curve, toApp);
   if (!rings.every((ring, i) => sameRing(fileRings[i], chordRing(ring)))) return null;
   // The numbers the drawing held, where the page-space round trip gave them
   // back to rounding (a turned page gives other coordinates: those stay).
@@ -323,6 +327,37 @@ export function coordinateStep(numbers) {
 }
 
 /**
+ * Whether the rings in the file are the straight steps of the kept curve
+ * written with fewer decimals: the same rings with the same number of
+ * points, every coordinate within `d` (the editor's units: half a step of
+ * the last decimal) of the step it stands for. Only then is the difference
+ * between their area and the area the stored number was measured over the
+ * rounding bounded below; a shape changed in any other way (a point moved
+ * further, one added or removed, a ring changed) is compared with the
+ * arithmetic bound alone.
+ */
+function roundedCurve(curve, fileRings, toApp, d) {
+  if (!(d > 0) || curve.rings.length !== fileRings.length) return false;
+  const near = (a, b) => Math.abs(a - b) <= d * (1 + 1e-9) || sameToRounding(a, b);
+  return curveInApp(curve, toApp).every((ring, i) => {
+    const steps = chordRing(ring);
+    const file = fileRings[i];
+    return steps.length === file.length && file.every((p, j) => near(p.x, steps[j].x) && near(p.y, steps[j].y));
+  });
+}
+
+/**
+ * The most rounding slack a measured area can carry (page units squared in
+ * the editor's units): the bound derived above for coordinates rounded to
+ * whole page units, the coarsest rounding coordinateStep can find. A slack
+ * read from a file (/OPS_OutlineNoteV1) is held to it, so a file cannot
+ * widen the comparison of its own number without bound.
+ */
+export function slackCeiling(rings, unitsPerPageUnit = 1) {
+  return roundingSlack(rings, 1, unitsPerPageUnit);
+}
+
+/**
  * The bound derived above for `rings` (point lists in the editor's
  * coordinates), whose coordinates were written with `step` in page space;
  * `unitsPerPageUnit`: the editor's units to one page-space unit.
@@ -353,7 +388,9 @@ export function roundingSlack(rings, step, unitsPerPageUnit = 1) {
  *   - /OPS_CurveV1 that no longer fits (`stale: true`): the shape in the
  *     file, straight. Its arcs describe a shape the file no longer holds.
  *     `slack` is then how far the area of that shape can lie from the area
- *     before its coordinates were rounded (`extra.polygonStep`, see above);
+ *     before its coordinates were rounded (`extra.polygonStep`, see above),
+ *     where every coordinate is within that rounding of the curve's steps
+ *     (else 0);
  *   - no /OPS_CurveV1: the parallel arc arrays, else straight edges.
  */
 export function measuredAreaRings(outer, extra, toApp) {
@@ -367,7 +404,11 @@ export function measuredAreaRings(outer, extra, toApp) {
     if (rings) return { points: rings[0], holes: rings.length > 1 ? rings.slice(1) : null, stale: false };
     const [ox, oy] = toApp(0, 0);
     const [ux, uy] = toApp(1, 0);
-    const slack = roundingSlack([outer, ...holes], extra.polygonStep, Math.hypot(ux - ox, uy - oy));
+    const unit = Math.hypot(ux - ox, uy - oy);
+    // The rounding bound only where the file holds the curve's steps,
+    // rounded; any other change is compared with the arithmetic bound alone.
+    const rounded = extra.polygonStep > 0 && roundedCurve(curve, [outer, ...holes], toApp, (extra.polygonStep / 2) * unit);
+    const slack = rounded ? roundingSlack([outer, ...holes], extra.polygonStep, unit) : 0;
     return { points: outer, holes: holes.length ? holes : null, stale: true, slack };
   }
   applyOuterArcs(outer, extra);

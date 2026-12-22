@@ -118,3 +118,114 @@ test('the guard core: store dialogs, aria-modal targets, rendered modals, extra 
   assert.equal(modalBlocksGlobalKey({ target: { closest: () => ({}) } }, { root: none }), true);
   assert.equal(modalBlocksGlobalKey({}, {}), false);
 });
+
+test('rapid nudges paint once per frame and settle only in their own document', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const frames = [];
+  const raf = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+  t.after(() => {
+    if (raf) globalThis.requestAnimationFrame = raf;
+    else delete globalThis.requestAnimationFrame;
+  });
+  const first = makeDoc('move1');
+  const second = makeDoc('move2');
+  second.viewMode = 'continuous';
+  useDocs(first, second);
+  globalThis.__stubCalls = {};
+  for (let i = 0; i < 10; i++) await handleKeydown(key('ArrowRight', { repeat: !!i }));
+
+  assert.equal(first.annotations[0].x, 20, 'all ten keys took effect before paint');
+  assert.equal(first.undoStack.length, 10);
+  assert.equal(frames.length, 1);
+  frames.shift()();
+  assert.equal(__stubCalls.redrawAnnotations, 1);
+  t.mock.timers.tick(200);
+  assert.equal(__stubCalls.redrawAnnotations, 2, 'the final full paint updates panels once');
+
+  await handleKeydown(key('ArrowDown'));
+  state.activeDocumentIndex = 1;
+  frames.shift()();
+  t.mock.timers.tick(200);
+  assert.equal(__stubCalls.redrawAnnotations, 2);
+  assert.equal(__stubCalls.redrawContinuous, undefined, 'old tab never paints over the new one');
+  await handleKeydown(key('ArrowUp'));
+  await handleKeydown(key('ArrowUp', { repeat: true }));
+  frames.shift()();
+  assert.equal(__stubCalls.redrawContinuous, 1);
+  t.mock.timers.tick(200);
+  assert.equal(__stubCalls.redrawContinuous, 2);
+  assert.equal(second.annotations[0].y, 8);
+});
+
+test('rotated, zoomed nudges preserve each undo step, including angle vertices', async () => {
+  const doc = makeDoc('angle');
+  doc.scale = 2;
+  doc.viewRotation = 90;
+  const angle = createAnnotation({ type: 'measureAngle', page: 1, vertex: {x: 10, y: 10},
+    point1: {x: 20, y: 10}, point2: {x: 10, y: 20} });
+  doc.annotations.push(angle);
+  doc.selectedAnnotations.push(angle);
+  useDocs(doc);
+  const position = () => [doc.annotations[0].x, doc.annotations[0].y, angle.vertex.x, angle.vertex.y, angle.point1.y, angle.point2.y];
+  await handleKeydown(key('ArrowRight', { ctrlKey: true }));
+  await handleKeydown(key('ArrowRight', { metaKey: true }));
+  assert.equal(doc.undoStack.length, 0);
+  await handleKeydown(key('ArrowRight'));
+  await handleKeydown(key('ArrowDown', { shiftKey: true, repeat: true }));
+  assert.deepEqual(position(), [15, 9.5, 15, 9.5, 9.5, 19.5]);
+  assert.equal(doc.undoStack.length, 2);
+  await handleKeydown(key('z', { ctrlKey: true }));
+  assert.deepEqual(position(), [10, 9.5, 10, 9.5, 9.5, 19.5]);
+  await handleKeydown(key('z', { ctrlKey: true }));
+  assert.deepEqual(position(), [10, 10, 10, 10, 10, 20]);
+  await handleKeydown(key('y', { ctrlKey: true }));
+  assert.deepEqual(position(), [10, 9.5, 10, 9.5, 9.5, 19.5]);
+});
+
+test('locked markups survive a mixed selection Delete and a locked nudge creates no history', async () => {
+  const doc = makeDoc('locks');
+  const locked = doc.annotations[0];
+  locked.locked = true;
+  useDocs(doc);
+  await handleKeydown(key('ArrowRight'));
+  assert.equal(locked.x, 10);
+  assert.equal(doc.undoStack.length, 0);
+  const other = box();
+  doc.annotations.push(other);
+  doc.selectedAnnotations.push(other);
+  state.preferences.confirmBeforeDelete = false;
+  await handleKeydown(key('Delete'));
+  assert.deepEqual(doc.annotations.map(a => a.id), [locked.id]);
+  assert.equal(doc.undoStack.length, 1);
+  await handleKeydown(key('z', { ctrlKey: true }));
+  assert.deepEqual(doc.annotations.map(a => a.id), [locked.id, other.id]);
+});
+
+test('Enter finishes a filled outline and its holes exactly once with one undo entry', async () => {
+  const { registerTool } = await import('./tool-registry.js');
+  const { filledAreaTool } = await import('./tools/filled-area-tool.js');
+  registerTool('filledArea', filledAreaTool);
+  const points = [{ x: 10, y: 10 }, { x: 100, y: 10 }, { x: 100, y: 100 }, { x: 10, y: 100 }];
+  for (const hole of [false, true]) {
+    const doc = makeDoc('filled-' + hole);
+    useDocs(doc);
+    state.currentTool = 'filledArea';
+    state.filledAreaPhase = hole ? 'holes' : 'outer';
+    state.filledAreaOuterPoints = hole ? points : null;
+    state.filledAreaPoints = hole ? [{ x: 25, y: 25 }, { x: 50, y: 25 }, { x: 50, y: 50 }] : points;
+    state.filledAreaHoles = [];
+    await handleKeydown(key('Enter', { preventDefault() { this.defaultPrevented = true; } }));
+    assert.equal(doc.annotations.length, 2);
+    assert.equal(doc.annotations[1].type, 'filledArea');
+    assert.equal(doc.annotations[1].holes?.length ?? 0, Number(hole));
+    assert.equal(doc.undoStack.length, 1);
+    assert.equal(state.filledAreaOuterPoints, null);
+    assert.equal(state.filledAreaPoints, null);
+    await handleKeydown(key('Escape'));
+    await handleKeydown(key('z', { ctrlKey: true }));
+    assert.equal(doc.annotations.length, 1);
+    await handleKeydown(key('y', { ctrlKey: true }));
+    assert.equal(doc.annotations.length, 2);
+  }
+});

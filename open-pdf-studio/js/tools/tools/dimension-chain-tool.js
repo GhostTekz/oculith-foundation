@@ -22,15 +22,52 @@
 // wand verankerd.
 
 import { state, getActiveDocument } from '../../core/state.js';
+import { rawOf } from '../../core/undo-stacks.js';
+import { drawingPage } from './drawing-page.js';
+import { isAnnotationPickableInView } from '../../annotations/view-filters.js';
+import { isPdfAReadOnly } from '../../pdf/loader.js';
 
-function _doel() {
+let targetSheet;
+let targetIndex = -1;
+export function setDimensionChainTarget(ann) {
+  // Preserve identity when the same file is open in more than one tab.
+  targetIndex = (rawOf(getActiveDocument()?.annotations) || []).indexOf(rawOf(ann));
+  if (targetIndex < 0) {
+    targetSheet = null;
+    state.dimChainTargetId = null;
+    return;
+  }
+  targetSheet = drawingPage();
+  targetSheet.start({ pageNum: ann.page ?? 1 });
+  state.dimChainTargetId = ann.id;
+}
+
+// Splitting or removing one segment can move, replace or delete a neighbor
+// and update the total. Validate the whole chain before starting a change.
+export function canEditDimensionChain(ann) {
+  const doc = getActiveDocument();
+  if (!doc || doc.readOnly || isPdfAReadOnly() || ann?.type !== 'measureDistance') return false;
+  const editable = a => !a.locked && !a.readOnly && isAnnotationPickableInView(a);
+  if (!editable(ann)) return false;
+  return !ann.opsKettingId || !(doc.annotations || []).some(a => a.type === 'measureDistance'
+    && a.opsKettingId === ann.opsKettingId && (a.page ?? 1) === (ann.page ?? 1) && !editable(a));
+}
+
+function _doel(ctx) {
   const doc = getActiveDocument();
   const id = state.dimChainTargetId;
-  return id ? (doc?.annotations || []).find((a) => a.id === id) || null : null;
+  if (!id || !targetSheet?.matches(ctx)) return null;
+  // A hover should not walk the entire markup list. Undo and removal can
+  // move the target, in which case resolve its id again.
+  const list = doc.annotations;
+  if (list[targetIndex]?.id !== id) targetIndex = rawOf(list).findIndex(a => a.id === id);
+  const a = list[targetIndex];
+  return a?.type === 'measureDistance' && (a.page ?? 1) === (doc.currentPage ?? 1) ? a : null;
 }
 
 function _stop(ctx) {
   state.dimChainTargetId = null;
+  targetSheet = null;
   ctx.redraw();
   import('../manager.js').then((m) => m.setTool && m.setTool('select'));
 }
@@ -40,15 +77,18 @@ let _bezig = false;
 async function _voerUit(ctx, doel, veld, punt) {
   if (_bezig) return;
   _bezig = true;
+  const sheet = targetSheet;
+  const current = () => sheet === targetSheet && _doel() === doel && canEditDimensionChain(doel);
   try {
     const { plattegrondInApp } = await import('../../mcp-bridge.js');
+    if (!current()) return;
     const r = await plattegrondInApp({
       action: 'dimensions', page: doel.page ?? 1, chainOf: doel.id, [veld]: [punt],
       tolerance: 8 / (ctx.scale || 1),
-    });
+    }, current);
     // Is de aangewezen maat zelf weggevallen (een buitenste hulplijn eraf),
     // dan gaat het gereedschap verder met een overgebleven lid.
-    if (!_doel() && r?.dimensions?.length) state.dimChainTargetId = r.dimensions[0].id;
+    if (sheet === targetSheet && sheet.matches() && !_doel() && r?.dimensions?.length) state.dimChainTargetId = r.dimensions[0].id;
   } catch (err) {
     console.error('[maatketting] bewerken mislukt', err);
   } finally {
@@ -70,15 +110,15 @@ function _maakGereedschap(naam, veld) {
     onPointerDown(ctx, e) {
       if (e.button === 2) { _stop(ctx); return; }
       if (e.button !== 0) return;
-      const doel = _doel();
-      if (!doel) { _stop(ctx); return; }
+      const doel = _doel(ctx);
+      if (!doel || !canEditDimensionChain(doel)) { _stop(ctx); return; }
       const { punt } = veld === 'addPoints' ? _gesnapt(ctx, doel) : { punt: { x: ctx.x, y: ctx.y } };
       _voerUit(ctx, doel, veld, punt);
     },
 
     onPointerMove(ctx) {
       if (veld !== 'addPoints') return;
-      const doel = _doel();
+      const doel = _doel(ctx);
       if (!doel) return;
       const { snap } = _gesnapt(ctx, doel);
       ctx.redraw();
@@ -93,6 +133,7 @@ function _maakGereedschap(naam, veld) {
 
     onDeactivate() {
       state.dimChainTargetId = null;
+      targetSheet = null;
     },
   };
 }

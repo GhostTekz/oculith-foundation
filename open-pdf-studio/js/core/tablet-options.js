@@ -121,7 +121,7 @@ export function valueLabel(value, suffix = '') {
  * properties-toolbar-fields.js; 'layer' is the row's right end.
  */
 export const TABLET_FIELD_ORDER = Object.freeze([
-  'typeMenu', 'lineColor', 'lineWidth', 'fillColor', 'opacity', 'lineStyle',
+  'typeMenu', 'lineColor', 'lineWidth', 'measureDisplayUnit', 'fillColor', 'opacity', 'lineStyle',
   'fontSize', 'textColor', 'fontStyle', 'startHead', 'endHead', 'hatch',
   'fontFamily', 'textAlign', 'layer',
 ]);

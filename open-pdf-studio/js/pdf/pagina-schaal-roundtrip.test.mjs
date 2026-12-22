@@ -391,3 +391,92 @@ test('a page scale reopens exactly as it was set, not as /Measure rounds it; ano
   const { doc: changed } = await reopen(await lib.save());
   near(changed.pdfViewports[1].find((v) => v.paginaSchaal).pixelsPerUnit, ratioPixelsPerUnit(50, 'mm'), 'the changed /Measure');
 });
+
+// Exercise the same event and reply as the desktop bridge, with the normal
+// measurement and PDF modules. Keep the Tauri stand-in local to each test.
+async function requestScale(params, command = 'mcp:set-measure-scale') {
+  const { initMcpBridge } = await import('../mcp-bridge.js');
+  const original = window.__TAURI__;
+  let respond, handle;
+  try {
+    window.__TAURI__ = {
+      core: { invoke: async (name, data) => { if (name === 'app_response') respond = data; } },
+      event: { listen: async (name, f) => { if (name === command) handle = f; } },
+    };
+    await initMcpBridge();
+    await handle({ payload: { request_id: 1, params } });
+    assert.equal(respond.requestId, 1);
+    return respond.result;
+  } finally {
+    window.__TAURI__ = original;
+  }
+}
+
+test('MCP scale saves to the current page only and retains the exact calibration under Save As', async () => {
+  const scale = { pixelsPerUnit: 2.001, unit: 'in' };
+  const doc = openDocument({ currentPage: 2, filePath: 'C:/scale/manual.pdf' });
+  const result = await requestScale(scale);
+  assert.equal(result.ok, true, result.error);
+  assert.deepEqual(result.measureScale, scale);
+  const { lib, doc: copy } = await reopen(await save(await twoPagePdf()));
+  assert.equal(ownVps(lib, 0).length, 0);
+  assert.equal(ownVps(lib, 1).length, 1);
+  assert.equal(paginaSchaal(copy, 2).pixelsPerUnit, scale.pixelsPerUnit);
+  assert.equal(paginaSchaal(copy, 2).unit, scale.unit);
+  assert.equal(doc.measureScale, null);
+  assert.equal(localStorage.getItem(legacySchaalSleutel('C:/scale/manual.pdf')), null);
+});
+
+test('MCP calibration edits one page and its measurements in one undo step', async () => {
+  const old = { pixelsPerUnit: 12, unit: 'ft', method: 'page' };
+  const doc = openDocument({ currentPage: 1, pageScales: { 1: old, 2: MM_100 }, annotations: [
+    { id: 'a', type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 36, endY: 0, measureValue: 3, measureUnit: 'ft' },
+    { id: 'b', type: 'measureDistance', page: 2, startX: 0, startY: 0, endX: 36, endY: 0, measureValue: 36 / MM_100.pixelsPerUnit, measureUnit: 'mm', measureText: '1,270 mm' },
+  ] });
+  const other = { ...doc.annotations[1] };
+  const result = await requestScale({ pixelsPerUnit: 9, unit: 'ft' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(doc.annotations[0].measureValue, 4);
+  assert.deepEqual(doc.annotations[1], other);
+  assert.deepEqual(doc.pageScales[2], MM_100);
+  await undoManager.undo();
+  assert.equal(doc.annotations[0].measureValue, 3);
+  assert.deepEqual(doc.pageScales[1], old);
+  await undoManager.redo();
+  assert.equal(doc.annotations[0].measureValue, 4);
+  assert.equal(doc.pageScales[1].pixelsPerUnit, 9);
+  assert.deepEqual(doc.annotations[1], other);
+});
+
+test('MCP rejects an unmeasurable unit without modifying the drawing', async () => {
+  const doc = openDocument({ filePath: 'C:/scale/invalid.pdf' });
+  assert.equal((await requestScale({ pixelsPerUnit: 1, unit: 'fake' })).ok, false);
+  assert.equal(doc.measureScale, null);
+  assert.deepEqual(doc.pageScales ?? {}, {});
+  assert.equal(doc.undoStack.length, 0);
+});
+
+test('a structural layout calibrates only its requested sheet and undoes its scale with its grid', async () => {
+  const doc = openDocument({ currentPage: 1, pageScales: { 1: FT_48 } });
+  const grid = { page: 2, scale: '1:100', baysX: [5400], baysY: [6000], origin: { x: 120, y: 160 },
+    columns: false, beams: false, floors: false, schedule: false };
+  const request = (options) => requestScale({ ...grid, ...options }, 'mcp:structural-layout');
+  const preview = await request({ dryRun: true });
+  assert.equal(preview.ok, true, preview.error);
+  assert.deepEqual(doc.pageScales, { 1: FT_48 });
+  assert.equal(doc.annotations.length, 0);
+  const result = await request({});
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.created, 4);
+  assert.equal(doc.annotations.every(a => a.page === 2), true);
+  assert.deepEqual(doc.pageScales[1], FT_48);
+  assert.equal(doc.pageScales[2].pixelsPerUnit, preview.measureScale.pixelsPerUnit);
+  assert.equal(doc.pageScales[2].unit, preview.measureScale.unit);
+  await undoManager.undo();
+  assert.deepEqual(doc.pageScales, { 1: FT_48 });
+  assert.equal(doc.annotations.length, 0);
+  const unscaled = await request({ setMeasureScale: false });
+  assert.equal(unscaled.ok, true, unscaled.error);
+  assert.equal(unscaled.measureScale, null);
+  assert.deepEqual(doc.pageScales, { 1: FT_48 });
+});

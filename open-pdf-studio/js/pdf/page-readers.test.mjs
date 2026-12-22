@@ -117,3 +117,21 @@ test('a reader without images reads the same paths and text, and no image', asyn
     await own.loadingTask.destroy();
   }
 });
+
+test('a serial reader can wait for every worker to finish before taking the next sheet', async () => {
+  const calls = [];
+  let finish;
+  const pending = new Promise((ok) => { finish = ok; });
+  const closed = closePageReaders([
+    { loadingTask: { destroy() { calls.push('start'); return pending; } } },
+    { loadingTask: { destroy() { throw new Error('already closed'); } } },
+    { loadingTask: { destroy() { calls.push('last'); return Promise.reject(new Error('unavailable')); } } },
+  ]);
+  assert.deepEqual(calls, ['start', 'last']);
+  const done = Promise.resolve(closed).then(() => calls.push('done'));
+  await Promise.resolve();
+  assert.deepEqual(calls, ['start', 'last']);
+  finish();
+  await done;
+  assert.deepEqual(calls, ['start', 'last', 'done']);
+});

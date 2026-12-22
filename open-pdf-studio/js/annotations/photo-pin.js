@@ -21,10 +21,14 @@
 // callout says where the photo is. The Take Photo button's menu (its caret,
 // or a long press) picks the placement for the next photo.
 
+import { createEffect, createRoot } from 'solid-js';
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument, getAnnotationBounds } from '../core/state.js';
 import { isTabletLayout } from '../core/tablet-layout.js';
-import { CAPTURE_MAX_PHOTOS, photoTarget } from './capture.js';
+import { CAPTURE_MAX_PHOTOS, capturePhotos, isCaptureEditable, photoTarget } from './capture.js';
+import { trackUndoHistory, undoStackOf } from '../core/undo-stacks.js';
+import { captureDocumentEditable, capturePlacementTarget } from './capture-target.js';
+import { isLayerLocked } from './annotatie-lagen.js';
 import { newIssue, isPhotoPin } from './issue-pin.js';
 import { PHOTO_PIN_COLOR, photoPinBoxAt } from './photo-pin-draw.js';
 import { keepInside, photoSpot } from './photo-callout.js';
@@ -148,6 +152,8 @@ const deps = {
   attachToPlace: (opts) => import('./capture-actions.js').then((m) => m.attachPhotosToPlace(opts)),
   setTool: (name) => import('../tools/manager.js').then((m) => m.setTool(name)),
   title: () => tr('photoPinTitle'),
+  warnFull: () => import('../bridge.js').then((m) =>
+    m.showMessage(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS }), tr('title'))),
   // Where the photo goes: the middle of the view on the sheet in front.
   centre: async (doc) => {
     const page = doc.currentPage || 1;
@@ -163,6 +169,8 @@ const deps = {
   move: async (doc, anns, page, x, y) => {
     const { commitAnnotationMutation } = await import('./mutations.js');
     const sheet = await deps.pageSize(doc, page).catch(() => null);
+    if (getActiveDocument() !== doc || !captureDocumentEditable(doc)
+        || !anns.every((ann) => editablePhoto(doc, ann))) return;
     for (const ann of anns) commitAnnotationMutation(ann, (a) => movePlaced(a, page, x, y, sheet));
   },
   // Each adds the placed form and resolves to the new (or changed) markups.
@@ -266,7 +274,15 @@ const deps = {
     undo.beginUndoTransaction();
     try { return await fn(); } finally { undo.endUndoTransaction(); }
   },
-  undo: () => import('../core/undo-manager.js').then((m) => m.undo()),
+  undo: async (placed) => {
+    const m = await import('../core/undo-manager.js');
+    // Undo flushes property changes. Do that before checking which entry
+    // it would pop, then call it without another await in between.
+    m.flushPropertyChange();
+    if (!currentPlacement(placed) || !placed.entry) return false;
+    await m.undo();
+    return true;
+  },
   refresh: () => {
     import('./capture-actions.js').then((c) => c.bumpCapture()).catch(() => {});
     import('./rendering.js').then((m) => {
@@ -275,8 +291,12 @@ const deps = {
     import('../ui/panels/annotations-list.js').then((m) => m.updateAnnotationsList()).catch(() => {});
   },
   snackbar: (opts) => import('../ui/chrome/snackbar.js').then((m) => m.showSnackbar({ ms: PLACED_MS, ...opts })),
-  snackbarGone: (fn) => import('../ui/chrome/snackbar.js').then((m) => m.onSnackbarHidden(fn)),
-  openSheet: (placed) => import('../solid/stores/dialogStore.js').then((m) => m.openDialog('photo-placement', { placed })),
+  snackbarGone: (fn, id) => import('../ui/chrome/snackbar.js').then((m) =>
+    m.currentSnackbar()?.id === id ? m.onSnackbarHidden(fn) : null),
+  hideSnackbar: (id) => import('../ui/chrome/snackbar.js').then((m) => m.hideSnackbar(id)),
+  openSheet: (placed) => import('../solid/stores/dialogStore.js').then((m) => {
+    if (currentPlacement(placed)) m.openDialog('photo-placement', { placed });
+  }),
   name: (ann, doc) => import('../utils/helpers.js').then((m) => m.getAnnotationDisplayName(ann, doc.annotations)).catch(() => ''),
 };
 export const _forTests = { deps };
@@ -284,6 +304,21 @@ export const _forTests = { deps };
 // The last placement, for the snackbar's Change and Undo.
 let lastPlaced = null;
 export const lastPhotoPlacement = () => lastPlaced;
+
+// Move starts after the snackbar closes. Keep only ids and weak references
+// while the pointer tool is armed, never a closed PDF or the photo bytes.
+let carried = null;
+
+function editablePhoto(doc, ann) {
+  return isCaptureEditable(ann) && !isLayerLocked(doc, ann);
+}
+
+function currentPlacement(placed) {
+  const doc = getActiveDocument();
+  return !!placed && doc === placed.doc && captureDocumentEditable(doc)
+    && doc.pdfDoc === placed.pdf && undoStackOf(doc).at(-1) === placed.entry
+    && placed.anns.every((ann) => editablePhoto(doc, ann));
+}
 
 /**
  * A placed photo's new spot (pure; tested): a pin's tip at (x, y) on
@@ -330,15 +365,17 @@ function subjectOf(doc, ontoId) {
  * the photos on that markup. Resolves true once they are on the sheet.
  */
 export async function startPhotoPlacement(photos, doc = getActiveDocument(), { mode = lastPlacement(), ontoId = null } = {}) {
-  if (!doc || !state.documents.includes(doc) || !photos?.length) return false;
+  const current = capturePlacementTarget(doc);
+  if (!current?.() || !photos?.length) return false;
   const kind = mode === 'callout' || mode === 'picture' ? 'callout' : 'pin';
   const list = photos.slice(0, CAPTURE_MAX_PHOTOS);
   const on = kind === 'callout' ? subjectOf(doc, ontoId) : null;
   const at = on
     ? { page: on.page, x: on.bounds.x + on.bounds.width / 2, y: on.bounds.y + on.bounds.height / 2 }
     : await deps.centre(doc);
+  if (!current()) return false;
   if (state.currentTool !== 'select') await deps.setTool('select');
-  const anns = await deps.transaction(() => addForm(doc, kind, { ...at, photos: list, on }));
+  const anns = await deps.transaction(() => current() ? addForm(doc, kind, { ...at, photos: list, on }) : []);
   if (!anns.length) return false;
   deps.refresh();
   await announce({ doc, mode: kind, anns, photos: list, ...at, ontoId, about: !!on });
@@ -348,6 +385,7 @@ export async function startPhotoPlacement(photos, doc = getActiveDocument(), { m
 /** Ends Move mode (Back, Esc, another tool). */
 export async function cancelPhotoPlacement() {
   if (state.currentTool !== PHOTO_MOVE_TOOL) return false;
+  carried = null;
   await deps.setTool('select');
   return true;
 }
@@ -355,7 +393,7 @@ export async function cancelPhotoPlacement() {
 /** The markups of the last placement, while it is just placed (null otherwise). */
 async function placedNow() {
   const placed = lastPlaced;
-  if (!placed || placed.mode === 'onto') return null;
+  if (!currentPlacement(placed) || placed.mode === 'onto') return null;
   const { activeJustPlaced } = await import('./just-placed.js');
   if (!activeJustPlaced(placed.doc)) return null;
   const ids = new Set(placed.anns.map((a) => String(a.id)));
@@ -372,7 +410,7 @@ export async function moveJustPlacedTo(page, x, y) {
   const now = await placedNow();
   if (!now || now.placed.about) return false;
   const { justPlacedMoved } = await import('./just-placed.js');
-  if (justPlacedMoved()) return false;
+  if (justPlacedMoved() || !currentPlacement(now.placed)) return false;
   await deps.move(now.placed.doc, now.anns, page, x, y);
   Object.assign(now.placed, { page, x, y });
   deps.refresh();
@@ -380,18 +418,23 @@ export async function moveJustPlacedTo(page, x, y) {
 }
 
 /** Move on the snackbar: the next touch anywhere picks the photo up (photo-move-tool.js). */
-export async function startMoveMode() {
-  if (!movingMarkups().length) return false;
+export async function startMoveMode(placed = lastPlaced) {
+  if (!currentPlacement(placed) || placed.mode === 'onto') return false;
+  carried = {
+    doc: new WeakRef(placed.doc), pdf: new WeakRef(placed.pdf),
+    ids: new Set(placed.anns.map((a) => a.id)),
+  };
+  if (!movingMarkups().length) { carried = null; return false; }
   await deps.setTool(PHOTO_MOVE_TOOL);
   return true;
 }
 
 /** The markups Move mode carries (photo-move-tool.js). */
 export function movingMarkups() {
-  const placed = lastPlaced;
-  if (!placed || placed.mode === 'onto') return [];
-  const ids = new Set(placed.anns.map((a) => String(a.id)));
-  return placed.doc.annotations.filter((a) => ids.has(String(a.id)));
+  const doc = getActiveDocument();
+  if (!carried || doc !== carried.doc.deref() || !captureDocumentEditable(doc)
+      || doc.pdfDoc !== carried.pdf.deref()) return [];
+  return doc.annotations.filter((a) => carried.ids.has(a.id) && editablePhoto(doc, a));
 }
 
 async function addForm(doc, mode, { page, x, y, photos, ontoId, anchorAt = false, on = null }) {
@@ -403,32 +446,73 @@ async function addForm(doc, mode, { page, x, y, photos, ontoId, anchorAt = false
   return deps.addPin(doc, { page, x, y, issue: photoPinIssue(doc.annotations, deps.title()), photos });
 }
 
+// Attaching to a markup can load this module after the edit. A newer
+// command may already be on top by the time the announcement arrives.
+function addedPhoto(entry, placed) {
+  if (entry.type === 'compound') return entry.commands.some((cmd) => addedPhoto(cmd, placed));
+  const markup = entry.type === 'addAnnotation' ? entry.annotation : entry.newState;
+  return !!markup && placed.anns.some((a) => a.id === markup.id)
+    && placed.photos.some((photo) => markup.capturePhotos?.some((p) => p.id === photo.id)
+      && !entry.oldState?.capturePhotos?.some((p) => p.id === photo.id));
+}
+
 async function announce(placed) {
-  lastPlaced = placed;
+  const doc = placed.doc;
+  placed.pdf = doc.pdfDoc;
+  placed.entry = undoStackOf(doc).at(-1);
+  if (!currentPlacement(placed) || (placed.entry && !addedPhoto(placed.entry, placed))) return;
   let text;
   if (placed.mode === 'onto') {
-    const target = placed.doc.annotations.find((a) => a.id === placed.ontoId);
-    text = tr('snackAddedTo', { name: (target && await deps.name(target, placed.doc)) || tr('snackMarkup') });
+    const target = doc.annotations.find((a) => a.id === placed.ontoId);
+    text = tr('snackAddedTo', { name: (target && await deps.name(target, doc)) || tr('snackMarkup') });
   } else {
     text = tr('snackAddedDrawing');
   }
+  if (!currentPlacement(placed)) return;
+  // The snackbar hides before dispatching its button. Each action must
+  // carry its own target and check that it still belongs to this edit.
   const actions = [
-    ...(placed.mode === 'onto' ? [] : [{ id: 'move', label: tr('move'), run: () => startMoveMode() }]),
-    { id: 'change', label: tr('change'), run: () => deps.openSheet(placed) },
+    ...(placed.mode === 'onto' ? [] : [{ id: 'move', label: tr('move'), run: () => startMoveMode(placed) }]),
+    { id: 'change', label: tr('change'), run: () => currentPlacement(placed) && deps.openSheet(placed) },
     { id: 'undo', label: tr('undo'), run: () => undoPlacement(placed) },
   ];
   const id = await deps.snackbar({ text, actions });
-  if (placed.mode !== 'onto') {
-    // Put about a markup, it points where it belongs: a tap elsewhere does not move it.
-    await deps.justPlaced(placed.doc, placed.anns.map((a) => a.id), { tapMoves: !placed.about });
-    // The just-placed state ends with the snackbar (Move keeps the photo it carries).
-    let off = null;
-    off = await deps.snackbarGone?.((gone) => {
-      if (gone !== id) return;
-      off?.();
-      if (lastPlaced === placed) import('./just-placed.js').then((m) => m.endJustPlaced()).catch(() => {});
+  lastPlaced = placed;
+  let dispose, off;
+  off = await deps.snackbarGone((gone) => {
+    if (gone !== id) return;
+    off?.();
+    dispose?.();
+    if (lastPlaced !== placed) return;
+    lastPlaced = null;
+    if (placed.mode !== 'onto') import('./just-placed.js').then((m) => {
+      if (!lastPlaced) m.endJustPlaced();
+    }).catch(() => {});
+  }, id);
+  if (!off || lastPlaced !== placed) {
+    off?.();
+    if (lastPlaced === placed) lastPlaced = null;
+    return;
+  }
+  // Close immediately on another tab or an unrelated edit. A drag or tap
+  // moving this photo keeps the controls and targets the move's own Undo.
+  createRoot((stop) => {
+    dispose = stop;
+    createEffect(() => {
+      trackUndoHistory();
+      const history = undoStackOf(doc);
+      const top = history.at(-1);
+      if (top?.type === 'modifyAnnotation' && placed.mode !== 'onto' && history.at(-2) === placed.entry
+          && placed.anns.some((a) => a.id === top.id)
+          && ['x', 'y', 'page', 'arrowX', 'arrowY'].some((k) => top.oldState?.[k] !== top.newState?.[k])) {
+        placed.entry = top;
+      }
+      if (!currentPlacement(placed)) deps.hideSnackbar(id);
     });
-    deps.coach(placed.doc, placed.anns[0]);
+  });
+  if (placed.mode !== 'onto' && currentPlacement(placed)) {
+    await deps.justPlaced(doc, placed.anns.map((a) => a.id), { tapMoves: !placed.about });
+    if (lastPlaced === placed) deps.coach(doc, placed.anns[0]);
   }
 }
 
@@ -449,9 +533,9 @@ export async function announcePhotosOnto(doc, target, photos) {
 
 /** Snackbar Undo: takes the placement back (one undo step). */
 export async function undoPlacement(placed) {
-  if (!placed || lastPlaced !== placed) return false;
+  if (!currentPlacement(placed) || (lastPlaced && lastPlaced !== placed)) return false;
   lastPlaced = null;
-  await deps.undo();
+  if (await deps.undo(placed) === false) return false;
   deps.refresh();
   return true;
 }
@@ -466,13 +550,24 @@ export async function changePlacement(placed, to) {
   if (!placed || !PLACEMENTS.includes(to) || to === placed.mode) return null;
   if (to === 'onto' && !placed.ontoId) return null;
   const doc = placed.doc;
-  if (!doc || !state.documents.includes(doc)) return null;
+  if (!currentPlacement(placed)) return null;
+  if (to === 'onto') {
+    const target = doc.annotations.find(a => a.id === placed.ontoId);
+    if (!editablePhoto(doc, target)) return null;
+    // The ordinary append helper caps the list. Change removes the original
+    // pin or callout, so a partial append would permanently lose photos.
+    if (capturePhotos(target).length + placed.photos.length > CAPTURE_MAX_PHOTOS) {
+      await deps.warnFull();
+      return null;
+    }
+  } else if (!capturePlacementTarget(doc)) return null;
   const photoIds = placed.photos.map((p) => p.id);
   // Where it points now (it may have been moved): the new form points there.
   const liveFirst = placed.mode === 'onto' ? null : doc.annotations.find((a) => a.id === placed.anns[0]?.id);
   const spot = liveFirst ? { page: liveFirst.page, ...photoSpot(liveFirst) } : {};
   let about = false;
   const anns = await deps.transaction(async () => {
+    if (!currentPlacement(placed)) return [];
     if (placed.mode === 'onto') {
       const target = doc.annotations.find((a) => a.id === placed.ontoId);
       if (target) await deps.removePhotos(doc, target, photoIds);
@@ -486,6 +581,7 @@ export async function changePlacement(placed, to) {
     about = !!on;
     return addForm(doc, to, { ...placed, ...spot, anchorAt: !!liveFirst, on });
   });
+  if (!anns.length) return null;
   rememberPlacement(to, !!placed.ontoId);
   deps.refresh();
   const next = { ...placed, ...spot, mode: to, anns, about: about && to === 'callout' };

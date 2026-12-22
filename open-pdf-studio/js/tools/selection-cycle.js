@@ -45,3 +45,26 @@ export function cyclePosition(hitIds, id) {
   const i = Array.isArray(hitIds) ? hitIds.indexOf(id) : -1;
   return i < 0 ? null : { index: i + 1, count: hitIds.length };
 }
+
+/**
+ * A press on the selected markup at the spot of the last click. The press
+ * grabs the selection, so a drag moves the markup that is selected; `next`,
+ * the markup below it in the stack, becomes the selection on release only
+ * when the press did not move it (a click, as a repeated click cycles).
+ * Before, the press itself took the next markup, and a tap followed by a
+ * drag at the same spot moved the markup underneath instead.
+ */
+export function startCyclePress(state, next) {
+  state._cycleOnRelease = next ? { next } : null;
+}
+
+/**
+ * At release of a press started with startCyclePress: the markup to select
+ * next, or null when the press moved the selection (a drag) or none is
+ * pending. Clears the pending step either way.
+ */
+export function cycleOnRelease(state, moved) {
+  const pending = state._cycleOnRelease;
+  state._cycleOnRelease = null;
+  return pending?.next && !moved ? pending.next : null;
+}
