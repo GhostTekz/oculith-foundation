@@ -59,3 +59,43 @@ test('a tap after the whole read let the list go: no list is kept either', async
   assert.equal(page._intentStates.size, 0);
   await task.destroy();
 });
+
+test('reading a sheet by range gets the same edges without asking for a full native parse', async () => {
+  const { task } = await openSheet(24);
+  const previous = window.__TAURI__;
+  const commands = [];
+  window.__TAURI__ = { core: { invoke: async (cmd) => { commands.push(cmd); return 'vector'; } } };
+  try {
+    const doc = state.documents[0];
+    doc.filePath = '/ordinary.pdf';
+    const { edges } = await X.extractPageGeometry(1, { edgesOnly: true });
+    assert.equal(edges.length, 24);
+    assert.deepEqual(commands, ['analyze_page_type']);
+    doc.filePath = '/by-range.pdf';
+    doc._rangeSource = {};
+    const ranged = await X.extractPageGeometry(1, { edgesOnly: true });
+    assert.deepEqual(ranged.edges, edges);
+    assert.deepEqual(commands, ['analyze_page_type']);
+  } finally {
+    window.__TAURI__ = previous;
+    await task.destroy();
+  }
+});
+
+test('snap cleanup leaves the page intact until its other reader finishes', async () => {
+  const { holdPage } = await import('../pdf/page-holds.js');
+  const { task, pdfDoc, page } = await openSheet(5);
+  const release = holdPage(pdfDoc, 1);
+  try {
+    await page.getOperatorList();
+    assert.ok(page._intentStates.size);
+    await X.extractPageGeometry(1);
+    assert.ok(page._intentStates.size);
+    assert.ok(release());
+    await X.extractPageGeometry(1);
+    assert.equal(page._intentStates.size, 0);
+  } finally {
+    release();
+    await task.destroy();
+  }
+});

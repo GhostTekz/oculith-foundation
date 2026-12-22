@@ -51,7 +51,14 @@ try {
     await page.evaluate(async name => { (await import('/js/tools/manager.js')).setTool(name); }, tool);
     await waitUntil(page, async name => (await import('/js/core/state.ts')).state.currentTool === name, tool);
     await page.waitForTimeout(40);
-    return (await page.locator('#status-hint').textContent()).trim();
+    const text = (await page.locator('#status-hint').textContent()).trim();
+    // Length now teaches the third click as part of the status hint.
+    // Verify the instructional prefix, then compare its tool name as before.
+    if (tool === 'measureDistance') {
+      assert.match(text, /^Length: click the start and the end, then click once more on the side for the dimension line/u);
+      return text.split(':')[0];
+    }
+    return text;
   };
 
   const wrong = [];

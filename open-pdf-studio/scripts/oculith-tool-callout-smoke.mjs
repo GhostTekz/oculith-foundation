@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDocument, PDFName, degrees } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
@@ -14,13 +14,12 @@ target.setCropBox(36, 40, 540, 720);
 target.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-callout-preset-'));
-const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -44,11 +43,12 @@ try {
     doc.annotations.push(source);
     doc.selectedAnnotations = [source]; doc.selectedAnnotation = source;
   }, input);
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Review callout');
+  await chest.open();
+  await chest.saveSelected().click();
+  await chest.name.fill('Review callout');
   assert.equal(await page.getByRole('checkbox', { name: /Include text and size for Drawing Mode/u }).count(), 0,
     'callout content capture is unavailable');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.save();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('oculith-tool-chest-presets-v1'))[0]);
   assert.equal(stored.tool, 'callout');
   assert.equal(stored.mode, 'properties');
@@ -58,9 +58,12 @@ try {
     'PRIVATE SOURCE REPLY', '"page":1', '"arrowX":100', '"x":210']) {
     assert.equal(JSON.stringify(stored).includes(sourceOnly), false, `${sourceOnly} is not reusable appearance`);
   }
-  assert.equal(await page.getByRole('button', { name: 'Switch Review callout to Drawing Mode' }).isDisabled(), true);
+  await chest.context('Review callout');
+  assert.equal(await chest.item('Drawing Mode').isDisabled(), true);
+  await page.keyboard.press('Escape');
 
   await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
   await page.evaluate(async bytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -74,7 +77,7 @@ try {
   assert.ok(bounds && bounds.width > bounds.height && bounds.height > 300,
     'rotated nonzero-CropBox page is visible');
   const at = (u, v) => ({ x: bounds.x + bounds.width * u, y: bounds.y + bounds.height * v });
-  await page.getByRole('button', { name: /Draw callout with Review callout style \(Properties Mode\)/u }).click();
+  await chest.preset('Review callout', 'Callout', 'Properties').click();
   const arrow = at(0.28, 0.59);
   const box = at(0.57, 0.35);
   await page.mouse.move(arrow.x, arrow.y);

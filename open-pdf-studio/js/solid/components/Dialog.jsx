@@ -1,5 +1,6 @@
 import { onMount, onCleanup } from 'solid-js';
 import { nudgeOntoDevicePixels, snapDevice } from '../snap-device.js';
+import { fitTabletDialog } from './tablet-dialog-viewport.js';
 import { isTopmostDialog } from './dialog-stack.js';
 import { trackPointerDrag } from '../pointer-drag.js';
 import { orderFooter, primaryLast } from './dialog-footer.js';
@@ -7,6 +8,7 @@ import { isMobile } from '../../core/platform.js';
 import { takesKeyboard, lowerKeyboardIfIdle } from '../../mobile/soft-keyboard.js';
 import { numberInputMode } from '../../ui/text-entry.js';
 import i18next from '../../i18n/config.js';
+import { useTranslation } from '../../i18n/useTranslation.js';
 
 // The safe button's label in the current language (and in English, for
 // dialogs that do not translate theirs).
@@ -21,6 +23,7 @@ function onWindowFocus() { lastFocusTime = Date.now(); }
 window.addEventListener('focus', onWindowFocus);
 
 export default function Dialog(props) {
+  const { t: tCommon } = useTranslation('common');
   let overlayRef;
   let dialogRef;
   let bodyRef;
@@ -68,6 +71,7 @@ export default function Dialog(props) {
   // dragged, or that does not fit, stays pinned.
   function placeOnDevicePixels() {
     if (!dialogRef || !overlayRef) return;
+    if (isMobile()) fitTabletDialog(overlayRef);
     if (!pinned) {
       dialogRef.style.position = '';
       dialogRef.style.left = '';
@@ -212,6 +216,8 @@ export default function Dialog(props) {
       dialogRef.addEventListener('focusin', onFocusIn);
       dialogRef.addEventListener('focusin', revealFocusedField);
       window.addEventListener('resize', revealFocusedField);
+      window.visualViewport?.addEventListener('resize', placeOnDevicePixels);
+      window.visualViewport?.addEventListener('scroll', placeOnDevicePixels);
       window.visualViewport?.addEventListener('resize', revealFocusedField);
     }
     // Place after first layout (content height is only known then), before paint.
@@ -241,6 +247,8 @@ export default function Dialog(props) {
     window.removeEventListener('resize', placeOnDevicePixels);
     cancelAnimationFrame(revealFrame);
     window.removeEventListener('resize', revealFocusedField);
+    window.visualViewport?.removeEventListener('resize', placeOnDevicePixels);
+    window.visualViewport?.removeEventListener('scroll', placeOnDevicePixels);
     window.visualViewport?.removeEventListener('resize', revealFocusedField);
     // Solid removes the dialog after cleanup. Restore the opener only if focus
     // fell back to the document; a newly opened modal or an explicit focus
@@ -279,8 +287,8 @@ export default function Dialog(props) {
           onPointerDown={onHeaderPointerDown}
         >
           <h2>{props.title}</h2>
-          <button class="modal-close-btn" onClick={() => props.onClose?.()}>
-            <svg width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2"/><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2"/></svg>
+          <button type="button" class="modal-close-btn" aria-label={tCommon('close')} onClick={() => props.onClose?.()}>
+            <svg aria-hidden="true" width="10" height="10" viewBox="0 0 10 10"><line x1="0" y1="0" x2="10" y2="10" stroke="currentColor" stroke-width="1.2"/><line x1="10" y1="0" x2="0" y2="10" stroke="currentColor" stroke-width="1.2"/></svg>
           </button>
         </div>
         <div ref={bodyRef} class={`modal-body ${props.bodyClass || ''}`}>

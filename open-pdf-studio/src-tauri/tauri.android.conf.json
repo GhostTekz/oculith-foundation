@@ -1,5 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Oculith Foundation",
   "build": {
     "beforeBuildCommand": "node scripts/build-community.mjs --frontend-only --mobile"
   },

@@ -4,6 +4,7 @@ import { state, getActiveDocument, clearSelection } from '../core/state.js';
 import { clearMeasureReadout } from './measure-readout.js';
 import { viewportsZichtbaarBij } from '../annotations/viewport-zichtbaarheid.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
+import { hideToolDefaults } from '../bridge.js';
 import { redrawAnnotations, redrawContinuous } from '../annotations/rendering.js';
 import { updateStatusTool } from '../ui/chrome/status-bar.js';
 import { isPdfAReadOnly } from '../pdf/loader.js';
@@ -18,7 +19,7 @@ import { weergaveNaarPagina } from '../pdf/weergave-ruimte.js';
 import { cancelParametricSymbolInput } from './parametric-symbol-editing.js';
 import { applyOverlayPointerEvents } from '../pdf/link-layer.js';
 import { clearActiveToolPreset } from './tool-chest-presets.js';
-import { handlePointerDown } from './tool-dispatcher.js';
+import { handlePointerDown, cancelPointerGesture } from './tool-dispatcher.js';
 import {
   doorvalVoorSelectie, staatBovenTekst, klikDoelSoort, actieBijKlikBuitenCanvas,
 } from './select-doorval.js';
@@ -243,6 +244,11 @@ function _setSelectFallthroughEnabled(enabled) {
         }
       }
 
+      // Hovering a markup shields the text underneath. Let hit testing
+      // see it again *before* probing the new position, even when the mouse
+      // went straight from a grip to a word without crossing blank paper.
+      const textLayer = canvas.parentElement?.querySelector?.('.textLayer');
+      if (!overAnnotation && !e.buttons) textLayer?.classList.remove('select-over-markup');
       // Alleen boven PDF-tekst valt de aanwijzer door naar de tekstlaag; boven
       // leeg paginavlak houdt het canvas de events, anders start een tweede
       // selectierechthoek nooit (zie select-doorval.js).
@@ -260,31 +266,7 @@ function _setSelectFallthroughEnabled(enabled) {
         canvas.style.pointerEvents = doorval.canvas;
       }
 
-      const textLayers = document.querySelectorAll('.textLayer');
-      textLayers.forEach(layer => {
-        const layerPE = doorval.tekstlaag;
-        if (layer.style.pointerEvents !== layerPE) {
-          layer.style.pointerEvents = layerPE;
-        }
-        // This runs on every mouse move; a CAD sheet has thousands of spans
-        // per layer. Skip a layer whose spans already carry this state: same
-        // request, same span count, and the first and last span agree (a
-        // rebuilt layer or appended text breaks one of those).
-        const spans = layer.getElementsByTagName('span');
-        const n = spans.length;
-        const vorige = layer._doorvalStaat;
-        if (vorige && vorige.pe === layerPE && vorige.cursor === doorval.spanCursor && vorige.n === n
-            && (n === 0 || (spans[0].style.pointerEvents === layerPE && spans[n - 1].style.pointerEvents === layerPE
-              && spans[0].style.cursor === doorval.spanCursor && spans[n - 1].style.cursor === doorval.spanCursor))) {
-          return;
-        }
-        for (let i = 0; i < n; i++) {
-          const span = spans[i];
-          if (span.style.pointerEvents !== layerPE) span.style.pointerEvents = layerPE;
-          if (span.style.cursor !== doorval.spanCursor) span.style.cursor = doorval.spanCursor;
-        }
-        layer._doorvalStaat = { pe: layerPE, cursor: doorval.spanCursor, n };
-      });
+      textLayer?.classList.toggle('select-over-markup', doorval.tekstlaag === 'none');
     };
     document.addEventListener('mousemove', _selectFallthroughHandler, true);
     document.addEventListener('pointerdown', _deselecteerBijKlikBuitenCanvas, true);
@@ -296,24 +278,9 @@ function _setSelectFallthroughEnabled(enabled) {
     document.removeEventListener('pointerdown', _deselecteerBijKlikBuitenCanvas, true);
     _selectFallthroughHandler = null;
     _selectFallthroughInstalled = false;
-    // NOTE: Do NOT touch annotation-canvas pointer-events here. The caller
-    // (setTool) has already configured the correct stacking for the new tool
-    // via setAnnotationCanvasForTextAccess(). For editText we need pe:none on
-    // the canvas — re-enabling it here would clobber that and (combined with
-    // stale pe:none on the textLayer left over from the last fallthrough
-    // mousemove) prevent text-edit clicks from reaching the span listeners.
-    //
-    // Also reset any per-element pointer-events the fallthrough handler may
-    // have written on the textLayer/spans during select mode, so the next
-    // tool starts from a clean slate. enableTextLayerHover() (for editText)
-    // and setTextSelectionEnabled() (for other tools) will re-apply the
-    // values they need.
-    document.querySelectorAll('.textLayer').forEach(layer => {
-      layer.style.pointerEvents = '';
-      layer.querySelectorAll('span').forEach(span => {
-        span.style.pointerEvents = '';
-        span.style.cursor = '';
-      });
+    // The next tool has already set its own stacking and text access.
+    document.querySelectorAll('.textLayer.select-over-markup').forEach(layer => {
+      layer.classList.remove('select-over-markup');
     });
   }
 }
@@ -347,10 +314,16 @@ export function setTool(tool) {
   if (isPdfAReadOnly() && !READONLY_ALLOWED_TOOLS.has(tool)) {
     return;
   }
+  // Escape arms one marquee in Select. Leaving Select ends that gesture,
+  // even when the next tool immediately returns to Select after placement.
+  if (tool !== 'select') state.armedMarquee = false;
   clearActiveToolPreset();
   clearMeasureReadout();
   // A tool change (Esc also lands here) ends the select tool's region selection.
   const hadRegion = clearRegionSelection();
+
+  // A keyboard shortcut can switch tools while the pointer is still down.
+  if (state.isDragging || state.isResizing || state.isRubberBanding) cancelPointerGesture();
 
   // Deactivate the current tool via lifecycle
   if (state.currentTool !== tool) {
@@ -375,6 +348,11 @@ export function setTool(tool) {
   }
   // The Select Text tool listens on the document only while it is current.
   if (state.currentTool === 'selectText' && tool !== 'selectText') deactivateSelectTextTool();
+
+  // The next tool's defaults load asynchronously. Retire the old swatches
+  // now so a quick click cannot change the previous tool's preferences.
+  // This only clears synthetic defaults and keeps an actual selection.
+  if (tool !== state.currentTool || tool === 'select') hideToolDefaults();
 
   const viewportsWaren = viewportsZichtbaarBij(state.currentTool);
   state.currentTool = tool;
@@ -452,13 +430,7 @@ export function setTool(tool) {
   // (synthetic annotation) so the user can see them BEFORE drawing.
   // Otherwise hide the panel (e.g. hand, editText). Select keeps its
   // own state (selected annotation or none).
-  if (tool === 'select') {
-    import('../solid/stores/propertiesStore.js')
-      .then((propStore) => {
-        if (isCurrentDefaultsRequest()) propStore.hideToolDefaults?.();
-      })
-      .catch(() => {});
-  } else {
+  if (tool !== 'select') {
     (async () => {
       try {
         if (tool === 'parametricSymbol') {
@@ -473,13 +445,15 @@ export function setTool(tool) {
         }
         const prefMod = await import('../core/preferences.js');
         if (!isCurrentDefaultsRequest()) return;
+        // Ellipse creates a circle annotation (also for unequal radii).
+        const styleType = tool === 'ellipse' ? 'circle' : tool;
         const hasStyle = prefMod && typeof prefMod.getStyleMapping === 'function'
-          && prefMod.getStyleMapping(tool) != null;
+          && prefMod.getStyleMapping(styleType) != null;
         if (hasStyle) {
           const propMod = await import('../solid/stores/propertiesStore.js');
           if (!isCurrentDefaultsRequest()) return;
           if (propMod && typeof propMod.showToolDefaults === 'function') {
-            await propMod.showToolDefaults(tool, {}, isCurrentDefaultsRequest);
+            await propMod.showToolDefaults(styleType, {}, isCurrentDefaultsRequest);
             return;
           }
         }

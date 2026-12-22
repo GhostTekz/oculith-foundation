@@ -265,9 +265,13 @@ export function startTask(options = {}) {
     t.error = error;
     if (t.ended === 'done' && t.total > 0) t.done = t.total;
     if (t.ended === 'done' && t.steps > 0) { t.stepIndex = t.steps; t.done = null; t.total = null; }
+    // The notice may outlive the task, even for a quick load that has
+    // just shown its card. Drop the backdrop before the first stroke.
+    const long = isLong(t, t.endedAt);
+    if (t.place === 'center') t.place = 'canvas';
     publish();
     // A long task says how it ended for a while (or until closed); else the card goes after its minimum.
-    const wait = isLong(t, t.endedAt) ? NOTICE_MS : Math.max(0, t.shownAt + MIN_SHOWN_MS - clock.now());
+    const wait = long ? NOTICE_MS : Math.max(0, t.shownAt + MIN_SHOWN_MS - clock.now());
     if (wait > 0) hideTimer = clock.setTimeout(remove, wait);
     else remove();
   };

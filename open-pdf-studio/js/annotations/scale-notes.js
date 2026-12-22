@@ -306,12 +306,75 @@ function union(rects) {
   return { x, y, width: Math.max(...rects.map(right)) - x, height: Math.max(...rects.map(bottom)) - y };
 }
 
+// A stacked (diagonal) fraction in a note: the numerator and the denominator
+// are text items of their own, smaller than the note's text, the numerator
+// raised above its baseline and the denominator at or below it, followed by
+// the inch mark ("3/16" = 1'-0""). By their baselines they fall on other
+// lines than the note (or, joined, read "316""). Told apart by the glyphs'
+// sizes and positions only, never by splitting digits: both must be at most
+// STACKED_SIZE of the item after them, which starts with an inch mark.
+const STACKED_SIZE = 0.85;
+const INCH_MARK = /^\s*(?:"|''|″|”|“)/u;
+const DIGITS = /^\d{1,3}$/u;
+// The fraction's bar, when it is a glyph of its own: a slash, or a bar
+// drawn from a symbol font that reads as I, l or |.
+const BAR = /^\s*[/⁄∕|Il]\s*$/u;
+
+/**
+ * The bar of the stacked fraction `num` over `den`, if one is a text item
+ * of its own: one glyph that reaches from the numerator's top to the
+ * denominator's baseline (within a quarter of their height) and whose
+ * middle lies between theirs.
+ */
+function fractionBar(items, num, den, used) {
+  const top = num.y + 0.25 * num.height;
+  const foot = den.baseline - 0.25 * den.height;
+  const from = num.x + num.width / 2;
+  const to = den.x + den.width / 2;
+  return items.find(i => !used.has(i) && i !== num && i !== den && BAR.test(i.str)
+    && i.y <= top && bottom(i) >= foot
+    && i.x + i.width / 2 >= from && i.x + i.width / 2 <= to) || null;
+}
+
+function joinStackedFractions(items) {
+  const placed = items.filter(i => !i.vertical && !i.ocr && Number.isFinite(i.baseline));
+  const used = new Set();
+  const joined = [];
+  for (const after of placed) {
+    if (!INCH_MARK.test(after.str)) continue;
+    const h = after.height;
+    const small = placed.filter(i => i !== after && !used.has(i) && DIGITS.test(i.str.trim())
+      && i.height <= STACKED_SIZE * h && right(i) <= after.x + 0.25 * h && after.x - right(i) <= 0.6 * h);
+    // The denominator: the small digits that end nearest before the inch
+    // mark, its baseline not above the note's by more than a quarter height.
+    const den = small.filter(i => i.baseline >= after.baseline - 0.25 * h)
+      .sort((a, b) => right(b) - right(a))[0];
+    if (!den) continue;
+    // The numerator: small digits of the denominator's size, raised above
+    // the note's baseline, starting at or before the denominator.
+    const num = placed.filter(i => i !== den && i !== after && !used.has(i) && DIGITS.test(i.str.trim())
+      && i.height <= STACKED_SIZE * h && Math.abs(i.height - den.height) <= 0.15 * den.height
+      && i.baseline < after.baseline - 0.15 * h && i.x <= den.x + 0.25 * h && den.x - right(i) <= 0.6 * h)
+      .sort((a, b) => right(b) - right(a))[0];
+    if (!num) continue;
+    const bar = fractionBar(placed, num, den, used);
+    if (bar) used.add(bar);
+    used.add(num); used.add(den);
+    const x = Math.min(num.x, den.x);
+    joined.push({ str: `${num.str.trim()}/${den.str.trim()}`, x, y: after.y, width: Math.max(right(num), right(den)) - x,
+      height: after.height, baseline: after.baseline, vertical: false, stacked: true });
+  }
+  return used.size ? [...items.filter(i => !used.has(i)), ...joined] : items;
+}
+
 /**
  * Text items joined into lines: items on one baseline with a gap smaller
- * than a few character heights. Vertical text stays one item per line.
+ * than a few character heights. Vertical text stays one item per line. A
+ * stacked fraction before an inch mark is one item (joinStackedFractions).
  * @returns {Array<{text:string, items:object[], spans:Array<[number,number]>, x:number, y:number, width:number, height:number, ocr:boolean}>}
  */
 export function textLines(items) {
+  items = joinStackedFractions(items);
   const horizontal = items.filter(i => !i.vertical).sort((a, b) => (a.y + a.height / 2) - (b.y + b.height / 2) || a.x - b.x);
   const rows = [];
   for (const item of horizontal) {

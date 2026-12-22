@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDocument, PDFName, degrees } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
@@ -14,13 +14,12 @@ sheet.setCropBox(36, 40, 540, 720);
 sheet.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-tool-textbox-'));
-const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -41,21 +40,23 @@ try {
     doc.selectedAnnotations = [source]; doc.selectedAnnotation = source;
   }, input);
 
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Review label');
+  await chest.open();
+  await chest.saveSelected().click();
+  await chest.name.fill('Review label');
   const optIn = page.getByRole('checkbox', { name: /Include text and size for Drawing Mode/u });
   assert.equal(await optIn.isChecked(), false);
   await optIn.check();
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.save();
   const preset = await page.evaluate(() => JSON.parse(localStorage.getItem('oculith-tool-chest-presets-v1'))[0]);
   assert.equal(preset.text, 'ISSUED FOR REVIEW');
   assert.deepEqual(preset.geometry, { kind: 'box', width: 130, height: 48, rotation: 0 });
   const stored = JSON.stringify(preset);
   for (const privateValue of ['PRIVATE SOURCE NOTE', 'PRIVATE AUTHOR', 'PRIVATE REPLY',
     '"page":1', '"x":210', '"y":330']) assert.equal(stored.includes(privateValue), false);
-  await page.getByRole('button', { name: 'Switch Review label to Drawing Mode' }).click();
+  await chest.mode('Review label', 'drawing');
 
   await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
   await page.evaluate(async bytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -70,7 +71,7 @@ try {
     'the rotated nonzero-CropBox page is visible');
   const at = (u, v) => ({ x: bounds.x + bounds.width * u, y: bounds.y + bounds.height * v });
 
-  await page.getByRole('button', { name: /Draw textbox with Review label style \(Drawing Mode\)/u }).click();
+  await chest.preset('Review label', 'Text Box', 'Drawing').click();
   const anchor = at(0.40, 0.28);
   await page.mouse.click(anchor.x, anchor.y);
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
@@ -85,8 +86,8 @@ try {
   assert.notEqual(drawing.x, 210);
   assert.notEqual(drawing.y, 330);
 
-  await page.getByRole('button', { name: 'Switch Review label to Properties Mode' }).click();
-  await page.getByRole('button', { name: /Draw textbox with Review label style \(Properties Mode\)/u }).click();
+  await chest.mode('Review label', 'properties');
+  await chest.preset('Review label', 'Text Box', 'Properties').click();
   const start = at(0.28, 0.55);
   const end = at(0.51, 0.70);
   await page.mouse.move(start.x, start.y);
@@ -144,25 +145,22 @@ try {
       `${original.text} page geometry survives rotated CropBox PDF save/reopen`);
     assert.equal(loaded.subject, '');
   }
-  await page.getByRole('button', { name: 'Create tool set' }).click();
-  await page.getByRole('textbox', { name: 'New tool set name' }).fill('Portable labels');
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('combobox', { name: 'Tool set', exact: true }).selectOption('my-tools');
-  await page.getByRole('combobox', { name: 'Move Review label to tool set' }).selectOption({ label: 'Portable labels' });
-  await page.getByRole('combobox', { name: 'Tool set', exact: true }).selectOption({ label: 'Portable labels' });
-  await page.getByRole('button', { name: 'Switch Review label to Drawing Mode' }).click();
+  await chest.open();
+  await chest.create('Portable labels');
+  await chest.move('Review label', 'My Tools', 'Portable labels');
+  await chest.mode('Review label', 'drawing', 'Portable labels');
   await page.evaluate(async () => {
     const { getActiveDocument } = await import('/js/core/state.ts');
     const doc = getActiveDocument();
     const source = doc.annotations.find(ann => ann.type === 'textbox' && ann.text === 'FIELD NOTE 42');
     doc.selectedAnnotations = [source]; doc.selectedAnnotation = source;
   });
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Blank label');
+  await chest.saveSelected('Portable labels').click();
+  await chest.name.fill('Blank label');
   assert.equal(await page.getByRole('checkbox', { name: /Include text and size for Drawing Mode/u }).isChecked(), false);
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.save();
   const exportPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export set' }).click();
+  await chest.exportSet('Portable labels');
   const portableBytes = await readFile(await (await exportPromise).path());
   const portable = JSON.parse(portableBytes.toString('utf8'));
   assert.deepEqual(Object.keys(portable), ['format', 'version', 'name', 'tools']);
@@ -177,10 +175,10 @@ try {
     assert.equal(portableBytes.includes(Buffer.from(privateValue)), false, privateValue);
   }
   const chooserPromise = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import set' }).click();
+  await chest.importSet();
   await (await chooserPromise).setFiles({ name: 'portable-labels.ocudraw-tools.json',
     mimeType: 'application/json', buffer: portableBytes });
-  await page.getByRole('status').getByText(/Portable labels \(2\) imported with 2 tools/u).waitFor();
+  await chest.status.getByText(/Portable labels \(2\) imported with 2 tools/u).waitFor();
   await page.evaluate(async pdfBytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -191,7 +189,7 @@ try {
   }, input);
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?._annotationPagesReady?.has(2));
-  await page.getByRole('button', { name: /Draw textbox with Review label style \(Drawing Mode\)/u }).click();
+  await chest.preset('Review label', 'Text Box', 'Drawing', 'Portable labels (2)').click();
   const portableBounds = await page.locator('#pdf-canvas').boundingBox();
   await page.mouse.click(portableBounds.x + portableBounds.width * 0.38,
     portableBounds.y + portableBounds.height * 0.28);

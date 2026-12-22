@@ -1,4 +1,5 @@
 import { createSignal } from 'solid-js';
+import { hasFill as hasFillColour } from '../../annotations/fill-utils.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { recordPropertyChange, recordBulkModify } from '../../core/undo-manager.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
@@ -111,9 +112,9 @@ export function syncFormatStore(selectedAnnotations) {
   setIsLocked(locked);
   setAnnotationType(ann.type || '');
 
-  const fc = ann.fillColor || '#ffffff';
-  setFillColor(fc);
-  setHasFill(!!ann.fillColor);
+  const filled = hasFillColour(ann.fillColor);
+  setFillColor(filled ? ann.fillColor : '#ffffff');
+  setHasFill(filled);
 
   const sc = ann.strokeColor || ann.color || '#000000';
   setStrokeColor(sc);

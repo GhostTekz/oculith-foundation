@@ -1,7 +1,9 @@
 use crate::shm;
 use anyhow::{anyhow, Context, Result};
 use pdfium_render::prelude::*;
-use std::sync::OnceLock;
+use std::io::{Read, Seek};
+use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicU64, Ordering};
 use crate::protocol::LayerVisibility;
 
 /// Pixel size of a bitmap rendered straight into the caller's buffer
@@ -101,6 +103,7 @@ struct CachedDoc {
     path: String,
     mtime: Option<std::time::SystemTime>,
     len: u64,
+    bytes_read: Arc<AtomicU64>,
     visibility: Vec<LayerVisibility>,
     /// (pagina-index, parse-duur in ms, open handle). De handle van de pagina
     /// die net getekend is blijft open, zodat een zoom- of tegelreeks niet
@@ -125,6 +128,34 @@ impl CachedDoc {
 /// MB's parse-state dragen; 2 dekt "actief document + vergelijk-/vorig doc"
 /// zonder het werkgeheugen te laten ontsporen.
 const DOC_CACHE_CAP: usize = 2;
+
+// Same cutoff as the editor's range reader (large-open.js). A single CAD
+// page can cost hundreds of MB per worker, even for a tiny preview.
+const RANGE_OPEN_BYTES: u64 = 192 * 1024 * 1024;
+
+// PDFium also caches streams on the document after a page closes. Reuse its
+// index across cheap pages, then evict after this much input. Input bytes
+// estimate stream retention. Decoded pages can require much more memory.
+const BACKGROUND_READ_BYTES: u64 = 32 * 1024 * 1024;
+
+struct CountedFile {
+    file: std::fs::File,
+    bytes_read: Arc<AtomicU64>,
+}
+
+impl Read for CountedFile {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        self.bytes_read.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+impl Seek for CountedFile {
+    fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
 
 pub struct Renderer {
     cache: Vec<Box<CachedDoc>>,
@@ -165,6 +196,7 @@ impl Renderer {
         // Verouderde versie van hetzelfde pad weggooien.
         self.cache.retain(|c| c.path != path);
 
+        let bytes_read = Arc::new(AtomicU64::new(0));
         let document = if visibility.is_empty() {
             // PDFium reads the file on demand through this handle; only the
             // parts a render needs are paged in. Rust opens files with read,
@@ -178,9 +210,12 @@ impl Renderer {
                 mtime = opened.modified().ok();
                 len = opened.len();
             }
-            pdfium()?
-                .load_pdf_from_reader(file, None)
-                .map_err(|e| anyhow!("PDFium parse: {}", e))?
+            if len >= RANGE_OPEN_BYTES {
+                let reader = CountedFile { file, bytes_read: bytes_read.clone() };
+                pdfium()?.load_pdf_from_reader(reader, None)
+            } else {
+                pdfium()?.load_pdf_from_reader(file, None)
+            }.map_err(|e| anyhow!("PDFium parse: {}", e))?
         } else {
             // The selected-OCG view renders a modified copy, which needs the
             // whole source once; the source bytes are freed after the copy.
@@ -199,6 +234,7 @@ impl Renderer {
             path: path.to_string(),
             mtime,
             len,
+            bytes_read,
             visibility,
             page: None,
             annot_applied: None,
@@ -211,7 +247,18 @@ impl Renderer {
     /// read alone and closed after it, so a whole-set read leaves no parse
     /// state behind; the render's documents and open page are left as they are.
     pub fn page_text(&mut self, path: &str, page_index: u32) -> Result<Vec<u8>> {
-        self.text.page_text_json(path, page_index)
+        let result = self.text.page_text_json(path, page_index);
+        if let Some((len, read)) = self.text.file_usage() {
+            if len >= RANGE_OPEN_BYTES {
+                // The text reader has its own document. Its eviction cannot
+                // disturb the active viewport's cache.
+                if result.is_err() || read >= BACKGROUND_READ_BYTES {
+                    self.text.close();
+                }
+                return_free_memory();
+            }
+        }
+        result
     }
 
     /// Sluit alle open pagina-handles (de dure parse-state); documenten
@@ -288,9 +335,31 @@ impl Renderer {
         rotation: i32,
         visibility: &[LayerVisibility],
         annot_appearance: Option<AnnotShow>,
+        background: bool,
         out: &mut shm::Shm,
     ) -> Result<RenderResult> {
         let idx = self.get_or_load(path, visibility)?;
+        let entry = &self.cache[idx];
+        if background && entry.len >= RANGE_OPEN_BYTES
+            && !matches!(entry.page, Some((page, _, _)) if page == page_index)
+        {
+            // A scan visits a page once. A page already warm for foreground
+            // zooms and tiles follows the normal reuse path below.
+            let result = self.get_or_load_page(idx, page_index)
+                .and_then(|page| draw_page(page, scale, rotation, annot_appearance, false, out));
+            let entry = &mut self.cache[idx];
+            // A selected-layer copy costs a whole file rewrite to build.
+            // Always release the page, even when retaining that copy.
+            if entry.visibility.is_empty()
+                && (result.is_err() || entry.bytes_read.load(Ordering::Relaxed) >= BACKGROUND_READ_BYTES)
+            {
+                self.cache.remove(idx);
+            } else {
+                entry.close_page();
+            }
+            return_free_memory();
+            return result;
+        }
         // Laad (of hergebruik) de pagina vóór de keuze-check: een verse handle
         // wist annot_applied, anders zou een tegel de vlaggen van een dichte
         // pagina overslaan.

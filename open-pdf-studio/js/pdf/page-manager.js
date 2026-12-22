@@ -1,13 +1,14 @@
 import { state, getActiveDocument } from '../core/state.js';
-import { documentName } from '../core/document-name.js';
+import { documentName, isContentUri } from '../core/document-name.js';
 import { remapPageList } from '../sets/sheet-names.js';
+import { assertSafeSetDestination } from '../sets/publish-destination.js';
 import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, forgetPdfRangeSource, cancelAnnotationLoading, markAnnotationPagesLoaded } from './loader.js';
 import { setViewMode } from './renderer.js';
 import { generateThumbnails, clearThumbnailCache } from '../ui/panels/left-panel.js';
 import { markDocumentModified } from '../ui/chrome/tabs.js';
 import { updateAllStatus } from '../ui/chrome/status-bar.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
-import { saveFileDialog, writeBinaryFile, readBinaryFile, isTauri, unlockFile, authorizePath } from '../core/platform.js';
+import { saveFileDialog, writeBinaryFile, writeBinaryFileAtomic, readBinaryFile, isTauri, isMobile, fileExists, unlockFile, authorizePath } from '../core/platform.js';
 import { showLoading, hideLoading } from '../ui/chrome/dialogs.js';
 import { recordPageStructure } from '../core/undo-manager.js';
 import { withHistoryLock } from '../core/history-lock.js';
@@ -749,71 +750,95 @@ async function deletePagesNu(pageNumbers, doc) {
   }
 }
 
-/**
- * Extract pages to a new PDF file.
- * @param {number[]} pageNumbers - Page numbers to extract (1-based)
- * @param {boolean} deleteFromOriginal - Whether to delete extracted pages from the source
- */
-export async function extractPages(pageNumbers, deleteFromOriginal) {
-  const activeDoc = getActiveDocument();
-  if (!activeDoc?.pdfDoc) return;
+// The native picker may offer the original file (or another open drawing).
+// Check both the working file and the user-facing target of a staged copy.
+async function checkExtractPath(path) {
+  const sheets = state.documents.flatMap(d => [d.filePath, d.saveTargetPath])
+    .filter(Boolean).map(filePath => ({ filePath, history: [] }));
+  // A different spelling, link or parent folder can still refer to the
+  // original. Desktop extraction always writes to a new file. A mobile
+  // picker has already created its content URI, and a browser downloads.
+  const desktop = isTauri() && !isMobile() && !isContentUri(path);
+  try {
+    await assertSafeSetDestination(path, { sheets }, desktop ? { fileExists } : {});
+  } catch (cause) {
+    throw new Error(i18next.t('dialogs:extractPages.destination'), { cause });
+  }
+}
 
-  if (pageNumbers.length === 0) {
-    showMessage(i18next.t('noPagesSelected'));
-    return;
+/**
+ * Extract 1-based pages from the document that opened the dialog.
+ * Returns true on success, false on cancellation. Failures reach the dialog.
+ */
+export async function extractPages(pageNumbers, deleteFromOriginal, doc = getActiveDocument(), options = {}) {
+  const pagesAndMarkupsOnly = options.pagesAndMarkupsOnly === true;
+  // Project records stay in the working document. A sharing copy is never
+  // a way to move pages out of it.
+  if (pagesAndMarkupsOnly && deleteFromOriginal) throw new Error(i18next.t('dialogs:extractPages.invalid'));
+  const pdf = doc?.pdfDoc;
+  const total = pdf?.numPages;
+  const sourcePath = doc?.filePath;
+  const targetPath = doc?.saveTargetPath;
+  const current = () => pdf && getActiveDocument() === doc && doc.pdfDoc === pdf && doc.filePath === sourcePath
+    && doc.saveTargetPath === targetPath && pdf.numPages === total
+    && !(deleteFromOriginal && (doc.readOnly || (doc.pdfaCompliance && !doc.pdfADismissed)));
+  const checkCurrent = () => {
+    if (!current()) throw new Error(i18next.t('dialogs:extractPages.changed'));
+  };
+  checkCurrent();
+  const numbers = Array.isArray(pageNumbers) ? [...pageNumbers] : [];
+  if (!numbers.length || new Set(numbers).size !== numbers.length ||
+      numbers.some(n => !Number.isInteger(n) || n < 1 || n > pdf.numPages)) {
+    throw new Error(i18next.t('dialogs:extractPages.invalid'));
+  }
+  if (deleteFromOriginal && numbers.length === pdf.numPages) {
+    throw new Error(i18next.t('dialogs:deletePages.cannotDeleteAll'));
   }
 
   // A vector copy keeps every PDF layer at its default visibility: with
   // hidden layers, reset them first or export what is shown as raster
   // (layer-output-policy.js). Raster is offered only for a plain extract.
   const { confirmLayerRoute } = await import('./layer-output-policy.js');
-  const layerChoice = await confirmLayerRoute(activeDoc, 'extract-pages', deleteFromOriginal ? {
+  const layerChoice = await confirmLayerRoute(doc, 'extract-pages', (deleteFromOriginal || pagesAndMarkupsOnly) ? {
     ask: ({ options }) => import('../solid/stores/dialogStore.js').then(({ openDialog }) => new Promise((resolve) => {
       openDialog('layer-selection', { route: 'extract-pages', options: options.filter(o => o !== 'raster'), resolve });
     })),
   } : {});
-  if (layerChoice === 'cancel' || getActiveDocument() !== activeDoc) return;
+  if (layerChoice === 'cancel') return false;
+  checkCurrent();
   if (layerChoice === 'raster') {
     const { exportAsRasterPdf } = await import('./exporter.js');
-    await exportAsRasterPdf({ pages: pageNumbers, doc: activeDoc });
-    return;
+    return !!(await exportAsRasterPdf({ pages: numbers, doc, checkDestination: checkExtractPath }));
   }
 
-  const cacheKey = getCacheKey(activeDoc);
-  const currentBytes = getCachedPdfBytes(cacheKey) || await getPdfBytes(cacheKey);
-  if (!currentBytes) return;
-
-  // Ask user where to save
-  const doc = activeDoc;
   const baseName = (doc.fileName || 'document').replace(/\.pdf$/i, '');
-  const defaultPath = `${baseName}_extracted.pdf`;
+  const suffix = pagesAndMarkupsOnly ? (numbers.length === 1 ? `page-${numbers[0]}-markups` : 'pages-markups') : 'extracted';
+  const savePath = await saveFileDialog(`${baseName}_${suffix}.pdf`,
+    [{ name: 'PDF Files', extensions: ['pdf'] }], { throwOnError: true });
+  if (!savePath) return false;
+  await checkExtractPath(savePath);
+  const { extractedPdfBytes } = await import('./saver.js');
+  checkCurrent();
+  const { bytes, editsUnchanged } = await extractedPdfBytes(doc, numbers, { pagesAndMarkupsOnly });
 
-  const savePath = await saveFileDialog(defaultPath, [{ name: 'PDF Files', extensions: ['pdf'] }]);
-  if (!savePath) return;
-
-  // The drawing as it is now: the markups, their layers and the edition's
-  // data as a save writes them, not the bytes of the last save.
-  const nowBytes = await import('./saver.js').then(m => m.savedPdfBytes(activeDoc)) || currentBytes;
-
-  showLoading('Extracting pages...');
+  showLoading(i18next.t('dialogs:extractPages.saving'));
   try {
-    // Create new document with extracted pages
-    const srcDoc = await PDFDocument.load(nowBytes, { ignoreEncryption: true, updateMetadata: false });
-    const { extractPdfLibPages } = await import('./extract-pages-core.js');
-    const extractDoc = await extractPdfLibPages(srcDoc, pageNumbers);
-
-    const extractBytes = new Uint8Array(await extractDoc.save());
-    await writeBinaryFile(savePath, extractBytes);
-
-    // Optionally delete from original
+    await checkExtractPath(savePath);
+    checkCurrent();
+    if (!bytes?.length || !await writeBinaryFileAtomic(savePath, bytes)) {
+      throw new Error(i18next.t('dialogs:extractPages.failedWrite'));
+    }
     if (deleteFromOriginal) {
-      const numPages = activeDoc.pdfDoc.numPages;
-      if (pageNumbers.length >= numPages) {
-        showMessage(i18next.t('cannotDeleteAllPagesSource'));
-      } else {
-        await deletePages(pageNumbers, activeDoc);
+      try {
+        if (!current() || !editsUnchanged()) throw new Error('changed');
+        await deletePages(numbers, doc);
+        // An overlapping history action can refuse deletion without throwing.
+        if (doc.pdfDoc?.numPages !== total - numbers.length) throw new Error('not deleted');
+      } catch (cause) {
+        throw new Error(i18next.t('dialogs:extractPages.failedDelete'), { cause });
       }
     }
+    return true;
   } finally {
     hideLoading();
   }

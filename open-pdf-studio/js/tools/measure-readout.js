@@ -21,12 +21,13 @@ export function setMeasureReadout(kind, measurement) {
     value: measurement.value,
     unit: measurement.unit || '',
     calibrated: measurement.calibrated !== false,
+    ...(measurement.displayUnit ? { displayUnit: measurement.displayUnit } : {}),
     ...(measurement.precision != null ? { precision: measurement.precision } : {}),
   };
   const cur = readout();
   if (cur && cur.kind === next.kind && cur.value === next.value
     && cur.unit === next.unit && cur.calibrated === next.calibrated
-    && cur.precision === next.precision) return;
+    && cur.displayUnit === next.displayUnit && cur.precision === next.precision) return;
   setReadout(next);
 }
 
@@ -44,6 +45,7 @@ export function measureReadoutText(r, format, label, typed = null, typedLabel = 
   const value = r.kind === 'angle'
     ? format({ value: r.value, unit: '°', calibrated: true })
     : format({ value: r.value, unit: r.unit, calibrated: r.calibrated,
+      ...(r.displayUnit ? { displayUnit: r.displayUnit } : {}),
       ...(r.precision != null ? { precision: r.precision } : {}) });
   const text = label ? `${label}: ${value}` : value;
   if (!typed || r.kind === 'angle') return text;

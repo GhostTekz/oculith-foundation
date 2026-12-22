@@ -21,6 +21,16 @@ const square = (x, y, size) => [
   { x, y: y + size },
 ];
 
+// A star drawn in one stroke through 201 points, each joined to the one
+// almost opposite: about 20,000 crossings, more than the built-in routine
+// takes on, so it answers with the sum of the rings, marked inexact. The
+// engine is asked only for such an outline (an outline the built-in
+// routine measures exactly keeps its number: see below).
+const star = (cx, cy, r, n = 201) => Array.from({ length: n }, (_, i) => {
+  const a = (2 * Math.PI * ((i * ((n - 1) / 2)) % n)) / n;
+  return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+});
+
 test('a ring inside the outer ring is a hole, and a ring beside it is a part', () => {
   const donut = classifiedRings(square(0, 0, 2), [square(0.5, 0.5, 1)]);
   assert.equal(donut.parts.length, 1);
@@ -90,17 +100,16 @@ test('an engine area replaces the stored total when the built-in boolean could n
   const annotation = {
     type: 'measureArea',
     page: 1,
-    points: square(0, 0, 1),
-    holes: [square(0.5, 0, 1)],
+    points: star(20, 20, 10),
     measureValue: 2,
     measureUnit: 'px²',
     measureText: '2 px²',
   };
   const changed = await refineMeasureArea(annotation, (_command, rings) => {
-    assert.equal(rings.parts.length, 2);
+    assert.equal(rings.parts.length, 1);
     assert.equal(rings.holes.length, 0);
     return 1.25;
-  }, undefined, false);
+  });
   assert.equal(changed, true);
   assert.equal(annotation.measureValue, 1.25);
   assert.match(annotation.measureText, /1\.25/);
@@ -111,8 +120,7 @@ test('a volume built on an area the engine measured uses the engine total', asyn
   const annotation = {
     type: 'measureArea',
     page: 1,
-    points: square(0, 0, 1),
-    holes: [square(0.5, 0, 1)],
+    points: star(20, 20, 10),
     measureKind: 'volume',
     measureDepth: 2,
     measureDepthUnit: 'pt',
@@ -120,7 +128,7 @@ test('a volume built on an area the engine measured uses the engine total', asyn
     measureUnit: 'pt²',
     measureText: '2 pt²',
   };
-  const changed = await refineMeasureArea(annotation, () => 1.25, undefined, false);
+  const changed = await refineMeasureArea(annotation, () => 1.25);
   assert.equal(changed, true);
   assert.equal(annotation.measureValue, 1.25);
   assert.equal(annotation.measureVolumeValue, 2.5);
@@ -222,17 +230,12 @@ test('an engine total for a self-crossing area is stored at the drawing scale', 
   const annotation = {
     type: 'measureArea',
     page: 1,
-    points: [
-      { x: 0, y: 0 },
-      { x: 1, y: 1 },
-      { x: 1, y: 0 },
-      { x: 0, y: 1 },
-    ],
+    points: star(20, 20, 10),
     measureValue: 0,
     measureUnit: 'mm²',
     measureText: '0',
   };
-  const changed = await refineMeasureArea(annotation, () => 1, undefined, false);
+  const changed = await refineMeasureArea(annotation, () => 1);
   assert.equal(changed, true);
   assert.ok(Math.abs(annotation.measureValue - 0.01) < 1e-12, String(annotation.measureValue));
   assert.equal(annotation.measureUnit, 'mm²');
@@ -292,7 +295,7 @@ test('a missing offset command keeps the JavaScript curve', async () => {
 function openTwoTabs() {
   const area = {
     id: 'area', type: 'measureArea', page: 1,
-    points: square(0, 0, 10), holes: [square(5, 0, 10)],
+    points: star(20, 20, 10),
     measureValue: 0, measureUnit: 'mm²', measureText: '',
   };
   const own = { id: 'own', currentPage: 1, annotations: [area], measureScale: null,
@@ -314,7 +317,7 @@ function deferredEngine() {
 test('an engine area that arrives after a tab switch uses the scale of its own document', async () => {
   const { area } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
+  const refining = refineMeasureArea(area, engine.invoke);
   state.activeDocumentIndex = 1;
   engine.answer(140);
   assert.equal(await refining, true);
@@ -325,7 +328,7 @@ test('an engine area that arrives after a tab switch uses the scale of its own d
 test('an engine area for an outline edited meanwhile is not written', async () => {
   const { area } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
+  const refining = refineMeasureArea(area, engine.invoke);
   area.points = square(0, 0, 20);
   engine.answer(150);
   assert.equal(await refining, false);
@@ -335,7 +338,7 @@ test('an engine area for an outline edited meanwhile is not written', async () =
 test('an engine area for a closed document is not written', async () => {
   const { area, other } = openTwoTabs();
   const engine = deferredEngine();
-  const refining = refineMeasureArea(area, engine.invoke, undefined, false);
+  const refining = refineMeasureArea(area, engine.invoke);
   state.documents = [other];
   state.activeDocumentIndex = 0;
   engine.answer(150);

@@ -10,7 +10,8 @@
 //   file is opened again as it is now;
 // - Overwrite anyway: the save runs again and replaces the file whatever it
 //   holds. Never the default, and drawn as the dangerous choice;
-// - Cancel: nothing happens; the document stays unsaved.
+// - Cancel: nothing happens; the document stays unsaved. The default: it has
+//   the focus when the dialog opens, so Enter cancels as Esc does.
 //
 // One case has fewer choices ('unreadable'): a large file that is read piece
 // by piece was written in place by another program, so the version this

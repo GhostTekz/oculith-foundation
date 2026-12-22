@@ -142,7 +142,7 @@ export default function AboutDialog() {
         }>
           {(source) => (
             <div class="bs-about-source-note">
-              <strong>Oculith Draw Foundation source.</strong> This build records public revision <code>{source().commit}</code>
+              <strong>{edition.productName} source.</strong> This build records public revision <code>{source().commit}</code>
               {' '}and Git tree <code>{source().tree}</code> for version {versionNumber() || source().version}.
               {' '}<a href={source().sourceArchive} onClick={(e) => { e.preventDefault(); followWebLink(source().sourceArchive); }}>Download source</a>
               {' '}or <a href={source().buildInstructions} onClick={(e) => { e.preventDefault(); followWebLink(source().buildInstructions); }}>read build instructions</a>.

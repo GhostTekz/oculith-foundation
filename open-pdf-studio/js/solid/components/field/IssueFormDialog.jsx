@@ -2,11 +2,12 @@
 // text), due date, location, notes, the RFI question and proposed answer,
 // and photos (camera on a tablet, files everywhere). New pins are added only
 // on Save; an edit is one undo step (annotations/issue-actions.js).
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { state } from '../../../core/state.js';
+import { getActiveDocument, state } from '../../../core/state.js';
+import { isLayerEditable } from '../../../annotations/annotatie-lagen.js';
 import { hasCapability } from '../../../core/capabilities.js';
 import { ISSUE_KINDS, ISSUE_STATUSES, issueLabel, knownAssignees, withStatus, issueStatusColor, normalizeIssue, nextIssueNumber } from '../../../annotations/issue-pin.js';
 import { capturePhotos, captureMaxEdge, CAPTURE_MAX_PHOTOS } from '../../../annotations/capture.js';
@@ -16,6 +17,15 @@ export default function IssueFormDialog(props) {
   const data = props.data || {};
   const doc = data.doc;
   const ann = () => (data.annotationId ? doc?.annotations?.find((a) => a.id === data.annotationId) : null);
+  const editable = () => {
+    const a = ann();
+    return doc === getActiveDocument() && (data.mode === 'new'
+      || (a && !a.locked && !a.readOnly && isLayerEditable(doc, a)));
+  };
+  let titleField;
+  onMount(() => queueMicrotask(() => {
+    if (data.mode === 'new' && titleField?.isConnected) titleField.focus();
+  }));
   const start = normalizeIssue(data.issue) || normalizeIssue({});
   const [kind, setKind] = createSignal(start.kind);
   const [status, setStatus] = createSignal(start.status);
@@ -46,7 +56,7 @@ export default function IssueFormDialog(props) {
   };
 
   const save = async () => {
-    if (busy()) return;
+    if (busy() || !editable()) return;
     const actions = await import('../../../annotations/issue-actions.js');
     if (data.mode === 'new') {
       actions.addIssuePin(doc, { page: data.page, x: data.x, y: data.y, issue: record(), photos: added() });
@@ -57,6 +67,7 @@ export default function IssueFormDialog(props) {
   };
 
   const remove = async () => {
+    if (!editable()) return;
     const target = ann();
     if (!target) return;
     const { deleteAnnotationsWithUndo } = await import('../../../annotations/mutations.js');
@@ -106,11 +117,11 @@ export default function IssueFormDialog(props) {
       footer={
         <div class="field-dialog-footer">
           <Show when={data.mode === 'edit'}>
-            <button class="pref-btn field-danger" id="issue-delete" onClick={remove}>{t('issues.delete')}</button>
+            <button class="pref-btn field-danger" id="issue-delete" disabled={!editable()} onClick={remove}>{t('issues.delete')}</button>
           </Show>
           <span class="field-footer-gap" />
           <button class="pref-btn" onClick={close}>{t('cancel')}</button>
-          <button class="pref-btn pref-btn-primary" id="issue-save" disabled={busy()} onClick={save}>{t('issues.save')}</button>
+          <button class="pref-btn pref-btn-primary" id="issue-save" disabled={busy() || !editable()} onClick={save}>{t('issues.save')}</button>
         </div>
       }
     >
@@ -135,7 +146,7 @@ export default function IssueFormDialog(props) {
         </div>
         <label class="field-row">
           <span class="field-label">{t('issues.fields.title')}</span>
-          <input class="field-input" id="issue-title" maxLength={160} value={title()} onInput={(e) => setTitle(e.currentTarget.value)} />
+          <input class="field-input" id="issue-title" ref={titleField} maxLength={160} value={title()} onInput={(e) => setTitle(e.currentTarget.value)} />
         </label>
         <div class="field-row field-row-pair">
           <label>

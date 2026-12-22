@@ -15,6 +15,7 @@ import { showStampPicker, placeOverrideStamp } from '../annotations/stamps.js';
 import { showSignatureDialog } from '../annotations/signature.js';
 import { startPan, startContinuousPan } from './pan-handler.js';
 import { snapAngle } from '../utils/helpers.js';
+import { snapOptionsForTool } from './snap-aim.js';
 import { drawShapePreview } from './shape-preview.js';
 import { createAnnotationFromTool, createContinuousAnnotation, buildAnnotationProps, createMeasureAreaAnnotation, createMeasurePerimeterAnnotation } from './annotation-creators.js';
 import { isPdfAReadOnly } from '../pdf/loader.js';
@@ -157,7 +158,7 @@ export { getEffectiveScale } from './effective-scale.js';
  * Build a tool context object from event + resolved coordinates.
  * This gives each tool a clean API to work with.
  */
-export function buildToolContext(e, coords) {
+export function buildToolContext(e, coords, preview = false) {
   const ctxDoc = getActiveDocument();
   const vp = window.__pdfViewport;
   const ctxScale = (vp && vp.active) ? vp.zoom : (ctxDoc?.scale || 1.5);
@@ -177,7 +178,8 @@ export function buildToolContext(e, coords) {
     viewMode: ctxDoc?.viewMode || 'single',
 
     // Snapping
-    snap: (x, y, excludeId, extraPoints) => performSnap(x, y, ctxDoc?.annotations || [], coords.pageNum, ctxScale, excludeId, extraPoints),
+    snap: (x, y, excludeId, extraPoints, options) => performSnap(x, y, ctxDoc?.annotations || [], coords.pageNum, ctxScale, excludeId, extraPoints,
+      snapOptionsForTool(state.currentTool, options)),
     snapToGrid,
     snapAngle,
     setPolarAnchor,
@@ -261,9 +263,9 @@ export function buildToolContext(e, coords) {
     markDocumentModified,
 
     // Rendering
-    redraw: () => {
-      if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous();
-      else redrawAnnotations();
+    redraw: (change) => {
+      if (getActiveDocument()?.viewMode === 'continuous') redrawContinuous(preview, change);
+      else redrawAnnotations(preview, change);
     },
     redrawAnnotations,
     redrawContinuous,

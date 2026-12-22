@@ -209,3 +209,42 @@ test('explicit markup Properties restores a hidden panel and preserves multi-sel
   assert.equal(doc.selectedAnnotations.length, 2);
   assert.equal(props.panelMode(), 'multi');
 });
+
+test('a caption alone cannot give the selection a physical length or allow a partial unit switch', () => {
+  state.preferences.measureScale = null;
+  const doc = openen([
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 0, endX: 180, startY: 5, endY: 5,
+      measureText: "10'-0\"", measureValue: 10, measureUnit: 'FT' }),
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 0, endX: 40, startY: 10, endY: 10,
+      measureText: "5'-0\"" }),
+  ]);
+  const [measured, caption] = doc.annotations;
+  selecteer(doc, [caption]);
+  assert.equal(props.canShowMeasurementUnits(), false);
+  selecteer(doc, [measured, caption]);
+  assert.equal(props.canShowMeasurementUnits(), false);
+  assert.equal(props.updateAnnotProp('measureDisplayUnit', 'in'), false);
+  assert.deepEqual(doc.annotations.map(a => a.measureText), ["10'-0\"", "5'-0\""]);
+  assert.ok(doc.annotations.every(a => !a.measureDisplayUnit));
+  assert.equal(caption.measureValue, undefined);
+  assert.equal(doc.undoStack.length, 0);
+  selecteer(doc, [measured]);
+  assert.equal(props.canShowMeasurementUnits(), true);
+  assert.equal(props.updateAnnotProp('measureDisplayUnit', 'in'), true);
+  assert.equal(measured.measureText, '120"');
+  assert.equal(measured.measureValue, 10);
+  assert.equal(measured.measureUnit, 'FT');
+  undo.flushPropertyChange();
+});
+
+test('a display choice on tool defaults needs no geometry or calibration', () => {
+  const doc = openen([]);
+  const tool = { type: 'measureDistance', id: '__tool-defaults__', measureText: 'sample', measureValue: 10, measureUnit: 'ft' };
+  props.storeShowProperties(tool);
+  assert.equal(props.canShowMeasurementUnits(), true);
+  props.updateAnnotProp('measureDisplayUnit', 'in');
+  assert.equal(tool.measureDisplayUnit, 'in');
+  assert.equal(tool.measureText, 'sample');
+  assert.equal(doc.annotations.length, 0);
+  assert.equal(doc.undoStack.length, 0);
+});

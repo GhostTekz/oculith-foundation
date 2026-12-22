@@ -35,7 +35,9 @@ function captionSignature(doc) {
   const list = doc?.annotations;
   if (!list?.length) return '';
   const parts = [];
+  const templates = doc.formulaCaptions?.captions;
   for (const ann of list[$RAW] || list) {
+    if (!templates && !ann?.captionTemplate) continue;
     const template = captionTemplateFor(ann, doc);
     if (template) parts.push(`${ann.id}\u0000${captionText(template, ann, doc)}`);
   }

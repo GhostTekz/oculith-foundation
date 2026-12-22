@@ -4,20 +4,25 @@
 // unsaved: number | null, resolve }. Resolves to 'copy', 'reload',
 // 'overwrite' or null (Cancel, Esc, the close button, the dialog going away).
 //
-// Save a copy is the suggested action: it is the first button Tab reaches
-// and it has the focus when the dialog opens, so Enter saves a copy.
-// Overwrite anyway is drawn as the dangerous one, sits apart from it, and is
-// the last choice Tab reaches before Cancel. Reload discards this window's
-// unsaved changes, so it asks once more when there are any, in the same
-// window, with the focus on Back.
+// Cancel is the default: it has the focus when the dialog opens, so Enter
+// cancels, as Esc and the close button do (changed-on-disk-default.js). No
+// key press alone writes a file. Cancel is also the one button drawn as the
+// default (the accent), so the marked button and the focused one are the
+// same; no choice that writes or reloads is drawn as the default. Save a
+// copy keeps the suggested place in the footer and is the first button Tab
+// reaches from Cancel. Overwrite anyway is drawn as the dangerous one, sits
+// apart from it, and is the last choice Tab reaches before Cancel. Reload discards this window's unsaved
+// changes, so it asks once more when there are any, in the same window, with
+// the focus on Back.
 //
 // 'unreadable' (a large file read by range was written in place): the opened
 // version is gone, so neither saving choice can work. Reload and Cancel
-// only, and no button has the focus.
+// only; Cancel has the focus there too.
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
+import { focusDefaultChoice } from './changed-on-disk-default.js';
 
 const WHAT = {
   content: 'changedOnDisk.changed', missing: 'changedOnDisk.missing',
@@ -31,7 +36,7 @@ export default function ChangedOnDiskDialog(props) {
   const how = Object.hasOwn(WHAT, data.how) ? data.how : 'content';
   const canSave = how !== 'unreadable';
   const [confirmReload, setConfirmReload] = createSignal(false);
-  let copyButton;
+  let cancelButton;
   let backButton;
   let answered = false;
   const settle = (choice) => {
@@ -45,7 +50,7 @@ export default function ChangedOnDiskDialog(props) {
   // the save that asked is answered as cancelled, not left waiting.
   onCleanup(() => { settle(null); });
   onMount(() => {
-    const focus = () => { if (!answered && copyButton?.isConnected && !copyButton.closest('.modal-footer')?.contains(document.activeElement)) copyButton.focus(); };
+    const focus = () => { if (!answered) focusDefaultChoice(cancelButton?.closest('.modal-footer'), document.activeElement); };
     focus();
     // Once more after the shared dialog has placed its own focus.
     setTimeout(focus, 0);
@@ -79,7 +84,7 @@ export default function ChangedOnDiskDialog(props) {
         >
           {/* In the order Tab reaches them; the shared footer places them (dialog-footer.js). */}
           <Show when={canSave}>
-            <button ref={copyButton} class="pref-btn pref-btn-primary" data-dialog-action="primary" data-choice="copy" onClick={() => answer('copy')}>{t('changedOnDisk.saveCopy')}</button>
+            <button class="pref-btn" data-dialog-action="primary" data-choice="copy" onClick={() => answer('copy')}>{t('changedOnDisk.saveCopy')}</button>
           </Show>
           <Show when={how === 'content' || how === 'unreadable'}>
             <button class="pref-btn" data-choice="reload" onClick={reload}>{t('changedOnDisk.reload')}</button>
@@ -89,7 +94,7 @@ export default function ChangedOnDiskDialog(props) {
               {how === 'missing' ? t('changedOnDisk.saveHereAgain') : t('changedOnDisk.overwrite')}
             </button>
           </Show>
-          <button class="pref-btn" data-dialog-action="cancel" data-choice="cancel" onClick={() => answer(null)}>{tc('cancel')}</button>
+          <button ref={cancelButton} class="pref-btn pref-btn-primary" data-dialog-action="cancel" data-choice="cancel" onClick={() => answer(null)}>{tc('cancel')}</button>
         </Show>
       }
     >

@@ -58,3 +58,20 @@ test('meerpunts-pad: alleen het geraakte segment telt', () => {
   // Veeg ver weg van beide segmenten
   assert.equal(eraserHitsPath(0, 20, 20, 20, path, 1), false);
 });
+
+test('segment culling agrees with the full distance test, including boundary touches', () => {
+  let seed = 1847;
+  const coordinate = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed % 101 - 50;
+  };
+  for (let i = 0; i < 1200; i++) {
+    const sweep = [coordinate(), coordinate(), coordinate(), coordinate()];
+    const points = Array.from({ length: 4 }, () => ({ x: coordinate(), y: coordinate() }));
+    const tol = i % 12;
+    const expected = points.slice(1).some((p, j) =>
+      segmentDistance(...sweep, points[j].x, points[j].y, p.x, p.y) <= tol);
+    assert.equal(eraserHitsPath(...sweep, points, tol), expected);
+  }
+  assert.ok(eraserHitsPath(2, 5, 8, 5, [{ x: 6, y: 8 }, { x: 7, y: 8 }], 3));
+});

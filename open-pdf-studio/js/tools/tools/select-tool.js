@@ -13,8 +13,13 @@ import { applyToolTransform, getEffectiveScale } from '../tool-context.js';
 import { HANDLE_TYPES } from '../../core/constants.js';
 import { recordModify } from '../../core/undo-manager.js';
 import { tryStartInlineNumberEdit } from '../inline-number-editing.js';
+import { isDirectDistance } from '../../annotations/measure-extras.js';
+import { hitsDistanceLabel } from '../../annotations/distance-label-hit.js';
+import { distanceLabelEdit } from '../../annotations/distance-label-edit.js';
+import { openDistanceLabelEditor } from '../distance-label-editor.js';
 import { buildSysteemraster, subElementAt } from '../../annotations/systeemraster.js';
-import { isAnnotationPickableInView } from '../../annotations/view-filters.js';
+import { $RAW } from 'solid-js/store';
+import { isAnnotationPickableInView, metWeergaveDoorloop } from '../../annotations/view-filters.js';
 import { expandToGroups } from '../../annotations/markup-groups.js';
 import { systeemrasterBuildOpts } from '../../annotations/systeemraster-scale.js';
 import { updateStatusMessage } from '../../ui/chrome/status-bar.js';
@@ -28,7 +33,7 @@ import { commentPopupOnRelease, startCommentPress } from '../comment-press.js';
 import { tapMovesJustPlaced } from '../../annotations/just-placed.js';
 import { isPlacingTap, PLACE_SLOP_PX, TOUCH_PLACE_SLOP_PX } from './photo-move-tool.js';
 import { typeName } from '../../quantities/categories.js';
-import { CYCLE_SPOT_PX, sameSpot, nextCycleId, cyclePosition } from '../selection-cycle.js';
+import { CYCLE_SPOT_PX, sameSpot, nextCycleId, cyclePosition, startCyclePress, cycleOnRelease } from '../selection-cycle.js';
 
 // Speling (schermpixels) om een dunne stijl van een gevelelement te raken.
 const GEVEL_RAAK_PX = 6;
@@ -49,6 +54,12 @@ function bevatCorrectie(lijst) {
 // The spot of the last click on a markup; a second plain click within
 // CYCLE_SPOT_PX screen pixels steps through findAnnotationsAt's stack.
 let _cycleSpot = null;
+
+// Group expansion must keep the hit test's sheet and visibility rules.
+function pickableGroup(members, page) {
+  return metWeergaveDoorloop(() => members.filter(a =>
+    a.page === page && isAnnotationPickableInView(a)));
+}
 
 function announceCycle(hits, ann) {
   const pos = cyclePosition(hits, ann);
@@ -96,6 +107,28 @@ export function cycleSelectionAtLastSpot() {
   return next;
 }
 
+// The same text can be moved or edited. Route a press through the existing
+// label grip so a drag keeps its offset. Only a stationary release edits.
+function pressDistanceLabel(ctx, e, ann) {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey
+      || ann.page !== ctx.pageNum || !hitsDistanceLabel(ann, ctx.x, ctx.y, ctx.canvasCtx)) return false;
+  const { state } = ctx;
+  const doc = getActiveDocument();
+  const initial = distanceLabelEdit(ann, doc);
+  if (!initial.ok) {
+    // The caption is also a grab point. A calculated reading has no length
+    // field, so let its normal handle or markup drag take this press.
+    if (initial.reason === 'unsupported' && !isDirectDistance(ann)) return false;
+    updateStatusMessage(initial.message, 5000);
+    return true;
+  }
+  state._distanceLabelPress = { id: ann.id, page: ann.page, docId: doc.id, initial };
+  state.isResizing = true;
+  state.activeHandle = HANDLE_TYPES.LABEL_MOVE;
+  state.originalAnnotation = ctx.cloneAnnotation(ann);
+  return true;
+}
+
 /**
  * Select tool — click-select, rubber band, drag, resize, Ctrl+drag copy
  * Unified select tool — handles both annotation selection and text selection
@@ -103,6 +136,13 @@ export function cycleSelectionAtLastSpot() {
 export const selectTool = {
   name: 'select',
   cursor: 'default',
+
+  onPointerCancel(ctx) {
+    if (!ctx.state.isRubberBanding) return false;
+    ctx.state.isRubberBanding = false;
+    ctx.state.rubberBandArmed = false;
+    return true;
+  },
 
   onPointerDown(ctx, e) {
     const { x, y, state } = ctx;
@@ -132,6 +172,7 @@ export const selectTool = {
       const VERPLAATS_GREPEN = ['rect_center', 'circle_center', 'line_mid', 'callout_move', 'label_move'];
       const ctrlKopieViaGreep = (e.ctrlKey || e.metaKey) && VERPLAATS_GREPEN.includes(handleType);
       if (handleType && !ctrlKopieViaGreep) {
+        if (handleType === HANDLE_TYPES.LABEL_MOVE && pressDistanceLabel(ctx, e, selAnn)) return;
         // Edit-contour mode: clicking an edge midpoint inserts a new vertex
         // there and immediately enters drag mode for that new vertex.
         if (state.editingContour === selAnn.id && typeof handleType === 'string' &&
@@ -233,10 +274,22 @@ export const selectTool = {
     if (armedMarquee) state.armedMarquee = false;
 
     let clickedAnnotation = armedMarquee ? null : ctx.findAnnotationAt(x, y);
+    startCyclePress(state, null);
     // Markup Selection Cycle (current plan-review releases): another plain click at the same
-    // spot selects the next markup of the stack under the pointer.
+    // spot selects the next markup of the stack under the pointer. The press
+    // grabs the selection, so a drag moves the selected markup; the next one
+    // is selected on release when the press did not move (selection-cycle.js
+    // startCyclePress, applied in afterDrag). Where no drag can start (a
+    // read-only PDF/A, text-anchored markup), the press selects it at once.
     if (clickedAnnotation && !(e.ctrlKey || e.metaKey) && !e.shiftKey) {
-      clickedAnnotation = cycleTargetOnClick(ctx, doc, x, y, e) || clickedAnnotation;
+      const next = cycleTargetOnClick(ctx, doc, x, y, e);
+      const held = next && selAnns.length === 1 ? selAnns[0] : null;
+      if (held && !pdfaLocked && !isTextAnchored(held)) {
+        clickedAnnotation = held;
+        startCyclePress(state, next);
+      } else {
+        clickedAnnotation = next || clickedAnnotation;
+      }
     } else {
       _cycleSpot = armedMarquee ? null : { page: ctx.pageNum, x, y };
     }
@@ -310,11 +363,11 @@ export const selectTool = {
           }
         }
         if (selAnns2().length === 1) {
-          ctx.showProperties(selAnns2()[0]);
+          ctx.showProperties(selAnns2()[0], { redraw: false });
         } else if (selAnns2().length > 1) {
           ctx.showMultiSelectionProperties();
         } else {
-          ctx.hideProperties();
+          ctx.hideProperties({ redraw: false });
         }
         ctx.redraw();
       } else if (e.shiftKey) {
@@ -326,11 +379,11 @@ export const selectTool = {
         }
         const selAnnsNow = doc ? doc.selectedAnnotations : [];
         if (selAnnsNow.length === 1) {
-          ctx.showProperties(selAnnsNow[0]);
+          ctx.showProperties(selAnnsNow[0], { redraw: false });
         } else if (selAnnsNow.length > 1) {
           ctx.showMultiSelectionProperties();
         } else {
-          ctx.hideProperties();
+          ctx.hideProperties({ redraw: false });
         }
         ctx.redraw();
       } else {
@@ -434,12 +487,14 @@ export const selectTool = {
           // gedeeld groupId, en het paneel toont het invoegteken in plaats
           // van een meervoudige selectie.
           if (doc) toSelect = expandCorrectionGroups(doc.annotations, toSelect);
+          if (toSelect.length > 1) toSelect = pickableGroup(toSelect, ctx.pageNum);
           const correctieOuder = doc && toSelect.length > 1 ? replaceParentOf(toSelect, doc.annotations) : null;
           if (doc) { doc.selectedAnnotations = toSelect; doc.selectedAnnotation = correctieOuder || clickedAnnotation; }
           if (correctieOuder) ctx.showProperties(correctieOuder);
           else if (toSelect.length > 1) ctx.showMultiSelectionProperties();
           else ctx.showProperties(clickedAnnotation);
           if (!pdfaLocked && !isTextMarkup) {
+            if (toSelect.length === 1 && !state._cycleOnRelease && pressDistanceLabel(ctx, e, clickedAnnotation)) return;
             state.isDragging = true;
             state.originalAnnotation = ctx.cloneAnnotation(clickedAnnotation);
             state.originalAnnotations = toSelect.map(a => ctx.cloneAnnotation(a));
@@ -465,19 +520,13 @@ export const selectTool = {
         : ((e.ctrlKey || e.metaKey) ? 'toggle' : 'replace');
       if (state.rubberBandModifier === 'replace') {
         ctx.clearSelection();
-        ctx.hideProperties();
+        ctx.hideProperties({ redraw: false });
       }
-      ctx.redraw();
+      ctx.redraw({ overlayOnly: true });
 
-      // No annotation hit — temporarily enable text layer for text selection
-      const textLayers = document.querySelectorAll('.textLayer');
-      textLayers.forEach(layer => {
-        layer.style.pointerEvents = 'auto';
-        layer.querySelectorAll('span').forEach(span => {
-          span.style.pointerEvents = 'auto';
-          span.style.cursor = 'text';
-        });
-      });
+      // Select already enables native text selection. A marquee owns its
+      // pointer until release, with no span rewrites or delayed reset.
+      ctx.canvas?.parentElement?.querySelector?.('.textLayer')?.classList.remove('select-over-markup');
     }
   },
 
@@ -580,11 +629,28 @@ export const selectTool = {
     if (ann && (ann.type === 'systeemraster' || gevelPreset(ann)) && ann.selectedSub) {
       ann.selectedSub = null;
       ann._hoverSub = null;
-      ctx.showProperties(ann);
+      ctx.showProperties(ann, { redraw: false });
       ctx.redraw();
       return true;
     }
     return false;
+  },
+
+  /**
+   * A drag the select tool started has ended (tool-dispatcher
+   * _finishDragResize). A press on the selection at the spot of the last
+   * click that did not move it selects the next markup of the stack.
+   * Returns that markup, or null.
+   */
+  afterDrag(state, moved) {
+    const next = cycleOnRelease(state, moved);
+    const doc = getActiveDocument();
+    if (!next || !doc) return null;
+    doc.selectedAnnotations = [next];
+    doc.selectedAnnotation = next;
+    const spot = _cycleSpot;
+    if (spot) announceCycle(findAnnotationsAt(spot.x, spot.y, spot.page), next);
+    return next;
   },
 
   onPointerUp(ctx, e) {
@@ -606,7 +672,12 @@ export const selectTool = {
     // Rubber band selection end
     if (state.isRubberBanding) {
       state.isRubberBanding = false;
-      const mode = state.rubberBandMode || kruisSelectie(state, x, y);
+      if (state.rubberBandPage != null && state.rubberBandPage !== ctx.pageNum) {
+        state.rubberBandArmed = false;
+        ctx.redraw();
+        return true;
+      }
+      const mode = kruisSelectie(state, x, y);
       const modifier = state.rubberBandModifier || 'replace';
 
       const rbX = Math.min(state.rubberBandStartX, x);
@@ -626,54 +697,58 @@ export const selectTool = {
         const doc = state.documents[state.activeDocumentIndex];
         const hit = ctx.findAnnotationAt(state.rubberBandStartX, state.rubberBandStartY);
         if (doc && hit) {
-          const members = hit.groupId && !e?.altKey ? doc.annotations.filter((a) => a.groupId === hit.groupId) : [hit];
+          const members = hit.groupId && !e?.altKey
+            ? pickableGroup(doc.annotations.filter(a => a.groupId === hit.groupId), ctx.pageNum) : [hit];
           const modifier = state.rubberBandModifier || 'replace';
           if (modifier === 'replace') doc.selectedAnnotations = members;
           else for (const a of members) if (!doc.selectedAnnotations.includes(a)) doc.selectedAnnotations.push(a);
           doc.selectedAnnotation = hit;
-          if (doc.selectedAnnotations.length === 1) ctx.showProperties(hit);
-          else ctx.showMultiSelectionProperties();
+          if (doc.selectedAnnotations.length === 1) {
+            ctx.showProperties(hit, { redraw: false });
+            if (modifier === 'replace' && !e.altKey && e.button === 0
+                && isDirectDistance(hit) && hitsDistanceLabel(hit, state.rubberBandStartX, state.rubberBandStartY, ctx.canvasCtx)) {
+              openDistanceLabelEditor(hit, doc);
+            }
+          } else ctx.showMultiSelectionProperties({ listRefreshPending: true });
         }
       } else if (rbW > rbMin || rbH > rbMin) {
         const selected = [];
         const doc = state.documents[state.activeDocumentIndex];
-        for (const ann of (doc?.annotations || [])) {
-          if (ann.page !== ctx.pageNum) continue;
-          // Onzichtbaar door een weergavefilter (hidden-vlag, Zichtbaarheid
-          // Elementen, statusfilter #333, uitgezette laag #468) of op een
-          // vergrendelde laag = ook niet marquee-selecteerbaar.
-          if (!isAnnotationPickableInView(ann)) continue;
-          const bounds = ctx.getAnnotationBounds(ann);
-          if (!bounds) continue;
-          // Window: helemaal erin; crossing: raakt. Een ruimte uit de
-          // plattegrond alleen als ze er helemaal in ligt, anders pakt elk
-          // vak om een paar wanden haar mee (ruimte-koppeling.js).
-          const hit = inSelectieVak(ann, bounds, { x: rbX, y: rbY, width: rbW, height: rbH }, mode);
-          if (hit) selected.push(ann);
-        }
+        // Read bounds on the raw objects, as the renderer does. Only
+        // hits go through the store so the selection keeps object identity.
+        const all = doc?.annotations || [];
+        const raw = all[$RAW] || all;
+        const rect = { x: rbX, y: rbY, width: rbW, height: rbH };
+        metWeergaveDoorloop(() => {
+          for (let i = 0; i < raw.length; i++) {
+            const ann = raw[i];
+            if (ann.page !== ctx.pageNum || !isAnnotationPickableInView(ann)) continue;
+            const bounds = ctx.getAnnotationBounds(ann);
+            if (bounds && inSelectieVak(ann, bounds, rect, mode)) selected.push(all[i]);
+          }
+        });
         if (edition.pointer?.filterMarquee) selected.splice(0, selected.length, ...edition.pointer.filterMarquee(selected));
         // A markup in a group brings its whole group (the external editor); Alt picks members.
-        if (doc && !e?.altKey) selected.splice(0, selected.length, ...expandToGroups(doc.annotations, selected));
+        if (doc && !e?.altKey && selected.some(a => a.groupId)) {
+          const expanded = pickableGroup(expandToGroups(doc.annotations, selected), ctx.pageNum);
+          selected.splice(0, selected.length, ...expanded);
+        }
         if (doc) {
-          if (modifier === 'add') {
+          if (modifier === 'add' || modifier === 'toggle') {
+            const combined = new Set(doc.selectedAnnotations);
             for (const a of selected) {
-              if (!doc.selectedAnnotations.includes(a)) doc.selectedAnnotations.push(a);
+              if (modifier === 'toggle' && combined.delete(a)) continue;
+              combined.add(a);
             }
-          } else if (modifier === 'toggle') {
-            for (const a of selected) {
-              const idx = doc.selectedAnnotations.indexOf(a);
-              if (idx >= 0) doc.selectedAnnotations.splice(idx, 1);
-              else doc.selectedAnnotations.push(a);
-            }
+            doc.selectedAnnotations = [...combined];
           } else {
-            // replace
             doc.selectedAnnotations = selected;
           }
           const selNow = doc.selectedAnnotations;
           doc.selectedAnnotation = selNow.length > 0 ? selNow[selNow.length - 1] : null;
-          if (selNow.length === 1) ctx.showProperties(selNow[0]);
-          else if (selNow.length > 1) ctx.showMultiSelectionProperties();
-          else ctx.hideProperties();
+          if (selNow.length === 1) ctx.showProperties(selNow[0], { redraw: false });
+          else if (selNow.length > 1) ctx.showMultiSelectionProperties({ listRefreshPending: true });
+          else ctx.hideProperties({ redraw: false });
           // No markups in the box: the box itself stays selected, a part of
           // the drawing that Cut/Copy can take (annotations/region-clipboard.js).
           if (modifier === 'replace' && selNow.length === 0 && !(e?.button > 0)) {
@@ -686,38 +761,10 @@ export const selectTool = {
           }
         }
       }
-      ctx.redraw();
+      ctx.redraw({ overlayOnly: true });
 
-      // Restore text layer to non-interactive after rubber band
-      setTimeout(() => {
-        if (state.currentTool === 'select') {
-          const textLayers = document.querySelectorAll('.textLayer');
-          textLayers.forEach(layer => {
-            layer.style.pointerEvents = 'none';
-            layer.querySelectorAll('span').forEach(span => {
-              span.style.pointerEvents = 'none';
-              span.style.cursor = 'default';
-            });
-          });
-        }
-      }, 100);
-
-      return true; // handled
+      return true;
     }
-
-    // Restore text layer to non-interactive after pointer up
-    setTimeout(() => {
-      if (state.currentTool === 'select') {
-        const textLayers = document.querySelectorAll('.textLayer');
-        textLayers.forEach(layer => {
-          layer.style.pointerEvents = 'none';
-          layer.querySelectorAll('span').forEach(span => {
-            span.style.pointerEvents = 'none';
-            span.style.cursor = 'default';
-          });
-        });
-      }
-    }, 100);
 
     return false; // not handled — let dispatcher do drag/resize finalization
   },

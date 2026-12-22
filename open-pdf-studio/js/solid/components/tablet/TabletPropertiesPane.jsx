@@ -160,6 +160,8 @@ function BoxSize() {
     if (input) input.value = shown(key);
   };
   // Feet and inches need their marks, which the number pad does not have.
+  // That is the text keyboard, so autocorrect, suggestions and capitals are off
+  // (see TextEditOverlay.jsx): 12' 6" must reach the field as typed.
   const marksKeyboard = () => { const a = box(); const u = a ? scale(a).unit : ''; return u === 'ft' || u === 'in'; };
   const Field = (p) => (
     <div class="property-group tpp-size" classList={{ 'tpp-invalid': problem() === p.key }}>
@@ -167,7 +169,8 @@ function BoxSize() {
       <button type="button" class="tpp-step tpp-step-down" id={`tpp-${p.key}-down`} disabled={box()?.locked}
         aria-label={t('tabletSelection.decrease', { name: t(`tabletSelection.${p.key}`) })} innerHTML={lucide('minus')}
         onClick={() => step(p.key, -1)} />
-      <input type="text" inputmode={marksKeyboard() ? 'text' : 'decimal'} id={`tpp-size-${p.key}`} value={shown(p.key)} disabled={box()?.locked}
+      <input type="text" inputmode={marksKeyboard() ? 'text' : 'decimal'} autocorrect="off" autocomplete="off" autocapitalize="off"
+        id={`tpp-size-${p.key}`} value={shown(p.key)} disabled={box()?.locked}
         aria-invalid={problem() === p.key ? 'true' : undefined}
         aria-describedby={problem() === p.key ? `tpp-size-${p.key}-problem` : undefined}
         onInput={() => { if (problem() === p.key) setProblem(null); }}

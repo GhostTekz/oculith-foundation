@@ -11,6 +11,8 @@
 // of formatMeasurement otherwise. Precision applies to lengths; areas keep
 // their default.
 
+import { plainLengthMarks } from './feet-inch.js';
+
 export const FRACTION_DENOMINATORS = [2, 4, 8, 16, 32, 64];
 const FEET_INCH_DENOMINATORS = [1, ...FRACTION_DENOMINATORS];
 const LINEAR_UNITS = new Set(['mm', 'cm', 'm', 'in', 'ft']);
@@ -148,6 +150,23 @@ const MM_PER = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 };
 const IMPERIAL = new Set(['ft-in', 'in', 'ft']);
 const SQ = '²';
 
+// /Measure unit names are free text. Interpret common imperial spellings
+// for display only, keeping the file's original unit and scale for saving.
+function displayBase(unit) {
+  if (typeof unit !== 'string') return null;
+  const source = unit.trim();
+  if (LINEAR_UNITS.has(source)) return source;
+  const name = plainLengthMarks(source).toLowerCase();
+  if (/^(?:'|ft\.?|foot|feet)$/u.test(name)) return 'ft';
+  if (/^(?:"|in\.?|inch|inches)$/u.test(name)) return 'in';
+  return null;
+}
+
+/** A source unit that can be converted by the measurement display. */
+export function supportsDisplayUnit(unit) {
+  return !!displayBase(typeof unit === 'string' && unit.endsWith(SQ) ? unit.slice(0, -1) : unit);
+}
+
 /** The inch fraction a scale precision asks for ('fi8', 'f32'), else 16. */
 export function displayDenominator(precision) {
   const m = typeof precision === 'string' ? precision.match(/^fi?(\d+)$/u) : null;
@@ -180,7 +199,7 @@ function areaText(mm2, target) {
 export function displayText(value, unit, target, denominator = 16) {
   if (!Number.isFinite(value) || !DISPLAY_UNITS.includes(target) || target === 'auto') return null;
   const area = typeof unit === 'string' && unit.endsWith(SQ);
-  const base = area ? unit.slice(0, -1) : unit;
+  const base = displayBase(area ? unit.slice(0, -1) : unit);
   if (!MM_PER[base]) return null;
   return area ? areaText(value * MM_PER[base] ** 2, target) : lengthText(value * MM_PER[base], target, denominator);
 }
@@ -192,7 +211,7 @@ export function displayText(value, unit, target, denominator = 16) {
  */
 export function otherSystemText(value, unit, shownIn = 'auto', denominator = 16) {
   const area = typeof unit === 'string' && unit.endsWith(SQ);
-  const base = area ? unit.slice(0, -1) : unit;
+  const base = displayBase(area ? unit.slice(0, -1) : unit);
   if (!MM_PER[base] || !Number.isFinite(value)) return null;
   const shown = shownIn === 'auto' ? (base === 'ft' ? 'ft-in' : base) : shownIn;
   if (IMPERIAL.has(shown)) {

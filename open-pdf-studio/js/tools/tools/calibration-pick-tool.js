@@ -10,6 +10,15 @@ import { showCalibrationDialog, forgetSetScaleDraft } from '../../annotations/me
 import { setTool } from '../manager.js';
 import { applyToolTransform } from '../tool-context.js';
 import { zetRechtopRond } from '../../pdf/weergave-ruimte.js';
+import { CALIBRATION_PICK } from '../snap-aim.js';
+
+// The two picks take a dimension's ends on the drawing: the drawing's points
+// before those of markups drawn on it, and ends, corners and crossings before
+// a nearer midpoint (snap-intersections.js pickSnapCandidate). With the mouse
+// the nearest point would win, and a few pixels off a dimension end that is
+// often the midpoint of its terminator tick; with ends first alone, the end
+// of an earlier markup near a grid line won over the grid line itself.
+const PICK_SNAP = CALIBRATION_PICK;
 
 export const calibrationPickTool = {
   name: 'calibrationPick',
@@ -27,7 +36,7 @@ export const calibrationPickTool = {
     }
     if (e.button != null && e.button !== 0) return;
 
-    const snap = ctx.snap(x, y);
+    const snap = ctx.snap(x, y, undefined, undefined, PICK_SNAP);
     const ptX = snap.snapped ? snap.x : x;
     const ptY = snap.snapped ? snap.y : y;
 
@@ -72,7 +81,7 @@ export const calibrationPickTool = {
 
     if (state.calibrationPoints.length === 0) {
       // Show hover snap
-      const snap = ctx.snap(x, y);
+      const snap = ctx.snap(x, y, undefined, undefined, PICK_SNAP);
       if (snap.snapped) {
         state.lastSnapResult = snap;
         ctx.redraw();
@@ -85,7 +94,7 @@ export const calibrationPickTool = {
     }
 
     // Draw preview line from first point to cursor
-    const snap = ctx.snap(x, y);
+    const snap = ctx.snap(x, y, undefined, undefined, PICK_SNAP);
     let snapX = snap.snapped ? snap.x : x;
     let snapY = snap.snapped ? snap.y : y;
     state.lastSnapResult = snap.snapped ? snap : null;

@@ -745,12 +745,15 @@ test("files from outside the drawing are grouped by what happened to them", () =
     { name: "bom.png", kind: "image", status: "tooLarge" },
     { name: "kapot.png", kind: "image", status: "unsupported" },
     { name: "naast.dxf", kind: "xref", status: "found" },
+    { name: "LOGO.PNG", kind: "image", status: "ambiguous" },
   ];
   assert.deepEqual(buitenBestanden(lijst, false), [
     { sleutel: "externalsFound", namen: "naast.dxf" },
     { sleutel: "externalsUsed", namen: "gevel.dwg, kaart.png" },
     { sleutel: "externalsMissing", namen: "weg.dwg" },
     { sleutel: "externalsRefused", namen: "net.dwg, NUL.dwg, bom.png, kapot.png" },
+    // A name that more than one file matches when capitals do not count: its own line, not "refused".
+    { sleutel: "externalsAmbiguous", namen: "LOGO.PNG" },
   ]);
   // Niets te melden: geen regels.
   assert.deepEqual(buitenBestanden([], false), []);

@@ -635,15 +635,18 @@ class FieldPlugin(private val activity: Activity) : Plugin(activity) {
   /** A photo taken while this process was ended (see above), once; else {photo: null}. */
   @Command
   fun cameraRecover(invoke: Invoke) {
-    val file = pendingCameraFile()
-    val edge = prefs().getInt(PENDING_EDGE, 2048)
-    clearPendingCamera()
-    if (file == null || !file.exists() || file.length() == 0L) {
-      file?.delete()
-      invoke.resolve(JSObject().apply { put("photo", null) })
-      return
+    // At every start: the preferences file and the photo are read off the UI thread.
+    io.execute {
+      val file = pendingCameraFile()
+      val edge = prefs().getInt(PENDING_EDGE, 2048)
+      clearPendingCamera()
+      if (file == null || !file.exists() || file.length() == 0L) {
+        file?.delete()
+        invoke.resolve(JSObject().apply { put("photo", null) })
+      } else {
+        resolvePhoto(invoke, file, edge)
+      }
     }
-    io.execute { resolvePhoto(invoke, file, edge) }
   }
 
   private fun resolvePhoto(invoke: Invoke, file: File, maxEdge: Int) {

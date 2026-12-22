@@ -17,6 +17,8 @@
 // heading) is a jump: Back returns (core/jump-history.js).
 
 import { For, Show, createMemo, createSignal, onCleanup } from 'solid-js';
+import { Portal } from 'solid-js/web';
+import Dialog from '../Dialog.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
 import { state, getActiveDocument } from '../../../core/state.js';
@@ -247,7 +249,11 @@ export default function TabletMarkupsPane(props) {
       const groupHead = listEl.querySelector('.tml-group-header')?.getBoundingClientRect().height || 0;
       // The pane's outer height (its border too, as its set size), less the
       // room the rows get: a pixel short shows one row less.
-      const chrome = el.getBoundingClientRect().height - listEl.clientHeight + groupHead;
+      // In a short pane the list grows to its content and its parent
+      // scrolls. Include the part of the parent below the fold.
+      const body = listEl.parentElement;
+      const chrome = el.getBoundingClientRect().height - listEl.clientHeight + groupHead
+        + Math.max(0, body.scrollHeight - body.clientHeight);
       if (chrome > 0 && Math.abs(chrome - chromePx()) > 0.5) setChromePx(chrome);
       const r = listEl.querySelector('.tml-row')?.getBoundingClientRect().height || 0;
       if (r > 0 && Math.abs(r - rowPx()) > 0.5) setRowPx(r);
@@ -296,8 +302,11 @@ export default function TabletMarkupsPane(props) {
       const row = listEl?.isConnected && listEl.querySelector(`.tml-row[data-annotation-id="${CSS.escape(id)}"]`);
       if (!row) return;
       const r = row.getBoundingClientRect();
-      const l = listEl.getBoundingClientRect();
-      if (r.top < l.top + 48 || r.bottom > l.bottom) row.scrollIntoView({ block: 'center' });
+      const body = listEl.parentElement;
+      const together = body.scrollHeight > body.clientHeight + 1;
+      const l = (together ? body : listEl).getBoundingClientRect();
+      const head = body.querySelector(together ? '.tml-header' : '.tml-group-header');
+      if (r.top < l.top + (head?.offsetHeight || 0) || r.bottom > l.bottom) row.scrollIntoView({ block: 'center' });
     }),
   });
 
@@ -478,34 +487,39 @@ export default function TabletMarkupsPane(props) {
         </div>
       </section>
       <Show when={filterSheet()}>
-        <div class="modal-overlay tml-filter-scrim" onClick={() => setFilterSheet(false)} />
-        <div class="modal-dialog tml-filter-sheet" id="tml-filter-sheet" role="dialog" aria-modal="true" aria-label={t('tabletMarkups.filters')}>
-          <div class="tml-filter-head">
-            <span>{t('tabletMarkups.filters')}</span>
-            <button type="button" class="tml-detail-btn" onClick={clearChips}>{t('tabletMarkups.clearAll')}</button>
-            <button type="button" class="tml-detail-btn modal-close-btn" id="tml-filter-done" onClick={() => setFilterSheet(false)}>{t('tabletMarkups.done')}</button>
-          </div>
-          <div class="tml-filter-body">
-            <Show when={options().photos > 0}>
-              <div class="tml-filter-title">{t('tabletMarkups.photosTitle')}</div>
-              <label class="tml-filter-option"><input type="checkbox" checked={chips().hasPhoto} onChange={() => toggleChip('hasPhoto')} />{t('tabletMarkups.hasPhoto')}</label>
-            </Show>
-            <div class="tml-filter-title">{t('tabletMarkups.detail.type')}</div>
-            <For each={options().types}>{(o) => (
-              <label class="tml-filter-option"><input type="checkbox" checked={chips().types.has(o.id)} onChange={() => toggleChip('types', o.id)} />{o.label}</label>
-            )}</For>
-            <Show when={options().statuses.length}>
-              <div class="tml-filter-title">{t('tabletMarkups.col.status')}</div>
-              <For each={options().statuses}>{(s) => (
-                <label class="tml-filter-option"><input type="checkbox" checked={chips().statuses.has(s)} onChange={() => toggleChip('statuses', s)} />{s}</label>
+        <Portal>
+          <Dialog
+            title={t('tabletMarkups.filters')}
+            dialogClass="tml-filter-sheet"
+            bodyClass="tml-filter-body"
+            onClose={() => setFilterSheet(false)}
+            footer={<>
+              <button type="button" class="pref-btn" onClick={clearChips}>{t('tabletMarkups.clearAll')}</button>
+              <button type="button" class="pref-btn pref-btn-primary" id="tml-filter-done" onClick={() => setFilterSheet(false)}>{t('tabletMarkups.done')}</button>
+            </>}
+          >
+            <div id="tml-filter-sheet">
+              <Show when={options().photos > 0}>
+                <div class="tml-filter-title">{t('tabletMarkups.photosTitle')}</div>
+                <label class="tml-filter-option"><input type="checkbox" checked={chips().hasPhoto} onChange={() => toggleChip('hasPhoto')} />{t('tabletMarkups.hasPhoto')}</label>
+              </Show>
+              <div class="tml-filter-title">{t('tabletMarkups.detail.type')}</div>
+              <For each={options().types}>{(o) => (
+                <label class="tml-filter-option"><input type="checkbox" checked={chips().types.has(o.id)} onChange={() => toggleChip('types', o.id)} />{o.label}</label>
               )}</For>
-            </Show>
-            <div class="tml-filter-title">{t('tabletMarkups.detail.sheet')}</div>
-            <For each={options().sheets}>{(o) => (
-              <label class="tml-filter-option"><input type="checkbox" checked={chips().sheets.has(o.id)} onChange={() => toggleChip('sheets', o.id)} />{t('tabletMarkups.sheetChip', { sheet: o.label })}</label>
-            )}</For>
-          </div>
-        </div>
+              <Show when={options().statuses.length}>
+                <div class="tml-filter-title">{t('tabletMarkups.col.status')}</div>
+                <For each={options().statuses}>{(s) => (
+                  <label class="tml-filter-option"><input type="checkbox" checked={chips().statuses.has(s)} onChange={() => toggleChip('statuses', s)} />{s}</label>
+                )}</For>
+              </Show>
+              <div class="tml-filter-title">{t('tabletMarkups.detail.sheet')}</div>
+              <For each={options().sheets}>{(o) => (
+                <label class="tml-filter-option"><input type="checkbox" checked={chips().sheets.has(o.id)} onChange={() => toggleChip('sheets', o.id)} />{t('tabletMarkups.sheetChip', { sheet: o.label })}</label>
+              )}</For>
+            </div>
+          </Dialog>
+        </Portal>
       </Show>
     </Show>
   );

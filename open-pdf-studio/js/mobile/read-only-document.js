@@ -42,6 +42,8 @@ export function readOnlyWords() {
     saveCopy: tr('saveCopy', 'Save a copy'),
     cancel: tr('cancel', 'Not now'),
     large: tr('large', 'This set is read-only here and too large to save as a copy on the tablet. Your changes are kept in recovery on this tablet. To keep your markups safely, export them now as an XFDF file and import that file into the drawing on a computer.'),
+    // A file picked through the plain file input: no place to save back to (file-input-open.js).
+    openedAsCopy: tr('openedAsCopy', 'Opened as a copy: this file was picked without a place the app can save to. Save asks where to save a copy; the original stays as it is.'),
   };
 }
 

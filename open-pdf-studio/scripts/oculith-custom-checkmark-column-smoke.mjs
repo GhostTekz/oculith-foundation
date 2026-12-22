@@ -75,7 +75,7 @@ try {
   };
   const holdCatalog = async () => page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
-    const source = doc._sharedPdfLibDoc;
+    const source = await (await import('/js/pdf/loader.js')).getSharedPdfLibDoc(doc);
     if (!source) throw new Error('Expected parsed source PDF.');
     doc.markupTextColumnName = '';
     doc.markupChoiceColumn = null;
@@ -161,10 +161,10 @@ try {
 
   // Both export routes must wait for catalog hydration before choosing columns.
   await holdCatalog();
-  const menu = page.locator('#annotations-panel .annotations-toolbar-btn').first();
+  const menu = page.getByRole('button', { name: 'Export and summary', exact: true });
   await menu.click();
   const csvDownload = page.waitForEvent('download');
-  await page.getByText('Export Comments to Data File... (CSV)').click();
+  await page.getByText('Export markups (CSV)…', { exact: true }).click();
   await releaseCatalog();
   const csv = (await readFile(await (await csvDownload).path())).toString('utf8');
   assert.match(csv, /"Verified"/u);
@@ -191,7 +191,7 @@ try {
   });
   await menu.click();
   const selectedCsvDownload = page.waitForEvent('download');
-  await page.getByText('Export Selected Comments to Data File... (CSV)').click();
+  await page.getByText('Export selected markups (CSV)…', { exact: true }).click();
   const selectedCsv = (await readFile(await (await selectedCsvDownload).path())).toString('utf8');
   assert.match(selectedCsv, /"Checked"/u);
   assert.doesNotMatch(selectedCsv, /"Unchecked"/u);

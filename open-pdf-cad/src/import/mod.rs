@@ -1116,6 +1116,7 @@ pub fn convert(
         stats.xrefs_missing = xrefs.missing();
         stats.xrefs_refused = xrefs.refused();
         stats.odd_names += xrefs.odd_names();
+        stats.ambiguous_names += xrefs.ambiguous();
     }
     // Wat er van buiten de tekening gelezen is (of niet), bij naam.
     let mut listed = xref::ExternalList::default();
@@ -1225,6 +1226,7 @@ fn merge_stats(target: &mut WalkStats, source: &WalkStats) {
     target.images_too_large += source.images_too_large;
     target.images_unsupported += source.images_unsupported;
     target.odd_names += source.odd_names;
+    target.ambiguous_names += source.ambiguous_names;
     target.viewports_drawn += source.viewports_drawn;
     target.viewports_3d_skipped += source.viewports_3d_skipped;
     target.viewports_cover_page += source.viewports_cover_page;
@@ -1271,6 +1273,9 @@ pub fn warnings_from(stats: &WalkStats) -> Vec<String> {
     }
     if stats.odd_names > 0 {
         out.push(format!("oddNames:{}", stats.odd_names));
+    }
+    if stats.ambiguous_names > 0 {
+        out.push(format!("namesAmbiguous:{}", stats.ambiguous_names));
     }
     if stats.images_skipped > 0 {
         out.push(format!("images:{}", stats.images_skipped));

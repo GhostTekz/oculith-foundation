@@ -56,6 +56,10 @@ concurrency:
   group: update-rollout
   cancel-in-progress: false
 
+# The token reads the repository only; a job that publishes asks for more.
+permissions:
+  contents: read
+
 jobs:
   rollout:
     if: github.repository == 'GhostTekz/oculith-foundation'

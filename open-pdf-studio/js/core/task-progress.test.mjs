@@ -63,6 +63,19 @@ test('a longer task shows after the delay and its card stays at least the minimu
   assert.equal(shownTasks().length, 0);
 });
 
+test('a finished foreground load releases the drawing during the minimum display interval', () => {
+  const clock = setup();
+  const task = startTask({ title: 'Read drawing', place: 'center' });
+  clock.advance(SHOW_AFTER_MS + 1);
+  assert.equal(placeOf(shownTasks()[0]), 'center');
+  task.done();
+  assert.equal(placeOf(shownTasks()[0]), 'canvas');
+  clock.advance(MIN_SHOWN_MS - 2);
+  assert.equal(shownTasks().length, 1);
+  clock.advance(1);
+  assert.equal(shownTasks().length, 0);
+});
+
 test('a card shown longer than the minimum goes as the task ends', () => {
   const clock = setup();
   const task = startTask({ title: 'Long' });
@@ -228,6 +241,26 @@ test('a long task can go to the background and says how it ended', () => {
   assert.equal(shownTasks().length, 1, 'stays to be seen');
   shownTasks()[0].close();
   assert.equal(shownTasks().length, 0);
+});
+
+test('the notice for long foreground work leaves the centre usable as soon as it ends', () => {
+  for (const outcome of ['done', 'failed', 'stopped']) {
+    const clock = setup();
+    const task = startTask({ title: 'Read pages', place: 'center', cancellable: true });
+    clock.advance(LONG_MS);
+    assert.equal(placeOf(shownTasks()[0]), 'center');
+    if (outcome === 'stopped') shownTasks()[0].cancel();
+    if (outcome === 'failed') task.fail(new Error('Read failed'));
+    else task.done();
+    const [notice] = shownTasks();
+    assert.equal(placeOf(notice), 'canvas');
+    assert.equal(notice.ended, outcome);
+    if (outcome === 'failed') assert.equal(notice.error, 'Read failed');
+    clock.advance(NOTICE_MS - 1);
+    assert.equal(shownTasks().length, 1);
+    clock.advance(1);
+    assert.equal(shownTasks().length, 0);
+  }
 });
 
 test('a task joining one under way shows no card of its own', () => {

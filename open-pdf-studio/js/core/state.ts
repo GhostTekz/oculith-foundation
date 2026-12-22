@@ -329,8 +329,18 @@ export function hasOpenDocuments(): boolean {
   return state.documents.length > 0;
 }
 
+/**
+ * The tab that stands for `filePath`: the one that shows it, else the one that
+ * saves to it. After a page edit a tab shows a working copy and Save writes
+ * the real file (saveTargetPath, page-manager.js); opening that file again
+ * shows that tab instead of a second document on the same file, which would
+ * record the file anew and let the two tabs write over each other's saves
+ * (disk-identity.js keeps one identity per path).
+ */
 export function findDocumentByPath(filePath: string): number {
-  return state.documents.findIndex(doc => doc.filePath === filePath);
+  const shown = state.documents.findIndex(doc => doc.filePath === filePath);
+  if (shown !== -1 || !filePath) return shown;
+  return state.documents.findIndex(doc => doc.saveTargetPath === filePath);
 }
 
 export function getPageRotation(pageNum: number): number {

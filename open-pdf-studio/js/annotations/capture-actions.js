@@ -8,6 +8,9 @@ import { documentName } from '../core/document-name.js';
 import i18next from '../i18n/config.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { isTauri, isMobile, readBinaryFile, saveFileDialog, writeBinaryFile } from '../core/platform.js';
+import { rawOf } from '../core/undo-stacks.js';
+import { isLayerLocked } from './annotatie-lagen.js';
+import { captureDocumentEditable, capturePlacementTarget } from './capture-target.js';
 import { commitAnnotationMutation } from './mutations.js';
 import {
   CAPTURE_MAX_INPUT_BYTES, CAPTURE_MAX_PHOTOS, captureMaxEdge, attachmentMaxBytes, fitWithinEdge,
@@ -27,6 +30,10 @@ function notify(message) {
   import('../ui/chrome/status-bar.js').then(m => m.updateStatusMessage(message, 5000)).catch(() => {});
 }
 
+export function notifyCaptureLocked() {
+  notify(tr('locked'));
+}
+
 function warn(message) {
   import('../bridge.js').then(m => m.showMessage(message, tr('title'))).catch(() => notify(message));
 }
@@ -43,7 +50,11 @@ export function findAnnotation(id, doc = getActiveDocument()) {
   return doc?.annotations?.find(a => a.id === id) || null;
 }
 
-export const canEditCapture = isCaptureEditable;
+export function canEditCapture(ann) {
+  const doc = getActiveDocument();
+  return isCaptureEditable(ann) && captureDocumentEditable(doc) && !isLayerLocked(doc, ann)
+    && !!rawOf(doc.annotations)?.includes(rawOf(ann));
+}
 
 /**
  * Pick files: Tauri dialog (paths) or a browser file input. Resolves to
@@ -177,18 +188,22 @@ async function pickPhotos() {
 /** "Attach photo…" onto a markup: its photo list (Properties, the viewer) and the route's "on the markup". */
 export async function attachPhotosTo(ann, { announce = false } = {}) {
   if (!ann) return 0;
-  if (!canEditCapture(ann)) { notify(tr('locked')); return 0; }
+  if (!canEditCapture(ann)) { notifyCaptureLocked(); return 0; }
   if (capturePhotos(ann).length >= CAPTURE_MAX_PHOTOS) { warn(tr('tooManyPhotos', { count: CAPTURE_MAX_PHOTOS })); return 0; }
+  const doc = getActiveDocument();
+  const pdf = doc.pdfDoc;
   const { picked, photos, problems } = await pickPhotos();
   if (!picked) return 0;
   // The markup may have been deleted or locked while files were read.
-  if (!getActiveDocument()?.annotations?.includes(ann)) return 0;
+  if (getActiveDocument() !== doc || doc.pdfDoc !== pdf || !canEditCapture(ann)) return 0;
   const before = new Set(capturePhotos(ann).map((p) => p.id));
   const added = addPhotosToAnnotation(ann, photos);
   if (problems.length) warn(problems.join('\n'));
   if (added && announce) {
     const { announcePhotosOnto } = await import('./photo-pin.js');
-    await announcePhotosOnto(getActiveDocument(), ann, capturePhotos(ann).filter((p) => !before.has(p.id)));
+    if (getActiveDocument() === doc && doc.pdfDoc === pdf && canEditCapture(ann)) {
+      await announcePhotosOnto(doc, ann, capturePhotos(ann).filter((p) => !before.has(p.id)));
+    }
   } else if (added) notify(tr('photosAdded', { count: added }));
   return added;
 }
@@ -201,12 +216,13 @@ export async function attachPhotosTo(ann, { announce = false } = {}) {
  */
 export async function attachPhotosToPlace({ mode, ontoId = null } = {}) {
   const doc = getActiveDocument();
-  if (!doc) return false;
+  const current = capturePlacementTarget(doc);
+  if (!current) { notifyCaptureLocked(); return false; }
   const { picked, photos, problems } = await pickPhotos();
   if (problems.length) warn(problems.join('\n'));
-  if (!picked || !photos.length || getActiveDocument() !== doc) return false;
+  if (!picked || !photos.length || !current()) return false;
   const { startPhotoPlacement } = await import('./photo-pin.js');
-  return startPhotoPlacement(photos, doc, { mode, ontoId });
+  return current() && startPhotoPlacement(photos, doc, { mode, ontoId });
 }
 
 /** Sets the caption of one photo (one undo step). */
@@ -321,9 +337,18 @@ export async function pickAttachmentFile() {
 /** Replace a File Attachment's file (Properties ▸ Capture ▸ Replace file…). */
 export async function replaceAttachedFile(ann) {
   if (!canEditCapture(ann) || !hasAttachedFile(ann)) return false;
+  const doc = getActiveDocument();
+  const pdf = doc.pdfDoc;
+  const previous = rawOf(ann.attachedFile);
   const file = await pickAttachmentFile();
-  if (!file) return false;
-  commitAnnotationMutation(ann, a => { a.attachedFile = file; });
+  if (!file || getActiveDocument() !== doc || doc.pdfDoc !== pdf ||
+      !canEditCapture(ann) || rawOf(ann.attachedFile) !== previous) return false;
+  commitAnnotationMutation(ann, a => {
+    // A new attachment starts with its filename as its comment. Keep a
+    // custom comment, but do not leave an obsolete filename on the pin.
+    if (a.text === previous.name) a.text = file.name;
+    a.attachedFile = file;
+  });
   refresh();
   return true;
 }

@@ -9,6 +9,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# The token reads the repository only; a job that publishes asks for more.
+permissions:
+  contents: read
+
 jobs:
   # Decides whether the Rust side is compiled and tested. A pull request that
   # changes only frontend files or documentation skips it.
@@ -92,8 +96,11 @@ jobs:
         working-directory: open-pdf-studio
         timeout-minutes: 10
         run: CHROMIUM_PATH="$(command -v google-chrome)" node scripts/addon-multi-smoke.mjs
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable
         if: needs.changes.outputs.native == 'true'
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash open-pdf-studio/scripts/install-rust-toolchain.sh stable
       - name: Native dependencies
         if: needs.changes.outputs.native == 'true'
         run: |
@@ -155,7 +162,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 26
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash open-pdf-studio/scripts/install-rust-toolchain.sh stable
       - name: Native dependencies
         run: |
           sudo apt-get update

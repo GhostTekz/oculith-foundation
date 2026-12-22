@@ -393,6 +393,22 @@ export function evaluateExpressionColumns(ann, doc, columns = doc?.formulaCaptio
   return results;
 }
 
+/**
+ * A result as a table cell (XLSX and CSV exports): the evaluated value in
+ * plain decimal notation with the column's decimals and no unit label; ''
+ * for a blank result. The value is already rounded to those decimals by
+ * evaluateExpressionColumns, so this text loses nothing of it.
+ */
+export function expressionResultCell(value, column) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '';
+  return value.toFixed(column?.decimals ?? 2);
+}
+
+/** Header of a Formula column in a table export: "Name (unit)" or "Name". */
+export function expressionColumnHeader(column) {
+  return column.unit ? `${column.name} (${column.unit})` : column.name;
+}
+
 /** Display text of a result: fixed decimals plus the column's unit label. */
 export function formatExpressionResult(value, column) {
   if (value === null || value === undefined || !Number.isFinite(value)) return '';

@@ -16,7 +16,13 @@ const ALLOWED_PHASES: &[&str] = &[
     "webview-terminated",
     "crash-recovery-offered",
     "crash-recovery-restored",
+    // The first page of a document drawn on screen (js/core/first-page-diagnostic.js);
+    // the installers' start checks wait for it.
+    "document-page-shown",
 ];
+
+/// How a shown page was drawn: the only details `document-page-shown` keeps.
+const PAGE_SHOWN_KINDS: &[&str] = &["raster", "vector"];
 
 pub fn sanitize_phase(phase: &str) -> &str {
     ALLOWED_PHASES
@@ -94,6 +100,12 @@ impl StartupDiagnostics {
                     .unwrap_or("unknown")
                     .to_string(),
             ),
+            "document-page-shown" => Some(
+                detail
+                    .filter(|kind| PAGE_SHOWN_KINDS.contains(kind))
+                    .unwrap_or("unknown")
+                    .to_string(),
+            ),
             _ => None,
         };
         let entry = json!({
@@ -124,4 +136,54 @@ pub fn startup_diagnostic(
 #[tauri::command]
 pub fn startup_diagnostics_path(diagnostics: State<'_, StartupDiagnostics>) -> String {
     diagnostics.path().to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines(path: &Path) -> Vec<serde_json::Value> {
+        fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// The page-shown line carries only how the page was drawn: never a
+    /// name or a path, whatever the caller passes.
+    #[test]
+    fn a_shown_page_is_recorded_with_its_kind_only() {
+        let dir = std::env::temp_dir().join(format!("startup-diagnostics-test-{}", std::process::id()));
+        let path = dir.join("startup-diagnostics.jsonl");
+        let _ = fs::remove_dir_all(&dir);
+        let diagnostics = StartupDiagnostics::new(path.clone());
+        diagnostics.record("document-page-shown", Some("raster"));
+        diagnostics.record("document-page-shown", Some("vector"));
+        let file_path = dir.join("plan.pdf").to_string_lossy().into_owned();
+        diagnostics.record("document-page-shown", Some(&file_path));
+        diagnostics.record("document-page-shown", None);
+        let written = lines(&path);
+        let got: Vec<(&str, &str)> = written
+            .iter()
+            .map(|line| (line["phase"].as_str().unwrap(), line["detail"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("document-page-shown", "raster"),
+                ("document-page-shown", "vector"),
+                ("document-page-shown", "unknown"),
+                ("document-page-shown", "unknown"),
+            ]
+        );
+        assert!(!fs::read_to_string(&path).unwrap().contains("plan"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unknown_phase_is_recorded_as_unknown() {
+        assert_eq!(sanitize_phase("document-page-shown"), "document-page-shown");
+        assert_eq!(sanitize_phase("anything-else"), "unknown");
+    }
 }

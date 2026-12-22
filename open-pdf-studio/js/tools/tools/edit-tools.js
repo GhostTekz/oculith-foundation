@@ -1,3 +1,4 @@
+import { sketchTarget } from '../sketch-target.js';
 // Lasso (Shift+O) and Offset (O): the external editor Edit-menu tools of WP13
 // (docs/reference/editor/markup-tools.md). The geometry is pure and tested in
 // lasso-geometry.js / offset-geometry.js, the document side in
@@ -40,7 +41,7 @@ function finishLasso(ctx, e) {
   _lasso = null;
   clearEditToolOverlay();
   const doc = getActiveDocument();
-  if (!lasso || !doc) { ctx.redraw?.(); return; }
+  if (!lasso || !doc || lasso.docId !== doc.id || lasso.page !== ctx.pageNum) { ctx.redraw?.(); return; }
   if (e) lasso.touching = !!(e.ctrlKey || e.metaKey) || lasso.touching;
   const picked = lasso.points.length >= 3
     ? lassoSelection(doc, lasso.page, lasso.points, { touching: lasso.touching, boundsOf: ctx.getAnnotationBounds })
@@ -62,7 +63,7 @@ export const lassoTool = {
   onPointerDown(ctx, e) {
     if (e.button !== 0) return;
     _lasso = {
-      page: ctx.pageNum,
+      page: ctx.pageNum, docId: getActiveDocument()?.id,
       points: [{ x: ctx.x, y: ctx.y }],
       touching: !!(e.ctrlKey || e.metaKey),
       add: !!e.shiftKey,
@@ -77,7 +78,7 @@ export const lassoTool = {
       return;
     }
     if (e.buttons === 0) { finishLasso(ctx, e); return; }
-    if (ctx.pageNum !== _lasso.page) return;
+    if (ctx.pageNum !== _lasso.page || getActiveDocument()?.id !== _lasso.docId) return;
     _lasso.touching = !!(e.ctrlKey || e.metaKey);
     // Keep about one point per 2 screen pixels.
     addLassoPoint(_lasso.points, { x: ctx.x, y: ctx.y }, 2 / (ctx.scale || 1));
@@ -91,6 +92,8 @@ export const lassoTool = {
     finishLasso(ctx, e);
     return true;
   },
+
+  onPointerCancel(ctx) { return lassoTool.onEscape(ctx); },
 
   onEscape(ctx) {
     if (!_lasso) return false;
@@ -169,6 +172,7 @@ export const offsetTool = {
     const doc = getActiveDocument();
     if (!doc) return;
     if (_offset.phase === 'side') {
+      if (!sketchTarget(_offset.source, ctx)) { resetOffset(); ctx.redraw?.(); return; }
       const preview = offsetPreview(ctx);
       if (!preview) return;
       const copy = createOffsetCopy(_offset.source, _offset.distancePt, preview.side, doc);

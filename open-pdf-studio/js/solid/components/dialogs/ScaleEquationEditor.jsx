@@ -99,6 +99,9 @@ export default function ScaleEquationEditor(props) {
           type="text"
           class="set-scale-input"
           inputmode={lengthInputMode(form().paperUnit)}
+          autocorrect="off"
+          autocomplete="off"
+          autocapitalize="off"
           aria-label={t('setScale.paperLength')}
           title={t('setScale.paperLength')}
           value={form().paperText}
@@ -116,6 +119,9 @@ export default function ScaleEquationEditor(props) {
           type="text"
           class="set-scale-input"
           inputmode={lengthInputMode(form().realUnit)}
+          autocorrect="off"
+          autocomplete="off"
+          autocapitalize="off"
           aria-label={t('setScale.realLength')}
           title={t('setScale.realLength')}
           value={form().realText}

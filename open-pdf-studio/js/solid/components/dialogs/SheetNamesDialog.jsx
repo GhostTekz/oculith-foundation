@@ -80,6 +80,7 @@ export default function SheetNamesDialog(props) {
   return (
     <Dialog
       title={t('sheetNames.title')}
+      overlayClass="sheet-review-overlay"
       dialogClass="sheet-names-dialog"
       bodyClass="sheet-names-body"
       onClose={close}

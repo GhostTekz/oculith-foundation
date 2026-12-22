@@ -16,6 +16,7 @@ const {
 } = await import('./measurement.js');
 const { cloneAnnotation } = await import('./factory.js');
 const { areaState } = await import('./area-rule.js');
+const { outlineKey } = await import('./vlak-ringen.js');
 const {
   acknowledgeAll, acknowledgeDocumentLine, acknowledgeOne, pendingDocumentLine, pendingInDocument,
 } = await import('./value-change-notice.js');
@@ -330,8 +331,11 @@ test('an outline too heavy to measure exactly is marked approximate in its label
   assert.equal(reviewStoredAreas(doc).length, 0);
   assert.equal(settleCommittedArea(doc.annotations[0], doc), 'approximate');
   assert.ok(doc.annotations[0].measureText.startsWith(APPROXIMATE_MARK));
-  // The desktop engine measured it: no mark, the engine's total.
+  // The desktop engine measured it: no mark, the engine's total (kept with
+  // the outline it was measured over, vlak-ringen.js engineTotal).
   doc.annotations[0].enginePixels = 18 * 18 * 123;
+  assert.equal(areaState(doc.annotations[0]), 'approximate', 'a total with no outline is not this outline\'s');
+  doc.annotations[0].engineOutline = outlineKey(doc.annotations[0].points, doc.annotations[0].holes);
   assert.equal(areaState(doc.annotations[0]), null);
   assert.equal(settleCommittedArea(doc.annotations[0], doc), null);
   assert.equal(doc.annotations[0].measureText, '123.00 ft²');
@@ -504,4 +508,35 @@ test('the English locale file holds every key the words ask for', async () => {
     }
   }
   assert.ok(asked.length >= 14);
+});
+
+test('a notice only opens store objects with a record and keeps the live targets in sheet order', async () => {
+  const { $RAW } = await import('solid-js/store');
+  const rows = Array.from({ length: 16000 }, (_, i) => ({ id: String(i), type: 'circle' }));
+  const live = new Map();
+  for (const i of [20, 1200, 4000, 12000, 14000]) {
+    const record = { id: String(i), reason: i === 1200 ? 'polygon-bounding-box' : 'area-rule',
+      from: 12, to: 10, acknowledged: i === 4000 };
+    rows[i] = { id: String(i), type: 'measureArea', measureValue: i === 12000 ? 11 : 10, valueChange: record };
+    live.set(i, new Proxy(rows[i], {}));
+  }
+  const annotations = new Proxy(rows, {
+    get(target, key) {
+      if (key === $RAW) return target;
+      if (typeof key === 'string' && /^\d+$/.test(key)) {
+        assert.ok(live.has(Number(key)), 'an unflagged slot should stay raw');
+        return live.get(Number(key));
+      }
+      return target[key];
+    },
+  });
+  const doc = { annotations };
+  const list = pendingInDocument(doc);
+  assert.equal(list.length, 2);
+  assert.equal(list[0], live.get(20));
+  assert.equal(list[1], live.get(14000));
+  assert.equal(pendingDocumentLine(doc)[0], live.get(1200));
+  list[0].valueChange.acknowledged = true;
+  assert.equal(pendingInDocument(doc).length, 1);
+  assert.equal(pendingDocumentLine(doc).length, 1);
 });

@@ -19,7 +19,7 @@ register('../core/app-test-hooks.mjs', import.meta.url);
 register('./saver-test-hooks.mjs', import.meta.url, { data: { real: ['js/pdf/loader.js'] } });
 register('./loader-test-hooks.mjs', import.meta.url, { data: { keep: [
   'pdf-lib', './pdf-lib-catalog.js', './loader/color-extraction.js', './loader/convert-page.js', './pdf-lib-session.js',
-  './range-document.js', './file-range.js', './staged-range.js', './saved-generation.js', './own-catalog.js',
+  '../core/document-lifecycle.js', './range-document.js', './file-range.js', './staged-range.js', './saved-generation.js', './own-catalog.js',
   './pdf-viewports.js', './markup-columns.js', '../core/document-name.js',
   '../annotations/measurement.js', '../annotations/scale-region.js', '../annotations/geos-area.js',
   '../annotations/named-viewports.js', '../spaces/model.js', './saver/annotatie-lagen.js', './saver/bookmarks.js',
@@ -79,6 +79,7 @@ globalThis.fetch = async (url) => {
 
 const { state, createDocument } = await import('../core/state.js');
 const L = await import('./loader.js');
+const { documentClosed } = await import('../core/document-lifecycle.js');
 const { savePDF } = await import('./saver.js');
 const { createAnnotation } = await import('../annotations/factory.js');
 const { invalidateScaleRegionCache } = await import('../annotations/scale-region.js');
@@ -125,6 +126,7 @@ async function openOnTablet(bytes, uri, file) {
   staged.set(file, bytes);
   served.bytes = 0;
   served.largest = 0;
+  served.staged = served.ended = 0;
   workers.length = 0;
   const doc = show(createDocument(uri));
   said.length = 0;
@@ -137,7 +139,10 @@ async function openOnTablet(bytes, uri, file) {
     isTauri: () => true,
     isMobile: () => true,
     nativeRenderAvailable: () => false,
-    mobileDocumentStage: async () => ({ file, size: bytes.length, token: 'read-1', end: async () => {}, again: null }),
+    mobileDocumentStage: async () => {
+      served.staged++;
+      return { file, size: bytes.length, token: 'read-1', end: async () => { served.ended++; }, again: null };
+    },
     offerBeforeOpen: async () => ({ asked: [], unsettled: [] }),
   } };
   const errors = [];
@@ -238,6 +243,78 @@ test('without the leave-out the open-time small document is the same as before',
 });
 
 // ─── On the tablet ───────────────────────────────────────────────────────
+
+// The PDF.js task has no document until its first ranges arrive. A
+// missing range or a tab closed during that interval must free the queue.
+for (const when of ['staging', 'reading', 'failure']) {
+  test(`an open releases the tablet and the document queue on ${when === 'failure' ? 'range failure' : 'close while ' + when}`, { timeout: 5000 }, async (t) => {
+    closeAll(t);
+    const uri = `content://provider/document/${when}.pdf`;
+    const doc = show(createDocument(uri));
+    let hidden = false, ends = 0, asked = 0, messages = 0;
+    let started, resume;
+    const firstRead = new Promise((resolve) => { started = resolve; });
+    const waiting = new Promise((resolve) => { resume = resolve; });
+    const fetch = globalThis.fetch;
+    t.after(() => {
+      globalThis.fetch = fetch;
+      resume();
+      L.clearCachedPdfBytes(uri);
+    });
+    globalThis.fetch = async () => {
+      started();
+      if (when !== 'failure') await waiting;
+      return new Response(null, { status: 500 });
+    };
+    globalThis.__loaderTest = { impl: {
+      showLoading: () => { hidden = false; },
+      hideLoading: () => { hidden = true; },
+      showMessage: () => { messages++; },
+      isTauri: () => true, isMobile: () => true, nativeRenderAvailable: () => false,
+      mobileDocumentStage: async () => {
+        if (when === 'staging') { started(); await waiting; }
+        return { file: 'read-pending.pdf', size: 256 * MiB, token: 'pending', end: async () => { ends++; } };
+      },
+      offerBeforeOpen: async () => ({ asked: [], unsettled: [] }),
+      offerAfterFailedOpen: async () => { asked++; return { handled: false }; },
+    } };
+    const loading = L.loadPDF(uri, 0, null, { exactScopeGranted: true });
+    await firstRead;
+    if (when !== 'failure') {
+      state.documents = [];
+      documentClosed(doc);
+    }
+    await loading;
+    assert.ok(hidden, 'the loading panel is gone');
+    assert.equal(doc._isLoading, false);
+    assert.ok(!doc.pdfDoc);
+    assert.equal(asked, when === 'failure' ? 1 : 0, 'the interrupted-save check still runs on failure');
+    assert.equal(messages, when === 'failure' ? 1 : 0);
+    L.clearCachedPdfBytes(uri);
+    resume();
+    await turns();
+    assert.equal(ends, 1, 'including a staged copy returned after close');
+    assert.ok(!doc.pdfDoc, 'a late answer never reopens a closed tab');
+  });
+}
+
+test('a small tablet drawing opens whole from one staged copy and preserves the original bytes and marks', async (t) => {
+  closeAll(t);
+  const uri = 'content://provider/document/marked-sheet.pdf';
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([800, 600]);
+  const mark = pdf.context.register(pdf.context.obj({ Type: 'Annot', Subtype: 'Square', Rect: [10, 30, 150, 130] }));
+  page.node.set(N('Annots'), pdf.context.obj([mark]));
+  const bytes = await pdf.save({ useObjectStreams: false });
+  assert.ok(bytes.length < L.STAGED_RANGE_BYTES);
+  const doc = await openOnTablet(bytes, uri, 'read-small.pdf');
+  assert.equal(served.staged, 1);
+  assert.equal(served.ended, 1);
+  assert.equal(served.bytes, bytes.length);
+  assert.equal(L.getStagedRangeSource(uri), undefined);
+  assert.equal(sha(L.getCachedPdfBytes(uri)), sha(bytes));
+  assert.equal(boxes(doc, 1).length, 1);
+});
 
 // 193 MiB of attached scan: the set is over the 192 MiB a tablet parses whole.
 const LARGE_SCAN = 193 * MiB;

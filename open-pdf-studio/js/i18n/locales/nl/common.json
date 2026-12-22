@@ -457,6 +457,9 @@
   "noPagesSelected": "Geen pagina's geselecteerd om te extraheren.",
   "selectedPdfNoPages": "De geselecteerde PDF heeft geen pagina's.",
   "failedToSavePdf": "PDF opslaan mislukt: {{error}}",
+  "saveProtectedPdf": "Deze PDF is beveiligd (versleuteld), dus markeringen kunnen er niet in worden opgeslagen. Je markeringen staan nog open: bewaar ze met Bestand > Exporteren > Markeringen naar XFDF…",
+  "saveProtectedNoMarkups": "Deze PDF is beveiligd en de rechten staan geen markeringen toe, dus ze kunnen er niet in worden opgeslagen. Je markeringen staan nog open: bewaar ze met Bestand > Exporteren > Markeringen naar XFDF…",
+  "saveProtectedSigned": "Deze PDF is beveiligd en digitaal ondertekend. Markeringen erin opslaan zou de handtekeningen ongeldig maken, dus er is niets opgeslagen. Je markeringen staan nog open: bewaar ze met Bestand > Exporteren > Markeringen naar XFDF…",
   "annotationSourceUnreadable": "Een markering in deze PDF is beschadigd en kon niet uit het bestand worden gelezen, dus de tekening is niet opgeslagen. Het bestand is ongewijzigd en je markeringen staan nog open.",
   "failedToLoadPdf": "PDF laden mislukt: {{error}}",
   "openNoReadAccess": "De app die deze tekening stuurde, gaf Oculith Draw geen toestemming om hem te lezen. Open hem vanuit de app Bestanden, of sla hem eerst op de tablet op en open hem daarvandaan.",
@@ -1523,7 +1526,8 @@
       "extractFailed": "Het lijnwerk van de pagina kon niet worden gelezen",
       "nothingInside": "Er ligt geen gesloten gebied helemaal binnen die lus",
       "removed": "Gebied weggehaald",
-      "applied": "Markering gemaakt"
+      "applied": "Markering gemaakt",
+      "split": "Dunnere lijnen splitsen dit gebied. Zonder lijnen onder {{weight}} pt (Instellingen: Negeer lijnen dunner dan) wordt het {{area}}; of Shift+klik het andere deel"
     }
   },
   "racewayFill": {
@@ -1541,7 +1545,8 @@
     "noArea": "Geen Table 4-oppervlak voor deze maat",
     "sizeConduit": "Buis kiezen",
     "sizeConduitTitle": "Zet de handelsmaat op de kleinste maat van dit buistype waar de geleiders in passen",
-    "noFit": "Geen maat van dit type past"
+    "noFit": "Geen maat van dit type past",
+    "tables": "Geleideroppervlakken: {{edition}}, Chapter 9 Table 5. Buisoppervlakken (Table 4) en grenzen (Table 1): uitgave van de code niet vastgelegd."
   },
   "raceway": {
     "title": "Tracé",
@@ -1902,6 +1907,11 @@
     "unknownType": "{{name}} is geen SVG-, PDF-, PNG- of JPEG-bestand.",
     "removeShort": "Verwijderen"
   },
+  "countCategories": {
+    "doors": "Deuren",
+    "windows": "Ramen",
+    "receptacles": "Stopcontacten"
+  },
   "tally": {
     "command": "Telpaneel",
     "title": "Telpaneel",
@@ -1912,7 +1922,10 @@
     "plus": "{{name}} tellen: tik op het blad",
     "minus": "Laatste {{name}} verwijderen",
     "addSymbol": "Symbolen…",
-    "total": "Totaal"
+    "total": "Totaal",
+    "newCategory": "Categorie",
+    "noCategory": "(geen categorie)",
+    "pieces": "stuks"
   },
   "scaleMismatch": {
     "titleBlock": "Deze pagina wordt gemeten op {{applied}}, maar het titelblok zegt {{text}} ({{printed}}). Controleer de schaal voordat u deze maten vertrouwt.",
@@ -2168,6 +2181,10 @@
   "interruptedSaveRemove": "Hier verwijderen",
   "interruptedSaveKeepHere": "Ook hier bewaren",
   "tabletLargeSaveUnreadable": "Deze set kan niet op een tablet worden opgeslagen ({{reason}}). Sla hem op een computer op. Je markeringen worden bewaard voor herstel.",
+  "tabletReadingFile": "Tekening lezen · {{amount}} MB",
+  "tabletPreparingPage": "Eerste blad voorbereiden…",
+  "tabletOpeningPage": "Pagina {{page}} openen…",
+  "tabletPageFailed": "Pagina {{page}} kan niet worden weergegeven.",
   "tabletSetOpenAgain": "De tablet is zijn werkkopie van deze set kwijt en kon die niet opnieuw maken. Sluit de set en open hem opnieuw. Je markeringen worden bewaard voor herstel.",
   "markupsUnreadSheet": "De markeringen op blad {{page}} konden niet worden gelezen. Ze blijven in het bestand staan zoals ze zijn, en nieuwe markeringen op dit blad kunnen niet worden opgeslagen. Sluit de tekening en open haar opnieuw.",
   "markupsUnreadDrawing": "De markeringen van deze tekening konden niet worden gelezen. Ze blijven in het bestand staan zoals ze zijn, en nieuwe markeringen op bladen die al markeringen of koppelingen hebben kunnen niet worden opgeslagen. Sluit de tekening en open haar opnieuw.",
@@ -2251,7 +2268,8 @@
     "refused": "Deze tekening kon niet worden overschreven: ze is hier alleen-lezen. Je markeringen staan nog open. Een kopie opslaan op een plek die je kiest?",
     "saveCopy": "Kopie opslaan",
     "cancel": "Nu niet",
-    "large": "Deze set is hier alleen-lezen en te groot om op de tablet als kopie op te slaan. Je wijzigingen worden op deze tablet bewaard voor herstel. Exporteer je markeringen nu als XFDF-bestand en importeer dat bestand op een computer in de tekening om ze veilig te bewaren."
+    "large": "Deze set is hier alleen-lezen en te groot om op de tablet als kopie op te slaan. Je wijzigingen worden op deze tablet bewaard voor herstel. Exporteer je markeringen nu als XFDF-bestand en importeer dat bestand op een computer in de tekening om ze veilig te bewaren.",
+    "openedAsCopy": "Geopend als kopie: dit bestand is gekozen zonder een plek waar de app kan opslaan. Opslaan vraagt waar een kopie moet komen; het origineel blijft zoals het is."
   },
   "snapKinds": {
     "endpoint": "Eindpunt",
@@ -2267,6 +2285,18 @@
     "nearest": "Dichtstbij",
     "grid": "Raster",
     "polar": "Polair"
+  },
+  "scaleSource": {
+    "scaleRegion": "schaalgebied",
+    "viewport": "viewport",
+    "scaleBar": "schaalbalk",
+    "pdfViewport": "viewport (uit het bestand)",
+    "page": "pagina",
+    "document": "oude instelling (dit document)",
+    "scaleBarElsewhere": "schaalbalk (andere pagina)",
+    "preference": "oude instelling",
+    "none": "niet gekalibreerd",
+    "markup": "markering"
   },
   "toolSetSharing": {
     "manage": "Gereedschapssets beheren…",

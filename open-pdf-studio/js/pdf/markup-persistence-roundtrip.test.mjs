@@ -4,9 +4,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';
-import { degrees, PDFDocument } from 'pdf-lib';
+import { degrees, PDFDocument, PDFName, PDFNumber } from 'pdf-lib';
+import { createCanvas } from '@napi-rs/canvas';
 
-register('../core/app-test-hooks.mjs', import.meta.url);
+register('../core/app-test-hooks.mjs', import.meta.url, { data: {
+  real: ['/js/annotations/rendering.js'],
+  stubs: ['/js/tools/tool-dispatcher.js', '/js/solid/data/nen1414Library.js', '/js/solid/stores/symbolStore.js'],
+} });
 register('./saver-test-hooks.mjs', import.meta.url);
 const { installeerBrowserStubs } = await import('../core/app-test-hooks.mjs');
 installeerBrowserStubs();
@@ -14,6 +18,7 @@ const { installeerCanvas } = await import('./tekstvak-canvas.testhulp.mjs');
 installeerCanvas();
 const { state } = await import('../core/state.js');
 const { createAnnotation } = await import('../annotations/factory.js');
+const { drawAnnotation } = await import('../annotations/rendering.js');
 const { savePDF } = await import('./saver.js');
 const { convertPdfAnnotation } = await import('./loader/annotation-converter.js');
 const { extractAnnotationColors } = await import('./loader/color-extraction.js');
@@ -114,7 +119,7 @@ async function save(bytes, model) {
   state.documents = [{
     id: 'markup-persistence-roundtrip', filePath: 'C:/markups/input.pdf', pdfDoc: {},
     currentPage: 1, annotations, annotationLayers, currentLayerId: model.currentLayerId,
-    pageRotations: {}, _annotationPagesReady: new Set([1]), textEdits: [],
+    pageRotations: { ...model.pageRotations }, _annotationPagesReady: new Set([1]), textEdits: [],
   }];
   state.activeDocumentIndex = 0;
   assert.equal(await savePDF('C:/markups/output.pdf', { zonderHandtekeningVraag: true }), true);
@@ -232,3 +237,56 @@ test('line, cloud, text, stamp, count, and polygon survive two saves on a rotate
   const second = await reopen(secondBytes);
   assertRoundtrip(second, model.stampBox, model.layerId);
 });
+
+// Record the path the editor actually draws, including any rotation and
+// reflection around the box centre. A regular polygon closes with a repeat
+// of its first vertex, while a polygon with explicit points uses closePath.
+function drawnPolygon(annotation) {
+  const ctx = createCanvas(1, 1).getContext('2d');
+  const points = [];
+  ctx.moveTo = ctx.lineTo = (x, y) => points.push(ctx.getTransform().transformPoint({ x, y }));
+  drawAnnotation(ctx, annotation);
+  const sides = annotation.sides || 6;
+  if (points.length === sides + 1) {
+    const last = points.pop();
+    close(last.x, points[0].x, 'closing vertex x');
+    close(last.y, points[0].y, 'closing vertex y');
+  }
+  assert.equal(points.length, sides);
+  return points;
+}
+
+for (const [native, app, shape] of [
+  [90, 0, {}],
+  [180, 0, { sides: 3 }],
+  [0, 270, { sides: 6 }],
+  [270, 180, { sides: 5, rotation: 27, flipY: true }],
+  [0, 0, { sides: 3, rotation: 90, flipX: true }],
+]) {
+  test(`drawn polygon keeps its vertices through two saves at /Rotate ${native} plus ${app}`, async () => {
+    const source = await PDFDocument.create();
+    const page = source.addPage([700, 900]);
+    page.setCropBox(40, 50, 600, 800);
+    page.setRotation(degrees(native));
+    page.node.set(PDFName.of('UserUnit'), PDFNumber.of(2));
+    const polygon = createAnnotation({
+      type: 'polygon', page: 1, x: 120, y: 150, width: 256, height: 124, ...shape,
+      color: '#047857', strokeColor: '#047857', lineWidth: 2,
+    });
+    const expected = drawnPolygon(polygon);
+    let model = { annotations: [polygon], pageRotations: { 1: app } };
+    let bytes = await source.save();
+    for (let pass = 1; pass <= 2; pass++) {
+      bytes = await save(bytes, model);
+      if (pass === 1) assert.equal(state.documents[0].annotations[0].points, undefined);
+      model = await reopen(bytes);
+      const restored = only(model.annotations, 'polygon');
+      const actual = drawnPolygon(restored);
+      assert.equal(restored.points.length, expected.length);
+      for (const [i, pt] of expected.entries()) {
+        close(actual[i].x, pt.x, `save ${pass}, vertex ${i} x`);
+        close(actual[i].y, pt.y, `save ${pass}, vertex ${i} y`);
+      }
+    }
+  });
+}

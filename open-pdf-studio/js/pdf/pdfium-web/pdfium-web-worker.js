@@ -88,8 +88,10 @@ async function openUrl({ docKey, url, length }) {
   // int GetBlock(void* param, unsigned long position, unsigned char* buf, unsigned long size)
   const getBlock = E.addFunction((param, position, buf, size) => {
     try {
-      const bytes = read(position >>> 0, size >>> 0);
-      E.HEAPU8.set(bytes, buf); // HEAPU8 read now: the heap may have grown
+      // This callback is synchronous. Take the current heap on each call
+      // (it may have grown) and avoid a second full copy of a large image.
+      const start = buf >>> 0;
+      read(position >>> 0, size >>> 0, E.HEAPU8.subarray(start, start + (size >>> 0)));
       return 1;
     } catch (e) {
       return 0;

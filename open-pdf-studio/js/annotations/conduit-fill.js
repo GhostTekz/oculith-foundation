@@ -24,9 +24,9 @@ const row = (values) => Object.freeze(Object.fromEntries(CONDUCTOR_SIZES.map((s,
 // Table 5 approximate areas (in²). THHN/THWN-2 and XHHW-2 match the
 // PDHonline course E276 tables (source [8] in docs/reference/editor/raceways.md) for every
 // size. RHH/RHW/RHW-2 without an outer covering: 6 AWG–500 kcmil match the
-// THHW rows of the same source (Table 5 lists them in one row group); the
-// 14–8 AWG values are nominal (from the NEC table, not checked against a
-// second source).
+// THHW rows of the same source (Table 5 lists them in one row group). All
+// three rows, 14 AWG–500 kcmil, equal the 2017 edition's Table 5 [10]
+// (FILL_TABLE_EDITIONS).
 export const INSULATIONS = Object.freeze({
   THHN: Object.freeze({ label: 'THHN/THWN-2', area: row([0.0097, 0.0133, 0.0211, 0.0366, 0.0507, 0.0824, 0.0973,
     0.1158, 0.1562, 0.1855, 0.2223, 0.2679, 0.3237, 0.3970, 0.4608, 0.5242, 0.5863, 0.7073]) }),
@@ -36,6 +36,16 @@ export const INSULATIONS = Object.freeze({
     0.1333, 0.1901, 0.2223, 0.2624, 0.3117, 0.3718, 0.4596, 0.5281, 0.5958, 0.6619, 0.7901]) }),
 });
 export const INSULATION_IDS = Object.freeze(Object.keys(INSULATIONS));
+
+/**
+ * The code edition each table of the fill was checked against, named under
+ * the fill in the Properties panel. The three Table 5 rows above equal NFPA
+ * 70, 2017 edition, Chapter 9 Table 5, value for value (54 values; source
+ * [10] in docs/reference/editor/raceways.md). The Table 4 areas and the
+ * Table 1 limits come from a course handout [8] that names no edition, and
+ * the FMC and LFMC areas are nominal: no edition is recorded for them.
+ */
+export const FILL_TABLE_EDITIONS = Object.freeze({ conductorAreas: 'NEC 2017', conduitAreas: null, limits: null });
 
 // Other spellings of the same Table 5 rows.
 const INSULATION_ALIASES = Object.freeze({

@@ -5,10 +5,8 @@
 // daar niet — en de oude terugval las precies dat veld. Gevolg (#456): een
 // gesleepte PDF werd zonder melding genegeerd.
 //
-// In de browser is er wel een File-object, en dus bytes. Die gaan langs
-// dezelfde weg als de bestandskiezer: de bytes onder de bestandsNAAM in de
-// webbestandscache, daarna een tabblad op die naam. Zo is er maar één
-// in-geheugenroute om te onderhouden.
+// Net als bij de bestandskiezer gaat het File-object onder de naam in de
+// webbestandscache. Het tabblad leest zelf de bytes bij het openen.
 //
 // Deze module bevat de beslissing en de volgorde; wát er opengaat komt via
 // `haken` binnen, zodat het geheel zonder DOM te testen is.
@@ -39,7 +37,7 @@ export function soortVanBestand(naam) {
  *
  * @param {Iterable<File>} bestanden
  * @param {object} haken
- * @param {(naam: string, bytes: Uint8Array) => Promise<void>} haken.openPdf
+ * @param {(naam: string, bestand: File) => Promise<void>} haken.openPdf
  * @param {(bestand: File) => Promise<void>} haken.openAfbeelding
  * @param {(functie: string) => void} [haken.geenWebvariant] voor tekeningen
  * @returns {Promise<Array<{naam: string, soort: string, gelukt: boolean}>>}
@@ -51,8 +49,7 @@ export async function openGesleepteBestanden(bestanden, haken) {
     const soort = soortVanBestand(naam);
     try {
       if (soort === 'pdf') {
-        const bytes = new Uint8Array(await bestand.arrayBuffer());
-        await haken.openPdf(naam, bytes);
+        await haken.openPdf(naam, bestand);
         uitkomst.push({ naam, soort, gelukt: true });
       } else if (soort === 'afbeelding') {
         await haken.openAfbeelding(bestand);

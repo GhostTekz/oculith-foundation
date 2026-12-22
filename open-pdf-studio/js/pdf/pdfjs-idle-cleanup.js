@@ -13,21 +13,51 @@
 // the last one. A cleanup refused while PDF.js is rendering a page (the
 // web build, a print) is tried again later.
 
+import { anyPageHeld } from './page-holds.js';
+import { onDocumentClosed } from '../core/document-lifecycle.js';
+
 const QUIET_MS = 10_000;
 
 const timers = new WeakMap();
+const closed = new WeakSet();
+
+// A scheduled callback is a strong reference even when indexed in a WeakMap.
+// Stop it on close. When another tab uses this very same PDF.js instance,
+// transfer the pending job without changing its deadline.
+onDocumentClosed((doc, { openDocuments }) => {
+  if (openDocuments.includes(doc)) return;
+  closed.add(doc);
+  const pdfDoc = doc.pdfDoc;
+  const job = timers.get(pdfDoc);
+  if (job?.doc !== doc) return;
+  const other = openDocuments.find(d => d.pdfDoc === pdfDoc);
+  if (other) {
+    job.doc = other;
+    return;
+  }
+  clearTimeout(job.handle);
+  timers.delete(pdfDoc);
+});
 
 /** A PDF.js read of `doc` just happened: clean up after a quiet spell. */
 export function noteActivity(doc, { quietMs = QUIET_MS } = {}) {
   const pdfDoc = doc?.pdfDoc;
-  if (!pdfDoc?.cleanup) return;
-  clearTimeout(timers.get(pdfDoc));
-  timers.set(pdfDoc, setTimeout(() => {
+  if (!pdfDoc?.cleanup || closed.has(doc)) return;
+  clearTimeout(timers.get(pdfDoc)?.handle);
+  const job = { doc };
+  job.handle = setTimeout(() => {
     timers.delete(pdfDoc);
-    // A reload or a close replaced or destroyed it meanwhile.
-    if (doc.pdfDoc !== pdfDoc || pdfDoc.destroyed) return;
+    const owner = job.doc;
+    if (owner.pdfDoc !== pdfDoc || pdfDoc.destroyed || closed.has(owner)) return;
     Promise.resolve()
-      .then(() => pdfDoc.cleanup())
-      .catch(() => { if (doc.pdfDoc === pdfDoc) noteActivity(doc, { quietMs }); });
-  }, quietMs));
+      .then(() => {
+        // The last PDF.js read can be over while another reader still needs
+        // its decoded images. Delay document cleanup for that reader too.
+        if (owner.pdfDoc !== pdfDoc || pdfDoc.destroyed || closed.has(owner)) return;
+        if (anyPageHeld(pdfDoc)) return noteActivity(owner, { quietMs });
+        return pdfDoc.cleanup();
+      })
+      .catch(() => { if (owner.pdfDoc === pdfDoc) noteActivity(owner, { quietMs }); });
+  }, quietMs);
+  timers.set(pdfDoc, job);
 }

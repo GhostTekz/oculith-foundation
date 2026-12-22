@@ -27,7 +27,7 @@
 // annotation (getMeasureScale) and the formatters from measurement.js. An
 // uncalibrated scale keeps page units and the "Scale not set" warning.
 
-import { DISPLAY_UNITS } from './measure-precision.js';
+import { DISPLAY_UNITS, supportsDisplayUnit } from './measure-precision.js';
 import { nettoVlakOppervlak } from './vlak-ringen.js';
 import {
   normalizeRaceway, racewayGeometry, racewayLabel, fittingsText, bendsText, NEC_MAX_BENDS,
@@ -113,6 +113,14 @@ export function measureKindType(ann) {
 function positive(value) {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// A straight dimension can take a typed length, including a two-point
+// radius or diameter. A three-point radius and other calculated readings
+// belong to their geometry and keep the ordinary selection gestures.
+export function isDirectDistance(ann) {
+  return ann?.type === 'measureDistance' && !ann.extMeasure && !ann.measureKind
+    && !ann.raceway && !hasMeasureExtras(ann);
 }
 
 /** True when the annotation needs the extras computation. */
@@ -244,14 +252,21 @@ export function computeMeasureExtras(ann, scale, fmt) {
   // A per-annotation scale override (units per point) is an explicit source.
   const override = ann.type === 'measureDistance' && positive(ann.measureScale);
   const ppu = override ? 1 / override : (positive(scale?.pixelsPerUnit) || 1);
-  const unit = override ? (ann.measureUnit || 'mm') : (scale?.unit || 'pt');
-  const calibrated = override ? unit !== 'pt' : scale?.calibrated === true;
+  // A unit switch can happen with a different page scale, or none. For
+  // compound dimension captions keep the stored total, including any slope.
+  const stored = fmt?.displayOnly && ann.type === 'measureDistance'
+    && Number.isFinite(ann.measureValue) && supportsDisplayUnit(ann.measureUnit);
+  const unit = stored || override ? (ann.measureUnit || 'mm') : (scale?.unit || 'pt');
+  const calibrated = stored || override ? unit !== 'pt' : scale?.calibrated === true;
   const slope = SLOPE_MODES.includes(ann.measureSlopeMode)
     ? slopeFactor(ann.measureSlopeMode, ann.measureSlope) : 1;
   const out = { measureUnit: ann.type === 'measureArea' ? unit + '²' : unit, measureCalibrated: calibrated };
 
   let length = null, area = null, radius = null, segments = null;
-  if (ann.type === 'measureDistance') {
+  if (stored) {
+    length = ann.measureValue;
+    if (kind === 'radius') radius = ann.measureBaseValue ?? length;
+  } else if (ann.type === 'measureDistance') {
     const px = Math.hypot(ann.endX - ann.startX, ann.endY - ann.startY);
     if (!Number.isFinite(px)) return null;
     out.measurePixels = px;
@@ -517,17 +532,26 @@ export function validScaleChoice(choice) {
   return Number.isFinite(ppm) && ppm > 0 ? { source, ppm } : { source };
 }
 
+// The two-click radius and diameter are editable straight lengths. Their
+// symbol belongs to the caption, independently of the unit and calculation.
+export function dimensionPrefix(ann) {
+  if (ann?.type !== 'measureDistance' || ann.measureKind || ann.extMeasure) return '';
+  return ann.measureDimension === 'radius' ? 'R ' : ann.measureDimension === 'diameter' ? '⌀ ' : '';
+}
+
 /** The JSON stored in /OPS_MeasureExtra, or null when there is nothing to store. */
 export function measureExtrasToJson(ann) {
   const scaleChoice = BASE_MEASURE_TYPES.includes(ann?.type) ? validScaleChoice(ann.measureScaleChoice) : null;
   const display = BASE_MEASURE_TYPES.includes(ann?.type) && DISPLAY_UNITS.includes(ann.measureDisplayUnit)
     && ann.measureDisplayUnit !== 'auto' ? ann.measureDisplayUnit : undefined;
-  if (!hasMeasureExtras(ann) && !scaleChoice && !display) return null;
+  const dimension = dimensionPrefix(ann) ? ann.measureDimension : undefined;
+  if (!hasMeasureExtras(ann) && !scaleChoice && !display && !dimension) return null;
   const data = {
     v: 1,
     // The scale chosen for a measurement that crosses scales.
     scale: scaleChoice || undefined,
     display,
+    dimension,
     kind: validKind(ann) || undefined,
     depth: positive(ann.measureDepth) ?? undefined,
     depthUnit: DEPTH_UNITS.includes(ann.measureDepthUnit) ? ann.measureDepthUnit : undefined,
@@ -593,6 +617,9 @@ export function measureExtrasFromJson(type, json) {
   const scaleChoice = validScaleChoice(d.scale);
   if (scaleChoice) props.measureScaleChoice = scaleChoice;
   if (d.kind && KIND_BASE[d.kind] === type) props.measureKind = d.kind;
+  if (type === 'measureDistance' && !props.measureKind && (d.dimension === 'radius' || d.dimension === 'diameter')) {
+    props.measureDimension = d.dimension;
+  }
   if (props.measureKind === 'raceway') props.raceway = normalizeRaceway(d.rw);
   if (props.measureKind === 'raceway' && validRunId(d.rid)) props.id = d.rid;
   if (positive(d.depth) != null) props.measureDepth = positive(d.depth);

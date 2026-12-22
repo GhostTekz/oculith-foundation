@@ -154,3 +154,35 @@ test('a page whose scale was cleared stays uncalibrated despite a document scale
   assert.equal(getMeasureScale(1).calibrated, false, 'page-wide');
   assert.equal(getMeasureScale(2, 50, 0).unit, 'ft', 'a page without a key still follows the document scale');
 });
+
+test('a page whose scale was cleared reads uncalibrated in the status as in its measurements, whatever the old global scale', async () => {
+  const { pageScaleStatus } = await import('./scale-entry.js');
+  const doc = openDocument();
+  doc.pageScales = { 1: null };
+  // The legacy global scale (Preferences): 1:48 in feet.
+  state.preferences.measureScale = { pixelsPerUnit: 18, unit: 'ft' };
+  const distance = calculateDistance(0, 0, 100, 0, 1);
+  assert.deepEqual(distance, { value: 100, unit: 'pt', pixels: 100, calibrated: false }, 'the measurement: page points');
+  assert.equal(getMeasureScale(1).calibrated, false);
+  assert.equal(pageScaleStatus(doc, 1, state.preferences.measureScale).kind, 'none', 'the status: no scale, as the measurement');
+  // A page with no key still follows the legacy global scale, in both.
+  assert.equal(getMeasureScale(2, 50, 0).calibrated, true);
+  assert.deepEqual(pageScaleStatus(doc, 2, state.preferences.measureScale),
+    { kind: 'set', ratio: '1:48', unit: 'ft', method: 'preference', regions: false });
+  state.preferences.measureScale = null;
+});
+
+test('a page scale refresh preserves a distance with its own scale and updates its neighbor', () => {
+  const geometry = { type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 30, endY: 0 };
+  const own = { ...geometry, id: 'own', measureScale: 2, measureValue: 60,
+    measureUnit: 'ft', measureText: '60.00 ft', measurePrecision: 2 };
+  const doc = openDocument({ annotations: [{ ...own }, { ...geometry, id: 'page' }] });
+  recalculateAllMeasurements();
+  assert.deepEqual({ ...doc.annotations[0] }, own);
+  assert.equal(doc.annotations[1].measureUnit, 'pt');
+  doc.measureScale = { pixelsPerUnit: 3, unit: 'ft' };
+  recalculateAllMeasurements();
+  assert.deepEqual({ ...doc.annotations[0] }, own);
+  assert.equal(doc.annotations[1].measureValue, 10);
+  assert.equal(doc.annotations[1].measureUnit, 'ft');
+});

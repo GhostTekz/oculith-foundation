@@ -30,3 +30,18 @@ test('the other system goes beside the reading', () => {
   assert.equal(otherSystemText(2896, 'mm', 'auto'), `9'-6"`);
   assert.equal(otherSystemText(9.5, 'ft', 'mm'), `9'-6"`, 'shown in mm: the other system is imperial');
 });
+
+test('imported feet and inches are converted from their numeric source unit', () => {
+  for (const unit of ['ft', 'FT', ' Ft. ', 'Feet', 'foot', "'", '′', '’']) {
+    assert.equal(displayText(10, unit, 'in'), '120"', unit);
+    assert.equal(displayText(10.5, unit, 'ft-in'), "10'-6\"", unit);
+    assert.equal(otherSystemText(10, unit), '3048 mm', unit);
+  }
+  for (const unit of ['in', 'IN.', 'Inches', 'inch', '"', '″', '”']) {
+    assert.equal(displayText(120, unit, 'ft'), '10.00 ft', unit);
+    assert.equal(displayText(120.5, unit, 'in'), '120 1/2"', unit);
+  }
+  for (const unit of ['pt', 'px', 'ft / in', '10 ft', '']) {
+    assert.equal(displayText(10, unit, 'in'), null, unit);
+  }
+});

@@ -53,6 +53,12 @@ export function assertEditionContract(edition) {
   if (edition.authorName != null && typeof edition.authorName !== 'function') {
     throw new Error('Edition authorName must be a function.');
   }
+  // Optional: notes on the editor's own quantities for the profile in use
+  // (markup-notes.js): a status per markup, a refusal to place a table.
+  if (edition.markupNotes != null && (typeof edition.markupNotes !== 'object' || Array.isArray(edition.markupNotes)
+      || ['note', 'refuseTable'].some((name) => edition.markupNotes[name] != null && typeof edition.markupNotes[name] !== 'function'))) {
+    throw new Error('Edition markupNotes note and refuseTable must be functions.');
+  }
   if (edition.launchActions != null && (!Array.isArray(edition.launchActions)
       || edition.launchActions.some((action) => typeof action?.id !== 'string' || !action.id
         || typeof action.label !== 'function' || typeof action.run !== 'function'))) {

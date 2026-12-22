@@ -341,13 +341,24 @@ export function pasteAnnotation(atPointer = true) {
   updateStatusMessage('Annotation pasted');
 }
 
-// Duplicate selected annotation
+// Duplicate the selection as one edit with a fixed screen offset, regardless
+// of where the cursor happens to be when the command runs.
 export function duplicateAnnotation() {
-  const _dupDoc = getActiveDocument();
-  if (!_dupDoc?.selectedAnnotation) return;
+  const doc = getActiveDocument();
+  if (!doc?.pdfDoc) return;
+  const selected = doc.selectedAnnotations || [];
+  const primary = doc.selectedAnnotation || selected[0];
+  if (!primary) return;
 
-  copyAnnotation(_dupDoc.selectedAnnotation);
-  pasteAnnotation(false);
+  // A command targeting a single member can set the primary separately.
+  // Ignore a stale multi-selection in that case.
+  if (selected.length > 1 && selected.some(a => a.id === primary.id)) {
+    copyAnnotations(selected);
+    pasteAnnotations({ duplicate: true });
+  } else {
+    copyAnnotation(primary);
+    pasteAnnotation(false);
+  }
 }
 
 // Copy multiple annotations to internal clipboard
@@ -363,7 +374,7 @@ export function copyAnnotations(annotations) {
 }
 
 // Paste multiple annotations from internal clipboard
-export function pasteAnnotations() {
+export function pasteAnnotations({ duplicate = false } = {}) {
   if (!state.clipboardAnnotations || state.clipboardAnnotations.length === 0) {
     if (state.clipboardAnnotation) {
       pasteAnnotation();
@@ -372,14 +383,16 @@ export function pasteAnnotations() {
     return;
   }
 
-  const { dx, dy, page } = placement(state.clipboardAnnotations, true);
+  const { dx, dy, page } = placement(state.clipboardAnnotations, !duplicate);
   const newAnnotations = [];
   for (const source of state.clipboardAnnotations) {
     const newAnn = cloneAnnotation(source);
 
     applyMoveGeneric(newAnn, dx, dy);
     newAnn.id = Date.now().toString(36) + Math.random().toString(36).substr(2, 9);
-    newAnn.page = page;
+    // Copy to Pages can leave several sheets selected. Duplicating keeps
+    // each object on its sheet. Pasting targets a single destination.
+    newAnn.page = duplicate ? (source.page || page) : page;
     newAnn.createdAt = new Date().toISOString();
     newAnn.modifiedAt = new Date().toISOString();
 

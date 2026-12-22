@@ -115,7 +115,7 @@ function clearDockHighlight() {
 }
 
 // Terugval voor de browser: daar levert een drop een File-object zonder pad,
-// dus gaan de BYTES naar de webbestandscache en opent het tabblad op de
+// dus gaat het bestand naar de webbestandscache en opent het tabblad op de
 // bestandsnaam — precies wat de bestandskiezer ook doet (#456).
 function setupHtmlDragDrop() {
   const dropZone = document.body;
@@ -126,8 +126,8 @@ function setupHtmlDragDrop() {
     if (!files || files.length === 0) return;
 
     await openGesleepteBestanden(files, {
-      openPdf: async (naam, bytes) => {
-        cacheWebFile(naam, bytes);
+      openPdf: async (naam, bestand) => {
+        cacheWebFile(naam, bestand);
         const { index } = createTab(naam);
         await loadPDFIfNeeded(naam, index);
       },

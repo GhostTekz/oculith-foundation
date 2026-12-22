@@ -179,3 +179,55 @@ test('uncalibrated extras reopen in page units with the warning on a rotated pag
   close(m.measurePolylength.points[1].x, 130, 0.01);
   close(m.measurePolylength.points[2].y, 140, 0.01);
 });
+
+test('two-click radius and diameter keep their symbols and end styles through unit changes and PDF saves', async () => {
+  const { setMarkupDisplayUnit } = await import('../annotations/measurement.js');
+  const source = await PDFDocument.create();
+  source.addPage([612, 432]);
+  const scale = { unit: 'ft', pixelsPerUnit: 10 };
+  openDocument(scale);
+  const models = ['radius', 'diameter'].map((kind, i) => createAnnotation({
+    type: 'measureDistance', page: 1, measureDimension: kind, dimExtension: false,
+    startX: 60, startY: 100 + 100 * i, endX: 160, endY: 100 + 100 * i,
+    startHead: i ? 'closed' : 'none', endHead: 'closed', measureUnit: 'ft', measureValue: 10, measurePixels: 100,
+  }));
+  for (const m of models) setMarkupDisplayUnit(m, 'in');
+  let bytes = await save(await source.save(), models, scale);
+  for (let i = 0; i < 2; i++) {
+    const marks = await reopen(bytes);
+    openDocument(scale, marks);
+    recalculateAllMeasurements();
+    const byStyle = Object.fromEntries(marks.map(m => [m.measureDimension, m]));
+    for (const [kind, label, start] of [['radius', 'R 120"', 'none'], ['diameter', '⌀ 120"', 'closed']]) {
+      const a = byStyle[kind];
+      assert.ok(a, kind);
+      assert.equal(measureKindType(a), 'measureDistance');
+      assert.deepEqual([a.measureUnit, a.measureValue, a.startHead, a.endHead], ['ft', 10, start, 'closed']);
+      assert.equal(a.measureText, label);
+      setMarkupDisplayUnit(a, 'ft');
+      assert.equal(a.measureText, label.slice(0, 2) + '10.00 ft');
+      setMarkupDisplayUnit(a, 'in');
+      assert.equal(a.measureText, label);
+    }
+    if (i === 0) bytes = await save(bytes, marks, scale);
+  }
+});
+
+test('older two-click symbols survive a change of units without reclassifying ordinary dimensions', async () => {
+  const { setMarkupDisplayUnit } = await import('../annotations/measurement.js');
+  const source = await PDFDocument.create();
+  source.addPage([612, 432]);
+  const scale = { unit: 'ft', pixelsPerUnit: 10 };
+  openDocument(scale);
+  const models = ['R ', '⌀ ', ''].map((symbol, i) => createAnnotation({
+    type: 'measureDistance', page: 1, dimExtension: false, measureText: symbol + '10 ft',
+    startX: 60, startY: 100 + 100 * i, endX: 160, endY: 100 + 100 * i,
+    startHead: i ? 'closed' : 'openCircle', endHead: 'closed', measureUnit: 'ft', measureValue: 10, measurePixels: 100,
+  }));
+  const bytes = await save(await source.save(), models, scale);
+  assert.equal((await rawExtras(bytes)).length, 0);
+  const back = await reopen(bytes);
+  openDocument(scale, back);
+  for (const a of back) setMarkupDisplayUnit(a, 'in');
+  assert.deepEqual(back.map(a => a.measureText), ['R 120"', '⌀ 120"', '120"']);
+});

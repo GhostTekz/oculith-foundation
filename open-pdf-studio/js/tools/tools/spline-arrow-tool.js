@@ -1,8 +1,11 @@
+import { drawingPage, appendDistinctPoint } from './drawing-page.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
 import { catmullRomToBezier, splineArrowEndTangent } from '../../annotations/spline-arrow-geometry.js';
 import { drawArrowheadOnCanvas } from '../../annotations/rendering/decorations.js';
 import { paintHoverSnap } from '../pointer-snap.js';
+
+const gesture = drawingPage();
 
 /**
  * Spline-arrow tool (issue #267) — a curved arrow that "points around" things.
@@ -34,6 +37,9 @@ export const splineArrowTool = {
     const { x, y, state: st, canvasCtx } = ctx;
     const prefs = st.preferences;
 
+    if (st.splineArrowPoints.length && !gesture.matches(ctx)) splineArrowTool.onDeactivate(ctx);
+    if (!st.splineArrowPoints.length) gesture.start(ctx);
+
     // Right-click finishes
     if (e.button === 2) {
       _finishSplineArrow(ctx);
@@ -51,7 +57,7 @@ export const splineArrowTool = {
     const snap = ctx.snap(x, y, null, st.splineArrowPoints);
     const ptX = snap.snapped ? snap.x : x;
     const ptY = snap.snapped ? snap.y : y;
-    st.splineArrowPoints.push({ x: ptX, y: ptY });
+    if (!appendDistinctPoint(st.splineArrowPoints, ptX, ptY)) return;
     st.isDrawingSplineArrow = true;
     ctx.redraw();
 
@@ -75,6 +81,7 @@ export const splineArrowTool = {
       return;
     }
 
+    if (!gesture.matches(ctx)) return;
     const prefs = st.preferences;
     const snap = ctx.snap(x, y, null, st.splineArrowPoints);
     const snapX = snap.snapped ? snap.x : x;
@@ -138,7 +145,7 @@ export const splineArrowTool = {
 
 function _finishSplineArrow(ctx) {
   const { state: st } = ctx;
-  if (st.splineArrowPoints.length >= 2) {
+  if (gesture.matches() && st.splineArrowPoints.length >= 2) {
     const prefs = st.preferences;
     const pts = [...st.splineArrowPoints];
     const strokeColor = prefs.arrowStrokeColor || prefs.lineStrokeColor || '#000000';

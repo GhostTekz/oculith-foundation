@@ -3,6 +3,7 @@
 // The ONLY render path for PDF pages. No fallback, no CSS-scale, no debounce.
 
 import { renderVectorPage } from './vector-renderer.js';
+import { noteFirstPageShown } from '../core/first-page-diagnostic.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { findAnnotationAt as _findAnnotationAt } from '../annotations/geometry.js';
 import { getTextLayerCssMatrix, resolveTextEditPageGeometry } from '../text/text-edit-appearance.js';
@@ -960,6 +961,7 @@ function _render() {
       }
     }
     _ctx.restore();
+    noteFirstPageShown('raster');
   } else {
     // No whole-page bitmap yet (vector page, or the brief window right after a
     // rotation cleared the stale raster). Fill the white page background at
@@ -1002,7 +1004,7 @@ function _render() {
   // raster-only and skip the vector pass.
   if (viewport.pageType !== 'raster') {
     _ctx.save();
-    renderVectorPage(_ctx, viewport.filePath, viewport.pageNum, {
+    const vectorDrawn = renderVectorPage(_ctx, viewport.filePath, viewport.pageNum, {
       a: paginaNaarDevice[0],
       b: paginaNaarDevice[1],
       c: paginaNaarDevice[2],
@@ -1011,6 +1013,7 @@ function _render() {
       f: paginaNaarDevice[5],
     }, viewport.rotation);
     _ctx.restore();
+    if (vectorDrawn) noteFirstPageShown('vector');
   }
 
   // Status bar

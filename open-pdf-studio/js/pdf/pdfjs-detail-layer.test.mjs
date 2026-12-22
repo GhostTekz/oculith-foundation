@@ -421,3 +421,22 @@ test('D: the visible part is drawn first, then the margin; the pieces tile the c
     assert.ok(Math.abs(dx - Math.round(dx)) < 1e-6 && Math.abs(dy - Math.round(dy)) < 1e-6);
   }
 });
+
+test('closing the last drawing releases the detail rasterizer and its pixels even after canvas removal', async () => {
+  const { register } = await import('node:module');
+  register('../core/app-test-hooks.mjs', import.meta.url);
+  register('./saver-test-hooks.mjs', import.meta.url);
+  const { installeerBrowserStubs } = await import('../core/app-test-hooks.mjs');
+  installeerBrowserStubs();
+  const { clearPdfView, getPdfJsDetailLayer } = await import('./renderer.js');
+  const layer = getPdfJsDetailLayer();
+  const bytes = new Uint8Array([1, 2, 3]);
+  layer.zetPagina({ page: {}, viewport: {}, dpr: 1, baseRatio: 1, sleutel: 'closed',
+    rasterizer: { renderPagina: () => bytes } });
+  assert.equal(layer._bron.rasterizer.renderPagina(), bytes);
+  layer._canvas = { width: 800, height: 300, style: {} };
+  clearPdfView();
+  assert.equal(layer._bron, null);
+  assert.equal(layer._canvas.width, 0);
+  assert.equal(layer._canvas.height, 0);
+});

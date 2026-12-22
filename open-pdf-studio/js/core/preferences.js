@@ -317,6 +317,7 @@ export function setAsDefaultStyle(annotation) {
   if (m.dimension) {
     if (annotation.measureScale != null) prefs[p + 'DimScale'] = annotation.measureScale;
     if (annotation.measureUnit) prefs[p + 'DimUnit'] = annotation.measureUnit;
+    prefs[p + 'DimDisplayUnit'] = annotation.measureDisplayUnit || 'auto';
     if (annotation.measurePrecision != null) prefs[p + 'DimPrecision'] = annotation.measurePrecision;
     // Dimension type preset (1.8/2.5/3.5/5.0 mm) — '' means custom.
     prefs[p + 'DimType'] = annotation.dimType || '';
@@ -371,8 +372,15 @@ export function applyDefaultStyle(annotation) {
 
   // Dimension measurement properties (use 'Dim' prefix to avoid clash with global measureScale object)
   if (m.dimension) {
-    if (prefs[p + 'DimScale'] != null) annotation.measureScale = prefs[p + 'DimScale'];
-    if (prefs[p + 'DimUnit']) annotation.measureUnit = prefs[p + 'DimUnit'];
+    // A style reset on an existing takeoff must never replace its
+    // calibration, physical unit or chosen reading with the tool's defaults.
+    if (annotation.id === '__tool-defaults__') {
+      if (prefs[p + 'DimScale'] != null) annotation.measureScale = prefs[p + 'DimScale'];
+      if (prefs[p + 'DimUnit']) annotation.measureUnit = prefs[p + 'DimUnit'];
+      const display = prefs[p + 'DimDisplayUnit'];
+      if (display && display !== 'auto') annotation.measureDisplayUnit = display;
+      else delete annotation.measureDisplayUnit;
+    }
     if (prefs[p + 'DimPrecision'] != null) annotation.measurePrecision = prefs[p + 'DimPrecision'];
     if (prefs[p + 'DimType']) annotation.dimType = prefs[p + 'DimType'];
     if (prefs[p + 'DimExtension'] != null) annotation.dimExtension = !!prefs[p + 'DimExtension'];

@@ -251,3 +251,24 @@ test('edgeList gives the edges as allEdges does, without keeping them with the p
     assert.equal(g.edgeList(), all, 'the kept list once it is made');
   } finally { await close(); }
 });
+
+test('a packed edge read preserves rotated drawing order, pen values and the object fallback', async () => {
+  const { doc, close } = await openSheet();
+  try {
+    const options = { document: doc, edgesOnly: true, withoutAnnotations: true };
+    const expected = (await X.extractPageGeometry(1, options)).edges;
+    const result = await X.extractPageGeometry(1, { ...options, packedEdges: true });
+    const { xy, pen, pens } = result.packedEdges;
+    assert.ok(xy instanceof Float64Array && pen instanceof Int32Array);
+    assert.equal(pen.length, expected.length);
+    assert.equal(xy.length, 4 * expected.length);
+    const unpacked = Array.from(pen, (id, i) => ({
+      x1: xy[i * 4], y1: xy[i * 4 + 1], x2: xy[i * 4 + 2], y2: xy[i * 4 + 3],
+      ...(id >= 0 ? pens[id] : {}),
+    }));
+    assert.deepEqual(unpacked, expected);
+    assert.equal(typeof Object.getOwnPropertyDescriptor(result, 'edges').get, 'function');
+    assert.deepEqual(result.edges, expected);
+    assert.deepEqual(result.points, []);
+  } finally { await close(); }
+});

@@ -14,6 +14,7 @@ js/pdf/staged-range.test.mjs
 js/core/unclean-end.test.mjs
 js/mobile/pick-route.test.mjs
 js/mobile/ask-choice.test.mjs
+js/mobile/file-input-open.test.mjs
 js/pdf/loader/polygon-vertices.test.mjs
 js/mcp/addon-tools.test.mjs
 js/mcp/addon-tools-undo.test.mjs
@@ -80,6 +81,7 @@ js/core/atomic-write.test.mjs
 js/pdf/changed-on-disk.test.mjs
 js/pdf/disk-identity-open.test.mjs
 js/pdf/save-changed-on-disk.test.mjs
+js/pdf/save-second-open.test.mjs
 js/ui/chrome/close-changed-on-disk.test.mjs
 js/core/system-clipboard.test.mjs
 js/core/native-dialog-parent.test.mjs
@@ -91,6 +93,7 @@ js/annotations/hoek-trim.test.mjs
 js/annotations/polygon-transform.test.mjs
 js/annotations/arc-points.test.mjs
 js/annotations/fill-utils.test.mjs
+js/annotations/shape-fill-rendering.test.mjs
 js/annotations/crop-geometrie.test.mjs
 js/annotations/wand-geometrie.test.mjs
 js/annotations/wand-join.test.mjs
@@ -109,8 +112,10 @@ js/pdf/tool-sequences-roundtrip.test.mjs
 js/tools/tool-names.test.mjs
 js/annotations/schaal-bronnen.test.mjs
 js/solid/stores/quantitiesStore.test.mjs
+js/solid/stores/module-computations-root.test.mjs
 js/solid/stores/quantities-calibration.test.mjs
 js/solid/stores/count-undo.test.mjs
+js/solid/stores/count-store-strings.test.mjs
 js/core/undo-manager.test.mjs
 js/annotations/geos-area.test.mjs
 js/annotations/path-cross.test.mjs
@@ -119,6 +124,8 @@ js/utils/date-formatter.test.mjs
 js/pdf/loader/annotaties-toevoegen.test.mjs
 js/solid/components/dialogs/SignatureDialog.test.mjs
 js/solid/pointer-drag.test.mjs
+js/solid/phone-viewer-dialogs.test.mjs
+js/solid/phone-viewer-menu.test.mjs
 js/annotations/signature-pad.test.mjs
 js/ui/panels/lagen-lijst.test.mjs
 js/tools/symbool-snappunten.test.mjs
@@ -157,6 +164,7 @@ js/annotations/region-clipboard-logic.test.mjs
 js/pdf/render-route.test.mjs
 js/pdf/pdfjs-canvas-render.test.mjs
 js/pdf/pdfjs-detail-layer.test.mjs
+js/pdf/pdfjs-idle-cleanup.test.mjs
 js/pdf/fit-carry.test.mjs
 js/pdf/render-budget.test.mjs
 js/pdf/pdfium-web/pdfium-web.test.mjs
@@ -238,6 +246,7 @@ js/annotations/measurement-rounding.test.mjs
 js/annotations/measurement-refresh.test.mjs
 js/annotations/imperial-default-display.test.mjs
 js/annotations/measure-display-units.test.mjs
+js/annotations/distance-label-edit.test.mjs
 js/annotations/viewport-scale-form.test.mjs
 js/annotations/scale-dialogs-exact.test.mjs
 js/pdf/scale-dialogs-exact-roundtrip.test.mjs
@@ -253,6 +262,7 @@ js/pdf/measurement-trust-roundtrip.test.mjs
 js/pdf/old-file-crossing-marker.test.mjs
 js/pdf/old-file-crossing-kept-value.test.mjs
 js/pdf/save-during-open.test.mjs
+js/pdf/save-handed-bytes.test.mjs
 js/pdf/read-whole.test.mjs
 js/pdf/layered-large.test.mjs
 js/pdf/calibration-record-roundtrip.test.mjs
@@ -315,6 +325,7 @@ js/ui/setup/gesleept-bestand.test.mjs
 js/pdf/pagina-getekend.test.mjs
 js/core/sessie-herstel.test.mjs
 js/core/crash-recovery.test.mjs
+js/core/crash-recovery-offer.test.mjs
 js/drafting/constructie/constructieplan.test.mjs
 js/drafting/constructie/draagstructuur.test.mjs
 js/drafting/constructie/mcp-opdracht.test.mjs
@@ -399,6 +410,7 @@ js/pdf/square-rotation-roundtrip.test.mjs
 js/annotations/durable-markup-id.test.mjs
 js/pdf/markup-layer-roundtrip.test.mjs
 js/pdf/extract-pages-layers.test.mjs
+js/pdf/extract-current.test.mjs
 js/compare/change-report.test.mjs
 js/compare/old-pane-changes.test.mjs
 js/compare/compare-annotations.test.mjs
@@ -447,12 +459,17 @@ js/tools/snap-toggles.test.mjs
 js/tools/snap-nabij.test.mjs
 js/tools/snap-intersections.test.mjs
 js/tools/snap-intersections-v53.test.mjs
+js/tools/snap-calibration-drawing.test.mjs
+js/tools/snap-measuring-drawing.test.mjs
+js/tools/snap-measuring-differential.test.mjs
+js/tools/snap-measuring-dispatcher.test.mjs
 js/tools/snap-tie-order.test.mjs
 js/tools/snap-grid-sheet.test.mjs
 js/tools/snap-first-hover.test.mjs
 js/tools/snap-first-hover-press.test.mjs
 js/annotations/measured-points.test.mjs
 js/tools/measure-readout.test.mjs
+js/tools/distance-label-editor.test.mjs
 js/tools/measure-leave.test.mjs
 js/tools/measure-area-holes-preview.test.mjs
 js/tools/sketch-to-scale.test.mjs
@@ -478,6 +495,7 @@ js/tools/format-painter.test.mjs
 js/pdf/markup-replies-roundtrip.test.mjs
 js/ui/panels/markup-threads.test.mjs
 js/ui/panels/markup-layer-column.test.mjs
+js/ui/panels/markup-list-note.test.mjs
 js/ui/panels/markup-status-list.test.mjs
 js/annotations/markup-status.test.mjs
 js/ui/panels/markup-column-filter.test.mjs
@@ -499,6 +517,7 @@ js/solid/components/navigation-status-app.test.mjs
 js/solid/commands/menus.test.mjs
 js/solid/commands/workflows.test.mjs
 js/solid/components/workflow-groups-style.test.mjs
+js/solid/components/workflow-navigation.test.mjs
 js/solid/components/workflow-row-fit.test.mjs
 js/solid/commands/palette.test.mjs
 js/solid/commands/go-to-sheet.test.mjs
@@ -559,6 +578,7 @@ js/batch/set-link.test.mjs
 js/batch/index-sheet-link.test.mjs
 js/pdf/save-growth-features.test.mjs
 js/tools/line-tool-drag.test.mjs
+js/tools/shift-drawing.test.mjs
 js/pdf/ext-interop.test.mjs
 js/pdf/ext-natief.test.mjs
 js/pdf/measure-precision-roundtrip.test.mjs
@@ -588,6 +608,7 @@ js/tools/pointer-polish.test.mjs
 js/pdf/scroll-sharpness.test.mjs
 js/annotations/markup-rtree.test.mjs
 js/annotations/hit-rtree.test.mjs
+js/tools/pdf-edge-operators.test.mjs
 js/tools/pdf-snap-annotations.test.mjs
 js/tools/pdf-snap-index.test.mjs
 js/tools/pdf-snap-region.test.mjs
@@ -610,6 +631,7 @@ js/annotations/assemblies.test.mjs
 js/annotations/copy-to-pages.test.mjs
 js/ui/panels/markup-list-window.test.mjs
 js/editions/contract.test.mjs
+js/editions/markup-notes.test.mjs
 js/pdf/unknown-parametric-save.test.mjs
 js/annotations/markup-fields.test.mjs
 js/core/edition-helper.test.mjs
@@ -647,6 +669,7 @@ js/core/undo-saved-identity.test.mjs
 js/pdf/form-layer-signature-notice.test.mjs
 js/plugin/host-serial-start.test.mjs
 js/pdf/native-page-text.test.mjs
+js/pdf/page-annotations.test.mjs
 js/pdf/page-text-content.test.mjs
 js/pdf/own-catalog.test.mjs
 js/pdf/range-document.test.mjs
@@ -697,6 +720,7 @@ js/solid/components/tablet/tablet-swatch.test.mjs
 js/solid/components/tablet/markups-reveal.test.mjs
 js/ui/chrome/confirm-labels.test.mjs
 js/solid/components/dialogs/capture-viewer-add.test.mjs
+js/solid/components/dialogs/extract-pages.test.mjs
 js/core/window-class.test.mjs
 js/ui/text-scale.test.mjs
 js/core/tablet-text-default.test.mjs
@@ -766,3 +790,28 @@ js/solid/stores/properties-exact-entry.test.mjs
 js/solid/components/preferences/combo-shown.test.mjs
 js/solid/stores/properties-outline-colour-saved.test.mjs
 scripts/personal-trace.test.mjs
+js/pdf/count-category-ids.test.mjs
+js/annotations/scale-identity.test.mjs
+js/annotations/scale-source.test.mjs
+js/quantities/schedule-approximate.test.mjs
+js/pdf/saver/save-failure.test.mjs
+js/tools/length-tool-hint.test.mjs
+js/annotations/sheet-units.test.mjs
+js/pdf/saver/protected-pdf.test.mjs
+js/pdf/protected-save-roundtrip.test.mjs
+js/tools/snap-aim.test.mjs
+scripts/ci-workflows.test.mjs
+js/core/first-page-diagnostic.test.mjs
+scripts/startup-smoke-pdf.test.mjs
+js/tools/selection-cycle-press.test.mjs
+js/pdf/saver/open-text-edit.test.mjs
+js/tools/text-edit-keys.test.mjs
+
+js/core/web-file-cache.test.mjs
+js/pdf/page-holds.test.mjs
+js/tools/markup-gestures.test.mjs
+js/tools/text-review-interactions.test.mjs
+js/tools/tools/eraser-tool.test.mjs
+js/tools/tools/geometry-points.test.mjs
+js/annotations/capture-editing.test.mjs
+js/annotations/arrange-editing.test.mjs

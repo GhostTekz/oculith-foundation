@@ -9,8 +9,9 @@
 //! (`mcp_server::token_file`), where the bundled stdio bridge finds it.
 //!
 //! An add-on with its own assistant can open a second, short-lived server
-//! for the agents it starts (`mcp_addon_route`): another port, the same
-//! approval, and it does not turn the settings' server on. It is held by
+//! for the agents it starts (`mcp_addon_route`): another port, its own
+//! token (every request must carry it), the same approval, and it does not
+//! turn the settings' server on. It is held by
 //! handles (one per agent turn), closes when the last is released, and
 //! closes by itself when nothing has used or renewed it for a while.
 
@@ -154,14 +155,6 @@ async fn apply_setting(aan: bool, poort: u16, state: impl FnOnce(u16) -> AppStat
     status()
 }
 
-/// Whether the add-on route refuses a request without its token. The
-/// command hands the token out already; the route starts checking it once
-/// the helper that starts the agents sends it. Until then the route is
-/// limited in other ways: a port chosen by the system, open only while an
-/// agent turn runs, every change approved in the app, local clients only.
-/// Turn this on to make the token mandatory there too.
-const ADDON_ROUTE_REQUIRES_TOKEN: bool = false;
-
 /// How long the add-on route stays open with no request and no renewal.
 /// Longer than an approval card waits (330 s), so a card never outlives it;
 /// the add-on renews its handle while a turn runs.
@@ -267,16 +260,19 @@ async fn open_addon_route(
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = mcp_server::new_token();
     let gate = RouteGate::new();
-    let mut state = AppState {
+    // Every request must carry the token the command hands out: the
+    // add-on gives it to the agent it starts. Without it (or with another)
+    // the route answers 401 and the request does not count as use, so a
+    // program that only knows the port can neither call a tool nor keep
+    // the route open.
+    let state = AppState {
         ask: true,
         card_owner: Some("assistant"),
         route: "addon-route",
         gate: Some(gate.clone()),
         ..state(port)
-    };
-    if ADDON_ROUTE_REQUIRES_TOKEN {
-        state = state.with_token(&token);
     }
+    .with_token(&token);
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let h = NEXT_HANDLE.fetch_add(1, Ordering::SeqCst);
     {
@@ -319,8 +315,12 @@ mod tests {
     static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     async fn post(port: u16, token: Option<&str>) -> Result<u16, reqwest::Error> {
+        post_to(port, "/mcp", token).await
+    }
+
+    async fn post_to(port: u16, path: &str, token: Option<&str>) -> Result<u16, reqwest::Error> {
         let mut request = reqwest::Client::new()
-            .post(format!("http://127.0.0.1:{port}/mcp"))
+            .post(format!("http://127.0.0.1:{port}{path}"))
             .header("content-type", "application/json")
             .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#);
         if let Some(token) = token {
@@ -399,10 +399,16 @@ mod tests {
         let a = open_addon_route(None, long, state).await.unwrap();
         assert_eq!(a["active"], true);
         let port = a["port"].as_u64().unwrap() as u16;
-        assert_eq!(a["token"].as_str().unwrap().len(), 64);
-        // Loopback only: the listener is bound on 127.0.0.1 and answers there.
-        assert_eq!(post(port, None).await.unwrap(), if ADDON_ROUTE_REQUIRES_TOKEN { 401 } else { 200 });
-        assert_eq!(post(port, Some(a["token"].as_str().unwrap())).await.unwrap(), 200);
+        let token = a["token"].as_str().unwrap().to_string();
+        assert_eq!(token.len(), 64);
+        // Loopback only: the listener is bound on 127.0.0.1 and answers there,
+        // and only to a request that carries the route's token, on both paths.
+        for path in ["/mcp", "/mcp/ask"] {
+            assert_eq!(post_to(port, path, None).await.unwrap(), 401, "{path}: no token is refused");
+            assert_eq!(post_to(port, path, Some("wrong")).await.unwrap(), 401, "{path}: another token is refused");
+            assert_eq!(post_to(port, path, Some(&"0".repeat(64))).await.unwrap(), 401, "{path}: a well-formed wrong token is refused");
+            assert_eq!(post_to(port, path, Some(&token)).await.unwrap(), 200, "{path}: the route's token is accepted");
+        }
         // Another host name or a web origin is refused, token or not.
         let other = reqwest::Client::new().post(format!("http://127.0.0.1:{port}/mcp"))
             .header("content-type", "application/json").header("origin", "https://evil.example")
@@ -418,7 +424,9 @@ mod tests {
         assert_eq!(open_addon_route(a["handle"].as_u64(), long, state).await.unwrap()["holders"], 2);
         // The first turn ends: the second keeps its port.
         assert_eq!(release_addon_route(a["handle"].as_u64())["active"], true);
-        assert_eq!(post(port, None).await.unwrap(), if ADDON_ROUTE_REQUIRES_TOKEN { 401 } else { 200 });
+        assert_eq!(b["token"], a["token"], "a chat that joins gets the open route's token");
+        assert_eq!(post(port, None).await.unwrap(), 401);
+        assert_eq!(post(port, Some(&token)).await.unwrap(), 200);
         // A handle released twice changes nothing.
         assert_eq!(release_addon_route(a["handle"].as_u64())["holders"], 1);
         // The last one ends: closed.
@@ -428,10 +436,12 @@ mod tests {
         // Never released (the page reloaded): it closes by itself when idle.
         let c = open_addon_route(None, Duration::from_millis(200), state).await.unwrap();
         let port = c["port"].as_u64().unwrap() as u16;
+        let token = c["token"].as_str().unwrap().to_string();
+        assert_ne!(token, a["token"].as_str().unwrap(), "a new route has a new token");
         // A request counts as use: it stays open while it is used...
         for _ in 0..6 {
             tokio::time::sleep(Duration::from_millis(80)).await;
-            assert!(post(port, None).await.is_ok(), "in use: still open");
+            assert_eq!(post(port, Some(&token)).await.unwrap(), 200, "in use: still open");
         }
         // ...and closes once nothing asks for a while.
         tokio::time::sleep(Duration::from_millis(500)).await;
@@ -445,6 +455,26 @@ mod tests {
         let d = open_addon_route(None, long, state).await.unwrap();
         close_addon_route();
         assert!(closed(d["port"].as_u64().unwrap() as u16).await);
+    }
+
+    /// A program that knows only the port is refused and cannot keep the
+    /// route open: its requests do not count as use.
+    #[tokio::test]
+    async fn a_request_without_the_route_token_is_refused_and_keeps_nothing_open() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let state = |port| AppState::nieuw(Profiel::Publiek, port, None);
+        let r = open_addon_route(None, Duration::from_millis(200), state).await.unwrap();
+        let port = r["port"].as_u64().unwrap() as u16;
+        for _ in 0..8 {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            match post_to(port, "/mcp/ask", None).await {
+                Ok(status) => assert_eq!(status, 401, "no token: refused"),
+                Err(_) => break, // closed while being probed: what we want
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(closed(port).await, "unauthenticated requests did not keep the route open");
+        assert_eq!(addon_route_status(None)["active"], false);
     }
 
     #[tokio::test]

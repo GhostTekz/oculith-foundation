@@ -283,7 +283,13 @@
   color: var(--theme-text);
   font-size: var(--ox-fs-sm);
 }
-.ws-menu-layer > .ws-menu { position: relative; }
+.ws-menu-layer > .ws-menu { position: relative; width: max-content; }
+.ws-menu-layer > .ws-menu-flat {
+  max-height: calc(100vh - 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
 .ws-menu-item {
   position: relative;
   display: flex;
@@ -294,7 +300,8 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.ws-menu-item:hover { background: var(--theme-app-menu-item-hover); color: var(--theme-app-menu-item-hover-text); }
+.ws-menu-item:hover, .ws-menu-item:focus-visible { background: var(--theme-app-menu-item-hover); color: var(--theme-app-menu-item-hover-text); }
+.ws-menu-item:focus-visible { outline: 2px solid var(--ox-focus); outline-offset: -2px; }
 .ws-menu-item.disabled { opacity: 0.45; cursor: default; }
 .ws-menu-icon { display: flex; width: 16px; height: 16px; flex: 0 0 16px; }
 .ws-menu-icon svg { width: 16px; height: 16px; }

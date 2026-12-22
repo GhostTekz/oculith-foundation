@@ -46,7 +46,8 @@ import {
 } from './area-roundtrip.testhulp.mjs';
 
 const { nettoVlakOppervlak } = await import('../annotations/vlak-ringen.js');
-const { calculateArea, formatMeasurement, applyPageScale, reviewStoredAreas, recalculateAllMeasurements } = await import('../annotations/measurement.js');
+const { calculateArea, formatMeasurement, applyPageScale, reviewStoredAreas, recalculateAllMeasurements, syncCrossingLabels } = await import('../annotations/measurement.js');
+const { slackCeiling } = await import('./saver/area-arcs.js');
 const { pendingValueChange, pendingValueChanges, acknowledgeValueChange } = await import('../annotations/value-change.js');
 const { undo, redo } = await import('../core/undo-manager.js');
 const { invalidateScaleRegionCache } = await import('../annotations/scale-region.js');
@@ -509,14 +510,13 @@ test('a stale curve that cannot be compared stays as filed, is noted in the file
   const dict = measuredDict(await dicts(saved));
   assert.equal(dict.lookup(N('OPS_MeasureValue')).asNumber(), FIXTURE_VALUE);
   assert.equal(dict.get(N('OPS_CurveV1')), undefined);
-  // The polygon of this file is written in full (seven decimals at most): its bound is far below a label.
-  const slack = workedSlack(measuredDict(await dicts(bytes)), 7);
-  assert.ok(slack > 0 && slack < 1e-4, `bound ${slack}`);
+  // A vertex of this polygon was moved 7 pt, far past the rounding of its
+  // decimals: the shape was changed, not rounded, so no rounding slack is
+  // carried and the number is compared with the arithmetic bound alone.
   const note = JSON.parse(text(dict, 'OPS_OutlineNoteV1'));
   assert.equal(note.reason, 'curve-stale');
   assert.equal(note.value, FIXTURE_VALUE);
-  assert.ok(Math.abs(note.slack - slack) <= 1e-12 * slack, `slack ${note.slack}, worked ${slack}`);
-  assert.deepEqual(Object.keys(note).sort(), ['reason', 'slack', 'value']);
+  assert.deepEqual(Object.keys(note).sort(), ['reason', 'value']);
   assert.equal(dict.get(N('OPS_ValueChangeV1')), undefined);
 
   // Reopened where it can be compared: flagged then.
@@ -774,6 +774,105 @@ for (const page of [{}, { rotation: 90, crop: true, userUnit: 2 }]) {
     assert.equal(pendingValueChange(measuredModel(within.annotations)), null);
   });
 }
+
+// ── 6b-5. the rounding bound is only for rounding ──────────────────────────
+
+test('a polygon rounded and also changed: the rounding bound is not used, the number is compared with arithmetic alone', async () => {
+  const source = measured(awkwardRing(square(MIXED)), [awkwardRing(hole()), awkwardRing(hole2())]);
+  const first = await save(await sheet(), [source]);
+  // Every coordinate to two decimals (d = 0.005 pt), and one of them moved
+  // 0.03 pt further: past what that rounding can do.
+  const file = await rewrittenWith(first, 2, (dict, context) => {
+    const v = numbers(dict, 'Vertices');
+    v[10] = Number((v[10] + 0.03).toFixed(2));
+    dict.set(N('Vertices'), context.obj(v));
+  });
+  const dict = measuredDict(await dicts(file));
+  const slack = workedSlack(dict, 2);
+  const polygon = fileArea(dict);
+  const apart = Math.abs(polygon - source.measureValue);
+  // Within the bound the decimals alone would give: before, it was passed by.
+  assert.ok(apart <= slack, `the polygon is ${apart} pt² from the stored value, the rounding bound is ${slack}`);
+  assert.ok(apart > 1e-3, `far past the arithmetic bound: ${apart}`);
+  const doc = opened((await reopen(file)).models);
+  const area = measuredModel(doc.annotations);
+  assert.equal(area.outlineNote.slack, undefined, 'no rounding slack for a changed shape');
+  assert.equal(reviewStoredAreas(doc).length, 1);
+  assert.ok(Math.abs(area.measureValue - polygon) <= 1e-6, `recalculated ${area.measureValue}, the polygon is ${polygon}`);
+  assert.equal(pendingValueChange(area).reason, 'curve-stale');
+  assert.equal(pendingValueChange(area).from, source.measureValue);
+});
+
+test('a slack read from the file is held to the rounding of whole page units', async () => {
+  const { bytes, worked } = await movedFixture();
+  // Noted where it could not be compared (a scale this machine supplies).
+  const FEET = { pixelsPerUnit: 18, unit: 'ft' };
+  const noted = await save(bytes, [...opened((await reopen(bytes)).models, { measureScale: FEET }).annotations], { measureScale: FEET });
+  const polygon = measuredModel(opened((await reopen(noted)).models).annotations);
+  const ceiling = slackCeiling([polygon.points, ...(polygon.holes || [])]);
+  // Worked: d = 0.5 pt on every coordinate of the 49 + 19 + 4 points.
+  assert.ok(ceiling > 17.71875, `the ceiling ${ceiling} is wider than the 7 pt move`);
+  for (const [name, factor, flagged] of [['just past the ceiling', 1.05, 1], ['just inside it', 0.95, 0]]) {
+    const value = worked + ceiling * factor;
+    const hostile = await edited(noted, (dict, context) => {
+      dict.set(N('OPS_MeasureValue'), context.obj(value));
+      dict.set(N('OPS_OutlineNoteV1'), PDFString.of(JSON.stringify({ reason: 'curve-stale', value, slack: 1e12 })));
+    });
+    const doc = opened((await reopen(hostile)).models);
+    const area = measuredModel(doc.annotations);
+    assert.ok(Math.abs(area.outlineNote.slack - ceiling) <= 1e-9 * ceiling, `${name}: slack ${area.outlineNote.slack}, ceiling ${ceiling}`);
+    assert.equal(reviewStoredAreas(doc).length, flagged, name);
+    if (flagged) assert.ok(Math.abs(area.measureValue - worked) <= 1e-9, `${name}: recalculated ${area.measureValue}`);
+    else assert.equal(area.measureValue, value, `${name}: as filed`);
+  }
+});
+
+test('rings within the reach of the rounding of each other: the rounding bound is not used', async () => {
+  const OFF = 0.123456789;
+  const rect = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }]
+    .map((p) => ({ x: p.x + OFF, y: p.y + OFF }));
+  const outer = square(MIXED).map((p) => ({ ...p, x: p.x + OFF, y: p.y + OFF }));
+  for (const [gap, flagged] of [[0.008, 1], [0.5, 0]]) {
+    // Two cut-outs side by side, `gap` pt apart; two decimals move a point by up to 0.005 pt on each axis.
+    const source = measured(outer, [rect(150, 250, 200, 300), rect(200 + gap, 250, 240, 300)]);
+    const file = await rewrittenWith(await save(await sheet(), [source]), 2);
+    const dict = measuredDict(await dicts(file));
+    const apart = Math.abs(fileArea(dict) - source.measureValue);
+    assert.ok(apart > 1e-4 && apart <= workedSlack(dict, 2), `gap ${gap}: ${apart}`);
+    const doc = opened((await reopen(file)).models);
+    const area = measuredModel(doc.annotations);
+    assert.ok(area.outlineNote.slack > 0, `gap ${gap}: the curve's steps, rounded`);
+    assert.equal(reviewStoredAreas(doc).length, flagged, `gap ${gap}`);
+    if (!flagged) assert.ok(Object.is(area.measureValue, source.measureValue), 'apart: as filed');
+    else assert.equal(pendingValueChange(area).reason, 'curve-stale');
+  }
+});
+
+test('a number under two file scales: the review and the crossing marks give the same result in either order', async () => {
+  const { bytes: moved } = await movedFixture();
+  // Its number as measured at 2 pt to the millimetre: comparable in mm² under either scale.
+  const MADE = FIXTURE_VALUE / 4;
+  const bytes = await edited(moved, (dict, context) => {
+    dict.set(N('OPS_MeasureValue'), context.obj(MADE));
+    dict.set(N('OPS_MeasureUnit'), PDFHexString.fromText('mm²'));
+  });
+  // The area spans x 46 to 280: under both viewports of the file, none chosen.
+  const left = { id: 'vp-left', type: 'viewport', page: 1, x: 0, y: 0, width: 190, height: 1191, pixelsPerUnit: 2, unit: 'mm' };
+  const right = { id: 'vp-right', type: 'viewport', page: 1, x: 190, y: 0, width: 652, height: 1191, pixelsPerUnit: 4, unit: 'mm' };
+  const run = async (first) => {
+    const doc = opened([left, right, ...(await reopen(bytes)).models]);
+    if (first === 'marks') { syncCrossingLabels(doc); reviewStoredAreas(doc); } else { reviewStoredAreas(doc); syncCrossingLabels(doc); }
+    const { id: _id, measureFiled: _filed, ...area } = JSON.parse(JSON.stringify(measuredModel(doc.annotations)));
+    return area;
+  };
+  const marksFirst = await run('marks');
+  const reviewFirst = await run('review');
+  // Before, the review on its own recalculated it (8477.51) and flagged it,
+  // and after the marks it was passed by as the file's own value.
+  assert.equal(marksFirst.measureValue, MADE, 'as filed');
+  assert.equal(marksFirst.valueChange, undefined, 'not flagged');
+  assert.deepEqual(reviewFirst, marksFirst);
+});
 
 // ── 6b-4. undo ─────────────────────────────────────────────────────────────
 

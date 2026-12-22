@@ -154,3 +154,84 @@ test('Paste places a visible arc and an entire batch at the pointer on the hover
     trackPointer(null);
   }
 });
+
+function selectShapes(doc, count = 2) {
+  doc.annotations = Array.from({ length: count }, (_, i) => ({
+    id: 'source-' + i, type: i === 1 ? 'circle' : 'box', page: 1, x: 10 + i * 30, y: 20 + i * 50, width: 8, height: 12,
+  }));
+  doc.selectedAnnotations = doc.annotations.slice();
+  doc.selectedAnnotation = doc.selectedAnnotations[1];
+}
+
+test('Duplicate offsets the entire selection on its own sheets, even with a pointer over another page', async () => {
+  const { duplicateAnnotation } = await import('./clipboard.js');
+  const { undo, redo } = await import('../core/undo-manager.js');
+  const { trackPointer } = await import('../tools/page-pointer.js');
+  const { a } = twoTabs();
+  a.viewMode = 'continuous';
+  a.pdfDoc.numPages = 3;
+  a.scale = 2;
+  selectShapes(a);
+  // Copy to Pages can leave the copies selected across multiple sheets.
+  a.annotations[1].page = 2;
+  const before = document.elementFromPoint;
+  const canvas = { dataset: { page: '3' }, getBoundingClientRect: () => ({ left: 30, top: 60 }),
+    closest: selector => selector === '.annotation-canvas' ? canvas : null };
+  document.elementFromPoint = () => canvas;
+  try {
+    trackPointer({ clientX: 230, clientY: 260 });
+    duplicateAnnotation();
+    const positions = () => a.annotations.map(x => [x.type, x.page, x.x, x.y]);
+    const original = [['box', 1, 10, 20], ['circle', 2, 40, 70]];
+    const copies = [['box', 1, 20, 30], ['circle', 2, 50, 80]];
+    assert.deepEqual(positions(), [...original, ...copies]);
+    assert.equal(new Set(a.annotations.map(x => x.id)).size, 4);
+    const ids = a.annotations.slice(2).map(x => x.id);
+    assert.deepEqual(a.selectedAnnotations.map(x => x.id), ids);
+    assert.deepEqual(state.clipboardAnnotations.map(x => x.id), ['source-0', 'source-1']);
+    assert.equal(undoStackOf(a).length, 1);
+    await undo();
+    assert.deepEqual(positions(), original);
+    await redo();
+    assert.deepEqual(positions(), [...original, ...copies]);
+    assert.deepEqual(a.annotations.slice(2).map(x => x.id), ids);
+  } finally {
+    document.elementFromPoint = before;
+    trackPointer(null);
+  }
+});
+
+test('Duplicate keeps nested groups and their dominant members separate from the originals and later pastes', async () => {
+  const { duplicateAnnotation, pasteAnnotationsInPlace } = await import('./clipboard.js');
+  const { groupMarkups } = await import('./markup-groups.js');
+  const { a } = twoTabs();
+  a.pdfDoc.numPages = 2;
+  selectShapes(a, 3);
+  const [first, second, third] = a.annotations;
+  groupMarkups(a.annotations, [first, second], { id: 'inner', name: 'Pair', dominant: second });
+  groupMarkups(a.annotations, [first, third], { id: 'outer', name: 'All', dominant: third });
+  duplicateAnnotation();
+  assert.equal(a.annotations.length, 6);
+  a.currentPage = 2;
+  pasteAnnotationsInPlace();
+  assert.equal(a.annotations.length, 9);
+  const groupIds = new Set();
+  for (const start of [0, 3, 6]) {
+    const [one, two, three] = a.annotations.slice(start, start + 3);
+    const [outer, inner] = one.groupPath;
+    assert.equal(outer.name, 'All');
+    assert.equal(inner.name, 'Pair');
+    assert.equal(outer.dominant, three.id);
+    assert.equal(inner.dominant, two.id);
+    assert.equal(two.groupPath[1].id, inner.id);
+    assert.equal(three.groupPath.length, 1);
+    for (const member of [one, two, three]) {
+      assert.equal(member.groupId, outer.id);
+      assert.equal(member.page, start === 6 ? 2 : 1);
+    }
+    groupIds.add(outer.id);
+    groupIds.add(inner.id);
+  }
+  assert.equal(groupIds.size, 6);
+  assert.equal(undoStackOf(a).length, 2);
+});

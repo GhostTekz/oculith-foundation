@@ -23,6 +23,7 @@
  */
 
 import { state, getActiveDocument } from '../../core/state.js';
+import { recordAdd } from '../../core/undo-manager.js';
 import { applyToolTransform } from '../tool-context.js';
 import {
   nextCorner, isRacewayRun, racewayCentre, nearestOnPath, normalizeRaceway, bandWidthIn, validRunId,
@@ -374,7 +375,7 @@ function finish(ctx) {
     const doc = getActiveDocument();
     if (ann && doc) {
       doc.annotations.push(ann);
-      ctx.recordAdd?.(ann);
+      (ctx.recordAdd ?? recordAdd)(ann);
     }
   }
   reset();
@@ -386,13 +387,12 @@ function finish(ctx) {
 
 // Touch and pen have no right-click, Enter or Backspace: the bar's Finish,
 // Undo point and Cancel buttons call these with the last canvas context.
-const withUndo = (ctx) => ({ ...ctx, recordAdd: (a) => import('../../core/undo-manager.js').then((m) => m.recordAdd(a)) });
 
 /** Finish the run being drawn (2+ points); false when there is none. */
 export function finishRun() {
   const ctx = run.lastCtx;
   if (!ctx || run.points.length < 2) return false;
-  finish(withUndo(ctx));
+  finish(ctx);
   return true;
 }
 
@@ -504,7 +504,7 @@ export const racewayTool = {
     if (e.ctrlKey || e.metaKey) return;
     if (e.key === 'Enter' && run.points.length >= 2) {
       e.preventDefault();
-      finish({ ...ctx, recordAdd: (a) => import('../../core/undo-manager.js').then((m) => m.recordAdd(a)) });
+      finish(ctx);
     } else if (e.key === 'Backspace' && run.points.length) {
       e.preventDefault();
       run.lastCtx = ctx;
@@ -514,7 +514,7 @@ export const racewayTool = {
 
   onEscape(ctx) {
     if (run.points.length >= 2) {
-      finish({ ...ctx, recordAdd: (a) => import('../../core/undo-manager.js').then((m) => m.recordAdd(a)) });
+      finish(ctx);
       return true;
     }
     const had = run.points.length > 0;

@@ -2,7 +2,7 @@
 // the picked symbol, the search options, the running search and the results.
 // The search itself lives in tools/visual-search/session.js.
 
-import { createSignal, createMemo } from 'solid-js';
+import { createSignal, createMemo, createRoot } from 'solid-js';
 import { DEFAULT_THRESHOLD } from '../../tools/visual-search/matcher.js';
 
 /**
@@ -39,10 +39,11 @@ export {
 /** The key Visual Search uses for a document (templates and results belong to one). */
 export const docKey = (doc) => doc?.id ?? doc?.filePath ?? null;
 
+// Both memos live as long as the app: each in a root of its own, so Solid owns them.
 /** Results at or above the similarity threshold (included or not), best first. */
-export const visibleResults = createMemo(() => results().filter((r) => r.score >= threshold()));
+export const visibleResults = createRoot(() => createMemo(() => results().filter((r) => r.score >= threshold())));
 /** The results that Create count markups / Highlight would turn into markups. */
-export const chosenResults = createMemo(() => visibleResults().filter((r) => r.included !== false));
+export const chosenResults = createRoot(() => createMemo(() => visibleResults().filter((r) => r.included !== false)));
 
 /** Include or exclude one result. */
 export function setResultIncluded(id, included) {

@@ -337,7 +337,8 @@ async function print(file, ctx) {
  * Returns `outputs` named `<stem><suffix><n>.pdf`.
  */
 async function split(file, ctx) {
-  const src = await loadPdf(file.bytes, { ignoreEncryption: true });
+  // Keep the producer used to recognise imported markups in each part.
+  const src = await loadPdf(file.bytes, { ignoreEncryption: true, updateMetadata: false });
   const total = src.getPageCount();
   const parts = [];
   if (ctx.options.by === 'ranges') {

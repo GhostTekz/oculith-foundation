@@ -38,6 +38,12 @@ export function stagedCopyGone(error) {
 // long before it tries once more (every page read would start a new copy).
 const RESTAGE_PAUSE_MS = 10000;
 
+// PDF.js reads the page dictionaries in aligned blocks. The markup
+// reader needs the same dictionaries immediately afterwards. Hold at
+// most 12 MiB of those blocks just while the file is opening.
+const OPEN_CHUNK_BYTES = 128 * 1024;
+const OPEN_CHUNKS = 96;
+
 export class StagedRangeSource {
   /**
    * @param {object} o
@@ -77,6 +83,17 @@ export class StagedRangeSource {
     this._told = false;
   }
 
+  beginOpenReads() {
+    this.openChunkSize = OPEN_CHUNK_BYTES;
+    this._opening = new Map();
+  }
+
+  endOpenReads() {
+    this._opening?.clear();
+    this._opening = null;
+    this.openChunkSize = null;
+  }
+
   /**
    * Bytes [begin, end) as a Uint8Array the caller owns. When the staged copy
    * is gone (the system cleared it from under the open document), the
@@ -86,11 +103,22 @@ export class StagedRangeSource {
   async read(begin, end) {
     if (this.memory) return this.memory.slice(begin, end);
     if (!this._open) throw new Error('The staged document is closed');
+    const opening = this._opening;
+    const base = begin - (begin % OPEN_CHUNK_BYTES);
+    const block = opening?.get(base);
+    if (block && end <= base + block.length) return block.slice(begin - base, end - base);
     try {
-      return await this._readOnce(begin, end);
+      const bytes = await this._readOnce(begin, end);
+      if (opening && this._opening === opening && opening.size < OPEN_CHUNKS && begin === base
+          && end === Math.min(this.length, begin + OPEN_CHUNK_BYTES)) {
+        // PDF.js transfers (detaches) the answer. Keep a private copy.
+        opening.set(base, bytes.slice());
+      }
+      return bytes;
     } catch (e) {
       if (!e?.gone || !this._again) throw e;
       await this.stageAgain();
+      if (!this._open) throw new Error('The staged document is closed');
       return this._readOnce(begin, end);
     }
   }
@@ -101,12 +129,17 @@ export class StagedRangeSource {
    * when the document is no longer the version that was opened.
    */
   stageAgain() {
+    // A 404 after readEnd belongs to the closed tab. Do not copy the
+    // file again or tell the user their open drawing needs recovery.
+    if (!this._open) return Promise.reject(new Error('The staged document is closed'));
+    this.endOpenReads();
     if (this._restaging) return this._restaging;
     if (this._lost && this._now() - this._lostAt < RESTAGE_PAUSE_MS) return Promise.reject(this._lost);
     this._restaging = (async () => {
       try {
         if (!this._again) throw new Error('no way to stage it again');
         const res = await this._again();
+        if (!this._open) throw new Error('The staged document is closed');
         if (Number(res?.size) !== this.length) {
           throw new Error(`the document is now ${res?.size} bytes, not the ${this.length} that were opened`);
         }
@@ -116,6 +149,7 @@ export class StagedRangeSource {
           console.warn(`[staged] the staged copy of the open document was gone; staged again (${this.length} bytes)`);
         }
       } catch (e) {
+        if (!this._open) throw new Error('The staged document is closed');
         const lost = new Error(`${STAGED_COPY_GONE}: the working copy of the open document is gone and could not be made again (${e?.message ?? e})`);
         this._lost = lost;
         this._lostAt = this._now();
@@ -162,6 +196,7 @@ export class StagedRangeSource {
   /** The saver read this version whole: serve it from memory from now on. */
   async adopt(bytes) {
     if (!bytes || bytes.length !== this.length) return false;
+    this.endOpenReads();
     this.memory = bytes;
     return true;
   }
@@ -171,6 +206,7 @@ export class StagedRangeSource {
   /** Ends the staged read: the cached copy goes. */
   async close() {
     if (!this._open) return;
+    this.endOpenReads();
     this._open = false;
     try { await this._end?.(); } catch { /* already gone */ }
   }
