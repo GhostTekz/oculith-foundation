@@ -25,6 +25,8 @@ struct Cli {
 
 fn main() {
     app_lib::linux_runtime::configure_appimage_gio_modules();
+    #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+    app_lib::linux_runtime::configure_webkit_heap();
 
     // Tauri swallows unrecognized args (e.g. file-association launches), so we
     // try_parse rather than parse so unknown args don't abort startup.

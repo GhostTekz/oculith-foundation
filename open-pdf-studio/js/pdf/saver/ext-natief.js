@@ -14,7 +14,7 @@ import { PDFName, PDFDict, PDFString, PDFHexString, PDFArray, PDFNumber, PDFRef 
 import { pdfTextString, decodePdfTextObject } from './pdf-text.js';
 import { pdfDatum } from './ext-behoud.js';
 import { decimalDenominator, decimalsOfFormat, isDecimals, isFormatDenominator } from '../number-format.js';
-import { measuredRegion } from '../../annotations/vlak-ringen.js';
+import { measuredRegionOf } from '../../annotations/vlak-ringen.js';
 
 const N = (s) => PDFName.of(s);
 
@@ -135,10 +135,11 @@ export function schaalVanMeting(ann) {
   let geo = 0;
   if (ann.type === 'measureArea' && Array.isArray(ann.points) && ann.points.length >= 3) {
     // The area the value was measured over, from the routine that measured
-    // it (vlak-ringen.js measuredRegion, as measurement.js calculateArea and
-    // the stored value): curved edges as the measurement takes them, parts
-    // that overlap once, cut-outs taken off, an island in a cut-out put back.
-    geo = measuredRegion(ann.points, ann.holes).area;
+    // it (vlak-ringen.js measuredRegionOf, as measurement.js and the stored
+    // value): curved edges as the measurement takes them, parts that overlap
+    // once, cut-outs taken off, an island in a cut-out put back, and the
+    // desktop engine's total where that routine could not finish.
+    geo = measuredRegionOf(ann).area;
     return geo > 0 ? Math.sqrt(v / geo) : null;
   }
   if (ann.type === 'measurePerimeter' && Array.isArray(ann.points) && ann.points.length >= 2) geo = lengte(ann.points);

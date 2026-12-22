@@ -473,7 +473,8 @@
       "area": "Oppervlakte",
       "volume": "Volume"
     },
-    "extraValues": "Wandoppervlakte / volume"
+    "extraValues": "Wandoppervlakte / volume",
+    "scaleSource": "Schaal uit: {{source}}"
   },
   "measurements": {
     "scale": "Schaal",
@@ -522,7 +523,7 @@
     "supportsValue": "{{count}} bevestigingen",
     "titlePipe": "Leidingstaat",
     "titleDuct": "Kanalenstaat",
-    "titleAll": "Hoeveelheden",
+    "titleAll": "Tracéstaat",
     "system": "Systeem",
     "material": "Materiaal",
     "sizeOnly": "Maat",
@@ -733,6 +734,9 @@
     "imageCell": "[afbeelding]",
     "unitUnknown": "(eenheid onbekend)",
     "mixedUnits": "Gemengde of onbekende eenheden",
+    "approximateNote": "≈ Niet exact gemeten: deze omtrek is te zwaar of kon niet worden opgelost; de ringen zijn opgeteld en overlappende delen kunnen dubbel tellen. Vereenvoudig de omtrek voor een exacte oppervlakte.",
+    "approximateColumn": "benaderd",
+    "approximateCell": "≈ benaderd",
     "none": "(geen)",
     "cat": {
       "area": "Oppervlakte",
@@ -807,7 +811,11 @@
       "betonbalk": "Betonbalk",
       "scheduleTable": "Hoeveelheden-tabel",
       "builtinText": "Tekst"
-    }
+    },
+    "overlapNote": "Hoeveelheden van één soort overlappen: {pairs}. Totalen zijn de som van de rijen, dus een gedeeld oppervlak staat in elke rij die het bedekt.",
+    "overlapPair": "rijen {a} en {b} (“{label}”) delen {area} op pagina {page}",
+    "overlapPairUnmeasured": "rijen {a} en {b} (“{label}”) overlappen mogelijk op pagina {page} (een omtrek is te zwaar om te meten)",
+    "overlapMore": "en nog {count}"
   },
   "parametricSymbol": {
     "defaultTitle": "Parametric symbol",

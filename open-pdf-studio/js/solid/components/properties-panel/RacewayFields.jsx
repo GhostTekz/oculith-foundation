@@ -216,7 +216,7 @@ export default function RacewayFields() {
           </div>
           <div class="property-group">
             <label>{t('raceway.gauge')}</label>
-            <input data-rw-prop="gauge" type="text" maxLength={12} value={rw().gauge || ''} placeholder="26"
+            <input data-rw-prop="gauge" type="text" autocorrect="off" autocomplete="off" autocapitalize="off" maxLength={12} value={rw().gauge || ''} placeholder="26"
               disabled={locked()} onChange={(e) => set({ gauge: e.target.value })} />
           </div>
           <div class="property-group">
@@ -239,7 +239,8 @@ export default function RacewayFields() {
       </Switch>
       <div class="property-group">
         <label title={t('raceway.tagTitle')}>{t('raceway.tag')}</label>
-        <input data-rw-prop="tag" type="text" maxLength={40} value={rw().tag || ''} disabled={locked()}
+        {/* A tag is a value: the keyboard may not change it (see TextEditOverlay.jsx). */}
+        <input data-rw-prop="tag" type="text" autocorrect="off" autocomplete="off" autocapitalize="off" maxLength={40} value={rw().tag || ''} disabled={locked()}
           onChange={(e) => set({ tag: e.target.value })} />
       </div>
       <div class="property-group">

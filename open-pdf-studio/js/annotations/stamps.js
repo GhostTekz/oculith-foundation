@@ -6,7 +6,7 @@ import { showProperties } from '../ui/panels/properties-panel.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { openDialog } from '../bridge.js';
-import { BUILTIN_STAMP_DEFAULT_WIDTH, BUILTIN_STAMP_DEFAULT_HEIGHT, OVERRIDE_STAMP_DEFAULT_HEIGHT, BUILT_IN_STAMPS } from './stamp-defaults.js';
+import { textStampSize, OVERRIDE_STAMP_DEFAULT_HEIGHT, BUILT_IN_STAMPS } from './stamp-defaults.js';
 import { svgRealSizeMm, stampPlacementSize } from './svg-real-size.js';
 import { stampPxPerMm } from './stamp-scale.js';
 import { rasterizeSvg } from './svg-raster.js';
@@ -23,9 +23,12 @@ export { BUILT_IN_STAMPS };
 
 // Show stamp picker dialog
 export function showStampPicker(x, y) {
+  const doc = getActiveDocument();
+  const page = doc?.currentPage;
+  const stillHere = () => doc === getActiveDocument() && doc?.currentPage === page;
   openDialog('stamp-picker', {
-    onSelect: (stamp) => placeStamp(stamp, x, y),
-    onCustom: () => loadCustomStamp(x, y)
+    onSelect: (stamp) => stillHere() && placeStamp(stamp, x, y),
+    onCustom: () => stillHere() && loadCustomStamp(x, y)
   });
 }
 
@@ -106,7 +109,7 @@ export async function placeDynamicStamp(template, x, y) {
   if (!doc?.pdfDoc) return null;
   const page = doc.currentPage || 1;
   const design = instantiateStampTemplate(template, await stampFieldContext(doc, page));
-  if (!design || getActiveDocument() !== doc) return null;
+  if (!design || getActiveDocument() !== doc || doc.currentPage !== page) return null;
   const natural = stampDesignSize(design);
   const scale = dynamicStampScale(paginaMaat(page, doc));
   const width = natural.width * scale;
@@ -152,8 +155,8 @@ export function placeStamp(stamp, x, y) {
   if (!getActiveDocument()?.pdfDoc) return;
   if (Array.isArray(stamp?.lines)) { placeDynamicStamp(stamp, x, y); return; }
 
-  const width = BUILTIN_STAMP_DEFAULT_WIDTH;
-  const height = BUILTIN_STAMP_DEFAULT_HEIGHT;
+  const rotation = rechtopRotatie();
+  const { width, height } = textStampSize(paginaMaat(getActiveDocument()?.currentPage || 1), rotation);
 
   const ann = createAnnotation(applyActiveToolPreset('stamp', {
     type: 'stamp',
@@ -169,7 +172,7 @@ export function placeStamp(stamp, x, y) {
     strokeColor: stamp.color,
     opacity: 0.85,
     // Rechtop op het scherm, ook in een gedraaide weergave (#200).
-    rotation: rechtopRotatie()
+    rotation
   }, x, y));
 
   const _doc = getActiveDocument();
@@ -196,7 +199,9 @@ export function placeStamp(stamp, x, y) {
 // Place a preconfigured image stamp from tool overrides (used by extensions).
 // Supports stampSvg (SVG string) or stampImage (data URL) in state.toolOverrides.
 export async function placeOverrideStamp(x, y) {
-  if (!getActiveDocument()?.pdfDoc) return;
+  const owner = getActiveDocument();
+  if (!owner?.pdfDoc) return;
+  const sheet = owner.currentPage;
 
   const overrides = state.toolOverrides;
   if (!overrides?.stampSvg && !overrides?.stampImage) {
@@ -222,6 +227,7 @@ export async function placeOverrideStamp(x, y) {
     dataUrl = overrides.stampImage;
   }
 
+  if (getActiveDocument() !== owner || owner.currentPage !== sheet) return;
   const aspect = img.naturalWidth / img.naturalHeight;
   let stampHeight, stampWidth, stampX, stampY;
 
@@ -345,9 +351,13 @@ export async function updateStampImage(ann, svgString) {
 
 // Load custom stamp from image file
 async function loadCustomStamp(x, y) {
+  const owner = getActiveDocument();
+  if (!owner?.pdfDoc) return;
+  const sheet = owner.currentPage;
   try {
     const { openFileDialog } = await import('../core/platform.js');
-    const filePath = await openFileDialog(['png', 'jpg', 'jpeg', 'bmp', 'gif', 'svg']);
+    const picked = await openFileDialog(['png', 'jpg', 'jpeg', 'bmp', 'gif', 'svg']);
+    const filePath = Array.isArray(picked) ? picked[0] : picked;
     if (!filePath) return;
 
     const { readBinaryFile } = await import('../core/platform.js');
@@ -360,6 +370,10 @@ async function loadCustomStamp(x, y) {
     await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; });
 
     const { generateImageId } = await import('../utils/helpers.js');
+    if (getActiveDocument() !== owner || owner.currentPage !== sheet) {
+      URL.revokeObjectURL(url);
+      return;
+    }
     const imageId = generateImageId();
     imageCache.set(imageId, img);
 

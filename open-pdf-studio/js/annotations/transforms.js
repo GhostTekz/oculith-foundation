@@ -85,6 +85,7 @@ export function refreshMeasuredValue(annotation) {
   }
   if (annotation.type === 'measureArea') {
     delete annotation.enginePixels;
+    delete annotation.engineOutline;
     const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice);
     annotation.measureValue = area.value;
     annotation.measureUnit = area.unit;
@@ -851,6 +852,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
               });
             }
             delete annotation.enginePixels;
+            delete annotation.engineOutline;
             // Recalculate measurement text with holes. A drag in progress: a
             // heavy outline shows its quick sum until the edit is committed.
             const area = calculateArea(annotation.points, annotation.holes, annotation.page, annotation.measureScaleChoice, { live: true });

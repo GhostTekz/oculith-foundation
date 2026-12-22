@@ -13,6 +13,12 @@
 
 const _pending = new WeakMap();
 
+// Once a step has reached its target it cannot contribute to another turn.
+// A direct jump (including back to a page on the old path) ends the run too.
+export function settlePageStep(doc, target = null) {
+  if (target == null || _pending.get(doc)?.to === target) _pending.delete(doc);
+}
+
 /**
  * The page to go to for a step of `delta` pages, or null without pages.
  * @param {{currentPage?: number, pdfDoc?: {numPages?: number}, facingSpread?: boolean}} doc

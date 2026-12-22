@@ -130,6 +130,28 @@ export function identityOf(bytes) {
   };
 }
 
+/**
+ * The identity of a file of `length` bytes, reading only the parts it is made
+ * of (about 130 KB, whatever the size) through `read(begin, end)`, which
+ * resolves to bytes [begin, end). The same identity as identityOf() of the
+ * whole file.
+ * @param {number} length
+ * @param {(begin: number, end: number) => Promise<Uint8Array>} read
+ */
+export async function identityFromReads(length, read) {
+  if (!Number.isSafeInteger(length) || length < 0) return null;
+  const part = async (begin, end) => {
+    const bytes = end > begin ? await read(begin, end) : new Uint8Array(0);
+    if (!(bytes instanceof Uint8Array) || bytes.length !== end - begin) throw new Error('short read');
+    return bytes;
+  };
+  const head = await part(0, Math.min(HEAD_BYTES, length));
+  const tail = await part(Math.max(0, length - TAIL_BYTES), length);
+  const blocks = [];
+  for (const [offset, size] of probeBlocks(length)) blocks.push(await part(offset, offset + size));
+  return { length, head: sha256Hex(head), tail: sha256Hex(tail), probe: sha256Hex(...blocks) };
+}
+
 const identities = new Map();
 
 /** The file at `path` holds `bytes` now: they were read from it, or written to it. */

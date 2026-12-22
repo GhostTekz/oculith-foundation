@@ -121,7 +121,7 @@ A fork that publishes its own releases needs its own key pair: generate one with
 
 ## Optional: GEOS geometry
 
-GEOS gives exact offsets, group totals where separate shapes overlap, trims, splits and Dynamic Fill polygonize. It is off by default. Without it, the app uses its JavaScript geometry and works the same, except in those stored results. The area of a single markup does not depend on it: the built-in routine unites overlapping parts and handles holes and islands on every platform. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
+GEOS gives exact offsets, trims, splits and Dynamic Fill polygonize. It is off by default. Without it, the app uses its JavaScript geometry and works the same, except in those stored results. The area of a single markup does not depend on it: the built-in routine unites overlapping parts and handles holes and islands on every platform. Schedule totals do not depend on it either: they are the sum of the rows in every build. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
 
 You need GEOS 3.14.1 as a shared library (`libgeos_c`). Point the build at it with `GEOS_PREFIX`, the directory that contains `lib/libgeos_c.so`. A system install is found through `pkg-config` instead.
 

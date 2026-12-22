@@ -14,8 +14,8 @@
 //! Only files with classic cross-reference tables are read this way (any
 //! number of incremental updates). A cross-reference stream, a hybrid file,
 //! an encrypted file, a stream whose length cannot be read, or any object
-//! that does not parse gives `None`, and the caller loads the whole document
-//! as before.
+//! that does not parse gives `None`. Only smaller documents fall back to a
+//! whole-file probe. Large documents stay on the page reader.
 
 use std::borrow::Cow;
 use std::collections::HashSet;

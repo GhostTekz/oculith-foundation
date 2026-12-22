@@ -190,11 +190,14 @@ function vervangingVan(ann, map) {
  * @param {object[]} selection
  */
 export function expandCorrectionGroups(annotations, selection) {
-  const map = alsMap(annotations || []) || new Map();
+  // Ordinary picks do not need a document-wide lookup for a paired
+  // strikeout. Keep deduplication and selection order in either case.
   const uit = [];
   const gezien = new Set();
   const voegToe = (a) => { if (a && !gezien.has(a)) { gezien.add(a); uit.push(a); } };
   for (const a of selection || []) voegToe(a);
+  if (!uit.some(a => a.type === 'caret' || a.type === 'textStrikethrough')) return uit;
+  const map = alsMap(annotations || []) || new Map();
   for (const a of selection || []) {
     for (const lid of vervangingVan(a, map) || []) voegToe(lid);
   }
@@ -210,9 +213,9 @@ export function expandCorrectionGroups(annotations, selection) {
  */
 export function replaceParentOf(members, annotations) {
   const lijst = (members || []).filter(Boolean);
-  const map = alsMap(annotations || []) || new Map();
-  const ouders = lijst.filter((a) => correctionKind(a, map) === 'replace');
+  const ouders = lijst.filter((a) => correctionKind(a) === 'replace');
   if (ouders.length !== 1) return null;
+  const map = alsMap(annotations || []) || new Map();
   const ouder = ouders[0];
   const klopt = lijst.every((a) => a === ouder
     || (correctionKind(a, map) === 'replaceChild' && a.inReplyTo === ouder.id));

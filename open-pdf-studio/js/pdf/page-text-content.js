@@ -16,6 +16,14 @@ const MAX_PAGES = 3;
 // order of last use.
 const perDocument = new WeakMap();
 
+// A page may leave the three-entry cache before its text stream ends.
+// Closing a range reader in the middle of that stream can strand PDF.js
+// waiting for bytes from the reader it just cancelled.
+const inProgress = new WeakMap();
+export function pendingPageTextReads(pdfDoc) {
+  return [...(inProgress.get(pdfDoc?._transport) || [])];
+}
+
 function cacheOf(page) {
   const key = page?._transport;
   if (!key) return null;
@@ -76,8 +84,13 @@ export function pageTextContent(page, { signal } = {}) {
     entry = { promise: read.promise, cancel: read.cancel, firm: false, holders: 0, settled: false };
     cache.set(index, entry);
     const pending = entry.promise;
-    pending.then(() => { entry.settled = true; }, () => {
-      entry.settled = true;
+    const transport = page._transport;
+    let active = inProgress.get(transport);
+    if (!active) inProgress.set(transport, active = new Set());
+    active.add(pending);
+    const done = () => { active.delete(pending); entry.settled = true; };
+    pending.then(done, () => {
+      done();
       // A failed read is asked again next time.
       if (cache.get(index) === entry) cache.delete(index);
     });

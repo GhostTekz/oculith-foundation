@@ -2079,23 +2079,30 @@ async function handleReplaceText(params) {
   return textTools.replaceTextForMcp(params);
 }
 
-async function handleSetMeasureScale(params) {
+async function handleSetMeasureScale(params, target = null) {
   const pixelsPerUnit = Number(params?.pixelsPerUnit);
   const unit = params?.unit;
   if (!Number.isFinite(pixelsPerUnit) || pixelsPerUnit <= 0) {
     return { ok: false, error: 'missing or invalid params.pixelsPerUnit (> 0)' };
   }
-  if (typeof unit !== 'string' || !unit) {
-    return { ok: false, error: 'missing or invalid params.unit' };
-  }
   const stateMod = await import('./core/state.js');
-  const doc = stateMod.getActiveDocument();
-  if (!doc) return { ok: false, error: 'no active document' };
-  doc.measureScale = { pixelsPerUnit, unit, method: 'manual', scaleRatio: 0 };
-  const meas = await import('./annotations/measurement.js');
-  meas.saveDocumentScale();
-  meas.recalculateAllMeasurements(); // refreshes measureText everywhere + redraws
-  return { ok: true, measureScale: { pixelsPerUnit, unit } };
+  const doc = target?.doc ?? stateMod.getActiveDocument();
+  const page = target?.page ?? doc?.currentPage;
+  if (!doc?.pdfDoc || !Number.isInteger(page) || page < 1 || page > doc.pdfDoc.numPages) {
+    return { ok: false, error: 'no active drawing page' };
+  }
+  const { geldigeSchaal } = await import('./annotations/schaal-op-punt.js');
+  if (!geldigeSchaal({ pixelsPerUnit, unit })) {
+    return { ok: false, error: 'unit must be mm, cm, m, in or ft' };
+  }
+  const { applyPageScale } = await import('./annotations/measurement.js');
+  if (doc !== stateMod.getActiveDocument() || (!target && page !== doc.currentPage)) {
+    return { ok: false, error: 'drawing or page changed during calibration' };
+  }
+  // The PDF writer saves page scales as /VP + /Measure. A legacy document
+  // fallback can be masked by the old page scale and is lost on Save As.
+  applyPageScale({ pixelsPerUnit, unit, method: 'manual', scaleRatio: 0 }, [page], { onlyTargetPages: true });
+  return { ok: true, page, measureScale: { pixelsPerUnit, unit } };
 }
 
 /**
@@ -2113,13 +2120,15 @@ async function handleFloorplan(params) {
  * De plattegrond-opdracht vanuit de app zelf (het maatketting-gereedschap):
  * precies dezelfde weg als `app_floorplan`, met één ongedaan-stap per aanroep.
  */
-export async function plattegrondInApp(params) {
+export async function plattegrondInApp(params, chainStillEditable) {
   const stateMod = await import('./core/state.js');
   const doc = stateMod.getActiveDocument();
   if (!doc?.pdfDoc) return { ok: false, error: 'no active document' };
   const realSize = await import('./symbols/real-size.js');
   const undoMod = await import('./core/undo-manager.js');
   const { plattegrondOpdracht } = await import('./plattegrond/mcp-plattegrond.js');
+  // The dimension-chain tool may have left the page while the editor loaded.
+  if (chainStillEditable && !chainStillEditable()) return { ok: false, error: 'dimension chain changed' };
 
   let geraakt = false;
   const uit = await plattegrondOpdracht(params, {
@@ -2374,14 +2383,7 @@ async function handleStructuralLayout(params) {
     };
   }
 
-  // De meetschaal eerst: daarna meet elke meting in dezelfde werkelijkheid als
-  // waarin het raster is uitgezet.
   let meetschaal = null;
-  if (spec.setMeasureScale !== false) {
-    const r = await handleSetMeasureScale(uitkomst.meetschaal);
-    if (r?.ok) meetschaal = r.measureScale;
-  }
-
   const factory = await import('./annotations/factory.js');
   const undoMod = await import('./core/undo-manager.js');
   const gemaakt = [];
@@ -2408,6 +2410,13 @@ async function handleStructuralLayout(params) {
 
   undoMod.beginUndoTransaction();
   try {
+    // The layout can target a different sheet. Include its calibration
+    // with its marks in the same undo transaction, after validation.
+    if (spec.setMeasureScale !== false) {
+      const r = await handleSetMeasureScale(uitkomst.meetschaal, { doc, page });
+      if (!r.ok) return r;
+      meetschaal = r.measureScale;
+    }
     for (const { opgave, merged } of klaar) {
       const ann = factory.createAnnotation(merged);
       doc.annotations.push(ann);

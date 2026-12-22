@@ -59,6 +59,14 @@ test('extracted Foundation package carries exact notices and no private add-on f
       '--root', root, '--artifact', artifact, '--output', receipt]);
     assert.deepEqual(JSON.parse(await readFile(receipt, 'utf8')), result);
 
+    // A release's package records the release's own version.
+    const release = `${version.split('.').slice(0, 2).join('.')}.59`;
+    await writeFile(sourceRouteFile, JSON.stringify({ ...sourceRoute, version: release }));
+    assert.equal((await verifyFoundationPackage(root, { env: { OCUDRAW_RELEASE_VERSION: release } })).version, release);
+    await assert.rejects(verifyFoundationPackage(root, { env: {} }), /source route differs from the auditing checkout/);
+    await writeFile(sourceRouteFile, JSON.stringify(sourceRoute));
+    await assert.rejects(verifyFoundationPackage(root, { env: { OCUDRAW_RELEASE_VERSION: release } }), /source route differs from the auditing checkout/);
+
     await writeFile(sourceRouteFile, JSON.stringify({ ...sourceRoute, commit: '0'.repeat(40),
       sourceArchive: `${sourceRepository}/archive/${'0'.repeat(40)}.tar.gz`,
       buildInstructions: `${sourceRepository}/blob/${'0'.repeat(40)}/docs/BUILDING.md` }));
@@ -81,22 +89,14 @@ test('extracted Foundation package carries exact notices and no private add-on f
     await assert.rejects(verifyFoundationPackage(root), /Private add-on file/);
     await rm(path.join(bin, 'ocudraw-unlisted-helper'));
 
-    const product = ['ap', 'ex'].join('');
-    for (const name of [
-      `oculith-${product}-helper`,
-      `oculith-${['vp', 'lan'].join('')}-engine`,
-      `oculith-${['recognition', 'engine'].join('-')}`,
-    ]) {
+    // The private product names are planted by the private boundary test,
+    // which knows them; the public tree names none of them.
+    for (const name of ['ocudraw-vendor-helper', 'oculith-vendor-engine', 'ocudraw-x-helper.exe']) {
       const candidate = path.join(bin, name);
       await writeFile(candidate, 'private executable');
       await assert.rejects(verifyFoundationPackage(root), /Private add-on file/);
       await rm(candidate);
     }
-    const privateDirectory = path.join(root, product);
-    await mkdir(privateDirectory);
-    await writeFile(path.join(privateDirectory, 'manifest.json'), '{}');
-    await assert.rejects(verifyFoundationPackage(root), /Private add-on file/);
-    await rm(privateDirectory, { recursive: true });
     for (const directory of ['edition', 'addons']) {
       const candidate = path.join(root, directory, 'packages', 'vendor.optional', 'plugin.js');
       await mkdir(path.dirname(candidate), { recursive: true });
@@ -110,17 +110,18 @@ test('extracted Foundation package carries exact notices and no private add-on f
     await symlink('libcompat.so.1', path.join(libraryDirectory, 'libcompat.so'));
     await verifyFoundationPackage(root);
 
-    const privateLink = path.join(bin, `oculith-${product}-helper`);
+    const privateLink = path.join(bin, 'oculith-vendor-helper');
     await symlink('ocudraw-community', privateLink);
     await assert.rejects(verifyFoundationPackage(root), /Private add-on file/);
     await rm(privateLink);
 
     const disguisedLink = path.join(libraryDirectory, 'plugin.js');
     await symlink('libcompat.so.1', disguisedLink);
-    await assert.rejects(verifyFoundationPackage(root), /Suspicious symlink/);
+    // An add-on program's name is refused anywhere, link or file.
+    await assert.rejects(verifyFoundationPackage(root), /Private add-on file|Suspicious symlink/);
     await rm(disguisedLink);
     const targetAlias = path.join(libraryDirectory, 'libalias.so');
-    await symlink(`../${product}/plugin.js`, targetAlias);
+    await symlink('../addons/plugin.js', targetAlias);
     await assert.rejects(verifyFoundationPackage(root), /Suspicious symlink/);
     await rm(targetAlias);
 

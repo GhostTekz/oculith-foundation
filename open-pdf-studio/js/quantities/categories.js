@@ -4,7 +4,8 @@
 
 import { totalBarLengthM } from '../annotations/stavenreeks.js';
 import { documentName } from '../core/document-name.js';
-import { nettoVlakOppervlak } from '../annotations/vlak-ringen.js';
+import { engineTotal, nettoVlakOppervlak, vlakRegion } from '../annotations/vlak-ringen.js';
+import { areaState } from '../annotations/area-rule.js';
 import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 // --- Vertaalhaak -----------------------------------------------------------
@@ -104,8 +105,11 @@ export function typeName(type) {
 // teruggeeft. De engine kiest daarmee de kolomeenheid, zodat een staat niet
 // langer "m²" boven millimeters kan zetten. Levert hij niets op, dan geldt de
 // vaste `unit` als terugval.
-const F = (key, fallback, kind, get, unit = '', dec, unitOf) => ({
+// `approximateOf` is optional: whether this element's value in the column is
+// only approximate (the engine marks the row and every total it is in).
+const F = (key, fallback, kind, get, unit = '', dec, unitOf, approximateOf) => ({
   key, kind, unit, unitOf, get, dec,
+  ...(approximateOf ? { approximateOf } : {}),
   labelKey: `quantities.field.${key}`,
   get label() { return qLabel(`quantities.field.${key}`, fallback); },
 });
@@ -148,9 +152,10 @@ const GEOMETRISCHE_VLAKKEN = new Set([
 function pixelArea(el) {
   // A polygonal takeoff may carry the desktop engine's net area. Rectangles,
   // circles, ellipses, and rectangular clouds keep their exact formulas.
-  if ((el.type === 'filledArea' || el.type === 'polygon' || el.type === 'cloudPolyline')
-      && typeof el.enginePixels === 'number' && Number.isFinite(el.enginePixels)) {
-    return el.enginePixels;
+  // While it is the total of the outline the shape has now (engineTotal).
+  if (el.type === 'filledArea' || el.type === 'polygon' || el.type === 'cloudPolyline') {
+    const engine = engineTotal(el);
+    if (engine !== null) return engine;
   }
   const pts = Array.isArray(el.points) ? el.points : null;
   if (pts && pts.length >= 3) return nettoVlakOppervlak(pts, el.holes);
@@ -167,6 +172,28 @@ function pixelArea(el) {
       : w * h;
   }
   return null;
+}
+
+/**
+ * Whether the area this schedule gives an element is only approximate: its
+ * outline was too heavy to resolve, or the polygon boolean failed, so the
+ * number is the sum of its rings and overlapping parts may count twice. The
+ * same state the label on the sheet marks with "≈ " (area-rule.js
+ * areaState); the value itself is not touched here.
+ */
+export function areaApproximate(el) {
+  if (!el) return false;
+  if (el.type === 'measureArea') return typeof el.measureValue === 'number' && areaState(el) === 'approximate';
+  if (!GEOMETRISCHE_VLAKKEN.has(el.type)) return false;
+  // The paths of pixelArea, in its order.
+  if ((el.type === 'filledArea' || el.type === 'polygon' || el.type === 'cloudPolyline')
+      && engineTotal(el) !== null) return false;
+  const pts = Array.isArray(el.points) ? el.points : null;
+  if (pts && pts.length >= 3) {
+    const region = vlakRegion(pts, el.holes);
+    return !region.invalid && !region.exact;
+  }
+  return false;
 }
 
 // Zonder aangeleverde schaal is geometrie in PDF-paginapunten. Een schaal
@@ -288,9 +315,9 @@ const COMMON = [
 
 export const FIELD_REGISTRY = {
   'area': [...COMMON,
-    F('area', 'Area', 'number', areaValue, '', undefined, areaUnit),
+    F('area', 'Area', 'number', areaValue, '', undefined, areaUnit, areaApproximate),
     F('dakhoek', 'Roof pitch', 'number', el => el.dakhoek || 0, '°', 0),
-    F('realArea', 'Actual area', 'number', realArea, '', undefined, areaUnit),
+    F('realArea', 'Actual area', 'number', realArea, '', undefined, areaUnit, areaApproximate),
   ],
   'line-based': [...COMMON,
     F('length', 'Length', 'number', lengthValue, '', undefined, lengthUnit),

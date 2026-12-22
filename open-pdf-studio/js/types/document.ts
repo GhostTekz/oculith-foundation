@@ -73,6 +73,8 @@ export interface ScrollPosition {
 export interface DocumentState {
   id: string;
   filePath: string | null;
+  /** The file Save writes when the tab shows a working copy (after a page edit). */
+  saveTargetPath?: string | null;
   fileName: string;
   pdfDoc: any; // pdfjs-dist PDFDocumentProxy
   currentPage: number;

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const src = readFileSync(new URL('./android-back.js', import.meta.url), 'utf8');
-// backStep is pure; load it without the app's state module.
+// backStep is pure; load it without the app's modules.
 const { backStep } = await import('data:text/javascript;base64,' + Buffer.from(
-  src.replace(/^import .*$/m, '').replace(/export function goBack[\s\S]*$/, ''), 'utf8').toString('base64'));
+  src.replace(/^import .*$/gm, '').replace(/export function goBack[\s\S]*$/, ''), 'utf8').toString('base64'));
 const { MENU_SELECTOR, DRAWER_SELECTOR, SIDE_DRAWER_SELECTOR, drawerToClose } = await import('data:text/javascript;base64,' + Buffer.from(
-  src.replace(/^import .*$/m, '').replace(/export function goBack[\s\S]*$/, ''), 'utf8').toString('base64'));
+  src.replace(/^import .*$/gm, '').replace(/export function goBack[\s\S]*$/, ''), 'utf8').toString('base64'));
 
 const none = { dialog: false, menu: false, drawer: false, placing: false, documents: 0 };
 // The tablet editor: Back never closes a drawing there. Without the flag the
@@ -190,4 +190,19 @@ test('Back cancels a step of naming the sheets before it would close the drawing
   assert.equal(backStep({ ...none, tablet: true, naming: true, jump: true, documents: 1 }), 'naming');
   assert.equal(backStep({ ...none, tablet: true, naming: false, jump: true, documents: 1 }), 'jump');
   assert.equal(backStep({ ...none, tablet: true, naming: false, documents: 1 }), 'exit');
+});
+
+test('in the phone viewer Back leaves a markup tool for Select before it closes the drawing', () => {
+  assert.equal(backStep({ ...none, tool: true, documents: 1 }), 'tool');
+  // What is open over the tool closes first; a shape being placed finishes first.
+  assert.equal(backStep({ ...none, tool: true, dialog: true, documents: 1 }), 'dialog');
+  assert.equal(backStep({ ...none, tool: true, placing: true, documents: 1 }), 'placing');
+  // With Select (no tool in use) Back closes the drawing, as before.
+  assert.equal(backStep({ ...none, tool: false, documents: 1 }), 'document');
+  // A tablet keeps its tool: Back steps back a jump or leaves the app.
+  assert.equal(backStep({ ...tablet, tool: true, documents: 1 }), 'exit');
+  assert.equal(backStep({ ...tablet, tool: true, jump: true, documents: 1 }), 'jump');
+  // The page counts a tool in use as any tool but Select and Hand, and Back sets Select.
+  assert.match(src, /tool: !!state\.currentTool && !NAVIGATION_TOOLS\.includes\(state\.currentTool\)/);
+  assert.match(src, /case 'tool':\s*import\('\.\.\/tools\/manager\.js'\)\.then\(\(m\) => m\.setTool\('select'\)\)/);
 });

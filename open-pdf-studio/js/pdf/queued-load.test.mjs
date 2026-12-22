@@ -373,11 +373,23 @@ for (const [name, file, routes] of [
 
 test('mobile: the picker and the deep link are guarded, the in-memory route is not', () => {
   const mobile = source('../solid/MobileApp.jsx');
-  assert.match(mobile, /if \(await loadPDFIfNeeded\(path, index\)\) await fitPage\(\);/);
+  const open = mobile.slice(mobile.indexOf('async function openDocument('), mobile.indexOf('async function handleOpen('));
+  assert.match(open, /const \{ index \} = createTab\(path\);/);
+  assert.match(open, /await loadPDFIfNeeded\(path, index\);/);
+  assert.match(mobile, /if \(path\) await openDocument\(path\);/);
+  assert.match(mobile, /if \(exists\) return openDocument\(recent\.path\);/);
+  assert.doesNotMatch(mobile, /await fitPage\(/, 'the loader fits before paint, never refit a reused tab');
   // <input type=file> has no path, only a display name and the bytes: two
-  // different files may share that name, so this one always loads.
-  assert.equal(directLoads(mobile), 1);
-  assert.match(mobile, /await loadPDF\(file\.name, index, data\);/);
+  // different files may share that name, so this one always loads. It is
+  // opened by file-input-open.js: in the app as a copy (each pick its own
+  // untitled document), in the browser under its name.
+  assert.equal(directLoads(mobile), 0);
+  assert.match(mobile, /await openFileInputPick\(file, \{ inApp: isTauri\(\),/);
+  const pick = source('../mobile/file-input-open.js');
+  assert.equal(directLoads(pick), 1);
+  assert.match(pick, /await openUntitledPDFBytes\(data, name, \{ unsaved: false \}\);/);
+  assert.match(pick, /await loadPDF\(name, index, data\);/);
+  assert.doesNotMatch(pick, /loadPDFIfNeeded/);
 
   const main = source('../main.js');
   assert.match(main, /if \(await loadPDFIfNeeded\(filePath, index\)\) await fitPage\(\);/);

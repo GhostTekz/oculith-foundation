@@ -669,6 +669,10 @@ pub enum Lookup {
     /// Geweigerd om de naam: het systeem leest hem als apparaat of knipt er
     /// een punt of spatie af (zie [`Located::OddName`]).
     OddName,
+    /// Niet gebruikt: niet precies zo gevonden, en de eigen map houdt twee of
+    /// meer bestanden die alleen in hoofd- en kleine letters van de naam
+    /// verschillen (zie [`Located::Ambiguous`]).
+    Ambiguous,
     /// Te groot: beeldpunten, zijde of bestandsgrootte, of het past niet meer
     /// in wat de import aan lezen, uitpakken of vasthouden over heeft.
     TooLarge,
@@ -817,6 +821,7 @@ impl ImageStore {
             Located::Missing => (None, Lookup::Missing),
             Located::Refused => (None, Lookup::Refused),
             Located::OddName => (None, Lookup::OddName),
+            Located::Ambiguous => (None, Lookup::Ambiguous),
         };
         let Some(path) = path else {
             store.listed.note(raw, ExternalKind::Image, status_of(&unfound));
@@ -857,6 +862,7 @@ fn status_of(lookup: &Lookup) -> ExternalStatus {
         Lookup::Missing => ExternalStatus::Missing,
         Lookup::Refused => ExternalStatus::Refused,
         Lookup::OddName => ExternalStatus::OddName,
+        Lookup::Ambiguous => ExternalStatus::Ambiguous,
         Lookup::TooLarge => ExternalStatus::TooLarge,
         Lookup::Unsupported => ExternalStatus::Unsupported,
     }

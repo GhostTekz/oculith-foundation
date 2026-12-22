@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   conduitFill, smallestConduitFor, normalizeConductors, conductorArea, conduitArea, fillLimit, fillText,
-  fillPercentText, CONDUIT_AREAS, hasFillTable, INSULATION_IDS, CONDUCTOR_SIZES,
+  fillPercentText, CONDUIT_AREAS, hasFillTable, INSULATION_IDS, CONDUCTOR_SIZES, INSULATIONS, FILL_TABLE_EDITIONS,
 } from './conduit-fill.js';
 import { normalizeRaceway, conduitSizes, CONDUIT_TYPE_IDS } from './raceway.js';
 import {
@@ -210,4 +210,29 @@ test('persistence: conductors and fill through /OPS_MeasureExtra JSON', () => {
   assert.equal(junk.measureFillPercent, undefined);
   assert.equal(junk.measureFillLimit, undefined);
   assert.equal(junk.measureFillOver, undefined);
+});
+
+// The fill names the code edition of its tables, and says where none is recorded. The three Table 5 rows were
+// compared value for value with NFPA 70, 2017 edition, Chapter 9 Table 5 (raceways.md, source [10]); the values
+// are repeated here so a change to a row cannot keep the edition's name.
+test('the fill names the code edition its tables come from: NEC 2017 Table 5 for conductors, none recorded for conduits and limits', async () => {
+  const NEC_2017_TABLE_5 = {
+    THHN: [0.0097, 0.0133, 0.0211, 0.0366, 0.0507, 0.0824, 0.0973, 0.1158, 0.1562, 0.1855, 0.2223, 0.2679, 0.3237, 0.3970, 0.4608, 0.5242, 0.5863, 0.7073],
+    XHHW: [0.0139, 0.0181, 0.0243, 0.0437, 0.0590, 0.0814, 0.0962, 0.1146, 0.1534, 0.1825, 0.2190, 0.2642, 0.3197, 0.3904, 0.4536, 0.5166, 0.5782, 0.6984],
+    // Types RHH, RHW and RHW-2 without an outer covering (the table's starred rows).
+    RHW: [0.0209, 0.0260, 0.0333, 0.0556, 0.0726, 0.0973, 0.1134, 0.1333, 0.1901, 0.2223, 0.2624, 0.3117, 0.3718, 0.4596, 0.5281, 0.5958, 0.6619, 0.7901],
+  };
+  assert.deepEqual(INSULATION_IDS, Object.keys(NEC_2017_TABLE_5));
+  for (const id of INSULATION_IDS) assert.deepEqual(CONDUCTOR_SIZES.map((s) => INSULATIONS[id].area[s]), NEC_2017_TABLE_5[id], id);
+  assert.deepEqual(FILL_TABLE_EDITIONS, { conductorAreas: 'NEC 2017', conduitAreas: null, limits: null });
+  // What the Properties panel shows under the fill, in English and in Dutch.
+  const { readFile } = await import('node:fs/promises');
+  const catalog = async (lang) => JSON.parse(await readFile(new URL(`../i18n/locales/${lang}/common.json`, import.meta.url), 'utf8')).racewayFill.tables;
+  const fill = (text) => text.replace('{{edition}}', FILL_TABLE_EDITIONS.conductorAreas);
+  assert.equal(fill(await catalog('en')),
+    'Conductor areas: NEC 2017, Chapter 9 Table 5. Conduit areas (Table 4) and limits (Table 1): code edition not recorded.');
+  assert.equal(fill(await catalog('nl')),
+    'Geleideroppervlakken: NEC 2017, Chapter 9 Table 5. Buisoppervlakken (Table 4) en grenzen (Table 1): uitgave van de code niet vastgelegd.');
+  const panel = await readFile(new URL('../solid/components/properties-panel/ConduitFillFields.jsx', import.meta.url), 'utf8');
+  assert.match(panel, /data-rw-prop="tables"[^>]*>\s*\{t\('racewayFill\.tables', \{ edition: FILL_TABLE_EDITIONS\.conductorAreas \}\)\}/);
 });

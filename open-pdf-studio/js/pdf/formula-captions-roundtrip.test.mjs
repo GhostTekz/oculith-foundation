@@ -234,3 +234,65 @@ test('XLSX export of the takeoff: one row per markup, blank uncalibrated cells a
   assert.deepEqual(rowU.slice(4), ['200.0000', 'pt²', 'Scale not set', '12.5', '', '', '']);
   assert.deepEqual(totalU.slice(-3), ['', '', '']);
 });
+
+// Quoted CSV → rows of cells (every cell this writer emits is quoted).
+function csvRows(csv) {
+  return csv.replace(/^﻿/u, '').split('\r\n').filter(Boolean)
+    .map(line => [...line.matchAll(/"((?:[^"]|"")*)"(?:,|$)/gu)].map(m => m[1].replaceAll('""', '"')));
+}
+
+test('Markups List CSV carries the five Formula columns with the cells the XLSX export writes', async () => {
+  const { takeoffRows } = await import('../annotations/formula-xlsx.js');
+  const { markupCsv } = await import('../annotations/markup-csv.js');
+  const five = [
+    ...columns,
+    { name: 'Credit', expression: '0 - {Cost}', unit: '$', decimals: 2, lengthUnit: '' },
+    { name: '=Rate', expression: '{Cost/sf} / 3', unit: '', decimals: 6, lengthUnit: '' },
+  ];
+  assert.equal(five.length, EXPRESSION_COLUMNS_MAX);
+  const a = square(100, 100, 10, 20, { subject: 'Slab A', markupNumberValue: 12.5 });
+  const b = square(200, 100, 15, 10, { subject: 'Slab B', markupNumberValue: 8,
+    replies: [{ author: 'C', text: 'Checked' }] });
+  const note = createAnnotation({ type: 'comment', page: 1, x: 10, y: 10, text: 'no measurement' });
+  const doc = openDocument(FT, [a, b, note], { formulaCaptions: { v: 1, columns: five, captions } });
+  recalculateAllMeasurements();
+  const list = [...doc.annotations];
+  const xlsx = takeoffRows(list, doc);
+  const csv = markupCsv(doc.annotations, list, '', null, doc.markupNumberColumn, null, null, '', null, null,
+    { expressionDocument: doc, replyRows: true });
+  const [header, ...body] = csvRows(csv);
+  const at = header.indexOf('Cost ($)');
+  assert.ok(at > 0, 'the first Formula column is in the CSV header');
+  // Header: the XLSX names; one that looks like a spreadsheet formula is neutralised in CSV.
+  assert.deepEqual(header.slice(at, at + 5), ['Cost ($)', 'With waste ($)', 'Area m2 (m²)', 'Credit ($)', "'=Rate"]);
+  assert.deepEqual(xlsx[0].slice(-5), ['Cost ($)', 'With waste ($)', 'Area m2 (m²)', 'Credit ($)', '=Rate']);
+  const markupLines = body.filter(row => row[1] !== 'Reply');
+  assert.equal(markupLines.length, 3);
+  // Every result cell equals the XLSX cell of the same markup, as text.
+  markupLines.forEach((row, i) => assert.deepEqual(row.slice(at, at + 5), xlsx[i + 1].slice(-5)));
+  assert.deepEqual(markupLines[0].slice(at, at + 5), ['2500.00', '2750.00', '18.581', '-2500.00', '4.166667']);
+  // The cell is the evaluated value itself, not a shorter display form of it.
+  const results = evaluateExpressionColumns(list[0], doc);
+  markupLines[0].slice(at, at + 5).forEach((text, i) => assert.equal(Number(text), results[i].value));
+  // A markup without the measurement: blank, like the XLSX.
+  assert.deepEqual(markupLines[2].slice(at, at + 5), ['', '', '', '', '']);
+  // A reply row keeps the column count.
+  const reply = body.find(row => row[1] === 'Reply');
+  assert.equal(reply.length, header.length);
+  assert.deepEqual(reply.slice(at, at + 5), ['', '', '', '', '']);
+  // No totals row and no change without the document.
+  assert.equal(body.length, 4);
+  const plain = csvRows(markupCsv(doc.annotations, list, '', null, doc.markupNumberColumn));
+  assert.equal(plain[0].includes('Cost ($)'), false);
+  assert.equal(plain[0].length, header.length - 5);
+
+  // Scale not set: the cells stay blank in both files.
+  const u = square(100, 100, 10, 20, { subject: 'Slab A', markupNumberValue: 12.5 });
+  const docU = openDocument(null, [u], { formulaCaptions: { v: 1, columns: five, captions } });
+  recalculateAllMeasurements();
+  const [headerU, rowU] = csvRows(markupCsv(docU.annotations, null, '', null, docU.markupNumberColumn, null, null,
+    '', null, null, { expressionDocument: docU }));
+  const atU = headerU.indexOf('Cost ($)');
+  assert.deepEqual(rowU.slice(atU, atU + 5), takeoffRows([u], docU)[1].slice(-5));
+  assert.deepEqual(rowU.slice(atU, atU + 5), ['', '', '', '', '4.166667']);
+});

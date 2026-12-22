@@ -139,3 +139,78 @@ fn same_path_same_size_same_mtime_reloads_after_invalidation() {
     assert!(child.wait().unwrap().success());
     std::fs::remove_file(path).unwrap();
 }
+
+// A sparse PDF reaches the range-reader threshold without allocating or
+// reading hundreds of MB. Check the worker's real handles after each reply,
+// independent of the allocator's behaviour on a particular machine.
+#[cfg(target_os = "linux")]
+#[test]
+fn large_background_work_releases_its_documents_and_preserves_the_foreground() {
+    let lib = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../open-pdf-studio/src-tauri/binaries/linux-x64");
+    if !lib.join("libpdfium.so").is_file() || !std::path::Path::new("/proc/self/fd").is_dir() {
+        eprintln!("Skipping: Linux PDFium or procfs unavailable");
+        return;
+    }
+    let ns = format!("page-lifetime-{}-{}", std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+    let dir = std::env::temp_dir().canonicalize().unwrap();
+    let large = dir.join(format!("{ns}-large.pdf"));
+    let small = dir.join(format!("{ns}-small.pdf"));
+    std::fs::write(&small, drawing_pdf("1 0 0")).unwrap();
+    // A long PDF comment makes the first page reach the document read
+    // budget without adding any drawing complexity.
+    let pdf = drawing_pdf(&format!("%{}\n1 0 0", " ".repeat(32 * 1024 * 1024)));
+    let xref = pdf.windows(5).position(|w| w == b"xref\n").unwrap();
+    let start = pdf.windows(10).position(|w| w == b"startxref\n").unwrap();
+    let offset = 192 * 1024 * 1024;
+    let mut file = File::create_new(&large).unwrap();
+    file.write_all(&pdf[..xref]).unwrap();
+    file.seek(SeekFrom::Start(offset)).unwrap();
+    file.write_all(&pdf[xref..start]).unwrap();
+    write!(file, "startxref\n{offset}\n%%EOF\n").unwrap();
+    drop(file);
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_pdfium-worker"))
+        .arg("98").arg(&ns).current_dir(lib)
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut ready = String::new();
+    stdout.read_line(&mut ready).unwrap();
+    assert!(ready.contains("\"op\":\"ready\""), "{ready}");
+    let handles = |path: &std::path::Path| {
+        std::fs::read_dir(format!("/proc/{}/fd", child.id())).unwrap()
+            .filter_map(|fd| std::fs::read_link(fd.ok()?.path()).ok())
+            .filter(|target| target == path).count()
+    };
+    let mut send = |req: serde_json::Value, success| {
+        let reply = exchange(&mut stdin, &mut stdout, req);
+        assert_eq!(reply["ok"], success, "{reply}");
+    };
+    let preview = |id, path: &std::path::Path, scale| serde_json::json!({
+        "op":"render", "id":id, "path":path, "page_index":0, "scale":scale,
+        "rotation":0, "background":true,
+    });
+    let text = |id| serde_json::json!({ "op":"page_text", "id":id, "path":large, "page_index":0 });
+    send(preview(1, &small, 1.0), true);
+    assert_eq!(handles(&small), 1, "ordinary previews remain cached");
+    send(preview(2, &large, 1.0), true);
+    assert_eq!(handles(&large), 0);
+    send(preview(3, &large, 1000.0), false);
+    assert_eq!(handles(&large), 0, "a failed preview must release the page too");
+    send(text(4), true);
+    assert_eq!(handles(&large), 0);
+    send(serde_json::json!({ "op":"render", "id":5, "path":large, "page_index":0,
+        "scale":1.0, "rotation":0 }), true);
+    assert_eq!(handles(&large), 1, "legacy foreground request keeps the page warm");
+    send(preview(6, &large, 0.5), true);
+    assert_eq!(handles(&large), 1, "a thumbnail can reuse the foreground page");
+    send(text(7), true);
+    assert_eq!(handles(&large), 1, "only the separate text document closes");
+    writeln!(stdin, "{{\"op\":\"shutdown\"}}").unwrap();
+    assert!(child.wait().unwrap().success());
+    for path in [large, small, dir.join(format!("pdfium-worker-{ns}-98.shm"))] {
+        std::fs::remove_file(path).unwrap();
+    }
+}

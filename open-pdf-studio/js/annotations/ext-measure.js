@@ -61,9 +61,7 @@ export function refreshFileMeasurementText(ann, displayUnit) {
   // The distance format chain can start in a different unit than /X.
   // Only the /X factor was applied to the point span above.
   const unit = area ? fmt.unit : m.xUnit;
-  const source = /^(?:['′]|feet|foot|ft)$/i.test(unit) ? 'ft'
-    : /^(?:["″]|inch|inches|in)$/i.test(unit) ? 'in' : unit;
-  const show = (v) => displayText(v, source, ann.measureDisplayUnit || displayUnit);
+  const show = (v) => displayText(v, unit, ann.measureDisplayUnit || displayUnit);
   ann.measureText = show(waarde) || ketenTekst || formatExtWaarde(waarde, fmt);
   if (riseDrop) {
     const rd = show(riseDrop) || (keten ? formatGetalOpmaak(riseDrop, keten) : formatExtWaarde(riseDrop, fmt));

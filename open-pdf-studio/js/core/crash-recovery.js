@@ -172,7 +172,7 @@ export function parseRecovery(text) {
  * The document is marked as changed.
  * @returns {Promise<{restored: number, skipped?: string}>}
  */
-export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile = null }) {
+export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile = null, identityNow = null }) {
   if (!doc || !entry) return { restored: 0, skipped: 'missing' };
   const numPages = Number(doc.pdfDoc?.numPages) || 0;
   if (entry.numPages && numPages && entry.numPages !== numPages) {
@@ -210,9 +210,18 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile 
   // The markups were made on the file as the entry knew it, not on the file
   // as it was opened again just now: a save is checked against the former,
   // so a file another program changed in between is not written over.
-  // (An entry without it, from an earlier version, leaves the reopened
-  // file's own identity in place.)
-  seedDiskIdentity(doc.saveTargetPath || doc.filePath, entry.diskIdentity);
+  // (An entry without it, from an earlier version or of a file the editor
+  // had not read whole, leaves the reopened file's own identity in place.)
+  const seeded = seedDiskIdentity(doc.saveTargetPath || doc.filePath, entry.diskIdentity);
+  // Without it, a drawing on a working copy has none at all: the copy was
+  // opened again, the file a save writes never read. That file is known from
+  // now (`identityNow(path)`, read as it is at the restore), so a save is
+  // still checked against it and does not write over a change another
+  // program makes from here on. Unreadable: as before, nothing is known.
+  const target = doc.saveTargetPath;
+  if (!seeded && target && target !== doc.filePath && !diskIdentityOf(target) && identityNow) {
+    try { seedDiskIdentity(target, await identityNow(target)); } catch { /* not readable now */ }
+  }
   doc.modified = true;
   doc.savedUndoStackLength = -1;
   return { restored: recovered.length };

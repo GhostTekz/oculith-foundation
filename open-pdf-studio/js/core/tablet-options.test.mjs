@@ -91,9 +91,9 @@ test('number button text', () => {
   assert.equal(valueLabel('mixed', 'pt'), '—');
 });
 
-test('tablet properties row: colour, width, fill, opacity, style and text size come first', () => {
-  const order = ['lineColor', 'lineWidth', 'fillColor', 'opacity', 'lineStyle', 'fontSize'].map(tabletFieldOrder);
-  assert.deepEqual(order, [1, 2, 3, 4, 5, 6]);
+test('tablet properties row: colour, width, units, fill, opacity, style and text size come first', () => {
+  const order = ['lineColor', 'lineWidth', 'measureDisplayUnit', 'fillColor', 'opacity', 'lineStyle', 'fontSize'].map(tabletFieldOrder);
+  assert.deepEqual(order, [1, 2, 3, 4, 5, 6, 7]);
   assert.equal(tabletFieldOrder('typeMenu'), 0);
   // Every desktop field has a place on the tablet row.
   for (const id of TOOLBAR_FIELD_ORDER) assert.ok(TABLET_FIELD_ORDER.includes(id), id);

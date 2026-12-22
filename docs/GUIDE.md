@@ -147,7 +147,7 @@ The panels are:
 | Layers | Alt+Y | Markup layers and the PDF's own layers |
 | Tool Chest | Alt+X | Saved tools, tool sets and the symbol library |
 | Links | Alt+N | Named destinations and link annotations; filter by page or type, export to CSV |
-| Measurements | Alt+U | Scale, viewports, measurement list, legend, run takeoff and schedules |
+| Measurements | Alt+U | Scale, viewports, measurement list, legend, run schedule |
 | Properties | Alt+P | Properties of the selected markup, or of the file |
 | Form Fields | Alt+Q | The PDF's interactive form fields |
 | Signatures | Alt+4 | Digital signatures and their verification |
@@ -207,7 +207,7 @@ Drawing aids:
 - **File ▸ New** (Ctrl+N) creates a blank PDF.
 - **File ▸ Combine** merges several PDFs into one.
 - **File ▸ Save** (Ctrl+S) writes the PDF in place. **Save As** (Ctrl+Shift+S) writes a copy. The file is written atomically: a temporary file first, then a rename.
-- **A file changed by someone else is never written over on its own.** Before a save replaces the file it compares it with what was last read from it or written to it (its length, its first 1 KB, its last 64 KB and sixteen 4 KB blocks spread evenly between them; about 130 KB is read, whatever the file's size). If another program or person changed the file meanwhile, or it was moved or deleted, nothing is written and a dialog offers **Save a copy…** (your version under a new name; the file on disk stays as it is), **Reload from disk** (opens the version on disk and discards this window's unsaved changes, after stating how many there are), **Overwrite anyway** (replaces the version on disk with yours) and **Cancel**. Enter takes **Save a copy…**; after it the window continues on the copy. The same holds on a tablet, and after a crash: markups restored from recovery are still checked against the file as it was before the crash. A large file that is read piece by piece and was written in place by another program can no longer be read as it was opened; nothing can be saved from it then, so the dialog offers only **Reload from disk** and **Cancel** (export the markups first to keep them). Not noticed: a change of exactly the same length that touches none of the parts compared (unusual for a PDF: a save by another program appends to the file or rewrites its end). The two sets of markups are not merged: to keep both, save a copy and bring one set over with **Markups to XFDF**.
+- **A file changed by someone else is never written over on its own.** Before a save replaces the file it compares it with what was last read from it or written to it (its length, its first 1 KB, its last 64 KB and sixteen 4 KB blocks spread evenly between them; about 130 KB is read, whatever the file's size). If another program or person changed the file meanwhile, or it was moved or deleted, nothing is written and a dialog offers **Save a copy…** (your version under a new name; the file on disk stays as it is), **Reload from disk** (opens the version on disk and discards this window's unsaved changes, after stating how many there are), **Overwrite anyway** (replaces the version on disk with yours) and **Cancel**. **Cancel** is the default: Enter, Esc and the close button all leave the file and the window as they are, and no key press alone writes a file. After **Save a copy…** the window continues on the copy. The same holds on a tablet, and after a crash: markups restored from recovery are still checked against the file as it was before the crash. A large file that is read piece by piece and was written in place by another program can no longer be read as it was opened; nothing can be saved from it then, so the dialog offers only **Reload from disk** and **Cancel** (export the markups first to keep them). Not noticed: a change of exactly the same length that touches none of the parts compared (unusual for a PDF: a save by another program appends to the file or rewrites its end). The two sets of markups are not merged: to keep both, save a copy and bring one set over with **Markups to XFDF**.
 - **File ▸ Close** (Ctrl+W) and **Close All** close tabs. An unsaved tab asks first.
 - With **Restore last session when application starts** on in Preferences, the app reopens your last tabs.
 - **File ▸ Email** opens a message with the file name and path, ready to attach.
@@ -285,7 +285,7 @@ The **Drawing Set** panel (Alt+2) is a register of sheets.
 
 - **Select** (V) picks markups. Drag on empty space for a box selection. Shift adds to the selection.
 - **Lasso** (Shift+O) selects the markups fully inside a free-form outline. Hold Ctrl to select every markup the outline touches.
-- **Select Next Overlapping Markup** (Shift+Space) steps through stacked markups under the last click. With **Markup Selection Cycle** on (the default), a second click on the same spot does the same. The status bar shows "Selection cycle: 2 of 3".
+- **Select Next Overlapping Markup** (Shift+Space) steps through stacked markups under the last click. With **Markup Selection Cycle** on (the default), a second click on the same spot does the same; a drag from that spot moves the selected markup instead. The status bar shows "Selection cycle: 2 of 3".
 - Drag a markup to move it. Drag its grips to reshape it. Arrow keys nudge the selection.
 - **Delete** removes the selection. **Clear Page Markups** and **Clear All Markups** remove markups in bulk.
 - **Cut, Copy, Paste** work across tabs. **Paste in Place** (Ctrl+Shift+V) keeps the page position.
@@ -309,6 +309,7 @@ Pick a tool from **Tools ▸ Markup**, the right toolbar, or its key. Esc finish
 - **Text Box** (T): drag a box, then type. The text wraps in the box. Font, size, colour, bold, italic, underline and alignment are on the properties bar.
 - **Typewriter** (W): click and type. Borderless text that does not wrap.
 - **Callout** (Q): a text box with a leader line to the point you click first.
+- Typing ends with a click elsewhere, Esc, Done or the Android back button: each keeps what you typed (one undo step takes it back). Only the tablet's **Cancel** button throws the typed text away. A save while you type saves the text typed so far.
 - **Note** (N): a sticky note icon with a pop-up comment.
 - **Flag** (Shift+F): a small flag note.
 - **Highlight** (H): highlight text on the page.
@@ -540,6 +541,7 @@ Each markup can have a thread of replies. Show replies under a row, write a repl
 - **Export markups (CSV)…** or **Export selected markups (CSV)…**. Values that look like spreadsheet formulas are neutralised.
 - **Summary as CSV, PDF or XML**: all or selected markups, optionally with the latest status only. The PDF is a paginated summary.
 - When the export holds raceway runs, the CSV adds Tag, Raceway, Fittings and Bends. When the document has spaces, it adds Space.
+- When the document has formula columns from the **Formulas** dialog, both CSV exports add them after the other custom columns, headed like the XLSX (`Name (unit)`). Each cell holds the result as a plain number with the column's decimals, the same value the XLSX holds; a blank result stays blank. The CSV has no totals row.
 
 ## Measuring
 
@@ -557,6 +559,24 @@ Without a scale, a measurement stays in page points and its label reads "Scale n
 
 The page scale is saved in the PDF as a standard viewport measure, so other readers that support it see the same scale.
 
+A point on a sheet takes the first scale that applies, in this order, and the app names it in one word:
+
+| Order | Scale | Word shown |
+| --- | --- | --- |
+| 1 | Scale region around the point | region |
+| 2 | Viewport drawn in the app | viewport |
+| 3 | Scale bar on the same page | bar |
+| 4 | Viewport stored in the PDF by another program | viewport (from the file) |
+| 5 | Page scale | page |
+| 6 | Scale kept for the whole document by an earlier version | legacy (this document) |
+| 7 | Scale bar on another page | bar (another page) |
+| 8 | Scale from the old application-wide setting | legacy |
+| 9 | None: the value stays in page points | uncalibrated |
+
+- Select a distance, area or perimeter: the Measurement section of Properties reads **Scale from: …** with that word. A measurement with a scale of its own (stored with it in the file, or a scale override) reads **markup**.
+- The page scale item in the status bar and the navigation bar names the source of the page-wide scale in its tooltip. When that scale is not set on the sheet itself (levels 6 to 8), the word is also shown beside the scale, for example "1:100 · legacy". A legacy scale still measures; set the page scale to replace it.
+- Naming the source changes no value: the order and every measured number are as before.
+
 ### Display units
 
 The units button on the status bar sets how values are shown: Scale unit, Feet-inches, Inches, Feet (decimal), Millimetres, Centimetres or Metres. **Metric and imperial** also shows the other system, for example `9'-6" (2896 mm)`.
@@ -565,7 +585,7 @@ The units button on the status bar sets how values are shown: Scale unit, Feet-i
 
 | Tool | Key | Use |
 |---|---|---|
-| Length | Shift+Alt+L | Click start and end |
+| Length | Shift+Alt+L | Click start and end, then click once more on the side for the dimension line; Esc keeps it at two points. A pen or finger finishes at the end |
 | Polylength | Shift+Alt+Q | Click each point; shows the total and each segment |
 | Area | Shift+Alt+A | Click each corner of a closed outline; Add Hole cuts an opening |
 | Perimeter | Shift+Alt+P | Click each corner; the closed length |
@@ -599,7 +619,7 @@ The Measurements panel (Alt+U) shows:
 - every measurement;
 - a **Dynamic Fill** button;
 - a **Legend** for this page or the whole document, with colour, subject, count and total, which **Place on page** adds as a table;
-- the **Raceway schedule**, when the document has raceway runs.
+- the **Run schedule**, when the document has runs (the **Raceway schedule** when they are all conduit, cable tray or wireway).
 
 Mixed or unknown units show "Mixed or unknown units" instead of a total.
 
@@ -612,7 +632,8 @@ Mixed or unknown units show "Mixed or unknown units" instead of a total.
 - Fields include category, type, page, label, colour, count, area, length, count category, content, symbol and a preview image.
 - **Place on PDF**, or drag the schedule onto the page, adds it as a table. The table saves and reopens with its rows.
 - **Export CSV** writes the rows.
-- With GEOS, overlapping polygons and rectangles on the same page and scale count once in the totals.
+- Subtotals and the grand total are the sum of the rows, in every build: each row is the area of its own takeoff, and takeoffs of different kinds (a floor finish and its room) may cover the same floor on purpose. When two area takeoffs with the same label on the same page and scale overlap by more than rounding, a line under the schedule, and at the end of the CSV, names both rows by their number and the area they share (for example *rows 3 and 4 (“Carpet”) share 50.00 ft² on page 2*), so a floor drawn twice is found. The totals do not change. An outline too heavy to compare is named as a possible overlap, with no area.
+- An area marked **≈** on the sheet (its outline could not be measured exactly, so its rings were summed) carries the same **≈** in its schedule row, in every subtotal and grand total that includes it, and in the placed table. In the CSV every value stays a plain number: a column named after the value's column (for example **Area: approximate**) follows it and holds **≈ approximate** on each row and total that includes such an area. A line under the schedule, and at the end of the CSV, says what the mark means. The number itself is the one on the sheet.
 
 ### Assemblies
 
@@ -722,10 +743,10 @@ duct (air). Every run kind works the same way and saves in the PDF.
 - Over 360° of conduit bends in one pull section, the label shows a red warning.
 - Supports and hangers are counted from the length and the spacing for the run's type and size (editable per run), only on a scaled sheet.
 
-### Takeoff, schedules and fill
+### Run schedule and fill
 
-- The Measurements panel shows a **Takeoff** for the page or document, with tabs for the **Raceway**, **Piping** and **Duct schedule**: totals by system, material and size (or by tag, material or system), with runs, length, fittings and marks by kind, the worst pull section, supports and duct area. Lengths add up only on scaled sheets; otherwise the row says "Scale not set" in page points. **Place on page** adds it as a table; **Export CSV** saves it.
-- **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits.
+- The Measurements panel shows a **Run schedule** section for the page or document, with tabs for the **Run schedule** (all runs) and the **Raceway**, **Piping** and **Duct schedule** (the tabs show when the document has more than one family; with conduit, tray and wireway alone the section is the **Raceway schedule**): totals by system, material and size (or by tag, material or system), with runs, length, fittings and marks by kind, the worst pull section, supports and duct area. Lengths add up only on scaled sheets; otherwise the row says "Scale not set" in page points. **Place on page** adds it as a table; **Export CSV** saves it.
+- **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits. Under the fill the panel names the code edition of its tables: the conductor areas are those of NEC 2017, Chapter 9 Table 5; no edition is recorded for the conduit areas (Table 4) and the limits (Table 1).
 
 The bend total, fill, hanger counts and areas are aids. Check them against the project specification, the applicable codes and the manufacturer's data.
 
@@ -748,6 +769,8 @@ The bend total, fill, hanger counts and areas are aids. Check them against the p
 | Esc | Cancels and returns to Select |
 
 **⚙ Settings**: fill colour, boundary colour, **Ignore lines thinner than** (pt) to skip hatching and dimension lines, and **Hide markups while filling**.
+
+A fill stops at every line that closes it. When a room is crossed wall to wall by a thinner line (an egress path, furniture, a hatch line), the click fills only the part around it, and that part is what is shown and applied. The bar then says so: "Thinner lines split this region. Without lines under 0.7 pt … it fills 296.00 ft²". Set **Ignore lines thinner than** to that weight and click again, Shift+click the other part, or draw a boundary line. Nothing is changed for you.
 
 Islands such as columns are cut out of the area. The fill works on vector linework only; a scanned sheet cannot be filled.
 

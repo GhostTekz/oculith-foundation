@@ -135,6 +135,8 @@ A bulge that is not a finite number is not written: that edge is saved straight.
 | `OPS_MarkerStyle`, `OPS_SymbolId`, `OPS_SymbolSize`, `OPS_CountShowNumber` | A count drawn as a symbol |
 | `OPS_Params` | Values of a parametric symbol |
 
+`OPS_CountCategory` holds the id of the count's category. The three starting categories have the ids `doors`, `windows` and `receptacles`. Earlier versions wrote `deuren`, `ramen` and `stopcontacten` for the same three; a count with one of those ids is read into the matching category and keeps that id when the file is saved, so a number never moves and an earlier version still reads it. New counts get the current id. The name shown for a starting category follows the interface language; the id does not. The same holds for `opscountcategory` in XFDF.
+
 A symbol count's appearance holds the symbol as vector paths and Helvetica text, with no image.
 
 ### Stamps and images

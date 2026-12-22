@@ -4,6 +4,7 @@ import { clearTextSelection } from '../../text/text-selection.js';
 import { replaceParentOf } from '../../annotations/corrections/model.js';
 import { isTabletLayout } from '../../core/tablet-layout.js';
 import {
+  isShowingToolDefaults,
   storeShowProperties,
   storeHideProperties,
   storeClosePanel,
@@ -56,7 +57,7 @@ export async function openMarkupProperties(annotation) {
   else {
     const single = doc.selectedAnnotations?.[0] || doc.selectedAnnotation;
     if (single) showProperties(single);
-    else hideProperties();
+    else if (!isShowingToolDefaults()) hideProperties();
   }
   if (isTabletLayout()) {
     const tablet = await import('../../solid/stores/tabletSelection.js');
@@ -98,7 +99,7 @@ export function initPropertiesPanel() {
 }
 
 // Show properties panel for multi-selection
-export function showMultiSelectionProperties() {
+export function showMultiSelectionProperties(options) {
   clearTextSelection();
   const _multiDoc = getActiveDocument();
   const selected = _multiDoc ? _multiDoc.selectedAnnotations : [];
@@ -109,6 +110,7 @@ export function showMultiSelectionProperties() {
   const ouder = replaceParentOf(selected, _multiDoc?.annotations);
   if (ouder) { showProperties(ouder, { redraw: false }); return; }
   storeShowMultiSelection(selected);
+  if (options?.listRefreshPending) return;
   // A grouped click does not redraw before the drag flag is set, so the
   // Markups List would stay on the previous row until pointer-up.
   import('./annotations-list.js').then((m) => m.updateAnnotationsList()).catch(() => {});

@@ -823,7 +823,7 @@ export function snapRadiusPx(prefRadius, pointer = snapPointer) {
   return pointer === 'touch' ? Math.max(base, FINGER_SNAP_RADIUS_PX) : base;
 }
 
-export function performSnap(cursorX, cursorY, annotations, currentPage, scale, excludeId, inProgressPoints) {
+export function performSnap(cursorX, cursorY, annotations, currentPage, scale, excludeId, inProgressPoints, options) {
   const prefs = state.preferences;
 
   // Pre-compute grid + polar candidates (used as fallback when object snap
@@ -862,11 +862,15 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
   // 2. Add PDF vector snap points (if enabled). Only candidates within the
   // snap radius of the cursor are collected (spatial index) so this stays cheap
   // on dense drawings.
+  // A pick that takes the drawing first (Calibrate, the scale check) or
+  // aims at ends (every measuring tool) marks the drawing's points, on
+  // copies: the index keeps its own objects. Every other pick marks none.
+  const markDrawing = options?.drawingFirst === true || options?.aimAtEnds === true;
   if (prefs.snapToPdfContent) {
     const pdfPoints = getPdfSnapPointsNear(currentPage, cursorX, cursorY, snapRadius);
     if (pdfPoints.length > 0) {
       for (const pt of pdfPoints) {
-        snapPoints.push(pt);
+        snapPoints.push(markDrawing ? { ...pt, drawing: true } : pt);
       }
     }
   }
@@ -900,13 +904,13 @@ export function performSnap(cursorX, cursorY, annotations, currentPage, scale, e
       const pdfEdges = getPdfEdgeSegmentsNear(currentPage, cursorX, cursorY, snapRadius + crossingGap);
       for (let i = 0; i < pdfEdges.length; i++) items.push(pdfEdges[i]);
     }
-    const crossings = crossingCandidates(cursorX, cursorY, items, snapRadius, { gap: crossingGap, breaks });
+    const crossings = crossingCandidates(cursorX, cursorY, items, snapRadius, { gap: crossingGap, breaks, markDrawing });
     for (let i = 0; i < crossings.length; i++) snapPoints.push(crossings[i]);
   }
 
   // 4. Point snap first (endpoints, corners, crossings, midpoints, centers),
   // chosen as the pointer needs it (snap-intersections.js pickSnapCandidate).
-  const pointResult = pickSnapCandidate(cursorX, cursorY, snapPoints, snapRadius, snapPointer, breaks);
+  const pointResult = pickSnapCandidate(cursorX, cursorY, snapPoints, snapRadius, snapPointer, breaks, options);
   if (pointResult.snapped) return pointResult;
 
   // 5. Fall back to annotation edge snap

@@ -8,12 +8,13 @@
 //                with a single arrowhead at the rim.
 //   * Diameter — click one side, then the opposite side. Arrowheads both ends.
 
+import { pickedSheet, onPickedSheet } from '../measure-sheet.js';
 import { getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
 
 // Shared 2-click flow. `kind` selects the label prefix + arrow styling.
 function makeDimTool(name, kind) {
-  const st = { p1: null };
+  const st = { p1: null, sheet: null };
 
   function labelFor(ctx, dist) {
     const num = ctx.formatMeasurement(dist);
@@ -32,7 +33,8 @@ function makeDimTool(name, kind) {
       const px = snap.snapped ? snap.x : x;
       const py = snap.snapped ? snap.y : y;
 
-      if (!st.p1) {
+      if (!st.p1 || !onPickedSheet(st.sheet, ctx)) {
+        st.sheet = pickedSheet(ctx);
         st.p1 = { x: px, y: py };
         return;
       }
@@ -46,6 +48,7 @@ function makeDimTool(name, kind) {
       const prefs = ctx.prefs;
       const ann = ctx.createAnnotation({
         type: 'measureDistance',
+        measureDimension: kind,
         page,
         startX: p1.x, startY: p1.y,
         endX: p2.x, endY: p2.y,
@@ -72,6 +75,7 @@ function makeDimTool(name, kind) {
     },
 
     onPointerMove(ctx, e) {
+      if (st.p1 && !onPickedSheet(st.sheet, ctx)) return;
       const { x, y, canvasCtx } = ctx;
       const snap = ctx.snap(x, y);
       const px = snap.snapped ? snap.x : x;

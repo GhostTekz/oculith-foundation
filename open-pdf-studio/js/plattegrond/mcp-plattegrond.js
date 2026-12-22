@@ -895,6 +895,11 @@ async function actieKettingBewerken(params, omgeving) {
   const eraf = geldig(params.removePoints);
   if (!erbij.length && !eraf.length) return fout('chainOf needs addPoints and/or removePoints ({x, y} in page points)');
   const page = basis.page ?? 1;
+  if (params.page != null && Number(params.page) !== page) return fout('chainOf belongs to a different page');
+  const { segmenten, totaal } = kettingLeden(annotaties(), basis);
+  if (omgeving.doc.readOnly || [basis, ...segmenten, totaal].some(a => a?.locked || a?.readOnly)) {
+    return fout('the dimension chain is locked or read-only');
+  }
   const pxPerMm = schaalOp(omgeving, page, { x: basis.startX, y: basis.startY });
   const klachten = [];
 
@@ -933,7 +938,8 @@ async function actieKettingBewerken(params, omgeving) {
   });
   // De basis kan zelf verwijderd zijn: verslag via een overgebleven lid.
   const nuBasis = annotaties().find((a) => a.id === basis.id)
-    || annotaties().find((a) => a[KETTING_ID] && a[KETTING_ID] === basis[KETTING_ID]);
+    || annotaties().find((a) => a.type === 'measureDistance' && (a.page ?? 1) === page
+      && a[KETTING_ID] && a[KETTING_ID] === basis[KETTING_ID]);
   const verslag = nuBasis ? kettingVerslag(annotaties(), nuBasis, pxPerMm) : { points: [], dimensions: [] };
   return {
     ok: klachten.length < erbij.length + eraf.length,

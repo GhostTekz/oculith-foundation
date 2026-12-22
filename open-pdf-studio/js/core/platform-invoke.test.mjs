@@ -17,6 +17,7 @@ const {
   NietInBrowserError,
   NIET_IN_BROWSER,
   isTauri,
+  saveFileDialog,
 } = await import('./platform.js');
 
 function zetTauri(core) {
@@ -68,4 +69,28 @@ test('bureaublad: een fout van de Rust-kant komt ongewijzigd door', async () => 
 test('Tauri aanwezig maar zonder core-brug telt als niet beschikbaar', async () => {
   globalThis.window.__TAURI__ = {};
   await assert.rejects(() => invoke('mcp_status'), (fout) => isNietInBrowser(fout));
+});
+
+test('Save dialog can distinguish a cancelled extraction from a failed picker', async () => {
+  const options = { throwOnError: true };
+  const path = 'page.pdf';
+  const filters = [{ name: 'PDF', extensions: ['pdf'] }];
+  zetTauri({});
+  try {
+    assert.equal(await saveFileDialog(path, filters), null);
+    await assert.rejects(saveFileDialog(path, filters, options), /unavailable/);
+    window.__TAURI__.dialog = { save: async args => {
+      assert.deepEqual(args, { defaultPath: path, filters });
+      return null;
+    } };
+    assert.equal(await saveFileDialog(path, filters, options), null);
+    const failure = new Error('No dialog service');
+    window.__TAURI__.dialog.save = async () => { throw failure; };
+    await assert.rejects(saveFileDialog(path, filters, options), err => err === failure);
+    window.__TAURI__.dialog.save = async () => '/output/page.pdf';
+    assert.equal(await saveFileDialog(path, filters, options), '/output/page.pdf');
+  } finally {
+    zetTauri(null);
+  }
+  assert.equal(await saveFileDialog(path, filters, options), path);
 });

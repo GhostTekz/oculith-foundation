@@ -7,6 +7,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { cacheWebFile, readBinaryFile } from '../../core/platform.js';
 
 const { bestandsExtensie, soortVanBestand, openGesleepteBestanden } =
   await import('./gesleept-bestand.js');
@@ -23,7 +24,10 @@ function haken() {
   const geopend = { pdf: [], afbeelding: [], melding: [] };
   return {
     geopend,
-    openPdf: async (naam, bytes) => { geopend.pdf.push([naam, Array.from(bytes)]); },
+    openPdf: async (naam, bestand) => {
+      cacheWebFile(naam, bestand);
+      geopend.pdf.push([naam, Array.from(await readBinaryFile(naam))]);
+    },
     openAfbeelding: async (b) => { geopend.afbeelding.push(b.name); },
     geenWebvariant: (f) => { geopend.melding.push(f); },
   };

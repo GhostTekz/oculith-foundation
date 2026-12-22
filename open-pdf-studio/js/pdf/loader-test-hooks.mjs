@@ -20,6 +20,9 @@ const KEEP = [
 
 export function initialize(data) {
   for (const specifier of data?.keep || []) if (!KEEP.includes(specifier)) KEEP.push(specifier);
+  // The loader reads the file with pdf-lib through its reader for protected
+  // files (saver/protected-pdf.js): a test that keeps pdf-lib keeps that too.
+  if (KEEP.includes('pdf-lib') && !KEEP.includes('./saver/protected-pdf.js')) KEEP.push('./saver/protected-pdf.js');
 }
 
 // The names loader.js imports from each module, static and dynamic.

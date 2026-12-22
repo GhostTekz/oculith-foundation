@@ -6,7 +6,7 @@
 
 import { SCALE_UNITS, formatRatio, ratioFromPixelsPerUnit } from '../../annotations/scale-entry.js';
 import { equationFromScale, matchingPreset, isImperialUnit } from '../../annotations/scale-presets.js';
-import { paginaSchaal, schaalOpPunt, geldigeDocumentSchaal } from '../../annotations/schaal-op-punt.js';
+import { paginaSchaal, paginaGewist, schaalOpPunt, geldigeDocumentSchaal } from '../../annotations/schaal-op-punt.js';
 
 const PT_PER_IN = 72;
 const MM_PER_IN = 25.4;
@@ -101,11 +101,15 @@ export function formatPageSize(widthPt, heightPt, unit = 'in', rotation = 0) {
 
 /**
  * The page-wide scale of `pageNum` (the order pageScaleStatus uses), with the
- * equation it was set with when it has one; null when uncalibrated.
+ * equation it was set with when it has one; null when uncalibrated (a
+ * page whose scale was cleared included).
  */
 export function pageScaleOf(doc, pageNum, legacyScale = null) {
   if (!doc) return null;
-  return paginaSchaal(doc, pageNum) || schaalOpPunt(doc, pageNum, NaN, NaN) || geldigeDocumentSchaal(legacyScale) || null;
+  const own = paginaSchaal(doc, pageNum) || schaalOpPunt(doc, pageNum, NaN, NaN);
+  if (own) return own;
+  // A page whose scale was cleared is uncalibrated, as its measurements are: the legacy global scale does not apply.
+  return paginaGewist(doc, pageNum) ? null : geldigeDocumentSchaal(legacyScale) || null;
 }
 
 /**

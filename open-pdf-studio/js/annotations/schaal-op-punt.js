@@ -9,7 +9,9 @@ import { $RAW } from 'solid-js/store';
 //   1. viewport-annotatie van de app die het punt bevat
 //   2. schaalbalk-annotatie op dezelfde pagina
 //   3. viewport uit de PDF zelf (/VP + /Measure: CAD-plots, de DWG/DXF-import)
-//      die kleiner is dan de pagina
+//      die kleiner is dan de pagina; één waarvan de /Measure geen eenheid
+//      noemt (`unitAssumed`) alleen zolang de gebruiker de pagina geen
+//      schaal gaf (gezettePaginaSchaal)
 //   4. paginaschaal (paginaSchaal: doc.pageScales, anders een /VP die de hele
 //      pagina dekt; the external editor en Acrobat bewaren de schaal per pagina zo)
 //   5. documentschaal (doc.measureScale: oude localStorage-schaal of MCP)
@@ -70,6 +72,21 @@ export function paginaSchaal(doc, pageNum) {
     ...(vp.scaleRatio && vp.ratio ? { equationText: vp.ratio } : {}),
     ...(vp.source ? { source: vp.source } : {}),
     ...(vp.calibration ? { calibration: vp.calibration } : {}) };
+}
+
+/**
+ * Whether the user set this page's scale: a valid entry of its own in
+ * doc.pageScales (Set Scale, Calibrate, a confirmed note), or the page scale
+ * this app saved in the PDF (its own /VP, `eigen`). A page scale another
+ * program wrote over the whole page is not one the user set here.
+ * @param {{pageScales?:Record<number, object|null>, pdfViewports?:Record<number, Array<object>>}
+ *   | null | undefined} doc
+ * @param {number} pageNum
+ */
+export function gezettePaginaSchaal(doc, pageNum) {
+  const map = doc?.pageScales;
+  if (map && Object.prototype.hasOwnProperty.call(map, pageNum)) return geldigeSchaal(map[pageNum]);
+  return paginaViewport(doc?.pdfViewports?.[pageNum])?.eigen === true;
 }
 
 /**
@@ -181,27 +198,49 @@ export function schaalgebiedenOpPagina(bronnen, pageNum) {
  * @returns {{pixelsPerUnit:number, unit:string, method:string} | null}
  */
 export function schaalOpPuntUitBronnen(bronnen, doc, pageNum, x, y) {
+  return schaalMetBronUitBronnen(bronnen, doc, pageNum, x, y)?.scale ?? null;
+}
+
+/**
+ * The same lookup with the level that gave the scale beside it
+ * (scale-source.js): `{ scale, level }`, or null when no level has one.
+ * `scale` is exactly what schaalOpPuntUitBronnen returns; `level` tells a
+ * scale bar on this page ('scaleBar') from one on another page
+ * ('scaleBarElsewhere'), which `scale.method` does not.
+ * @param {SchaalBronnen} bronnen
+ * @param {object | null | undefined} doc
+ * @param {number} pageNum
+ * @param {number} x
+ * @param {number} y
+ * @returns {{scale:{pixelsPerUnit:number, unit:string, method:string}, level:string} | null}
+ */
+export function schaalMetBronUitBronnen(bronnen, doc, pageNum, x, y) {
   if (!doc) return null;
 
   const viewports = opPagina(bronnen.viewports, pageNum);
   if (viewports) {
     for (const a of viewports) {
       if (geldigeSchaal(a) && x >= a.x && x <= a.x + a.width && y >= a.y && y <= a.y + a.height) {
-        return { pixelsPerUnit: a.pixelsPerUnit, unit: a.unit, method: 'viewport' };
+        return { scale: { pixelsPerUnit: a.pixelsPerUnit, unit: a.unit, method: 'viewport' }, level: 'viewport' };
       }
     }
   }
 
   const balk = opPagina(bronnen.balkOpPagina, pageNum);
-  if (geldigeSchaal(balk)) return { pixelsPerUnit: balk.pixelsPerUnit, unit: balk.unit, method: 'scaleBar' };
+  if (geldigeSchaal(balk)) return { scale: { pixelsPerUnit: balk.pixelsPerUnit, unit: balk.unit, method: 'scaleBar' }, level: 'scaleBar' };
 
-  const vp = viewportOp(doc.pdfViewports?.[pageNum], x, y, true);
-  if (geldigeSchaal(vp)) return { pixelsPerUnit: vp.pixelsPerUnit, unit: vp.unit, method: 'pdfViewport' };
+  // A PDF viewport that names no unit gives way to a scale the user set on
+  // the page: its number is in units the file does not name.
+  const pdfViewports = doc.pdfViewports?.[pageNum];
+  const zonderAangenomen = Array.isArray(pdfViewports) && pdfViewports.some((v) => v?.unitAssumed === true)
+    && gezettePaginaSchaal(doc, pageNum) ? pdfViewports.filter((v) => v?.unitAssumed !== true) : pdfViewports;
+  const vp = viewportOp(zonderAangenomen, x, y, true);
+  if (geldigeSchaal(vp)) return { scale: { pixelsPerUnit: vp.pixelsPerUnit, unit: vp.unit, method: 'pdfViewport' }, level: 'pdfViewport' };
 
   const pagina = paginaSchaal(doc, pageNum);
   if (pagina) {
-    return { pixelsPerUnit: pagina.pixelsPerUnit, unit: pagina.unit, method: 'page',
-      ...(pagina.precision != null ? { precision: pagina.precision } : {}) };
+    return { scale: { pixelsPerUnit: pagina.pixelsPerUnit, unit: pagina.unit, method: 'page',
+      ...(pagina.precision != null ? { precision: pagina.precision } : {}) }, level: 'page' };
   }
   // De gebruiker heeft de schaal van deze pagina gewist: geen documentschaal
   // of schaalbalk van een andere pagina meer, de pagina is ongekalibreerd.
@@ -209,12 +248,12 @@ export function schaalOpPuntUitBronnen(bronnen, doc, pageNum, x, y) {
 
   const docSchaal = geldigeDocumentSchaal(doc.measureScale);
   if (docSchaal) {
-    return { ...docSchaal, method: 'document' };
+    return { scale: { ...docSchaal, method: 'document' }, level: 'document' };
   }
 
   const eerste = bronnen.schaalbalken.find(geldigeSchaal);
   if (eerste) {
-    return { pixelsPerUnit: eerste.pixelsPerUnit, unit: eerste.unit, method: 'scaleBar' };
+    return { scale: { pixelsPerUnit: eerste.pixelsPerUnit, unit: eerste.unit, method: 'scaleBar' }, level: 'scaleBarElsewhere' };
   }
   return null;
 }

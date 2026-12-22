@@ -1,8 +1,10 @@
 import { perfRecord } from '../core/perf.js';
 import { state, getActiveDocument, getPageRotation, setPageRotation } from '../core/state.js';
 import { nativeOcgPdfJsConfig, nativeOcgSelectionForDocument, nativeOcgSelectionForPath } from './native-ocg-selection.js';
-import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive } from './source-render-revision.js';
-import { isTauri, invoke, nativeRenderAvailable } from '../core/platform.js';
+import { sourceRenderRevision, sourceRenderCurrent, sourceWriteActive, pendingSourceWrite } from './source-render-revision.js';
+import { beginMobileTurn, endMobileTurn, failMobileTurn, turningTo } from './mobile-page-turn.js';
+import { settlePageStep } from './page-step.js';
+import { isTauri, isMobile, invoke, nativeRenderAvailable } from '../core/platform.js';
 import { doorlopendeRenderSchaal } from './device-pixel.js';
 import { pdfjsFallbackNodig, rasterViewportNeeded } from './render-route.js';
 import { bepaalOverlayMaat, pasOverlayMaatToe } from './overlay-canvas-size.js';
@@ -10,17 +12,19 @@ import { paginaGetekend } from './pagina-getekend.js';
 import { PdfJsDetailLayer, PDFJS_DETAIL_BASE_MAX_AXIS_PX, zichtbaarDeel, basisPixelBudget } from './pdfjs-detail-layer.js';
 import { OPS as PDFJS_OPS } from 'pdfjs-dist';
 import { hideLoading } from '../ui/chrome/dialogs.js';
+import { beforeLeavingSheet } from '../core/document-lifecycle.js';
 import { noteViewBefore, noteViewAfter } from '../core/view-history.js';
 import { countsAsJump, beginJump, endJump } from '../core/jump-history.js';
 // Always-fresh DOM refs (never stale regardless of init timing or bundler behavior)
 function getPdfCanvas() { return document.getElementById('pdf-canvas'); }
 function getAnnotationCanvas() { return document.getElementById('annotation-canvas'); }
 import { redrawAnnotations, renderAnnotationsForPage, updateContinuousSharpOverlay, updateAllContinuousSharpOverlays } from '../annotations/rendering.js';
-import { ensureAnnotationsForPage, annotationsRead, hidePdfABar, getCachedPdfBytes, getStagedRangeSource, notePagePainted } from './loader.js';
+import { ensureAnnotationsForPage, annotationsRead, hidePdfABar, getCachedPdfBytes, getStagedRangeSource, allowMarkupRead, notePagePainted } from './loader.js';
 import { afterNextFrame } from '../core/yield-to-main.js';
 import { updateAllStatus } from '../ui/chrome/status-bar.js';
 import { hideProperties } from '../ui/panels/properties-panel.js';
 import { updateActiveThumbnail, pauseThumbnails, resumeThumbnails, isThumbnailPipelineIdle } from '../ui/panels/left-panel.js';
+import { pageHeld } from './page-holds.js';
 import { noteActivity } from './pdfjs-idle-cleanup.js';
 import { createSinglePageTextLayer, clearSinglePageTextLayer, createTextLayer, clearTextLayers, releaseTextLayerForPage, createTextLayerFromRust, isTextLayerBuilt } from '../text/text-layer.js';
 import { createSinglePageLinkLayer, clearSinglePageLinkLayer, createLinkLayer, clearLinkLayers, releaseLinkLayerForPage, applyOverlayPointerEvents } from './link-layer.js';
@@ -402,8 +406,19 @@ async function renderPageNow(pageNum) {
   if (typeof window !== 'undefined') {
     window.__pdfRenderInFlight = (window.__pdfRenderInFlight || 0) + 1;
   }
+  const doc = getActiveDocument();
+  const drawing = _renderPageImpl(pageNum);
+  const generation = _foregroundRenderGen;
   try {
-    return await _renderPageImpl(pageNum);
+    return await drawing;
+  } catch (error) {
+    // A refit can take over a pending turn. Only the newest renderer can
+    // report a failure, and a failed older request must not stop the queue.
+    if (!isMobile()) throw error;
+    if (generation !== _foregroundRenderGen || _isStaleDoc(doc) || doc?.currentPage !== pageNum) return;
+    if (!turningTo(doc, pageNum)) throw error;
+    console.warn('[render] Page turn failed', error);
+    failMobileTurn(doc, pageNum, () => goToPage(pageNum, { skipHistory: true }));
   } finally {
     if (typeof window !== 'undefined') {
       window.__pdfRenderInFlight = Math.max(0, (window.__pdfRenderInFlight || 1) - 1);
@@ -421,6 +436,11 @@ async function _renderPageImpl(pageNum) {
   const doc = state.documents[state.activeDocumentIndex];
   if (!doc || !doc.pdfDoc) return;
   const pdfDoc = doc.pdfDoc;
+  // A queued turn updates currentPage before the previous render finishes.
+  // Its generation alone cannot tell that the old pixels are obsolete.
+  const mobileSingle = isMobile() && doc.viewMode === 'single';
+  const pageChanged = () => mobileSingle && (doc.viewMode !== 'single' || doc.currentPage !== pageNum);
+  if (pageChanged()) return;
 
   // Validate page number against THIS document's page count
   if (!Number.isInteger(pageNum) || pageNum < 1 || pageNum > pdfDoc.numPages) return;
@@ -431,7 +451,7 @@ async function _renderPageImpl(pageNum) {
   const _renderGen = ++_foregroundRenderGen;
   const _isStaleGen = () => _renderGen !== _foregroundRenderGen;
   const sourceRevision = sourceRenderRevision(doc.filePath);
-  const _isStaleRender = () => _isStaleDoc(doc) || _isStaleGen()
+  const _isStaleRender = () => _isStaleDoc(doc) || _isStaleGen() || doc.pdfDoc !== pdfDoc || pageChanged()
     || !sourceRenderCurrent(doc.filePath, sourceRevision);
   if (_isStaleRender()) return;
 
@@ -537,7 +557,7 @@ async function _renderPageImpl(pageNum) {
       // window.__aecVectorPath. Een null-override uit oude persisted
       // voorkeuren (dropdown-tijdperk) mag het pad niet meer aanzetten —
       // dat gaf o.a. een witte pagina op geroteerde vector-bladen.
-      const _vectorAllowed = window.__aecVectorPath === true && state.renderEngineOverride == null;
+      const _vectorAllowed = !doc._rangeSource && window.__aecVectorPath === true && state.renderEngineOverride == null;
       let vectorExtractionFailed = false;
       if (_vectorAllowed && !vr.hasCachedCommands(doc.filePath, pageNum, userRotation)) {
         console.log(`[PERF] renderPage(${pageNum}) analyze_page_type START: ${(performance.now() - _rp0).toFixed(0)}ms`);
@@ -746,9 +766,12 @@ async function _renderPageImpl(pageNum) {
     }
   }
 
-  // No bitmap of its own on the way (vector path, PDF.js below, a failure):
-  // nothing for the pdf-lib parse to wait for.
-  if (!_bitmapKlaar) notePagePainted(doc);
+  // PDF.js needs the markup appearances before it can paint. Release that
+  // read here, but only record a first paint when the canvas has the pixels.
+  if (!_bitmapKlaar) {
+    if (_skipBitmapRender) notePagePainted(doc);
+    else allowMarkupRead(doc);
+  }
 
   // Bitmap rendering has moved to the unified viewport model (Task 4):
   // activated above in the raster-mode block; pixel-fill happens via
@@ -824,6 +847,7 @@ async function _renderPageImpl(pageNum) {
           onStretched: () => { if (_rasterizer && !_isStaleRender()) _zetDetail(null); },
           metRenderParams: (rp) => { _renderParams = rp; }, onOperatorList: (l) => { _opLijst = l; } })) return;
       if (_isStaleRender()) return;
+      notePagePainted(doc);
       state.renderEngine = _rasterizer ? 'Raster (PDFium · web)' : 'Raster (PDF.js)';
       _bindSinglePageScroll();
       _zetDetail(_opLijst);
@@ -848,6 +872,9 @@ async function _renderPageImpl(pageNum) {
         verbergLaadscherm: hideLoading,
       });
     } catch (e) {
+      if (_isStaleRender()) return;
+      // Never put the requested page's markups on a failed turn's old bitmap.
+      if (mobileSingle) throw e;
       console.warn('[render] PDF.js-render mislukt:', e);
     }
   }
@@ -1029,6 +1056,7 @@ async function _renderPageImpl(pageNum) {
     pasOverlayMaatToe(document.getElementById('text-highlight-canvas'), overlayMaat);
   }
   redrawAnnotations();
+  if (turningTo(doc, pageNum)) endMobileTurn(doc);
 
   // Re-apply search highlights after re-render
   onPageRendered();
@@ -2157,6 +2185,17 @@ export function continuousZoomStep(direction, anchorY = null) {
 // While the user scrolls freely, the page whose center sits closest to the
 // viewport center becomes doc.currentPage — status bar and thumbnail
 // highlight track the scroll just like explicit navigation does.
+// An explicit destination can share the screen with other sheets. Until the
+// user scrolls, keep the chosen one even when another centre is nearer.
+const _continuousTarget = new WeakMap();
+function showContinuousTarget(doc, wrapper, container) {
+  if (!container) return;
+  stopAlleWielScrollers();
+  const short = wrapper.getBoundingClientRect().height <= container.clientHeight;
+  wrapper.scrollIntoView({ behavior: 'instant', block: short ? 'center' : 'start', inline: 'nearest' });
+  _continuousTarget.set(doc, { page: doc.currentPage, top: container.scrollTop, left: container.scrollLeft });
+}
+
 let _contScrollSyncBound = false;
 function _bindContinuousScrollSync() {
   if (_contScrollSyncBound) return;
@@ -2166,22 +2205,22 @@ function _bindContinuousScrollSync() {
   let pending = null;
   container.addEventListener('scroll', () => {
     const doc = getActiveDocument();
-    // Facing toont één spread zonder scroll-navigatie; scroll mag currentPage
-    // (het spread-anker) niet naar de rechterpagina verschuiven, anders breekt
-    // vorige/volgende. Daarom hier overslaan.
     if (!doc || doc.viewMode !== 'continuous') return;
     if (pinchActief()) return; // continuousZoomSettled catches up when the fingers lift
     _nativeContDetail.schedule();
-    if (doc.facingSpread) return;
     if (pending) return;
     pending = setTimeout(() => {
       pending = null;
-      _syncCurrentPageFromScroll(container);
+      const active = getActiveDocument();
+      if (active?.viewMode !== 'continuous' || pinchActief()) return;
+      // Facing retains the left page as the spread anchor, but its
+      // clipped annotation canvases must follow horizontal panning too.
+      if (!active.facingSpread) _syncCurrentPageFromScroll(container);
       // Annotatie-uitsnedes op de nieuwe scrollpositie zetten, alleen waar
       // de huidige uitsnede het zicht niet meer dekt.
       reclipAllContinuousAnnotationCanvases({ alleenNodig: true });
       // Scherpe pagina-uitsnedes volgen (PDF.js-pad).
-      _werkContDetailLagenBij();
+      if (!active.facingSpread) _werkContDetailLagenBij();
     }, 120);
   }, { passive: true });
 }
@@ -2189,6 +2228,10 @@ function _bindContinuousScrollSync() {
 function _syncCurrentPageFromScroll(container) {
   const doc = getActiveDocument();
   if (!doc || doc.viewMode !== 'continuous' || doc.facingSpread) return;
+  const target = _continuousTarget.get(doc);
+  if (target?.page === doc.currentPage && (target.waiting ||
+      (container.scrollTop === target.top && container.scrollLeft === target.left))) return;
+  _continuousTarget.delete(doc);
   const box = container.getBoundingClientRect();
   const mid = box.top + box.height / 2;
   let bestPage = null;
@@ -2202,6 +2245,8 @@ function _syncCurrentPageFromScroll(container) {
     }
   });
   if (bestPage && doc.currentPage !== bestPage) {
+    beforeLeavingSheet(doc);
+    settlePageStep(doc);
     doc.currentPage = bestPage;
     updateActiveThumbnail();
     updateAllStatus();
@@ -2227,6 +2272,7 @@ export async function renderContinuous(forceRebuild) {
   const pdfDoc = doc.pdfDoc;
   const scale = doc.scale;
   const buildGeneration = ++_continuousBuildGeneration;
+  _continuousTarget.delete(doc);
 
   // Install the cross-monitor DPI watcher (issue #263) even when a document is
   // only ever viewed in continuous mode — initViewport (single path) may never
@@ -2348,6 +2394,12 @@ export async function renderContinuous(forceRebuild) {
 
     pageWrapper.appendChild(canvasContainer);
     continuousContainer.appendChild(pageWrapper);
+    // On a long set the navigation bar is live while page sizes arrive.
+    // Honour a jump made before its row existed.
+    if (_continuousTarget.get(doc)?.waiting && doc.currentPage === pageNum) {
+      showContinuousTarget(doc, pageWrapper, document.getElementById('pdf-container'));
+      renderContinuousPage(pageNum);
+    }
     if (pageNum === 1 && doc.currentPage === 1 && !_renderedPages.has(1)) {
       // The first page can start rasterizing while metadata for the rest of
       // the drawing set is still arriving. The observer below handles all
@@ -2522,6 +2574,9 @@ export async function setViewMode(mode) {
     doc.facingSpread = false;
     if (mode === 'continuous') doc.bookSpread = false;
   }
+  settlePageStep(doc);
+  endMobileTurn(doc);
+  _continuousTarget.delete(doc);
   const singleContainer = document.getElementById('canvas-container');
   const continuousContainer = document.getElementById('continuous-container');
   const pdfContainer = document.getElementById('pdf-container');
@@ -2549,7 +2604,7 @@ export async function setViewMode(mode) {
     notePagePainted(doc);
     // Stay on the page the user was reading — the rebuild starts at page 1.
     const wrapper = continuousContainer.querySelector(`.page-wrapper[data-page="${doc.currentPage}"]`);
-    if (wrapper) wrapper.scrollIntoView({ block: 'start' });
+    if (wrapper && !_continuousTarget.has(doc)) wrapper.scrollIntoView({ block: 'start' });
   }
 }
 
@@ -2610,7 +2665,7 @@ async function _prefetchOnePage(doc, pageNum, centerPage) {
   if (!nativeRenderAvailable() || !doc.filePath) return;
   // The normal viewer uses PDFium. Do not extract a second vector scene that
   // it cannot display; extraction can hold the native IPC lane for seconds.
-  if (window.__aecVectorPath !== true) return;
+  if (doc._rangeSource || window.__aecVectorPath !== true) return;
   if (state.renderEngineOverride != null) return; // user forced a raster engine
   const rotation = getPageRotation(pageNum);
   const vr = await import('./vector-renderer.js');
@@ -2671,8 +2726,14 @@ function releaseFarPages(doc) {
   const near = doc.currentPage || 1;
   for (const n of [...touched]) {
     if (Math.abs(n - near) <= 1) continue;
-    touched.delete(n);
-    doc.pdfDoc.getPage(n).then((page) => { try { page.cleanup(); } catch { /* still drawing: next time */ } }).catch(() => {});
+    const pdfDoc = doc.pdfDoc;
+    pdfDoc.getPage(n).then((page) => {
+      if (doc.pdfDoc !== pdfDoc || Math.abs(n - (doc.currentPage || 1)) <= 1 || pageHeld(pdfDoc, n)) return;
+      if (state.documents.some(tab => tab.pdfDoc === pdfDoc && tab.currentPage === n)) return;
+      try {
+        if (page.cleanup()) touched.delete(n);
+      } catch { /* still drawing: next time */ }
+    }).catch(() => {});
   }
 }
 
@@ -2686,6 +2747,10 @@ async function _goToPageImpl(pageNum, options) {
 
   if (pageNum < 1) pageNum = 1;
   if (pageNum > doc.pdfDoc.numPages) pageNum = doc.pdfDoc.numPages;
+
+  settlePageStep(doc, options.step ? pageNum : null);
+  _continuousTarget.delete(doc);
+  beforeLeavingSheet(doc);
 
   // Facing-modus (issue #164): niet-doorlopend, navigeert per SPREAD van twee
   // pagina's. Alle bestaande navigatie (statusbalk, ribbon, toetsen, thumbnails,
@@ -2720,6 +2785,7 @@ async function _goToPageImpl(pageNum, options) {
     // render runs. Hidden one frame after renderPage() resolves, so the crisp
     // page has painted underneath. No-op if the thumbnail isn't cached yet.
     const _phGen = showPagePlaceholder(pageNum);
+    if (isMobile()) beginMobileTurn(doc, pageNum, _phGen);
     // Page turns while a page is being drawn only move the target (a field
     // user flipping through a set): the running render finishes or drops
     // out stale, and then one render draws the page the user stopped on.
@@ -2735,10 +2801,23 @@ async function _goToPageImpl(pageNum, options) {
     }
     _flip.running = (async () => {
       try {
-        let drawn = 0;
-        while (drawn !== _flip.target && doc.currentPage === _flip.target && !_isStaleDoc(doc)) {
-          drawn = _flip.target;
+        // Compare requests, not page numbers. Next then Previous can come
+        // back to the same page while its first turn is finishing.
+        let handled;
+        while (handled !== _flip.phGen && doc.viewMode === 'single' &&
+               doc.currentPage === _flip.target && !_isStaleDoc(doc)) {
+          // Renders are invalid during an in-place save. Keep only the
+          // latest destination, including taps while waiting for the write.
+          const write = isMobile() && pendingSourceWrite(doc.filePath);
+          if (write) {
+            await write;
+            continue;
+          }
+          handled = _flip.phGen;
+          const drawn = _flip.target;
+          const revision = sourceRenderRevision(doc.filePath);
           await renderPage(drawn);
+          if (turningTo(doc, drawn) && !sourceRenderCurrent(doc.filePath, revision)) handled = undefined;
         }
       } finally {
         _flip.running = null;
@@ -2750,6 +2829,7 @@ async function _goToPageImpl(pageNum, options) {
       }
     })();
     await _flip.running;
+    if (_isStaleDoc(doc) || doc.viewMode !== 'single') return;
     pageNum = doc.currentPage;
     const pdfContainer = document.getElementById('pdf-container');
     if (pdfContainer && !options.skipScroll) {
@@ -2761,10 +2841,19 @@ async function _goToPageImpl(pageNum, options) {
   } else {
     // Scroll to page in continuous mode
     const pageWrapper = document.querySelector(`.page-wrapper[data-page="${pageNum}"]`);
-    if (pageWrapper && !options.skipScroll) {
-      // Een lopende wieluitloop zou deze vloeiende sprong afbreken (#522).
-      stopAlleWielScrollers();
-      pageWrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!options.skipScroll) {
+      const container = document.getElementById('pdf-container');
+      if (!pageWrapper) {
+        stopAlleWielScrollers();
+        _continuousTarget.set(doc, { page: pageNum, waiting: true });
+      } else if (container && (options.step || isMobile())) {
+        // A scroll event halfway through an animated turn used to overwrite
+        // the next tap's target with the page that was passing underneath.
+        showContinuousTarget(doc, pageWrapper, container);
+      } else {
+        stopAlleWielScrollers();
+        pageWrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     }
   }
 
@@ -3371,8 +3460,16 @@ export async function tekenNaPaginaRotatie() {
   }
 }
 
+// The detail rasterizer closes over the drawing's source bytes. Hiding its
+// canvas leaves those bytes reachable from the renderer after a tab closes.
+export function releasePageDetails() {
+  _detailLaag.vrijgeven();
+  wisContDetailLagen();
+}
+
 // Clear the PDF view when no document is open
 export function clearPdfView() {
+  releasePageDetails();
   const pdfCanvas = getPdfCanvas();
   const annotationCanvas = getAnnotationCanvas();
   if (!pdfCanvas || !annotationCanvas) return;
@@ -3402,10 +3499,7 @@ export function clearPdfView() {
 
   // Clear continuous mode container
   const continuousContainer = document.getElementById('continuous-container');
-  if (continuousContainer) {
-    wisContDetailLagen();
-    continuousContainer.innerHTML = '';
-  }
+  if (continuousContainer) continuousContainer.innerHTML = '';
 
   // Clear PDF vector snap cache
   clearPdfVectorCache();

@@ -25,7 +25,7 @@ export default function MeasureExtrasFields() {
 
   return (
     <Show when={captionKeys().length > 0 && annotProps.multiCount === 0}>
-      <div class="property-group">
+      <div class="property-group measure-pair">
         <label>{t('measurement.depth', { defaultValue: 'Depth' })}</label>
         <input type="number" step="any" min="0"
           value={annotProps.measureDepth ?? ''}
@@ -41,7 +41,7 @@ export default function MeasureExtrasFields() {
           <For each={DEPTH_UNITS}>{(u) => <option value={u}>{u}</option>}</For>
         </select>
       </div>
-      <div class="property-group">
+      <div class="property-group measure-pair">
         <label>{t('measurement.slope', { defaultValue: 'Slope' })}</label>
         <select value={annotProps.measureSlopeMode || ''} disabled={isLocked()}
           onDblClick={cycleSelectNext}
@@ -77,13 +77,15 @@ export default function MeasureExtrasFields() {
       <div class="property-group" role="group"
         aria-label={t('measurement.caption', { defaultValue: 'Caption' })}>
         <label>{t('measurement.caption', { defaultValue: 'Caption' })}</label>
-        <For each={captionKeys()}>{(key) => (
-          <label class="property-inline-check">
-            <input type="checkbox" checked={caption().includes(key)} disabled={isLocked()}
-              onChange={(e) => toggleCaption(key, e.target.checked)} />
-            {t(`measurement.captionKey.${key}`, { defaultValue: CAPTION_FALLBACK[key] })}
-          </label>
-        )}</For>
+        <div class="measure-caption-options">
+          <For each={captionKeys()}>{(key) => (
+            <label class="property-inline-check">
+              <input type="checkbox" checked={caption().includes(key)} disabled={isLocked()}
+                onChange={(e) => toggleCaption(key, e.target.checked)} />
+              {t(`measurement.captionKey.${key}`, { defaultValue: CAPTION_FALLBACK[key] })}
+            </label>
+          )}</For>
+        </div>
       </div>
       <Show when={annotProps.measureExtraValues}>
         <div class="property-group">

@@ -184,6 +184,7 @@ export interface Preferences {
   measureDistHeadSize: number;
   measureDistDimScale: number;
   measureDistDimUnit: string;
+  measureDistDimDisplayUnit: string;
   measureDistDimPrecision: number;
 
   // Measure Area defaults
@@ -195,6 +196,7 @@ export interface Preferences {
   measureAreaOpacity: number;
   measureAreaDimScale: number;
   measureAreaDimUnit: string;
+  measureAreaDimDisplayUnit: string;
   measureAreaDimPrecision: number;
 
   // Measure Perimeter defaults
@@ -207,6 +209,7 @@ export interface Preferences {
   measurePerimHeadSize: number;
   measurePerimDimScale: number;
   measurePerimDimUnit: string;
+  measurePerimDimDisplayUnit: string;
   measurePerimDimPrecision: number;
 
   // Behavior

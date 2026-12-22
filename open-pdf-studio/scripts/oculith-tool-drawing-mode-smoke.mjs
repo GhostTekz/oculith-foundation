@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { PDFDocument, PDFName, PDFArray, degrees } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
@@ -15,15 +15,12 @@ rotatedPage.setCropBox(36, 40, 540, 720);
 rotatedPage.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const cacheDirectory = await mkdtemp(join(tmpdir(), 'ocudraw-tool-drawing-'));
-const server = await createServer({
-  cacheDir: join(cacheDirectory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error',
-});
-await server.listen();
+const server = await startToolChestServer(cacheDirectory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -46,32 +43,34 @@ try {
     doc.selectedAnnotations = [line]; doc.selectedAnnotation = line;
   }, input);
 
-  const saveSelected = page.getByRole('button', { name: 'Save selected' });
+  await chest.open();
+  const saveSelected = chest.saveSelected();
   await saveSelected.click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Revision line');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.name.fill('Revision line');
+  await chest.save();
   await page.evaluate(async () => {
     const { state } = await import('/js/core/state.ts');
     const doc = state.documents[state.activeDocumentIndex];
     doc.selectedAnnotations = [doc.annotations[1]]; doc.selectedAnnotation = doc.annotations[1];
   });
   await saveSelected.click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Revision box');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.name.fill('Revision box');
+  await chest.save();
   await page.evaluate(async () => {
     const { state } = await import('/js/core/state.ts');
     const doc = state.documents[state.activeDocumentIndex];
     doc.selectedAnnotations = [doc.annotations[2]]; doc.selectedAnnotation = doc.annotations[2];
   });
   await saveSelected.click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Revision cloud');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.name.fill('Revision cloud');
+  await chest.save();
+  const polarTracking = () => page.evaluate(async () =>
+    (await import('/js/core/state.ts')).state.preferences.polarTrackingEnabled);
+  const trackingBefore = await polarTracking();
   for (const name of ['Revision line', 'Revision box', 'Revision cloud']) {
-    const mode = page.getByRole('button', { name: `Switch ${name} to Drawing Mode` });
-    await mode.focus();
-    await page.keyboard.press('Space');
-    await page.getByRole('button', { name: `Switch ${name} to Properties Mode` }).waitFor();
+    await chest.mode(name, 'drawing', 'My Tools', true);
   }
+  assert.equal(await polarTracking(), trackingBefore, 'the tile menu leaves drawing constraints alone');
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('oculith-tool-chest-presets-v1')));
   assert.equal(stored.length, 3);
   assert.ok(stored.every(tool => tool.mode === 'drawing' && tool.geometry));
@@ -81,6 +80,7 @@ try {
   ] }, 'point cloud stores only relative contour geometry');
 
   await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
   await page.evaluate(async bytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -96,7 +96,7 @@ try {
   const at = (horizontal, vertical) => ({ x: sheet.x + sheet.width * horizontal,
     y: sheet.y + sheet.height * vertical });
 
-  await page.getByRole('button', { name: /Draw line with Revision line style \(Drawing Mode\)/ }).click();
+  await chest.preset('Revision line', 'Line', 'Drawing').click();
   await page.mouse.click(at(0.25, 0.2).x, at(0.25, 0.2).y);
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'line').length === 1);
@@ -108,7 +108,7 @@ try {
   assert.equal(line.endY - line.startY, 40);
   assert.equal(line.subject, '');
 
-  await page.getByRole('button', { name: /Draw box with Revision box style \(Drawing Mode\)/ }).click();
+  await chest.preset('Revision box', 'Rectangle', 'Drawing').click();
   await page.mouse.click(at(0.51, 0.31).x, at(0.51, 0.31).y);
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.annotations.filter(annotation => annotation.page === 2 && annotation.type === 'box').length === 1);
@@ -125,8 +125,8 @@ try {
 
   // The same saved preset in Properties Mode must honor a fresh drag, even on
   // the rotated CropBox sheet. Its appearance remains the saved green style.
-  await page.getByRole('button', { name: 'Switch Revision box to Properties Mode' }).click();
-  await page.getByRole('button', { name: /Draw box with Revision box style \(Properties Mode\)/ }).click();
+  await chest.mode('Revision box', 'properties');
+  await chest.preset('Revision box', 'Rectangle', 'Properties').click();
   assert.equal(await page.evaluate(async () => (await import('/js/tools/tool-chest-presets.js')).activeToolPreset()?.mode),
     'properties', 'selected preset is in Properties Mode before dragging');
   const dragStart = at(0.30, 0.44);
@@ -145,7 +145,7 @@ try {
   assert.equal(propertiesBox.strokeColor, '#12ab34');
   assert.equal(propertiesBox.subject, '');
 
-  await page.getByRole('button', { name: /Draw cloud with Revision cloud style \(Drawing Mode\)/ }).click();
+  await chest.preset('Revision cloud', 'Cloud', 'Drawing').click();
   assert.equal(await page.evaluate(async () => (await import('/js/tools/tool-chest-presets.js')).activeToolPreset()?.mode),
     'drawing', 'cloud preset is in Drawing Mode before placing');
   const cloudAnchor = at(0.48, 0.19);
@@ -163,8 +163,8 @@ try {
     assert.ok(Math.abs(cloud.points[index].y - cloud.y - dy) < 1e-6);
   }
 
-  await page.getByRole('button', { name: 'Switch Revision cloud to Properties Mode' }).click();
-  await page.getByRole('button', { name: /Draw cloud with Revision cloud style \(Properties Mode\)/ }).click();
+  await chest.mode('Revision cloud', 'properties');
+  await chest.preset('Revision cloud', 'Cloud', 'Properties').click();
   const cloudDragStart = at(0.30, 0.44);
   const cloudDragEnd = at(0.49, 0.60);
   await page.mouse.move(cloudDragStart.x, cloudDragStart.y);

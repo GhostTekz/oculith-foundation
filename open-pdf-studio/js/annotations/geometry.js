@@ -26,7 +26,7 @@ import { collectStack } from '../tools/selection-cycle.js';
 import { countMarkerRadius } from './count-marker.js';
 import { bandWidthIn, normalizeRaceway, drawPxPerIn } from './raceway.js';
 import { markupsNearIndices } from './markup-rtree.js';
-import { maatTekstMarge, leesbareHoek } from './maat-label.js';
+import { hitsDistanceLabel } from './distance-label-hit.js';
 
 // Half the drawn width of a conduit / tray run (0 for other annotations or a
 // centre-line run), so a click anywhere on the band picks it. A tray on a
@@ -213,37 +213,6 @@ function getAnnotationCenterAndSize(ann) {
 
 function eindigPunt(p) {
   return !!p && Number.isFinite(p.x) && Number.isFinite(p.y);
-}
-
-// The dimension number is drawn above the line (textBaseline bottom, rotated
-// by leesbareHoek). A click on those glyphs selects the measurement.
-function raaktMaatLabel(ann, x, y) {
-  if (!ann.measureText || ann.dimTextPosition === 'inline') return false;
-  if (![ann.startX, ann.startY, ann.endX, ann.endY].every(Number.isFinite)) return false;
-  const fs = Number(ann.fontSize) > 0 ? Number(ann.fontSize) : 11;
-  const marge = maatTekstMarge({
-    fontSize: fs,
-    startHead: ann.startHead,
-    endHead: ann.endHead,
-    headSize: ann.headSize,
-  });
-  const anchorX = (ann.startX + ann.endX) / 2 + (Number(ann.textOffsetX) || 0);
-  const anchorY = (ann.startY + ann.endY) / 2 + (Number(ann.textOffsetY) || 0);
-  const hoek = leesbareHoek(Math.atan2(ann.endY - ann.startY, ann.endX - ann.startX));
-  const cos = Math.cos(hoek);
-  const sin = Math.sin(hoek);
-  const dx = x - anchorX;
-  const dy = y - anchorY;
-  const lx = dx * cos + dy * sin;
-  const ly = -dx * sin + dy * cos;
-  let half;
-  if (annotationCtx) {
-    annotationCtx.font = `${fs}px Arial`;
-    half = annotationCtx.measureText(String(ann.measureText)).width / 2;
-  } else {
-    half = Math.max(1, String(ann.measureText).length) * fs * 0.6 / 2;
-  }
-  return Math.abs(lx) <= half && ly <= -marge && ly >= -(marge + fs);
 }
 
 // Zonder pageNum geldt het blad dat op het scherm staat. Tijdens het laden
@@ -663,13 +632,13 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         }
         // Also check the measurement text anchor (midpoint + user textOffset)
         // so a label dragged away from the line still selects the dimension.
-        if (ann.measureText && (ann.textOffsetX || ann.textOffsetY)) {
+        if (ann.measureShowLabel !== false && ann.measureText && (ann.textOffsetX || ann.textOffsetY)) {
           const mdLblX = (ann.startX + ann.endX) / 2 + (ann.textOffsetX || 0);
           const mdLblY = (ann.startY + ann.endY) / 2 + (ann.textOffsetY || 0);
           const lblDist = Math.sqrt((x - mdLblX) ** 2 + (y - mdLblY) ** 2);
           if (lblDist < tol + 10) return ann;
         }
-        if (raaktMaatLabel(ann, x, y)) return ann;
+        if (hitsDistanceLabel(ann, x, y, annotationCtx)) return ann;
         break;
       }
       case 'systeemraster': {
@@ -961,7 +930,7 @@ export function isPointInsideAnnotation(x, y, annotation) {
         if (distanceToLine(x, y, annotation.startX, annotation.startY, annotation.leaderStartX, annotation.leaderStartY) < 8) return true;
         if (distanceToLine(x, y, annotation.endX, annotation.endY, annotation.leaderEndX, annotation.leaderEndY) < 8) return true;
       }
-      return false;
+      return hitsDistanceLabel(annotation, x, y, annotationCtx);
     }
 
     case 'systeemraster': {

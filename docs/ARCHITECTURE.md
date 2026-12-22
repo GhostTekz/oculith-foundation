@@ -119,7 +119,7 @@ pdf-lib writes the saved file. The saver (`js/pdf/saver.js` and `js/pdf/saver/`)
 
 - The geometry is PDF user space: origin at the bottom left, y up, before display rotation.
 - Each thread that calls the crate gets its own GEOS context.
-- Stored results ask GEOS once, after an edit is committed: the net area of an area measurement or polygonal area only where the built-in polygon boolean could not finish (the built-in routine measures every other area, with the same definition: parts united and holes removed by nesting depth, self-crossing rings repaired), schedule totals where shapes overlap, a committed offset, trim and split crossings, whether a count lies in its space, and a Dynamic Fill polygonize.
+- Stored results ask GEOS once, after an edit is committed: the net area of an area measurement or polygonal area only where the built-in polygon boolean could not finish (the built-in routine measures every other area, with the same definition: parts united and holes removed by nesting depth, self-crossing rings repaired), a committed offset, trim and split crossings, whether a count lies in its space, and a Dynamic Fill polygonize.
 - Live values stay in JavaScript: the number shown while the pointer moves, snapping, hit testing, previews and raceway strokes. GEOS is never called on a pointer move.
 - Without the feature, the commands report that GEOS is absent and the JavaScript results stand.
 

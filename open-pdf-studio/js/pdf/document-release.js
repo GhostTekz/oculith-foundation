@@ -19,6 +19,7 @@ import { $RAW } from 'solid-js/store';
 
 import { clearUndoHistory } from '../core/undo-stacks.js';
 import { forgetPdfLibReads } from './pdf-lib-session.js';
+import { pendingPageTextReads } from './page-text-content.js';
 
 /** Gebruikt een van de overgebleven documenten dit pad nog? */
 export function padNogInGebruik(overgebleven, pad) {
@@ -123,7 +124,7 @@ export function sleutelsMetPad(sleutels, pad) {
 }
 
 /** Haalt alles wat per bestandspad gecachet staat weg, in de webview en in Rust. */
-async function geefPadVrij(pad) {
+async function geefPadVrij(pad, remaining) {
   const [loader, vector, bitmaps, progressief, renders] = await Promise.all([
     import('./loader.js'),
     import('./vector-renderer.js'),
@@ -131,6 +132,9 @@ async function geefPadVrij(pad) {
     import('./progressive-render.js'),
     import('./render-cache-invalidation.js'),
   ]);
+  // A tab can reopen the same URI while the old PDF.js task closes
+  // or these modules load. Its new staged reader belongs to that tab.
+  if (padNogInGebruik(remaining, pad)) return;
   loader.clearCachedPdfBytes(pad);
   vector.invalidateDocumentCache(pad);
   bitmaps.invalidateDocumentBitmaps(pad);
@@ -146,7 +150,7 @@ async function geefPadVrij(pad) {
   }
   try {
     const { nativePathAccess, invoke } = await import('../core/platform.js');
-    if (nativePathAccess()) await invoke('release_pdf_document', { path: pad });
+    if (!padNogInGebruik(remaining, pad) && nativePathAccess()) await invoke('release_pdf_document', { path: pad });
   } catch (e) {
     console.warn('[release] Rust-caches vrijgeven:', e);
   }
@@ -206,6 +210,31 @@ export async function ruimWerkbestandenOp(doc, paden, middelen = schijfMiddelen(
   return weg;
 }
 
+// A staged file stays available while the last page's text is in
+// flight. Terminating the reader first can leave PDF.js waiting for its
+// own cancelled range, never releasing the worker or the staged file.
+export async function releaseStagedReader(pdfDoc, limitMs = 1500) {
+  const task = pdfDoc.loadingTask || pdfDoc;
+  const worker = task._worker;
+  // PDF.js sets _worker only for a worker the loading task owns. Never
+  // force a shared worker, and call this only after the last tab closed.
+  if (!worker?.destroy) return task.destroy();
+  const pending = pendingPageTextReads(pdfDoc);
+  const close = async () => {
+    if (pending.length) await Promise.allSettled(pending);
+    if (!worker.destroyed) await task.destroy();
+  };
+  let timer;
+  try {
+    const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(false), limitMs); });
+    const finished = await Promise.race([close().then(() => true), timeout]);
+    if (!finished && !worker.destroyed) {
+      console.warn('[release] closing the stalled PDF worker of a closed drawing');
+      worker.destroy();
+    }
+  } finally { clearTimeout(timer); }
+}
+
 /**
  * Voert het vrijgaveplan uit. Fouten in één stap houden de andere niet
  * tegen: het document is al dicht, dit is opruimen.
@@ -214,14 +243,18 @@ export async function geefDocumentVrij(gesloten, overgebleven) {
   const plan = vrijgaveplan(gesloten, overgebleven);
 
   if (plan.pdfjsVrijgeven) {
-    try { await (gesloten.pdfDoc.loadingTask || gesloten.pdfDoc).destroy(); } catch (e) { console.warn('[release] PDF.js afsluiten:', e); }
+    try {
+      if (gesloten._rangeSource?.url) await releaseStagedReader(gesloten.pdfDoc);
+      else await (gesloten.pdfDoc.loadingTask || gesloten.pdfDoc).destroy();
+    } catch (e) { console.warn('[release] PDF.js afsluiten:', e); }
   }
 
   if (plan.memoryKey) {
     const loader = await import('./loader.js');
     loader.clearCachedPdfBytes(plan.memoryKey);
   }
-  for (const pad of plan.paden) await geefPadVrij(pad);
+  plan.paden = plan.paden.filter((pad) => !padNogInGebruik(overgebleven, pad));
+  for (const pad of plan.paden) await geefPadVrij(pad, overgebleven);
   // Pas nu de tijdelijke werkbestanden zelf: niets leest er nog uit.
   try { await ruimWerkbestandenOp(gesloten, plan.werkbestanden); } catch (e) { console.warn('[release] werkbestanden opruimen:', e); }
   await laatZwareDelenLos(gesloten, overgebleven);

@@ -42,6 +42,13 @@
   transform: rotate(270deg) translateX(-100%);
 }
 
+/* Shield just the hovered sheet. Text runs carry inline pointer styles,
+   so one temporary layer class overrides them without rewriting every run. */
+.textLayer.select-over-markup,
+.textLayer.select-over-markup :is(span, br) {
+  pointer-events: none !important;
+}
+
 .textLayer :is(span, br) {
   color: transparent;
   position: absolute;

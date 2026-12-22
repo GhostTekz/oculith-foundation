@@ -1,5 +1,6 @@
 import { huidigeSymboolSchaal } from '../symbols/symbol-scale-store.js';
 import { schaalVakOmMidden } from '../symbols/symbol-scale.js';
+import { measureLabel } from './measure-label.js';
 import { highlightBox } from './highlight-band.js';
 import { state, getActiveDocument } from '../core/state.js';
 import { getColorPickerValue, getLineWidthValue } from '../bridge.js';
@@ -31,6 +32,7 @@ import { activeDrawingToolPreset, applyActiveToolPreset, recordRecentTool, stamp
   setToolChestScaleResolver, setToolChestCountCategoryResolver, applyActiveToolLayer,
   setToolChestLayerListener } from './tool-chest-presets.js';
 import { edition } from '../editions/active.js';
+import { isSquareDrag, shiftLineEnd } from './drawing-constraints.js';
 
 const addonBoxTools = new Map((edition.boxTools || []).map((tool) => [tool.id, tool.style]));
 
@@ -67,7 +69,7 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
   const o = state.toolOverrides || {};
 
   if (addonBoxTools.has(tool)) {
-    return { ...buildBaseAnnotationProps('box', startX, startY, endX, endY, e),
+    return { ...buildBaseAnnotationProps('box', startX, startY, endX, endY, null),
       ...addonBoxTools.get(tool), ...o };
   }
 
@@ -83,6 +85,10 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
   }
 
   function bbox(sx, sy, ex, ey) {
+    if (isSquareDrag(tool, e)) {
+      const size = klemMaat(Math.max(Math.abs(ex - sx), Math.abs(ey - sy)));
+      return { x: ex < sx ? sx - size : sx, y: ey < sy ? sy - size : sy, width: size, height: size };
+    }
     // Genormaliseerd (linksboven + positieve maat) en nooit nul: een sleep
     // langs precies één as geeft de technische ondergrens, geen breedte 0.
     return {
@@ -137,7 +143,7 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
     }
 
     case 'line': {
-      const end = snap(startX, startY, endX, endY);
+      const end = shiftLineEnd(tool, e, prefs, startX, startY, endX, endY) || { x: endX, y: endY };
       return {
         type: 'line',
         page: getActiveDocument()?.currentPage || 1,
@@ -213,7 +219,7 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
     }
 
     case 'arrow': {
-      const end = snap(startX, startY, endX, endY);
+      const end = shiftLineEnd(tool, e, prefs, startX, startY, endX, endY) || { x: endX, y: endY };
       return {
         type: 'arrow',
         page: getActiveDocument()?.currentPage || 1,
@@ -235,7 +241,9 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
       };
     }
 
-    case 'circle': {
+    case 'circle':
+    case 'ellipse': {
+      // Ovals and true circles share one stored type and the same style.
       const b = bbox(startX, startY, endX, endY);
       return {
         type: 'circle',
@@ -246,24 +254,6 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
         lineWidth: prefs.circleBorderWidth,
         borderStyle: prefs.circleBorderStyle,
         opacity: prefs.circleOpacity / 100,
-        ...o
-      };
-    }
-
-    case 'ellipse': {
-      // Free oval (no 1:1 constraint). Stored as a 'circle'-type annotation so
-      // rendering/editing/saving all work unchanged; just fainter by default so
-      // it reads as a lighter ellipse next to the solid circle.
-      const b = bbox(startX, startY, endX, endY);
-      return {
-        type: 'circle',
-        page: getActiveDocument()?.currentPage || 1,
-        ...b,
-        ...randkleurenUitVoorkeur(prefs, 'circle', 'circle'),
-        fillColor: prefs.circleFillNone ? null : prefs.circleFillColor,
-        lineWidth: prefs.circleBorderWidth,
-        borderStyle: prefs.circleBorderStyle,
-        opacity: (prefs.circleOpacity / 100) * 0.5,
         ...o
       };
     }
@@ -465,7 +455,7 @@ function buildBaseAnnotationProps(tool, startX, startY, endX, endY, e) {
         lineWidth: prefs.measureDistLineWidth,
         borderStyle: prefs.measureDistBorderStyle || 'solid',
         opacity: (prefs.measureDistOpacity || 100) / 100,
-        measureText: formatMeasurement(dist),
+        ...measureLabel(dist, prefs.measureDistDimDisplayUnit, formatMeasurement),
         measureValue: dist.value,
         measureUnit: dist.unit,
         measurePixels: dist.pixels,
@@ -755,7 +745,7 @@ export function createMeasureAreaAnnotation(points, holes) {
   // followed by formatMeasurement (which auto-converts mm² → m²).
   const currentPage = getActiveDocument()?.currentPage || 1;
   const area = calculateArea(points, holes, currentPage);
-  annProps.measureText = formatMeasurement(area);
+  Object.assign(annProps, measureLabel(area, mPrefs.measureAreaDimDisplayUnit, formatMeasurement));
   annProps.measureValue = area.value;
   annProps.measureUnit = area.unit;
   if (mPrefs.measureAreaDimPrecision != null) {
@@ -789,7 +779,7 @@ export function createMeasurePerimeterAnnotation(points) {
   };
   const currentPage = getActiveDocument()?.currentPage || 1;
   const perim = calculatePerimeter(points, currentPage);
-  perimProps.measureText = formatMeasurement(perim);
+  Object.assign(perimProps, measureLabel(perim, mPrefs.measurePerimDimDisplayUnit, formatMeasurement));
   perimProps.measureValue = perim.value;
   perimProps.measureUnit = perim.unit;
   perimProps.measurePrecision = mPrefs.measurePerimDimPrecision ?? 2;

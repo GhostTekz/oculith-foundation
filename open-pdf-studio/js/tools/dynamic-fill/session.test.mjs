@@ -357,3 +357,49 @@ test('the fill engine without a worker (node) gives plain, transferable results'
   assert.ok(inside.length >= 3);
   assert.doesNotThrow(() => structuredClone(inside));
 });
+
+// A room crossed wall to wall by a thinner stroked line (an egress path, a
+// hatch line): the click fills the part around it, and the region shown
+// stays exactly that. The bar says what split it and how large the region
+// is without that line weight, so the person can choose.
+test('a thinner line that splits the room: the fill stays the part, the bar names the weight and the area without it', async () => {
+  openDoc(); // a 60 pt gap closes the door between the rooms
+  session.setOptions({ minWeight: 0 });
+  const walls = edges.map((s) => ({ ...s, paint: 's', w: 0.7 }));
+  // Across room A at y = 300 (PDF), from wall to wall: above the column.
+  const egress = { x1: 100, y1: H - 300, x2: 460, y2: H - 300, paint: 's', w: 0.25 };
+  const crossed = async () => [...walls, egress];
+  const a = inRoom(ROOM_A); // y = 235 (PDF): below the egress line
+  const r = await session.fillAt(1, a.x, a.y, false, crossed);
+  assert.equal(r.status, 'ok');
+  const part = r.area / (PT_PER_FT * PT_PER_FT);
+  // 20 ft wide, (300 - 100) / 18 ft deep, less the 2 x 2 ft column.
+  const PART = 20 * (200 / 18) - 4;
+  assert.ok(Math.abs(part - PART) < 0.05, `the part below the line: ${part} ft², worked ${PART}`);
+  assert.equal(session._session().regions[0], r, 'the region shown is the part the lines close');
+  await session.settleSplitHint();
+  assert.equal(session.status().message, 'split');
+  assert.equal(session.status().messageParams.weight, '0.7');
+  const shown = Number(session.status().messageParams.area.replace(/[^\d.]/g, ''));
+  assert.ok(Math.abs(shown - EXPECTED_FT2.A) < 0.05, `without the line: ${session.status().messageParams.area}, worked ${EXPECTED_FT2.A}`);
+  // Taking the hint: lines under 0.7 pt ignored, the click fills the room.
+  session.setOptions({ minWeight: 0.7 });
+  const whole = await session.fillAt(1, a.x, a.y, false, crossed);
+  assert.ok(Math.abs(whole.area / (PT_PER_FT * PT_PER_FT) - EXPECTED_FT2.A) < 0.05);
+  await session.settleSplitHint();
+  assert.equal(session.status().message, '', 'nothing thinner splits it now');
+  session.setOptions({ minWeight: 0 });
+});
+
+test('a room no thinner line splits gets no hint, and its fill is what it was', async () => {
+  openDoc(); // a 60 pt gap closes the door between the rooms
+  session.setOptions({ minWeight: 0 });
+  const walls = edges.map((s) => ({ ...s, paint: 's', w: 0.7 }));
+  // A short furniture line inside the room touches nothing.
+  const desk = { x1: 300, y1: H - 320, x2: 340, y2: H - 320, paint: 's', w: 0.25 };
+  const a = inRoom(ROOM_A);
+  const r = await session.fillAt(1, a.x, a.y, false, async () => [...walls, desk]);
+  assert.ok(Math.abs(r.area / (PT_PER_FT * PT_PER_FT) - EXPECTED_FT2.A) < 0.05);
+  await session.settleSplitHint();
+  assert.equal(session.status().message, '');
+});

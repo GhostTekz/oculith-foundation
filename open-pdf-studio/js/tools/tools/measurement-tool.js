@@ -1,3 +1,4 @@
+import { pickedSheet, onPickedSheet } from '../measure-sheet.js';
 import { state, getActiveDocument, clearSelection } from '../../core/state.js';
 import i18next from '../../i18n/config.js';
 import { cloneAnnotation, createAnnotation } from '../../annotations/factory.js';
@@ -15,6 +16,7 @@ import {
   applyToEndpoint,
   typeLengthHasBuffer,
 } from '../type-length-input.js';
+import { withDisplayUnit, measureLabel } from '../measure-label.js';
 import { setMeasureReadout, clearMeasureReadout } from '../measure-readout.js';
 import { hergebruikKlikSnap, paintHoverSnap } from '../pointer-snap.js';
 import { subtractAreaCutout, applyAreaCutout, cutoutInsideArea } from '../../annotations/area-cutout.js';
@@ -32,10 +34,12 @@ const LIVE = { live: true };
 // the unfinished line about, and lifting it left the line unplaced): the
 // dimension takes the default side and is made at once.
 const TABLET = isTabletLayout();
+let dimensionSheet = null;
+let outlineSheet = null;
 const touchLike = (e) => TABLET && (e?.pointerType === 'pen' || e?.pointerType === 'touch');
 // A lift this far (CSS px) from the first point is a drag, not a tap.
 const DRAG_SLOP_PX = 8;
-let _dimDown = null; // { x, y } in CSS px of the pen/finger that placed point 1
+let _dimDown = null; // { id, x, y } in CSS px of the pen/finger that placed point 1
 
 // Last cursor position for measurement tools — used when Enter commits at
 // typed length so we know the direction.
@@ -109,13 +113,15 @@ export const measureDistanceTool = {
       return;
     }
 
+    if (state.dimPoints.length && !onPickedSheet(dimensionSheet, ctx)) _cancelDimensionDrawing(ctx);
     const snap = hergebruikKlikSnap(ctx, x, y, state.dimPoints);
     const dimX = snap.snapped ? snap.x : x;
     const dimY = snap.snapped ? snap.y : y;
 
     if (state.dimPoints.length === 0) {
       // Click 1: first measurement point
-      _dimDown = touchLike(e) ? { x: e.clientX, y: e.clientY } : null;
+      dimensionSheet = pickedSheet(ctx);
+      _dimDown = touchLike(e) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
       state.dimPoints.push({ x: dimX, y: dimY });
       state.isDrawingDimension = true;
       _dimPrev.x = dimX; _dimPrev.y = dimY;
@@ -166,6 +172,7 @@ export const measureDistanceTool = {
 
   onPointerMove(ctx, e) {
     const { x, y, state, canvasCtx, scale } = ctx;
+    if (state.dimPoints.length && !onPickedSheet(dimensionSheet, ctx)) { clearMeasureReadout(); return; }
     _measureCursor.x = x; _measureCursor.y = y;
     if (!state.isDrawingDimension || state.dimPoints.length === 0) {
       _drawHoverSnap(ctx, x, y);
@@ -226,7 +233,8 @@ export const measureDistanceTool = {
     const fSize = prefs.measureDistFontSize || undefined;
     const dimExt = prefs.measureDistDimExtension !== false; // default ON
     function dimMeasureText(sx, sy, ex, ey) {
-      const d = ctx.calculateDistance(sx, sy, ex, ey, getActiveDocument()?.currentPage);
+      const d = withDisplayUnit(
+        ctx.calculateDistance(sx, sy, ex, ey, getActiveDocument()?.currentPage), prefs.measureDistDimDisplayUnit);
       setMeasureReadout('length', d);
       return formatDimensionText(d);
     }
@@ -266,11 +274,21 @@ export const measureDistanceTool = {
   // second point (tablet). A lift where it went down is a tap: wait for the
   // second tap.
   onPointerUp(ctx, e) {
-    if (!touchLike(e) || !_dimDown || state.dimPoints?.length !== 1) return false;
-    const moved = Math.hypot(e.clientX - _dimDown.x, e.clientY - _dimDown.y);
+    if (!touchLike(e) || !_dimDown || _dimDown.id !== e.pointerId) return false;
+    const down = _dimDown;
+    _dimDown = null; // a later lift on a toolbar button cannot finish this drag
+    if (state.dimPoints?.length !== 1) return false;
+    if (!onPickedSheet(dimensionSheet, ctx)) return _cancelDimensionDrawing(ctx);
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     if (moved < DRAG_SLOP_PX) return false;
     measureDistanceTool.onPointerDown(ctx, e);
     return true;
+  },
+
+  // A pinch, palm rejection or system cancellation can end the first
+  // contact before lift. A previously completed first tap stays in place.
+  onPointerCancel(ctx) {
+    return _dimDown ? _cancelDimensionDrawing(ctx) : false;
   },
 
   // Escape: two placed points become the dimension (same fixed offset as
@@ -300,6 +318,9 @@ export const measureDistanceTool = {
 function _cancelDimensionDrawing(ctx) {
   const { state } = ctx;
   _dimDown = null;
+  dimensionSheet = null;
+  exitTypeLengthMode();
+  state._typeLengthCommit = null;
   const hadDrawing = state.isDrawingDimension || (state.dimPoints && state.dimPoints.length > 0);
   state.dimPoints = [];
   state.isDrawingDimension = false;
@@ -315,6 +336,8 @@ function _cancelDimensionDrawing(ctx) {
 function _commitMeasureDistance(ctx, cursor, opts) {
   const pts = state.dimPoints;
   if (!shouldCommitMeasurementOnLeave('measureDistance', pts ? pts.length : 0)) return false;
+  if (!onPickedSheet(dimensionSheet)) return _cancelDimensionDrawing(ctx);
+  dimensionSheet = null;
   const p1 = pts[0];
   const p2 = pts[1];
   const fixedOff = state.preferences?.measureDistFixedOffset ?? 18;
@@ -349,7 +372,7 @@ function _commitMeasureDistance(ctx, cursor, opts) {
     dimType: prefs.measureDistDimType || undefined,
     dimExtension: prefs.measureDistDimExtension !== false,
     opacity: (prefs.measureDistOpacity || 100) / 100,
-    measureText: formatDimensionText(dist),
+    ...measureLabel(dist, prefs.measureDistDimDisplayUnit, formatDimensionText),
     measureValue: dist.value,
     measureUnit: dimUnit,
     measurePixels: dist.pixels,
@@ -368,6 +391,7 @@ function _commitMeasureDistance(ctx, cursor, opts) {
 function _commitMeasureDistanceClick2(ctx, e) {
   const { state } = ctx;
   if (!state.dimPoints || state.dimPoints.length !== 1) return;
+  if (!onPickedSheet(dimensionSheet)) return _cancelDimensionDrawing(ctx);
   const last = state.dimPoints[0];
   const ep = applyToEndpoint(last.x, last.y, _measureCursor.x, _measureCursor.y);
   state.dimPoints.push({ x: ep.x, y: ep.y });
@@ -375,6 +399,17 @@ function _commitMeasureDistanceClick2(ctx, e) {
   exitTypeLengthMode();
   state._typeLengthCommit = null;
   ctx.redraw();
+}
+
+// Use the same creators and cleanup for Enter as for Escape. This also
+// commits an area in its holes phase, even between rings.
+function finishOnEnter(tool, ctx, e, minimum) {
+  if (e.key !== 'Enter') return;
+  const holes = state.measurePhase === 'holes' && state.measureOuterPoints;
+  if (!holes && !state.measurePoints?.length) return;
+  e.preventDefault();
+  if (holes || state.measurePoints.length >= minimum) tool.onEscape(ctx);
+  else if (!onPickedSheet(outlineSheet)) _measureDeactivate(ctx);
 }
 
 export const measureAreaTool = {
@@ -390,6 +425,7 @@ export const measureAreaTool = {
   },
 
   onKeyDown(ctx, e) {
+    if (e.key === 'Enter') return finishOnEnter(measureAreaTool, ctx, e, 3);
     // Toggle arc mode with 'A' key during area drawing
     if ((e.key === 'a' || e.key === 'A') && state.measurePoints && state.measurePoints.length > 0) {
       e.preventDefault();
@@ -445,6 +481,10 @@ export const measurePerimeterTool = {
     _measureMultiClickMove(ctx, e, 'measurePerimeter');
   },
 
+  onKeyDown(ctx, e) {
+    finishOnEnter(measurePerimeterTool, ctx, e, 2);
+  },
+
   // Escape (GitHub #273): zelfde afronding als rechtermuisklik — punten
   // committen (≥2) via _finishMeasure, anders annuleren. De keyboard-
   // handler schakelt daarna naar de selectietool.
@@ -467,6 +507,8 @@ function _measureMultiClickDown(ctx, e, toolType) {
   const { x, y, state } = ctx;
   const isArea = toolType === 'measureArea';
 
+  if (!onPickedSheet(outlineSheet, ctx)) _measureDeactivate(ctx);
+
   // Right-click finishes
   if (e.button === 2) {
     if (state.measurePoints?.length || (isArea && state.measurePhase === 'holes' && state.measureOuterPoints)) {
@@ -484,6 +526,7 @@ function _measureMultiClickDown(ctx, e, toolType) {
     return;
   }
 
+  if (!state.measurePoints?.length && !state.measureOuterPoints) outlineSheet = pickedSheet(ctx);
   if (!state.measurePoints) state.measurePoints = [];
 
   // Object snap. The vertex just placed is not a target (pointer-snap.js).
@@ -586,6 +629,8 @@ function _closeCurrentHole(ctx, state) {
 }
 
 function _finishMeasureWithHoles(ctx, opts) {
+  if (!onPickedSheet(outlineSheet)) return _measureDeactivate(ctx);
+  outlineSheet = null;
   const { state } = ctx;
   const doc = state.documents[state.activeDocumentIndex];
 
@@ -633,6 +678,7 @@ function _getAllInProgressPoints(state, isArea) {
 }
 
 function _measureMultiClickMove(ctx, e, toolType) {
+  if (!onPickedSheet(outlineSheet, ctx)) { clearMeasureReadout(); return; }
   const { x, y, state, canvasCtx, scale } = ctx;
   _measureCursor.x = x; _measureCursor.y = y;
   const isArea = toolType === 'measureArea';
@@ -760,7 +806,8 @@ function _measureMultiClickMove(ctx, e, toolType) {
     // Live area text (outer - holes)
     if (outerPoints.length >= 3) {
       const currentPage = getActiveDocument()?.currentPage || 1;
-      const area = ctx.calculateArea(outerPoints, allHoles.length > 0 ? allHoles : undefined, currentPage, null, LIVE);
+      const area = withDisplayUnit(
+        ctx.calculateArea(outerPoints, allHoles.length > 0 ? allHoles : undefined, currentPage, null, LIVE), prefs.measureAreaDimDisplayUnit);
       setMeasureReadout('area', area);
       ctx.drawCentroidLabel(canvasCtx, outerPoints, ctx.formatMeasurement(area), mColor);
     }
@@ -795,14 +842,16 @@ function _measureMultiClickMove(ctx, e, toolType) {
     const currentPage = getActiveDocument()?.currentPage || 1;
     if (isArea && previewPoints.length >= 3) {
       const expandedPoints = expandArcPoints(previewPoints);
-      const area = ctx.calculateArea(expandedPoints, undefined, currentPage, null, LIVE);
+      const area = withDisplayUnit(
+        ctx.calculateArea(expandedPoints, undefined, currentPage, null, LIVE), prefs.measureAreaDimDisplayUnit);
       setMeasureReadout('area', area);
       ctx.drawCentroidLabel(canvasCtx, previewPoints, ctx.formatMeasurement(area), mColor);
     } else if (isArea) {
       // Two points of an area so far: the status bar shows the edge length.
-      setMeasureReadout('length', ctx.calculatePerimeter(previewPoints, currentPage));
+      setMeasureReadout('length', withDisplayUnit(ctx.calculatePerimeter(previewPoints, currentPage), prefs.measureAreaDimDisplayUnit));
     } else if (!isArea && previewPoints.length >= 2) {
-      const perim = ctx.calculatePerimeter(previewPoints, currentPage);
+      const perim = withDisplayUnit(
+        ctx.calculatePerimeter(previewPoints, currentPage), prefs.measurePerimDimDisplayUnit);
       setMeasureReadout('length', perim);
       canvasCtx.save();
       // Rechtop op het scherm, ook in een gedraaide weergave (#200).
@@ -856,7 +905,8 @@ function _drawHolesPhasePreview(ctx, cursorX, cursorY) {
 
   // Show area text
   const currentPage = getActiveDocument()?.currentPage || 1;
-  const area = ctx.calculateArea(outerPoints, completedHoles.length > 0 ? completedHoles : undefined, currentPage, null, LIVE);
+  const area = withDisplayUnit(
+    ctx.calculateArea(outerPoints, completedHoles.length > 0 ? completedHoles : undefined, currentPage, null, LIVE), prefs.measureAreaDimDisplayUnit);
   // The status bar keeps the net area between rings, as it does while a ring is drawn.
   setMeasureReadout('area', area);
   ctx.drawCentroidLabel(canvasCtx, outerPoints, ctx.formatMeasurement(area), mColor);
@@ -875,6 +925,8 @@ function _drawHolesPhasePreview(ctx, cursorX, cursorY) {
 }
 
 function _finishMeasure(ctx, toolType, opts) {
+  if (!onPickedSheet(outlineSheet)) return _measureDeactivate(ctx);
+  outlineSheet = null;
   const { state } = ctx;
   if (!state.measurePoints) return;
   const points = [...state.measurePoints];
@@ -918,6 +970,9 @@ function _leaveMeasure(ctx, toolType) {
 }
 
 function _measureDeactivate(ctx) {
+  outlineSheet = null;
+  arcState.active = false;
+  clearMeasureReadout();
   const { state } = ctx;
   if (state.measurePoints || state.measureOuterPoints) {
     state.measurePoints = null;
@@ -935,6 +990,7 @@ function _measureDeactivate(ctx) {
 // Helper: Enter pressed during measureArea/measurePerimeter — append the
 // next vertex at the typed length in the current cursor direction.
 function _commitMeasureSegmentByLength(ctx, toolType) {
+  if (!onPickedSheet(outlineSheet)) return _measureDeactivate(ctx);
   const { state } = ctx;
   if (!state.measurePoints || state.measurePoints.length === 0) return;
   const last = state.measurePoints[state.measurePoints.length - 1];
@@ -1170,7 +1226,8 @@ export const addHoleTool = {
 
     // Live area text (measureArea only)
     if (ann.type === 'measureArea' && ann.points && ann.points.length >= 3) {
-      const area = ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1, ann.measureScaleChoice, LIVE);
+      const area = withDisplayUnit(
+        ctx.calculateArea(ann.points, allHoles.length > 0 ? allHoles : undefined, ann.page || 1, ann.measureScaleChoice, LIVE), ann.measureDisplayUnit);
       ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
     }
 
@@ -1264,7 +1321,7 @@ function _recalcMeasureAreaText(ann, ctx) {
   // Always use calculateArea (resolves scale from scaleBar / document / prefs)
   // + formatMeasurement (auto-converts mm² → m²)
   const area = calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice);
-  ann.measureText = formatMeasurement(area);
+  ann.measureText = formatMeasurement(withDisplayUnit(area, ann.measureDisplayUnit));
   ann.measureValue = area.value;
   ann.measureUnit = area.unit;
   refreshMeasureExtras(ann);
@@ -1293,7 +1350,8 @@ function _drawAddHolePreview(ctx, cursorX, cursorY) {
 
   // Show area text (measureArea only)
   if (ann.type === 'measureArea') {
-    const area = ctx.calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice, LIVE);
+    const area = withDisplayUnit(
+      ctx.calculateArea(ann.points, ann.holes, ann.page || 1, ann.measureScaleChoice, LIVE), ann.measureDisplayUnit);
     ctx.drawCentroidLabel(canvasCtx, ann.points, ctx.formatMeasurement(area), mColor);
   }
 

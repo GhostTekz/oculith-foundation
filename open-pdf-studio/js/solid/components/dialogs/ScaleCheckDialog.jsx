@@ -37,7 +37,8 @@ export default function ScaleCheckDialog(props) {
     const check = checkRecord({ points: data.checkPoints, pickedPt: Number(data.pickedPoints), scale: scale(),
       known: known.value, unit: known.unit, by: state.defaultAuthor || state.preferences?.authorName || '',
       at: new Date().toISOString() });
-    if (check && recordCalibrationCheck(pageNum, check)) kept = true;
+    const note = { undone: t('scaleCheck.undone', { page: pageNum }), redone: t('scaleCheck.redone', { page: pageNum }) };
+    if (check && recordCalibrationCheck(pageNum, check, note)) kept = true;
   };
   const done = () => { keep(); close(); };
   const pick = () => {
@@ -81,7 +82,7 @@ export default function ScaleCheckDialog(props) {
       <Show when={data.step === 'result'} fallback={<p class="scale-check-text">{t('scaleCheck.ask')}</p>}>
         <div class="set-scale-row">
           <label class="set-scale-label" for="scale-check-known">{t('scaleCheck.known')}</label>
-          <input id="scale-check-known" class="set-scale-input" type="text" inputmode={lengthInputMode(unit())} value={knownText()}
+          <input id="scale-check-known" class="set-scale-input" type="text" inputmode={lengthInputMode(unit())} autocorrect="off" autocomplete="off" autocapitalize="off" value={knownText()}
             placeholder={unit() === 'ft' || unit() === 'in' ? `12'-6"` : '3600'}
             onInput={(e) => setKnownText(e.target.value)} />
           <select class="set-scale-input" aria-label={t('scaleCheck.unit')} value={unit()} onChange={(e) => setUnit(e.target.value)}>

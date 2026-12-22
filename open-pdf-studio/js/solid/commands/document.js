@@ -4,6 +4,7 @@
 
 import { registerCommand } from './registry.js';
 import { state } from '../../core/state.js';
+import { extractDialogData } from '../components/dialogs/extract-pages.js';
 import { lucide } from '../data/lucideIcons.js';
 import {
   insertPageIcon, deletePageIcon, extractPagesIcon, reorderIcon, rotateLeftIcon, rotateRightIcon,
@@ -39,8 +40,11 @@ registerCommand({
 });
 registerCommand({
   id: 'document.extractPages', label: 'common:commands.extractPages', icon: extractPagesIcon, category: C,
-  enabled: editable, keywords: ['split', 'save pages'],
-  run: () => dialogs().then((m) => m.showExtractPagesDialog()),
+  enabled: editable, keywords: ['split', 'save pages', 'save current page', 'single page'],
+  run: () => {
+    const data = extractDialogData(state.documents[state.activeDocumentIndex]);
+    return dialogs().then((m) => m.showExtractPagesDialog(data));
+  },
 });
 registerCommand({
   // Thumbnails, where pages are dragged into a new order.

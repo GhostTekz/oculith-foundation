@@ -59,7 +59,7 @@ try {
     window.__compareStableSince ||= Date.now();
     return Date.now() - window.__compareStableSince > 500;
   });
-  await page.locator('.compare-change-list div[style*="height: 50px"]').first().click();
+  await page.locator('.compare-change-list button.compare-change-row').first().click();
   const button = page.getByRole('button', { name: 'Export selected region as marked-up PDF' });
   await button.waitFor();
   await page.waitForFunction(() => !Array.from(document.querySelectorAll('button'))

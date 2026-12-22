@@ -4,7 +4,7 @@ import { viewportRatioCommit } from '../../annotations/legacy-viewport-scale.js'
 import { isThousandsGroup } from '../../core/typed-decimal.js';
 import { documentFileRows } from '../../core/document-name.js';
 import { DRAFTING_RULE_TYPES, effectiveDraftingLineWidth } from '../../annotations/drafting-rules.js';
-import { createStore } from 'solid-js/store';
+import { createStore, $RAW } from 'solid-js/store';
 import { state, getActiveDocument } from '../../core/state.js';
 import {
   recordPropertyChange,
@@ -45,7 +45,8 @@ import { createDefaultPaneelTypen } from '../../annotations/systeem-typen.js';
 import {
   getSysteemTypeById, getSysteemTypenData, updateSysteemType,
 } from '../../annotations/systeem-typen-registry.js';
-import { setMarkupDisplayUnit, recalculateAllMeasurements, calculateArea, calculatePerimeter, calculateDistance, formatMeasurement, formatDimensionText, getMeasureScale, refreshMeasureExtras } from '../../annotations/measurement.js';
+import { DISPLAY_UNITS } from '../../annotations/measure-precision.js';
+import { canDisplayMeasurement, withScaleSources, setMarkupDisplayUnit, recalculateAllMeasurements, calculateArea, calculatePerimeter, calculateDistance, formatMeasurement, formatDimensionText, getMeasureScale, refreshMeasureExtras } from '../../annotations/measurement.js';
 import { BASE_MEASURE_TYPES, setMeasureExtraProp, effectiveCaption, measureKindType } from '../../annotations/measure-extras.js';
 import { fittingsText, runQuantitiesText } from '../../annotations/raceway.js';
 import {
@@ -55,7 +56,7 @@ import { applyTemplateRealSize } from '../../symbols/real-size.js';
 import { applyStampLineWidth, applyStampColor, stampLineWidthOf } from '../../annotations/stamp-line-width.js';
 import { pendingParams, setPendingParams } from './parametricSymbolStore.js';
 import { klemMaat, leesMaatInvoer, toonMaat, veiligeVerhouding, RECHTHOEK_VORMEN } from '../../annotations/minimummaat.js';
-import { kanZonderRand } from '../../annotations/fill-utils.js';
+import { hasFill, kanZonderRand } from '../../annotations/fill-utils.js';
 import { LINE_STYLE_TYPES } from '../../annotations/line-styles.js';
 import { zetLijnstijl } from '../../annotations/custom-style-prefs.js';
 import { annotationsInDocument, sharedLayerId } from '../../annotations/annotatie-lagen.js';
@@ -403,7 +404,7 @@ export function storeShowProperties(annotation) {
     statusAt: annotation.statusAt ? formatDate(annotation.statusAt) : '',
     ifcCategory: annotation.ifcCategory || '',
     color: annotation.color || '#000000',
-    fillColor: annotation.fillColor || null,
+    fillColor: shownProp('fillColor', annotation.fillColor),
     strokeColor: annotation.strokeColor || annotation.color || '#000000',
     textColor: annotation.textColor || annotation.color || '#000000',
     // NL-tekenwerkcomponenten zonder eigen lineWidth tonen hun GEËRFDE
@@ -705,6 +706,9 @@ export function storeShowMultiSelection(selected) {
   // Multi-selection clears single-select listeners (plugins react to single).
   fireSelectionChange(null);
 
+  // Read this snapshot once. The fields below each scan the selection.
+  // Property writes still go through the document's own store objects.
+  selected = selected[$RAW] || selected;
   const sharedType = sharedValue(selected, a => a.type, '');
   const sharedAuthor = sharedValue(selected, a => a.author || state.defaultAuthor, '');
   const sharedSubject = sharedValue(selected, a => a.subject || '', '');
@@ -724,7 +728,7 @@ export function storeShowMultiSelection(selected) {
     return allMarked ? true : noneMarked ? false : 'mixed';
   })();
   const sharedColor = sharedValue(selected, a => a.color || '#000000', 'mixed');
-  const sharedFillColor = sharedValue(selected, a => a.fillColor || null, 'mixed');
+  const sharedFillColor = sharedValue(selected, a => shownProp('fillColor', a.fillColor), 'mixed');
   const sharedStrokeColor = sharedValue(selected, a => a.strokeColor || a.color || '#000000', 'mixed');
   const sharedTextColor = sharedValue(selected, a => a.textColor || a.color || '#000000', 'mixed');
   const sharedLineWidth = sharedValue(selected, a => a.lineWidth !== undefined ? a.lineWidth
@@ -1201,7 +1205,7 @@ function applyPropToAnnotation(ann, key, value) {
       // opnieuw gerasterd worden (#341) — zelfde pad als de lijndikte.
       if (ann.type === 'stamp') applyStampColor(ann);
       break;
-    case 'fillColor': ann.fillColor = value; break;
+    case 'fillColor': ann.fillColor = editedFill(ann, value); break;
     case 'strokeColor': applyStrokeColour(ann, value); break;
     // Head size for several arrows and for a tool's defaults: a number, as
     // for one markup. (The default branch below stored whatever it was
@@ -1455,9 +1459,19 @@ function zetRunsStijl(ann, veld, waarde) {
   ann.textRuns = ann.textRuns.map(line => (line || []).map(r => ({ ...r, [veld]: !!waarde })));
 }
 
+// An imported shape can be painted by its PDF appearance alone, without
+// an interior colour in the dictionary. Recording an explicit 'none' keeps
+// Undo and the saver from treating removal of that fill as a null-to-null edit.
+function editedFill(ann, value) {
+  if (value == null && (ann.type === 'box' || ann.type === 'circle') &&
+      getActiveDocument()?._extBron?.get(ann.id)?.eigenAp) return 'none';
+  return value;
+}
+
 // What a field shows after a value was given: the value as stored. Opacity is
 // stored in whole percent (12.5 typed stores 0.12), so it shows 12.
 function shownProp(key, value) {
+  if (key === 'fillColor' && !hasFill(value)) return null;
   if (key === 'opacity') { const n = parseInt(value); return Number.isNaN(n) ? value : n; }
   return value;
 }
@@ -1681,6 +1695,19 @@ function inEntryRange(key, n) {
   return !(r.above != null && !(n > r.above));
 }
 
+// The toolbar and Properties must agree. A bulk unit change has to be
+// possible for every selected reading, including those on another page.
+export function canShowMeasurementUnits() {
+  selectionRev();
+  const doc = getActiveDocument();
+  if (annotProps.multiCount > 0) {
+    const selected = doc?.selectedAnnotations;
+    return !!selected?.length && withScaleSources(() => selected.every(ann => canDisplayMeasurement(ann, doc)));
+  }
+  void [annotProps.measureScale, annotProps.measureUnit, annotProps.page];
+  return canDisplayMeasurement(currentAnnotation, doc);
+}
+
 /**
  * Write a property of the selection from the pane.
  * @returns {boolean} false when the value was refused: text in a number
@@ -1688,6 +1715,7 @@ function inEntryRange(key, n) {
  *   is stored then.
  */
 export function updateAnnotProp(key, value) {
+  if (key === 'measureDisplayUnit' && (!DISPLAY_UNITS.includes(value) || !canShowMeasurementUnits())) return false;
   if (EXACT_ENTRY_KEYS.has(key) && (typeof value === 'string' || typeof value === 'number')) {
     if (typeof value === 'string') {
       const text = typedNumberText(key, value);
@@ -1716,7 +1744,9 @@ function applyAnnotProp(key, value) {
     if (!backToBase && ((entryMode === 'return' && EXACT_ENTRY_KEYS.has(key)) || isShownUnchanged(key, value))) return;
     const originals = selected.map(annotation => cloneAnnotation(annotation));
     if (backToBase) restoreEntryRun(selected);
-    else for (const ann of selected) applyPropToAnnotation(ann, key, value);
+    else if (key === 'measureDisplayUnit') {
+      withScaleSources(() => { for (const ann of selected) applyPropToAnnotation(ann, key, value); });
+    } else for (const ann of selected) applyPropToAnnotation(ann, key, value);
     recordBulkPropertyChange(selected, originals, key);
     if (!backToBase) noteEntryRun(selected, originals, key);
     setAnnotProps(key, shownProp(key, value));
@@ -1749,14 +1779,15 @@ function applyAnnotProp(key, value) {
   // AND mirror the value on the synthetic so the panel updates visually.
   if (currentAnnotation.id === '__tool-defaults__') {
     // Apply to synthetic for immediate panel feedback.
-    applyPropToAnnotation(currentAnnotation, key, value);
+    const defaults = currentAnnotation;
+    applyPropToAnnotation(defaults, key, value);
     setAnnotProps(key, shownProp(key, value));
     // Persist to state.preferences so annotation-creators picks it up.
     (async () => {
       try {
         const prefMod = await import('../../core/preferences.js');
         if (prefMod && typeof prefMod.setAsDefaultStyle === 'function') {
-          prefMod.setAsDefaultStyle(currentAnnotation);
+          prefMod.setAsDefaultStyle(defaults);
         }
       } catch (_) { /* preferences module not ready — synthetic still visually updated */ }
     })();
@@ -1886,7 +1917,7 @@ function applyAnnotProp(key, value) {
       // Zie applyPropToAnnotation: bij een stempel moet de kleur de SVG in (#341).
       if (currentAnnotation.type === 'stamp') applyStampColor(currentAnnotation);
       break;
-    case 'fillColor': currentAnnotation.fillColor = value; break;
+    case 'fillColor': currentAnnotation.fillColor = editedFill(currentAnnotation, value); break;
     case 'strokeColor':
       applyStrokeColour(currentAnnotation, value);
       break;
@@ -1991,7 +2022,10 @@ function applyAnnotProp(key, value) {
     case 'endHead': currentAnnotation.endHead = value; break;
     case 'headSize': currentAnnotation.headSize = typedNumber(value); break;
     case 'measureScale': currentAnnotation.measureScale = parseFloat(value) || 0; recomputeMeasureText(currentAnnotation); break;
-    case 'measureDisplayUnit': setMarkupDisplayUnit(currentAnnotation, value); break;
+    case 'measureDisplayUnit':
+      setMarkupDisplayUnit(currentAnnotation, value);
+      if (isRuimteVlak(currentAnnotation)) setAnnotProps('ruimteOppervlakte', currentAnnotation.measureText || '');
+      break;
     case 'measureUnit': currentAnnotation.measureUnit = value; recomputeMeasureText(currentAnnotation); break;
     case 'measurePrecision': currentAnnotation.measurePrecision = parseInt(value); recomputeMeasureText(currentAnnotation); break;
     case 'measureDepth': case 'measureDepthUnit': case 'measureSlopeMode': case 'measureSlope':
@@ -2450,8 +2484,12 @@ export function getCurrentAnnotation() {
   return currentAnnotation;
 }
 
+export function isShowingToolDefaults() {
+  return currentAnnotation?.id === '__tool-defaults__';
+}
+
 export function hideToolDefaults() {
-  if (currentAnnotation?.id !== '__tool-defaults__') return false;
+  if (!isShowingToolDefaults()) return false;
   storeHideProperties();
   return true;
 }

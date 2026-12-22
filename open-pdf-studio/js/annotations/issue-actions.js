@@ -9,6 +9,7 @@ import { createAnnotation } from './factory.js';
 import { commitAnnotationMutation } from './mutations.js';
 import { recordAdd } from '../core/undo-manager.js';
 import { normalizeIssue, newIssue, issueContents, isIssuePin, ISSUE_KINDS, ISSUE_PIN_SIZE, issueStatusColor } from './issue-pin.js';
+import { isLayerEditable } from './annotatie-lagen.js';
 import { pinBoxAt } from './issue-pin-draw.js';
 
 const KIND_KEY = 'ocudraw.issueKind';
@@ -58,13 +59,14 @@ export async function startNewIssue(page, x, y, kind = lastIssueKind()) {
   if (!doc) return null;
   const draft = newIssue(kind, doc.annotations);
   const { openDialog } = await import('../solid/stores/dialogStore.js');
+  if (doc !== getActiveDocument() || doc.currentPage !== page) return null;
   openDialog('issue-form', { mode: 'new', doc, page, x, y, issue: draft });
   return draft;
 }
 
 /** Adds a new pin from the form (one undo step). Returns the markup. */
 export function addIssuePin(doc, { page, x, y, issue, photos = [] }) {
-  if (!doc || !state.documents.includes(doc)) return null;
+  if (!doc || getActiveDocument() !== doc) return null;
   const clean = normalizeIssue(issue);
   if (!clean) return null;
   const size = pinSize();
@@ -87,7 +89,9 @@ export function addIssuePin(doc, { page, x, y, issue, photos = [] }) {
 /** Saves an edited record (and added photos) on an existing pin, one undo step. */
 export function updateIssuePin(ann, issue, addedPhotos = []) {
   const clean = normalizeIssue(issue);
-  if (!clean || !isIssuePin(ann) || ann.locked || ann.readOnly) return false;
+  const doc = getActiveDocument();
+  if (!clean || !isIssuePin(ann) || ann.locked || ann.readOnly || !doc?.annotations.includes(ann)
+      || !isLayerEditable(doc, ann)) return false;
   commitAnnotationMutation(ann, (a) => {
     a.issue = clean;
     a.text = issueContents(clean, contentLabels());

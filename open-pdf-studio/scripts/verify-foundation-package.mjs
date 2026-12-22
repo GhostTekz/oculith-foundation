@@ -1,5 +1,6 @@
 // Inspect installed/extracted Foundation files, not just Tauri's resource map.
 // Usage: node scripts/verify-foundation-package.mjs --root DIR [--artifact FILE] [--output JSON]
+//        node scripts/verify-foundation-package.mjs --apk FILE [--debug-build]
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
@@ -7,15 +8,16 @@ import { lstat, readFile, readlink, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFoundationSourceRoute } from '../js/core/foundation-source.js';
+import { foundationBuildVersion } from './build-community.mjs';
+import { fileTraces, hasBundleMarker, productDirectory, zipMembers } from './community-export-verify.mjs';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repository = path.resolve(project, '..');
 const tauri = path.join(project, 'src-tauri');
 const licenseMarker = 'notices/Oculith-Draw-LICENSE.md';
 const unlistedBinary = /^ocudraw-(?!(?:community(?:-pdfium-worker)?(?:\.exe)?|community\.(?:png|svg|ico))$)/i;
-// Assemble this reserved folder name because the public source trace guard
-// scans literal text even when it appears only in a package denylist.
-const privateProductDirectory = ['ap', 'ex'].join('');
+// The reserved product folder name is known by its fingerprint only
+// (community-export-verify.mjs), so this file names nothing it guards.
 const privateExecutable = /^(?:ocudraw|oculith)-[^/]*(?:helper|engine)(?:\.exe)?$/i;
 
 async function filesBelow(root) {
@@ -51,11 +53,79 @@ function requireOne(files, predicate, description) {
   return matches[0];
 }
 
+// An add-on's files: its program and styles, and the package folder the
+// editor loads from its own resources (lib.rs bundled_edition_package_dir).
+const addonFile = /^plugin\.(?:js|css|mjs)$/;
+
 function privateAddonPath(name) {
   const parts = name.toLowerCase().split('/');
-  return parts.includes(privateProductDirectory)
-    || parts.includes('edition') || parts.includes('addons')
+  return parts.some(productDirectory)
+    || parts.includes('edition') || parts.includes('edition-package') || parts.includes('addons')
+    || addonFile.test(parts.at(-1))
     || parts.some((part) => unlistedBinary.test(part) || privateExecutable.test(part));
+}
+
+// Native code: an executable or library, mostly other people's.
+const nativeCode = (bytes) => bytes.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))
+  || bytes.subarray(0, 2).toString('latin1') === 'MZ'
+  || [0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe].includes(bytes.length >= 4 ? bytes.readUInt32BE(0) : 0);
+
+/**
+ * Private traces in the package's file contents. Any file: a string only
+ * private code holds or a machine name. The editor's own files (its
+ * executables, its resource texts): a home folder or a credential (a
+ * library may carry its own test keys). The editor's
+ * resources other than native code and notices: a product name (libraries
+ * and notices carry their own words; a compression library's symbols spell
+ * one of them).
+ */
+export async function packageContentProblems(packageRoot, files, resources) {
+  const problems = [];
+  const notices = path.join(resources, 'notices') + path.sep;
+  for (const file of files) {
+    const name = relativeUnix(packageRoot, file);
+    const bytes = await readFile(file);
+    if (hasBundleMarker(bytes.toString('latin1'))) problems.push(`${name}: private marker`);
+    const native = nativeCode(bytes);
+    const resource = file.startsWith(resources + path.sep) && !file.startsWith(notices);
+    const editor = /^ocudraw-community/i.test(path.basename(file));
+    const found = fileTraces(name, bytes, {
+      exempt: !resource || native, builtCode: true, homeFolders: !native || editor, secrets: !native || editor,
+    });
+    problems.push(...found.personal, ...found.secret, ...found.product.map((where) => `${where}: product name`));
+  }
+  return problems;
+}
+
+/**
+ * Every reason an Android package (APK) is not a Foundation package: an
+ * add-on file or folder, a source map, a string only private code holds,
+ * and the content rules of packageContentProblems (the app's own native
+ * library is lib/<abi>/libapp_lib.so; its resources are assets/).
+ */
+export function apkProblems(bytes, { debugBuild = false } = {}) {
+  const problems = [];
+  const members = zipMembers(bytes);
+  if (!members.some(([name]) => name === 'AndroidManifest.xml')) problems.push('not an Android package');
+  for (const [name, data] of members) {
+    if (privateAddonPath(name)) problems.push(`${name}: private add-on file`);
+    if (/\.map$/i.test(name)) problems.push(`${name}: source map`);
+    if (hasBundleMarker(data.toString('latin1'))) problems.push(`${name}: private marker`);
+    const native = nativeCode(data) || /\.(?:so|dex)$/i.test(name);
+    const editor = /^lib\/[^/]+\/libapp_lib\.so$/.test(name);
+    // The web view's debugging switch compiled into the app's library (the
+    // inspector feature): a shipped build would let anything attached to
+    // the device read the open drawing. A debug build has it by design.
+    if (editor && !debugBuild && data.includes('setWebContentsDebuggingEnabled')) {
+      problems.push(`${name}: web view debugging compiled in`);
+    }
+    const found = fileTraces(name, data, {
+      exempt: !name.startsWith('assets/') || native, builtCode: true,
+      homeFolders: !native || editor, secrets: !native || editor,
+    });
+    problems.push(...found.personal, ...found.secret, ...found.product.map((where) => `${where}: product name`));
+  }
+  return problems;
 }
 
 async function rejectResourceSymlink(resources, target, packageName) {
@@ -70,7 +140,7 @@ async function rejectResourceSymlink(resources, target, packageName) {
   }
 }
 
-export async function verifyFoundationPackage(root, { artifact } = {}) {
+export async function verifyFoundationPackage(root, { artifact, env = process.env } = {}) {
   const packageRoot = path.resolve(root);
   if (!(await lstat(packageRoot)).isDirectory()) throw new Error('Package root must be a directory.');
   const { files: packageFiles, symlinks } = await filesBelow(packageRoot);
@@ -95,6 +165,8 @@ export async function verifyFoundationPackage(root, { artifact } = {}) {
       throw new Error(`Suspicious symlink in Foundation package: ${name}`);
     }
   }
+  const content = await packageContentProblems(packageRoot, packageFiles, resources);
+  if (content.length) throw new Error(`Private trace in Foundation package:\n${content.slice(0, 50).join('\n')}`);
   requireOne(packageFiles, (file) => /^(?:ocudraw-community(?:\.exe)?)$/i.test(path.basename(file)),
     'Foundation executable');
   requireOne(packageFiles, (file) => /^(?:ocudraw-community-pdfium-worker(?:\.exe)?)$/i.test(path.basename(file)),
@@ -105,7 +177,8 @@ export async function verifyFoundationPackage(root, { artifact } = {}) {
   await rejectResourceSymlink(resources, routeFile, routeName);
   const route = parseFoundationSourceRoute(JSON.parse(await readFile(routeFile, 'utf8')));
   if (!route) throw new Error('Installed Foundation source route is invalid.');
-  const version = JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')).version;
+  // A release's packages carry its own version (OCUDRAW_RELEASE_VERSION).
+  const version = foundationBuildVersion(JSON.parse(await readFile(path.join(project, 'package.json'), 'utf8')).version, env);
   const sourceCommit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim();
   const sourceTree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'],
     { cwd: repository, encoding: 'utf8' }).trim();
@@ -154,6 +227,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     let root;
     let artifact;
     let output;
+    if (args[0] === '--apk') {
+      const debugBuild = args[2] === '--debug-build';
+      if (args.length !== 2 && !(args.length === 3 && debugBuild)) throw new Error('Usage: node scripts/verify-foundation-package.mjs --apk FILE [--debug-build]');
+      const problems = apkProblems(await readFile(path.resolve(args[1])), { debugBuild });
+      if (problems.length) throw new Error(`Not a Foundation package: ${args[1]}\n${problems.slice(0, 50).join('\n')}`);
+      process.stdout.write(`Verified the Android package ${args[1]}.\n`);
+      process.exit(0);
+    }
     for (let index = 0; index < args.length; index += 2) {
       if (args[index] === '--root') root = args[index + 1];
       else if (args[index] === '--artifact') artifact = args[index + 1];

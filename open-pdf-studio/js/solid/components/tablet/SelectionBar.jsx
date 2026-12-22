@@ -30,14 +30,16 @@ import { hasCapability } from '../../../core/capabilities.js';
 import { showSnackbar } from '../../../ui/chrome/snackbar.js';
 import { Swatch, SwatchChip, sameColor } from './TabletSwatch.jsx';
 import {
-  barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, unionRect, sharedColorProp,
-  QUICK_COLORS, BAR_PAD_DP,
+  barActions, actionDisabled, barMetrics, barWidth, fitBar, placeBar, placeMenu, noticeShift, unionRect, sharedColorProp,
+  QUICK_COLORS, BAR_PAD_DP, BAR_MARGIN_DP,
 } from '../../../core/selection-bar.js';
 
 const ALIGN = ['arrange.alignLeft', 'arrange.alignCenter', 'arrange.alignRight', 'arrange.alignTop', 'arrange.alignMiddle', 'arrange.alignBottom'];
 const DISTRIBUTE = ['arrange.distributeSpaceH', 'arrange.distributeSpaceV'];
 const colorPropOf = (type) => fieldsForType(type).find((f) => f.id === 'lineColor')?.prop || null;
 const selected = () => getActiveDocument()?.selectedAnnotations || [];
+/** The notices that move clear of the bar (TabletShell.jsx). */
+const NOTICES = ['tablet-pen-notice', 'tablet-undo-notice'];
 
 async function redraw() {
   const m = await import('../../../annotations/rendering.js');
@@ -58,7 +60,12 @@ function pageArea() {
   const el = document.getElementById('pdf-container');
   if (!el) return null;
   const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom } : null;
+  if (!(r.width > 0 && r.height > 0)) return null;
+  // In compact split view Markups overlays the page. Its height follows
+  // the handle, so the top edge moves without a viewport resize.
+  const list = document.getElementById('tablet-markups');
+  const sheetTop = list?.classList.contains('tml-sheet') ? list.getBoundingClientRect().top : null;
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, sheetTop };
 }
 
 /** Delete at once, with the way back (no dialog for an action undo restores). */
@@ -76,14 +83,6 @@ async function deleteSelection(t) {
     text: t('tabletSelection.deleted', { count: gone.length }),
     actions: [{ id: 'undo', label: t('undo'), run: () => import('../../../core/undo-manager.js').then((m) => m.undo()) }],
   });
-}
-
-async function duplicateSelection() {
-  const list = [...selected()];
-  if (!list.length) return;
-  const clip = await import('../../../annotations/clipboard.js');
-  if (list.length === 1) clip.duplicateAnnotation();
-  else { clip.copyAnnotations(list); clip.pasteAnnotations(); }
 }
 
 async function toggleLock() {
@@ -164,18 +163,47 @@ export default function SelectionBar() {
     if (!sel().count || selectMoreMode()) { if (pos()) setPos(null); return; }
     const a = pageArea();
     const r = a && !pinchActief() ? selectionRect() : null;
-    const next = r ? placeBar(r, { width: width(), height: metrics().target + 2 * BAR_PAD_DP }, a) : null;
+    const height = metrics().target + 2 * BAR_PAD_DP;
+    let next = r ? placeBar(r, { width: width(), height }, a) : null;
+    if (next && a.sheetTop != null) {
+      // Keep Properties reachable when the selected mark is behind
+      // the list. Never put a button over the list or the tool strip.
+      const limit = Math.floor(a.sheetTop - height - BAR_MARGIN_DP);
+      if (limit < a.top + BAR_MARGIN_DP) next = null;
+      else if (next.y > limit) next = { ...next, y: limit, place: 'above' };
+    }
     const cur = pos();
     if (!next) { if (cur) setPos(null); }
     else if (!cur || cur.x !== next.x || cur.y !== next.y) setPos(next);
     const ca = area();
     if (a && (!ca || ca.left !== a.left || ca.right !== a.right || ca.top !== a.top || ca.bottom !== a.bottom)) setArea(a);
   };
+  // The notices over the page ("Pen detected", undo by gesture) are above the
+  // bar in the stack. While the bar or its menu is up they move down, clear
+  // of both (noticeShift), by a margin the stylesheet takes from the root.
+  let noticeDy = 0;
+  const shiftNotices = (dy) => {
+    if (dy === noticeDy) return;
+    noticeDy = dy;
+    const root = document.documentElement.style;
+    if (dy) root.setProperty('--tablet-notice-shift', `${dy}px`); else root.removeProperty('--tablet-notice-shift');
+  };
+  const clearNotices = () => {
+    const notices = NOTICES.map((id) => document.getElementById(id)).filter(Boolean);
+    if (!notices.length || !shown() || !barEl?.isConnected) { shiftNotices(0); return; }
+    const at = unionRect(notices.map((el) => el.getBoundingClientRect()));
+    const bands = [barEl.getBoundingClientRect()];
+    if (menu() && menuEl?.isConnected) bands.push(menuEl.getBoundingClientRect());
+    const view = window.visualViewport;
+    const floor = (view ? view.offsetTop + view.height : window.innerHeight) - BAR_MARGIN_DP;
+    shiftNotices(noticeShift({ top: at.top - noticeDy, bottom: at.bottom - noticeDy }, bands, { floor }));
+  };
+  onCleanup(() => shiftNotices(0));
   // The page scrolls, zooms and the markup moves without telling anyone: follow it.
   // Only while something is selected: with nothing selected the loop stops
   // (no frame is spent on an empty bar, and the tablet can idle).
   let raf = 0;
-  const loop = () => { place(); raf = sel().count > 0 ? requestAnimationFrame(loop) : 0; };
+  const loop = () => { place(); clearNotices(); raf = sel().count > 0 ? requestAnimationFrame(loop) : 0; };
   createEffect(() => { if (sel().count > 0 && !raf) raf = requestAnimationFrame(loop); });
   onCleanup(() => { cancelAnimationFrame(raf); raf = 0; });
   createEffect(on(sel, () => { setMenu(null); place(); }));
@@ -192,7 +220,7 @@ export default function SelectionBar() {
       const a = pageArea();
       if (!menuEl || !a) return;
       const m = menuEl.getBoundingClientRect();
-      const p = placeMenu(menuPos().anchor, { width: m.width, height: m.height }, { ...a, top: 8, bottom: window.innerHeight - 8 },
+      const p = placeMenu(menuPos().anchor, { width: m.width, height: m.height }, { ...a, top: 8, bottom: Math.min(a.sheetTop ?? Infinity, window.innerHeight - 8) },
         { prefer: pos()?.place === 'above' ? 'above' : 'below' });
       setMenuPos({ ...menuPos(), x: p.x, y: p.y, maxHeight: p.maxHeight });
     });
@@ -230,7 +258,7 @@ export default function SelectionBar() {
       if (a.type === 'comment') (await import('../../stores/stickyNotePopupStore.js')).openStickyPopup(a);
       else (await import('../../../tools/text-editing.js')).startTextEditing(a);
     },
-    duplicate: duplicateSelection,
+    duplicate: () => runCommand('edit.duplicate'),
     photo: async () => {
       const a = selected()[0];
       if (!a) return;

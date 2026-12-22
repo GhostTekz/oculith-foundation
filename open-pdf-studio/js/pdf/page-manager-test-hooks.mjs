@@ -11,7 +11,7 @@
 
 const STUBS = {
   'js/core/state.js': ['getActiveDocument', 'getNextUntitledName', 'getPageRotation'],
-  'js/core/platform.js': ['saveFileDialog', 'writeBinaryFile', 'readBinaryFile', 'isTauri', 'invoke', 'openFileDialog', 'openFolderDialog', 'lockFile', 'unlockFile', 'authorizePath'],
+  'js/core/platform.js': ['saveFileDialog', 'writeBinaryFile', 'writeBinaryFileAtomic', 'readBinaryFile', 'isTauri', 'isMobile', 'fileExists', 'invoke', 'openFileDialog', 'openFolderDialog', 'lockFile', 'unlockFile', 'authorizePath'],
   'js/core/undo-manager.js': ['recordPageStructure'],
   'js/pdf/loader.js': ['getCachedPdfBytes', 'getPdfBytes', 'forgetPdfRangeSource', 'setCachedPdfBytes', 'clearCachedPdfBytes', 'cancelAnnotationLoading', 'markAnnotationPagesLoaded', 'loadPDF',
     // What page-labels-app.js reads every page's markups with.

@@ -1,9 +1,12 @@
 // Scale proposals of a document: the scales read from each sheet's text
 // (scale-notes.js), kept per page until the user reviews them.
 //
-// doc.scaleProposals = { [page]: { page, pageScale, views, info, scanned } }
+// doc.scaleProposals = { [page]: { page, pageScale, views, info, scanned, textless? } }
 //   pageScale / views[i]: a proposal (scale-notes.proposeScales) with
 //   `id` and `status` 'pending' | 'applied' | 'rejected'.
+//   textless: true when the page has next to no text of its own and no
+//   recognized (OCR) words: a scan or a sheet whose text is drawn as
+//   outlines. No scale read there does not mean none is printed.
 //
 // A proposal is not a calibration: it changes nothing until the user applies
 // it, and until then the page keeps "Scale not set" for every measurement
@@ -20,6 +23,9 @@ import { pageTextContent } from '../pdf/page-text-content.js';
 import { nativePageTextReader } from '../pdf/native-page-text.js';
 
 const STATUSES = new Set(['pending', 'applied', 'rejected']);
+
+/** Fewer text items than this: the page has next to no text of its own (a scan, or text drawn as outlines). */
+const FEW_TEXT_ITEMS = 20;
 
 /** English labels; the UI passes its own translation function. */
 const DEFAULT_LABELS = {
@@ -81,7 +87,7 @@ function nativeTextOf(doc) {
   return nativeReaders.get(pdfDoc);
 }
 
-export async function scanPageScales(doc, pageNum) {
+async function readPageScales(doc, pageNum) {
   const pdfDoc = doc?.pdfDoc;
   if (!pdfDoc) return null;
   const page = await pdfDoc.getPage(pageNum);
@@ -93,7 +99,9 @@ export async function scanPageScales(doc, pageNum) {
   let items = placeTextItems(textContent?.items || [], viewport);
   // OCR words of a scanned sheet that has no text of its own yet.
   const words = doc.ocrResults?.[pageNum];
-  if (Array.isArray(words) && words.length && items.length < 20) {
+  const fewText = items.length < FEW_TEXT_ITEMS;
+  const recognized = Array.isArray(words) && words.length > 0;
+  if (recognized && fewText) {
     items = items.concat(placeOcrWords(words, viewport, page.view));
   }
   const knownRects = (doc.pdfViewports?.[pageNum] || [])
@@ -103,11 +111,64 @@ export async function scanPageScales(doc, pageNum) {
   const result = proposeScales(items, { width: viewport.width, height: viewport.height,
     widthPt: Math.abs(x1 - x0), heightPt: Math.abs(y1 - y0) }, { knownRects });
   const entry = withIds(pageNum, result);
+  if (fewText && !recognized) entry.textless = true;
+  return entry;
+}
+
+// A single sheet is available immediately to the status bar and review dialog.
+export async function scanPageScales(doc, pageNum) {
+  const pdfDoc = doc?.pdfDoc;
+  const entry = await readPageScales(doc, pageNum);
+  if (!entry || doc.pdfDoc !== pdfDoc) return null;
   doc.scaleProposals = { ...(doc.scaleProposals || {}), [pageNum]: entry };
   return doc.scaleProposals[pageNum];
 }
 
+/**
+ * Background reads can finish several times per frame. Publish up to 32
+ * sheets together so every reader of the scale table need not recalculate
+ * for each sheet. A foreground read or a decision always takes precedence.
+ * Flush before using the results, including after a partial or stopped run.
+ */
+export function createScaleScan(doc) {
+  const pdf = doc.pdfDoc, epoch = doc._annotationPagesEpoch;
+  const pending = new Map();
+  const current = () => doc.pdfDoc === pdf && doc._annotationPagesEpoch === epoch;
+  function flush() {
+    if (!pending.size) return;
+    if (current()) {
+      const entries = {};
+      for (const [page, entry] of pending) {
+        if (!doc.scaleProposals?.[page]) entries[page] = entry;
+      }
+      pending.clear();
+      if (Object.keys(entries).length) doc.scaleProposals = { ...doc.scaleProposals, ...entries };
+    } else pending.clear();
+  }
+  async function read(drawing, page) {
+    if (drawing !== doc || !current()) return null;
+    const known = doc.scaleProposals?.[page] || pending.get(page);
+    if (known) return known;
+    const entry = await readPageScales(doc, page);
+    if (!entry || !current()) return null;
+    pending.set(page, entry);
+    if (pending.size >= 32) flush();
+    return doc.scaleProposals?.[page] || entry;
+  }
+  return { read, flush };
+}
+
 const inFlight = new WeakMap();
+
+// The status bar reacts to pdfDoc being assigned, before the first render.
+// Reading text then can make PDF.js fetch and parse an entire drawing in
+// front of its first bitmap. The effect runs again at paint or end of load.
+export function scanDisplayedPage(doc) {
+  if (!doc?.pdfDoc) return;
+  if (doc._rangeSource?.url && doc._isLoading && doc._loadTimes?.firstPage == null) return;
+  const page = doc.currentPage || 1;
+  if (!doc.scaleProposals?.[page]) return ensurePageScanned(doc, page);
+}
 
 /** Scan a page once (the status bar asks on every page change). */
 export function ensurePageScanned(doc, pageNum) {

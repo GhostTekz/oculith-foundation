@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# STARTUP_SMOKE_OPEN_PDF=1: start it with a small generated PDF and wait for
+# its page to be drawn (startup-smoke-pdf.sh must be beside this script).
 appimage=${1:?"usage: linux-appimage-smoke.sh <appimage> [survival-seconds]"}
 survival_seconds=${2:-10}
 
@@ -63,16 +65,30 @@ if [[ "${SMOKE_NO_DISPLAY_WRAPPERS:-0}" != "1" ]]; then
   fi
 fi
 
-set +e
-APPIMAGE_EXTRACT_AND_RUN=1 timeout --kill-after=5s "${survival_seconds}s" \
-  "${launcher[@]}" >"$tmp/startup.log" 2>&1
-status=$?
-set -e
+opened=""
+if [[ "${STARTUP_SMOKE_OPEN_PDF:-0}" == "1" ]]; then
+  # Start it with a small generated PDF and wait until its page is drawn
+  # (startup-smoke-pdf.sh, beside this script).
+  # shellcheck source=startup-smoke-pdf.sh
+  source "$(dirname -- "${BASH_SOURCE[0]}")/startup-smoke-pdf.sh"
+  if ! startup_smoke_open_pdf "$tmp/startup.log" "$tmp/data" "$survival_seconds" \
+      env APPIMAGE_EXTRACT_AND_RUN=1 "${launcher[@]}"; then
+    cat "$tmp/startup.log" >&2
+    exit 1
+  fi
+  opened=", opened PDF drawn"
+else
+  set +e
+  APPIMAGE_EXTRACT_AND_RUN=1 timeout --kill-after=5s "${survival_seconds}s" \
+    "${launcher[@]}" >"$tmp/startup.log" 2>&1
+  status=$?
+  set -e
 
-if [[ $status -ne 124 ]]; then
-  echo "AppImage exited before the ${survival_seconds}s survival window (status $status)" >&2
-  cat "$tmp/startup.log" >&2
-  exit 1
+  if [[ $status -ne 124 ]]; then
+    echo "AppImage exited before the ${survival_seconds}s survival window (status $status)" >&2
+    cat "$tmp/startup.log" >&2
+    exit 1
+  fi
 fi
 
 if grep -Eiq \
@@ -83,4 +99,4 @@ if grep -Eiq \
   exit 1
 fi
 
-echo "AppImage startup smoke passed"
+echo "AppImage startup smoke passed${opened}"

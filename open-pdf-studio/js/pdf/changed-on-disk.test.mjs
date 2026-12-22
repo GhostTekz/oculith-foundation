@@ -11,6 +11,7 @@ import * as I from './disk-identity.js';
 import { unsavedChangeCount, copyPathFor, resolveChangedOnDisk, restoreView } from './changed-on-disk.js';
 import { rememberDocumentName } from '../core/document-name.js';
 import { orderFooter } from '../solid/components/dialog-footer.js';
+import { DEFAULT_CHOICE, focusDefaultChoice } from '../solid/components/dialogs/changed-on-disk-default.js';
 
 const bytes = (n, seed = 1) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) % 251);
 
@@ -275,12 +276,42 @@ test('every string of the dialog is an i18n key with English source', () => {
   assert.equal(english.overwrite, 'Overwrite anyway');
 });
 
-test('the dialog uses the shared scaffold, marks the danger action and never makes it the default', () => {
+test('the dialog in Dutch: every English string translated, with the same placeholders', () => {
+  const dutch = JSON.parse(readFileSync(new URL('../i18n/locales/nl/dialogs.json', import.meta.url), 'utf8')).changedOnDisk;
+  assert.ok(dutch, 'nl has the changed-on-disk dialog');
+  assert.deepEqual(Object.keys(dutch).sort(), Object.keys(english).sort());
+  const holes = (text) => [...String(text).matchAll(/\{\{\s*(\w+)\s*\}\}/gu)].map((m) => m[1]).sort();
+  for (const [key, text] of Object.entries(english)) {
+    assert.ok(dutch[key] && dutch[key] !== text, `changedOnDisk.${key} is translated`);
+    assert.deepEqual(holes(dutch[key]), holes(text), `changedOnDisk.${key} keeps its placeholders`);
+  }
+  // Both steps' buttons, in the words the Dutch bundle uses elsewhere.
+  assert.equal(dutch.saveCopy, 'Kopie opslaan…');
+  assert.equal(dutch.overwrite, 'Toch overschrijven');
+  // Short enough for the four buttons to share one row in a 600 px window.
+  assert.equal(dutch.reload, 'Opnieuw laden');
+  assert.match(dutch.discardAndReload, /opnieuw laden/);
+  assert.equal(dutch.back, 'Terug');
+  // The copy's file name: "Plan (kopie).pdf".
+  assert.equal(copyPathFor('C:\\plans\\Plan.pdf', dutch.copyWord), 'C:\\plans\\Plan (kopie).pdf');
+});
+
+test('the dialog uses the shared scaffold, marks the danger action, and draws only Cancel as the default', () => {
   assert.match(dialog, /import Dialog from '\.\.\/Dialog\.jsx'/u);
   const overwrite = /<button class="([^"]+)" data-choice="overwrite"/u.exec(dialog)[1];
   assert.match(overwrite, /changed-on-disk-danger/u);
   assert.doesNotMatch(overwrite, /primary/u);
-  assert.match(/<button ref=\{copyButton\} class="([^"]+)" data-dialog-action="primary" data-choice="copy"/u.exec(dialog)[1], /pref-btn-primary/u);
+  // The accent marks the default, Cancel, and only Cancel: no choice that
+  // writes or reloads is drawn as the default (the button the focus is on
+  // and the button drawn as the default are the same one).
+  const classOf = (choice) => new RegExp(`<button (?:ref=\\{\\w+\\} )?class="([^"]+)"[^>]* data-choice="${choice}"`, 'u').exec(dialog)[1];
+  assert.match(classOf('cancel'), /(^| )pref-btn-primary( |$)/u);
+  for (const choice of ['copy', 'reload', 'overwrite', 'reload-confirmed', 'back']) {
+    assert.doesNotMatch(classOf(choice), /primary/u, choice);
+  }
+  assert.equal([...dialog.matchAll(/pref-btn-primary/gu)].length, 1);
+  // Save a copy keeps its place in the footer (the suggested action's slot).
+  assert.match(dialog, /<button class="pref-btn" data-dialog-action="primary" data-choice="copy"/u);
   // Reload asks once more unless nothing is unsaved.
   assert.match(dialog, /if \(data\.unsaved === 0\) \{ answer\('reload'\); return; \}\s+setConfirmReload\(true\);/u);
   assert.match(dialog, /data-choice="reload-confirmed"/u);
@@ -293,15 +324,85 @@ test('the dialog uses the shared scaffold, marks the danger action and never mak
   assert.match(own, /tablet-ui \.changed-on-disk-dialog \.modal-footer \.pref-btn \{ min-height: var\(--touch-target, 48px\)/u);
 });
 
-test('Tab reaches Save a copy first and Overwrite last before Cancel; Save a copy has the focus, so Enter saves a copy', () => {
+test('Cancel is the default: it has the focus when the dialog opens, so Enter cancels; every choice is still there', () => {
   // The first footer (not the reload confirmation), in source order: the order Tab follows.
   const footer = dialog.slice(dialog.indexOf('In the order Tab reaches them'), dialog.indexOf('</Show>\n      }'));
   const order = [...footer.matchAll(/data-choice="([a-z-]+)"/gu)].map((m) => m[1]);
   assert.deepEqual(order, ['copy', 'reload', 'overwrite', 'cancel']);
-  assert.match(dialog, /onMount\(\(\) => \{[\s\S]*?copyButton\.focus\(\)/u);
+  // The focus goes to the default choice when the dialog opens, and once
+  // more after the shared dialog has placed its own; no other button is
+  // focused by the dialog's main view.
+  assert.equal(DEFAULT_CHOICE, 'cancel');
+  assert.match(dialog, /onMount\(\(\) => \{\s+const focus = \(\) => \{ if \(!answered\) focusDefaultChoice\(cancelButton\?\.closest\('\.modal-footer'\), document\.activeElement\); \};\s+focus\(\);[\s\S]*?setTimeout\(focus, 0\);/u);
+  assert.match(dialog, /<button ref=\{cancelButton\} class="pref-btn pref-btn-primary" data-dialog-action="cancel" data-choice="cancel" onClick=\{\(\) => answer\(null\)\}>/u);
+  assert.deepEqual([...dialog.matchAll(/(\w+)\??\.focus\(\)/gu)].map((m) => m[1]), ['backButton']);
+  // Enter is the focused button's own click: the dialog has no key handler
+  // that could send it to another choice, and the shared scaffold handles
+  // Escape and Tab only.
+  assert.doesNotMatch(dialog, /onKeyDown|onKeyUp|onKeyPress|keydown|'Enter'|"Enter"/u);
+  const scaffold = readFileSync(new URL('../solid/components/Dialog.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(scaffold, /'Enter'|"Enter"/u);
+  // The button that has the focus answers null, the answer of Esc and of the close button.
+  assert.match(dialog, /onClose=\{\(\) => answer\(null\)\}/u);
   // In the confirmation the safe button has it.
   assert.match(dialog, /setConfirmReload\(true\);\s+queueMicrotask\(\(\) => backButton\?\.focus\(\)\);/u);
   assert.match(dialog, /<button ref=\{backButton\}[^>]*data-dialog-action="cancel" data-choice="back"/u);
+});
+
+// A footer as the dialog renders it, as far as the focus rule looks at it.
+function focusFooter(choices) {
+  const focused = [];
+  const buttons = choices.map((choice) => ({ choice, isConnected: true, focus() { focused.push(choice); } }));
+  const footer = {
+    buttons,
+    focused,
+    querySelector: (selector) => buttons.find((b) => selector === `[data-choice="${b.choice}"]`) || null,
+    contains: (node) => buttons.includes(node),
+  };
+  return footer;
+}
+
+test('the focus rule: Cancel in every case of the dialog, never a choice that writes or reloads', () => {
+  const cases = {
+    content: ['copy', 'reload', 'overwrite', 'cancel'],
+    missing: ['copy', 'overwrite', 'cancel'],
+    'not-a-file': ['copy', 'cancel'],
+    unreadable: ['reload', 'cancel'],
+  };
+  for (const [how, choices] of Object.entries(cases)) {
+    const footer = focusFooter(choices);
+    // As the dialog opens the focus is outside the footer (on the dialog, or on what opened it).
+    assert.equal(focusDefaultChoice(footer, { outside: true })?.choice, 'cancel', how);
+    assert.equal(focusDefaultChoice(footer, null)?.choice, 'cancel', how);
+    assert.deepEqual(footer.focused, ['cancel', 'cancel'], how);
+  }
+  // The user already moved along the footer with Tab: the focus is left there.
+  const footer = focusFooter(cases.content);
+  assert.equal(focusDefaultChoice(footer, footer.buttons[0]), null);
+  assert.deepEqual(footer.focused, []);
+  // No footer yet, or one without the button: nothing is focused, nothing throws.
+  assert.equal(focusDefaultChoice(null, null), null);
+  assert.equal(focusDefaultChoice(undefined, null), null);
+  assert.equal(focusDefaultChoice(focusFooter(['reload-confirmed', 'back']), null), null);
+});
+
+test('Enter on the opened dialog is Cancel: no save, no copy, no reload, on a desktop path and on a tablet document', async () => {
+  for (const path of ['C:/set/E-101.pdf', 'content://provider/document/E-101.pdf']) {
+    const calls = [];
+    const doc = { filePath: path, fileName: 'E-101.pdf', modified: true, savedUndoStackLength: 0 };
+    // The default button's answer (its onClick, which Enter triggers).
+    const saved = await resolveChangedOnDisk(doc, { how: 'content', path }, { saveAsPath: null, opties: {} }, {
+      copyWord: () => 'copy',
+      undoLength: () => 2,
+      ask: async (data) => { calls.push(['ask', data.how]); return null; },
+      saveAs: async () => { calls.push(['saveAs']); return true; },
+      save: async () => { calls.push(['save']); return true; },
+      reload: async () => { calls.push(['reload']); return true; },
+    });
+    assert.equal(saved, false, path);
+    assert.deepEqual(calls, [['ask', 'content']], path);
+    assert.equal(doc.modified, true, path);
+  }
 });
 
 test('the dialog answers as cancelled when it is taken away, and once only', () => {
@@ -316,7 +417,7 @@ test('no line about unsaved changes when there are none; the copy hint says wher
 
 test('the unreadable case offers Reload and Cancel only, and says how to keep the markups', () => {
   assert.match(dialog, /const canSave = how !== 'unreadable';/u);
-  assert.match(dialog, /<Show when=\{canSave\}>\s+<button ref=\{copyButton\}/u);
+  assert.match(dialog, /<Show when=\{canSave\}>\s+<button class="pref-btn" data-dialog-action="primary" data-choice="copy"/u);
   assert.match(dialog, /<Show when=\{how === 'content' \|\| how === 'missing'\}>\s+<button class="pref-btn changed-on-disk-danger" data-choice="overwrite"/u);
   assert.match(dialog, /<Show when=\{how === 'content' \|\| how === 'unreadable'\}>\s+<button class="pref-btn" data-choice="reload"/u);
   assert.match(dialog, /<Show when=\{how === 'unreadable'\}>\s+<p>\{t\('changedOnDisk\.unreadableKeep'\)\}<\/p>/u);
@@ -342,8 +443,8 @@ const shown = (kids) => kids.map((k, i) => [Number(k.style.order || 0), i, k]).s
 test('footer order: Reload and Overwrite at the left, apart from Save a copy and Cancel in the platform order', () => {
   // In the dialog's source order (the order Tab follows).
   const buttons = [
-    ['Save a copy…', 'pref-btn pref-btn-primary', 'primary'], ['Reload from disk', 'pref-btn'],
-    ['Overwrite anyway', 'pref-btn changed-on-disk-danger'], ['Cancel', 'pref-btn', 'cancel'],
+    ['Save a copy…', 'pref-btn', 'primary'], ['Reload from disk', 'pref-btn'],
+    ['Overwrite anyway', 'pref-btn changed-on-disk-danger'], ['Cancel', 'pref-btn pref-btn-primary', 'cancel'],
   ];
   const desktop = footerOf(buttons);
   orderFooter(desktop.footer, ['Cancel', 'Close'], { mac: false });

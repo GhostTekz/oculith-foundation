@@ -18,7 +18,7 @@ import { STROKE_COLOR_TYPES } from '../../annotations/stroke-color-types.js';
 
 export const TOOLBAR_FIELD_ORDER = Object.freeze([
   'typeMenu',
-  'lineColor', 'opacity', 'lineStyle', 'lineWidth',
+  'lineColor', 'opacity', 'lineStyle', 'lineWidth', 'measureDisplayUnit',
   'startHead', 'endHead',
   'fillColor', 'hatch',
   'fontFamily', 'fontSize', 'textColor', 'fontStyle', 'textAlign',
@@ -58,6 +58,7 @@ export function fieldsForType(type) {
   if (!NO_OPACITY_TYPES.has(type)) out.push({ id: 'opacity', prop: 'opacity' });
   if (LINE_STYLE_TYPES.has(type)) out.push({ id: 'lineStyle', prop: 'borderStyle' });
   if (!NO_LINE_WIDTH_TYPES.has(type)) out.push({ id: 'lineWidth', prop: 'lineWidth' });
+  if (MEASURE_LABEL_TYPES.has(type)) out.push({ id: 'measureDisplayUnit', prop: 'measureDisplayUnit' });
   if (LINE_END_TYPES.has(type)) {
     out.push({ id: 'startHead', prop: 'startHead' }, { id: 'endHead', prop: 'endHead' });
   }

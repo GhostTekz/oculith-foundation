@@ -3,6 +3,7 @@
 // categorieën/velden af uit categories.js zodat ze consistent blijven met de
 // bestaande hoeveelheden-functionaliteit.
 import { qLabel } from './categories.js';
+import { APPROXIMATE_MARK } from '../annotations/area-rule.js';
 
 // Elk sjabloon levert een config die 1-op-1 aan quantities/engine.buildSchedule
 // gevoerd kan worden. `nameKey` verwijst naar i18n (namespace 'properties').
@@ -83,6 +84,44 @@ export function getTemplateById(id) {
   return STANDARD_SCHEDULE_TEMPLATES.find(t => t.id === id) || null;
 }
 
+// The mark of a value that is only approximate (the one the label on the
+// sheet carries, area-rule.js), on a row's cell and on every total it is in.
+const approx = (text, on) => (on ? `${APPROXIMATE_MARK}${text}` : text);
+
+/**
+ * The sentence under a schedule that has an approximate area, '' for none.
+ * It says what happened to that outline; no build lacks the routine.
+ */
+export function approximateNote(r) {
+  if (!r?.grandApproximate && !r?.groups?.some(g => g.approximate || g.rows?.some(row => row.approximate))) return '';
+  return qLabel('quantities.approximateNote',
+    '\u2248 Not measured exactly: this outline is too heavy or could not be resolved, so its rings were summed and overlapping parts may count twice. Simplify the outline for an exact area.');
+}
+
+const fill = (text, values) => text.replace(/\{(\w+)\}/g, (_, k) => (values[k] ?? ''));
+const MAX_NAMED_OVERLAPS = 5;
+
+/**
+ * The note of a schedule whose rows of one group overlap (group-net.js
+ * scheduleOverlaps): which rows, the area they share, and that the totals
+ * are the sums of the rows all the same. '' when none.
+ */
+export function overlapNote(r) {
+  const list = Array.isArray(r?.overlaps) ? r.overlaps : [];
+  if (!list.length) return '';
+  const pairs = list.slice(0, MAX_NAMED_OVERLAPS).map((o) => {
+    const values = { a: String(o.rows[0]), b: String(o.rows[1]), label: o.label || '', page: String(o.page), area: o.area == null ? '' : `${o.area.toFixed(2)} ${o.unit || ''}`.trim() };
+    return o.area == null
+      ? fill(qLabel('quantities.overlapPairUnmeasured', 'rows {a} and {b} (“{label}”) may overlap on page {page} (an outline is too heavy to measure)'), values)
+      : fill(qLabel('quantities.overlapPair', 'rows {a} and {b} (“{label}”) share {area} on page {page}'), values);
+  });
+  if (list.length > MAX_NAMED_OVERLAPS) {
+    pairs.push(fill(qLabel('quantities.overlapMore', 'and {count} more'), { count: String(list.length - MAX_NAMED_OVERLAPS) }));
+  }
+  return fill(qLabel('quantities.overlapNote', 'Takeoffs of one kind overlap: {pairs}. Totals are the sum of the rows, so a shared area is in each row that covers it.'),
+    { pairs: pairs.join('; ') });
+}
+
 // --- Cel-formattering (gelijk aan SchedulePanel zodat plaatsen consistent is) ---
 export function formatCell(val, col, row) {
   if (val == null || val === '') return '';
@@ -94,10 +133,11 @@ export function formatCell(val, col, row) {
     const text = val.toFixed(col.decimals ?? 0);
     // Mixed or unknown measurement units have no shared column heading.
     // Put the unit beside each value in every preview and export instead.
+    const marked = approx(text, row?.approximate?.[col.key] === true);
     if (typeof col.unitOf === 'function' && !col.unit) {
-      return `${text} ${row?.units?.[col.key] || qLabel('quantities.unitUnknown', '(unit unknown)')}`;
+      return `${marked} ${row?.units?.[col.key] || qLabel('quantities.unitUnknown', '(unit unknown)')}`;
     }
-    return text;
+    return marked;
   }
   return String(val);
 }
@@ -107,10 +147,15 @@ export function isImageCell(s) {
   return typeof s === 'string' && s.startsWith('data:image');
 }
 
-export function fmtTotal(val, col) {
+/**
+ * A subtotal or grand total. `approximate` is the group's (or the result's
+ * grand) approximate columns: a total that includes an approximate value
+ * carries the mark too.
+ */
+export function fmtTotal(val, col, approximate = null) {
   if (val == null) return col?.unitConflict
     ? qLabel('quantities.mixedUnits', 'Mixed or unknown units') : '';
-  return val.toFixed(col.decimals ?? 2) + (col.unit ? ` ${col.unit}` : '');
+  return approx(val.toFixed(col.decimals ?? 2) + (col.unit ? ` ${col.unit}` : ''), approximate?.[col?.key] === true);
 }
 
 // Zet een buildSchedule-resultaat om naar de tabel-vorm die de scheduleTable-
@@ -126,9 +171,9 @@ export function scheduleResultToTable(r, title) {
         rows.push({ cells: r.columns.map(c => formatCell(row.vals[c.key], c, row)) });
       }
     }
-    rows.push({ total: true, cells: r.columns.map((c, i) => i === 0 ? qLabel('quantities.subtotal', 'Subtotal') : fmtTotal(g.subtotals[c.key], c)) });
+    rows.push({ total: true, cells: r.columns.map((c, i) => i === 0 ? qLabel('quantities.subtotal', 'Subtotal') : fmtTotal(g.subtotals[c.key], c, g.approximate)) });
   }
-  rows.push({ total: true, grand: true, cells: r.columns.map((c, i) => i === 0 ? qLabel('quantities.grandTotal', 'Grand total') : fmtTotal(r.grandTotals[c.key], c)) });
+  rows.push({ total: true, grand: true, cells: r.columns.map((c, i) => i === 0 ? qLabel('quantities.grandTotal', 'Grand total') : fmtTotal(r.grandTotals[c.key], c, r.grandApproximate)) });
 
   const width = Math.max(300, columns.length * 90);
   const height = 24 + (rows.length + 1) * 18;

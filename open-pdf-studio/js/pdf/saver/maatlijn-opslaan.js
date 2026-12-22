@@ -75,6 +75,7 @@ export function maatlijnAnnotatie({ ann, context, convertX, convertY, opacity, b
   const draaiing = (Number(paginaRotatie) || 0) * Math.PI / 180;
   const mapDimHead = (h) => {
     switch (h) {
+      case 'none': return 'None';
       case 'open': return 'OpenArrow';
       case 'closed': return 'ClosedArrow';
       case 'diamond': return 'Diamond';

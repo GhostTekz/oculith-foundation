@@ -1,8 +1,8 @@
-import { state, getActiveDocument } from '../../core/state.js';
+import { sketchTarget } from '../sketch-target.js';
+import { getActiveDocument } from '../../core/state.js';
 import { lineLineIntersection } from '../../annotations/geometry.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
 import { recordModify } from '../../core/undo-manager.js';
-import { redrawAnnotations } from '../../annotations/rendering.js';
 
 const _extState = { boundary: null };
 
@@ -11,15 +11,17 @@ export const extendTool = {
   cursor: 'crosshair',
 
   onPointerDown(ctx, e) {
+    if (e.button !== 0) return;
     const { x, y } = ctx;
     const clicked = ctx.findAnnotationAt(x, y);
-    if (!clicked || clicked.startX === undefined) return;
+    if (_extState.boundary && !sketchTarget(_extState.boundary, ctx, { reference: true })) _extState.boundary = null;
+    if (!sketchTarget(clicked, ctx, { reference: !_extState.boundary }) || clicked.startX === undefined) return;
 
     if (!_extState.boundary) {
       _extState.boundary = clicked;
       const doc = getActiveDocument();
       if (doc) { doc.selectedAnnotations = [clicked]; doc.selectedAnnotation = clicked; }
-      redrawAnnotations();
+      ctx.redraw();
       return;
     }
 
@@ -33,7 +35,9 @@ export const extendTool = {
     const bp2 = { x: _extState.boundary.endX, y: _extState.boundary.endY };
 
     const ix = lineLineIntersection(tp1, tp2, bp1, bp2);
-    if (!ix || (ix.u < -0.01 || ix.u > 1.01)) {
+    // Extend must grow one end. An intersection inside the target
+    // would silently trim the nearer end.
+    if (!ix || ix.u < 0 || ix.u > 1 || (ix.t >= 0 && ix.t <= 1)) {
       _extState.boundary = null;
       return;
     }
@@ -50,7 +54,7 @@ export const extendTool = {
 
     target.modifiedAt = new Date().toISOString();
     recordModify(target.id, oldState, target);
-    redrawAnnotations();
+    ctx.redraw();
     _extState.boundary = null;
     import("../../tools/manager.js").then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());
   },

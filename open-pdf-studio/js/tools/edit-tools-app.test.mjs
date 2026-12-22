@@ -90,6 +90,12 @@ test('the start row undoes everything; history entries are named by action and t
   await undo.undoSteps(start.steps);
   assert.deepEqual(kloon(doc.annotations), states[0]);
   assert.equal(undoEntryInfo({ type: 'compound', commands: [{ type: 'addAnnotation', annotation: vak('x') }, { type: 'deleteAnnotation', annotation: vak('y') }] }).action, 'edit');
+  // The layers and Markups list columns a tool sets up for what it adds go with the add: the step is still named "add".
+  const adds = { type: 'bulkAdd', items: [{ annotation: vak('a') }, { annotation: vak('b') }] };
+  const setUp = [{ type: 'modifyAnnotationLayers', oldState: [], newState: [] }, { type: 'modifyMarkupColumns', oldState: {}, newState: {} }];
+  assert.deepEqual(undoEntryInfo({ type: 'compound', commands: [...setUp, adds] }), { action: 'add', annotationType: 'box', count: 2 });
+  assert.equal(undoEntryInfo({ type: 'compound', commands: setUp }).action, 'other', 'set-up alone is named as before');
+  assert.equal(undoEntryInfo(setUp[1]).action, 'other');
 });
 
 test('Offset of a 10 ft line at 2 ft on a 1/4" = 1\'-0" sheet: measured 2 ft away, one named undo step', async () => {

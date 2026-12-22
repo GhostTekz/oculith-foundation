@@ -89,6 +89,37 @@ function subtotal(rows, colDefs) {
   return out;
 }
 
+// The columns of `rows` whose subtotal includes a value that is only
+// approximate (a row's `approximate`), as { key: true }; null for none.
+function approximateIn(rows, colDefs) {
+  let out = null;
+  for (const f of colDefs) {
+    if (f.kind !== 'number' || f.total === false) continue;
+    if (rows.some(r => r.approximate?.[f.key] && typeof r.vals[f.key] === 'number' && Number.isFinite(r.vals[f.key]))) {
+      (out ||= {})[f.key] = true;
+    }
+  }
+  return out;
+}
+
+// subtotal with the approximate columns beside it, absent when there are none.
+function totalsOf(rows, colDefs) {
+  const approximate = approximateIn(rows, colDefs);
+  return { subtotals: subtotal(rows, colDefs), ...(approximate ? { approximate } : {}) };
+}
+
+// Which of a row's values are only approximate, as { key: true }; null for none.
+function approximateValues(fields, el, vals) {
+  let out = null;
+  for (const f of fields) {
+    if (typeof f.approximateOf !== 'function' || typeof vals[f.key] !== 'number') continue;
+    let approximate = false;
+    try { approximate = f.approximateOf(el) === true; } catch { approximate = false; }
+    if (approximate) (out ||= {})[f.key] = true;
+  }
+  return out;
+}
+
 function groupBy(rows, fieldKey, colDefs) {
   const map = new Map();
   for (const r of rows) {
@@ -98,8 +129,15 @@ function groupBy(rows, fieldKey, colDefs) {
     map.get(kk).push(r);
   }
   return [...map.entries()].map(([key, grows]) => ({
-    key, rows: grows, subtotals: subtotal(grows, colDefs),
+    key, rows: grows, ...totalsOf(grows, colDefs),
   }));
+}
+
+function approximateSummary(rows, colDefs) {
+  const grandApproximate = approximateIn(rows, colDefs);
+  if (!grandApproximate) return {};
+  const shown = Object.keys(grandApproximate);
+  return { grandApproximate, approximateCount: rows.filter(r => shown.some(k => r.approximate?.[k])).length };
 }
 
 /**
@@ -107,6 +145,11 @@ function groupBy(rows, fieldKey, colDefs) {
  * @param cfg       { categories:[key], fields:[key], filters:[{field,op,value}],
  *                    sort:[{field,dir,group,header,footer}], itemize, format:{[key]:{...}} }
  * @returns { columns, groups:[{key,rows,subtotals}], grandTotals, count, itemize }
+ *   A row whose value in a column is only approximate (an area whose rings
+ *   had to be summed) carries `approximate: { [key]: true }`; a group whose
+ *   subtotal includes one carries the same, and the result carries
+ *   `grandApproximate` and `approximateCount` (rows). All absent when every
+ *   value is exact, so an exact schedule has the shape it always had.
  */
 export function buildSchedule(elements, cfg = {}) {
   const cats = (cfg.categories && cfg.categories.length) ? cfg.categories : [];
@@ -115,14 +158,19 @@ export function buildSchedule(elements, cfg = {}) {
   const relevant = (elements || []).filter(el => cats.includes(categoryOf(el)));
 
   let rows = relevant
-    .map(el => ({
-      el,
-      vals: Object.fromEntries(allFields.map(f => [f.key, safeGet(f, el)])),
-      units: Object.fromEntries(allFields.filter(f => typeof f.unitOf === 'function')
-        .map(f => {
-          try { return [f.key, f.unitOf(el) || '']; } catch { return [f.key, '']; }
-        })),
-    }));
+    .map(el => {
+      const vals = Object.fromEntries(allFields.map(f => [f.key, safeGet(f, el)]));
+      const approximate = approximateValues(allFields, el, vals);
+      return {
+        el,
+        vals,
+        units: Object.fromEntries(allFields.filter(f => typeof f.unitOf === 'function')
+          .map(f => {
+            try { return [f.key, f.unitOf(el) || '']; } catch { return [f.key, '']; }
+          })),
+        ...(approximate ? { approximate } : {}),
+      };
+    });
 
   for (const flt of (cfg.filters || [])) {
     if (!flt || !flt.field || !flt.op || !OPS[flt.op]) continue;
@@ -150,7 +198,7 @@ export function buildSchedule(elements, cfg = {}) {
   const groupLevel = levels.find(s => s.group);
   const groups = groupLevel
     ? groupBy(rows, groupLevel.field, colDefs)
-    : [{ key: null, rows, subtotals: subtotal(rows, colDefs) }];
+    : [{ key: null, rows, ...totalsOf(rows, colDefs) }];
 
   return {
     columns: colDefs,
@@ -158,5 +206,6 @@ export function buildSchedule(elements, cfg = {}) {
     grandTotals: subtotal(rows, colDefs),
     count: rows.length,
     itemize: cfg.itemize !== false,
+    ...approximateSummary(rows, colDefs),
   };
 }

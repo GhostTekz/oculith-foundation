@@ -901,6 +901,46 @@
   display: flex;
 }
 
+/* A pending tablet turn keeps the page dimensions and target thumbnail,
+   but no stale drawing, text, or markup layer. The status sits outside
+   the inert scroll area so its retry button stays reachable at any zoom. */
+#pdf-container[data-page-turn] #canvas-container > :not(#page-transition-placeholder) {
+  visibility: hidden;
+}
+
+.mobile-page-turn {
+  display: none;
+}
+
+#pdf-container.visible + .mobile-page-turn:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  position: absolute;
+  z-index: 10;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 90%;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: var(--theme-panel-bg, white);
+  color: var(--theme-panel-header-text, #222);
+  box-shadow: 0 2px 12px #0003;
+  text-align: center;
+}
+
+.mobile-page-turn button {
+  min-height: 44px;
+  padding: 0 16px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+
 /* The page area takes every pen and finger gesture itself
    (js/input/pen-touch-input.js): the pen draws, fingers pan and pinch. The
    browser must not scroll or zoom on its own, or it cancels the stroke.

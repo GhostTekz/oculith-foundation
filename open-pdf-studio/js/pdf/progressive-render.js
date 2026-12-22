@@ -201,8 +201,11 @@ export async function invokeTileRegion(args) {
   // How heavy the page is decides the routing below, whatever the layer
   // selection: a page with hidden layers or read-in markups skips the scene
   // engine, but its content stream costs each worker as much to parse.
-  const extreme = (await pageContentBytes(args.path, args.pageIndex + 1)) > SCENE_CONTENT_BYTES;
-  const sceneCandidate = !args.ocgVisibility.length && !annotAppearance && extreme;
+  const size = await pageContentBytes(args.path, args.pageIndex + 1);
+  // A large file the page reader cannot weigh must not trigger a full
+  // scene parse or fan out to multiple workers. Keep its PDFium affinity.
+  const extreme = size === null || isSceneCandidateBytes(size);
+  const sceneCandidate = !args.ocgVisibility.length && !annotAppearance && isSceneCandidateBytes(size);
   // A page the scene engine refuses for its pictures goes to PDFium at once,
   // pinned to one worker as a refused scene is.
   const sceneWorthIt = sceneCandidate && !(await pageImagesRefuseScene(args.path, args.pageIndex + 1));
@@ -263,24 +266,33 @@ export function computeTileGrid(w, h, tilePx) {
 // Content-groottes met cache per (filePath,pageNum): de RUWE bytes, zodat
 // zowel de prog-drempel (1 MB) als de engine-keuze (scene vanaf
 // SCENE_CONTENT_BYTES) uit één goedkope meting komen. Onbekend/niet-Tauri => 0.
+// null is reserved for a large file that requires page-only reads.
 const _contentBytesCache = new Map();
 
 export async function pageContentBytes(filePath, pageNum) {
   if (!filePath) return 0;
   const key = `${filePath}:${pageNum}`;
-  if (_contentBytesCache.has(key)) return _contentBytesCache.get(key);
+  // A viewport can request several tiles before the first probe returns.
+  // Share the pending read. Closing the file forgets that promise too, so
+  // a late answer cannot repopulate the cache for a reopened drawing.
+  if (!_contentBytesCache.has(key)) _contentBytesCache.set(key, readContentBytes(filePath, pageNum));
+  return _contentBytesCache.get(key);
+}
+
+async function readContentBytes(filePath, pageNum) {
   let bytes = 0;
   try {
     const { nativeRenderAvailable, invoke } = await import('../core/platform.js');
     if (nativeRenderAvailable()) {
       const _s0 = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
-      bytes = Number(await invoke('page_content_size', { path: filePath, pageIndex: pageNum - 1 })) || 0;
+      const result = await invoke('page_content_size', { path: filePath, pageIndex: pageNum - 1 });
+      if (result === null) return null;
+      bytes = Number(result) || 0;
       perfMark(`page_content_size p${pageNum} ${Math.round(((typeof performance !== 'undefined' && performance.now) ? performance.now() : 0) - _s0)}ms (${(bytes / 1048576).toFixed(1)}MB)`);
     }
   } catch {
     bytes = 0;
   }
-  _contentBytesCache.set(key, bytes);
   return bytes;
 }
 
@@ -346,7 +358,8 @@ export async function pageImagesRefuseScene(filePath, pageNum) {
  * Gecachet per (filePath,pageNum); buiten Tauri altijd false.
  */
 export async function isHeavyPage(filePath, pageNum) {
-  return isHeavyBytes(await pageContentBytes(filePath, pageNum));
+  const size = await pageContentBytes(filePath, pageNum);
+  return size === null || isHeavyBytes(size);
 }
 
 // Engine-BELEID: PDFium is de basis-engine voor alles. De eigen engine
@@ -364,7 +377,8 @@ export function isSceneCandidateBytes(bytes) {
 }
 
 export async function isExtremePage(filePath, pageNum) {
-  return isSceneCandidateBytes(await pageContentBytes(filePath, pageNum));
+  const size = await pageContentBytes(filePath, pageNum);
+  return size === null || isSceneCandidateBytes(size);
 }
 
 export function shouldSpreadPdfiumFallback(sceneWorthIt) {

@@ -29,8 +29,10 @@
 import { unwrap } from 'solid-js/store';
 import { expandArcPoints, hasArcPoints } from './arc-points.js';
 import {
-  netRegion, pointInPolygons, ringSumArea, flatUnionArea, areaTolerance,
-  REASON_NESTED_ISLAND, REASON_RING_ROLES, LIVE_WORK_BUDGET, COMMIT_WORK_BUDGET,
+  netRegion, pointInPolygons, ringSumArea, flatUnionArea, areaTolerance, ringContacts, ringsMeetWithin,
+  regionMultiPolygon,
+  REASON_NESTED_ISLAND, REASON_RING_ROLES, REASON_OVERLAP_UNION, REASON_SELF_CROSSING,
+  LIVE_WORK_BUDGET, COMMIT_WORK_BUDGET,
 } from './area-region.js';
 
 /** De ringen van een vlak: buitenring eerst, daarna de bruikbare extra ringen. */
@@ -236,6 +238,104 @@ const regionCache = new WeakMap();
  */
 export function measuredRegion(points, holes, options) {
   return vlakRegion(points, holes, options);
+}
+
+/**
+ * A short fingerprint of every number of an outline (coordinates, arcs and
+ * bulges, ring by ring): ties a total measured elsewhere to the outline it
+ * was measured over. Null for an outline with no ring.
+ */
+export function outlineKey(points, holes) {
+  const ringen = vlakRingen(points, holes);
+  if (ringen.length === 0) return null;
+  const text = ringSignature(ringen);
+  // Two 32-bit FNV-1a sums with different offsets: 64 bits.
+  let a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x01000193) ^ (b >>> 15);
+  }
+  return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+/**
+ * The desktop engine's page-unit total of a markup (`enginePixels`), while
+ * it is the total of the outline the markup has now (`engineOutline` is that
+ * outline's outlineKey). Null otherwise: no total, or the outline was
+ * changed by any route since (a move, a scale, a vertex, an undo).
+ */
+export function engineTotal(ann) {
+  if (!ann || typeof ann.enginePixels !== 'number' || !Number.isFinite(ann.enginePixels)) return null;
+  if (typeof ann.engineOutline !== 'string' || ann.engineOutline !== outlineKey(ann.points, ann.holes)) return null;
+  return ann.enginePixels;
+}
+
+/**
+ * The region a measured area's number is taken over (measuredRegion), with
+ * the desktop engine's total where the built-in routine could not measure
+ * the outline exactly and the engine did (engineTotal). The live value, the
+ * stored value and the scale found back from a stored value all read this.
+ */
+export function measuredRegionOf(ann, options) {
+  const region = measuredRegion(ann?.points, ann?.holes, options);
+  if (region.exact || region.invalid) return region;
+  const engine = engineTotal(ann);
+  return engine === null ? region : { ...region, area: engine, exact: true, engine: true };
+}
+
+/**
+ * The rounding slack of an outline note (area-rule.js) that may widen the
+ * comparison of a stored value with the area of its outline, page units
+ * squared. The slack was derived for rings whose area is their plain sum
+ * (pdf/saver/area-arcs.js roundingSlack: d * P1 + n * d^2, with d how far
+ * each coordinate may have been moved by the rounding and P1 the rings'
+ * perimeter measured as |dx| + |dy|), so d is at most slack / P1. Where the
+ * rings come within the reach of that rounding of each other or of
+ * themselves (2 * sqrt(2) * d: two points each moved by up to d on both
+ * axes), the rings before rounding may have touched or crossed, their area
+ * was then not that sum, and the slack says nothing: 0.
+ */
+export function outlineSlack(points, holes, slack) {
+  if (!(Number.isFinite(slack) && slack > 0)) return 0;
+  const straight = vlakRingen(points, holes).map(usable);
+  let p1 = 0;
+  for (const ring of straight) {
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      p1 += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    }
+  }
+  if (!(p1 > 0)) return 0;
+  return ringsMeetWithin(straight, 2 * Math.SQRT2 * (slack / p1)) ? 0 : slack;
+}
+
+/**
+ * The filled region of an area as a polygon-clipping multipolygon (the
+ * region its number is measured over: vlakRegion), with its vertex count;
+ * null when it cannot be resolved exactly within `budget`.
+ */
+export function vlakPolygons(points, holes, budget) {
+  const ringen = vlakRingen(points, holes);
+  if (ringen.length === 0) return null;
+  const straight = ringen.map(usable);
+  const polygons = regionMultiPolygon(straight, ringDepths(ringen, straight), budget);
+  if (!polygons) return null;
+  return { polygons, vertices: straight.reduce((n, r) => n + r.length, 0), rings: straight };
+}
+
+/**
+ * Why the region of rings in contact is not the sum of the rings, as a
+ * value-change reason: 'self-crossing', 'overlap-union', or both joined by
+ * '+' ('overlap-union' when no contact is found within the count limit).
+ */
+export function contactReason(points, holes) {
+  const straight = vlakRingen(points, holes).map(usable);
+  const contacts = ringContacts(straight, 200000);
+  const reasons = [];
+  if (contacts.self) reasons.push(REASON_SELF_CROSSING);
+  if (contacts.between) reasons.push(REASON_OVERLAP_UNION);
+  return reasons.join('+') || REASON_OVERLAP_UNION;
 }
 
 function ringSignature(ringen) {

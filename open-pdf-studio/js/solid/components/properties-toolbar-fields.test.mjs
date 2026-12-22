@@ -35,13 +35,16 @@ test('text box and callout add Fill and Font with alignment; typewriter text is 
 });
 
 test('measurements: lengths have heads, areas add fill and hatch, and the label size is on the toolbar', () => {
-  assert.deepEqual(toolbarFieldIds('measureDistance'), [...LINE, 'startHead', 'endHead', 'fontSize']);
-  assert.deepEqual(toolbarFieldIds('measurePerimeter'), [...LINE, 'startHead', 'endHead', 'fontSize']);
-  assert.deepEqual(toolbarFieldIds('measureArea'), [...LINE, 'fillColor', 'hatch', 'fontSize']);
+  assert.deepEqual(toolbarFieldIds('measureDistance'), [...LINE, 'measureDisplayUnit', 'startHead', 'endHead', 'fontSize']);
+  assert.deepEqual(toolbarFieldIds('measurePerimeter'), [...LINE, 'measureDisplayUnit', 'startHead', 'endHead', 'fontSize']);
+  assert.deepEqual(toolbarFieldIds('measureArea'), [...LINE, 'measureDisplayUnit', 'fillColor', 'hatch', 'fontSize']);
   for (const type of ['measureDistance', 'measureArea', 'measurePerimeter']) {
     assert.equal(fieldsForType(type).find((f) => f.id === 'fontSize').prop, 'fontSize', type);
   }
   assert.deepEqual(toolbarFieldIds('filledArea'), [...LINE, 'fillColor', 'hatch']);
+  assert.deepEqual(toolbarFieldIds(['measureDistance', 'measureArea', 'measurePerimeter']),
+    [...LINE, 'measureDisplayUnit', 'fontSize']);
+  assert.ok(!toolbarFieldIds(['measureDistance', 'line']).includes('measureDisplayUnit'));
   assert.ok(toolbarFieldIds(['measureDistance', 'measureArea']).includes('fontSize'));
   assert.equal(toolbarFields(['measureDistance', 'measureArea']).find((f) => f.id === 'fontSize').prop, 'fontSize');
   assert.ok(!toolbarFieldIds(['measureDistance', 'textbox']).includes('fontSize'));

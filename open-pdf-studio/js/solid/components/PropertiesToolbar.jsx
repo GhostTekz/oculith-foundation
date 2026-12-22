@@ -3,10 +3,12 @@ import { documentLocation } from '../../core/document-name.js';
 import { state } from '../../core/state.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import { lineStylesVersion } from '../stores/lineStylesStore.js';
-import { annotProps, panelMode, updateAnnotProp, panelTargets, selectionRev } from '../stores/propertiesStore.js';
+import { annotProps, panelMode, updateAnnotProp, panelTargets, selectionRev, canShowMeasurementUnits } from '../stores/propertiesStore.js';
 import LayerField from './properties-panel/LayerField.jsx';
 import PrefComboBox from './preferences/PrefComboBox.jsx';
 import { selectionMeasureTotal, totalWithScaleNote } from '../../quantities/measurement-summary.js';
+import { DISPLAY_UNIT_LABELS } from '../../annotations/measure-display-setting.js';
+import { isDirectDistance } from '../../annotations/measure-extras.js';
 import { formatMeasurement } from '../../annotations/measurement.js';
 import { systemFontList } from '../stores/fontStore.js';
 import { ensureFontInStore } from '../../utils/fonts.js';
@@ -65,10 +67,6 @@ function NumberField(props) {
     fallback={props.fallback} suffix={props.suffix} disabled={props.disabled} />;
 }
 
-function validColor(value) {
-  return /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#000000';
-}
-
 // A small line preview with the head at one end (Start/End dropdowns).
 function headSvg(style, side) {
   const flip = side === 'start' ? ' transform="translate(30 0) scale(-1 1)"' : '';
@@ -113,20 +111,20 @@ function PreviewSelect(props) {
 const ord = (id) => (tabletLayout ? { order: tabletFieldOrder(id) } : undefined);
 
 function ColorSwatch(props) {
-  if (tabletLayout) return <TabletColorField {...props} label={props.title} />;
-  return (
-    <label class="ptb-swatch" classList={{ none: !props.color, mixed: props.color === 'mixed', disabled: props.disabled }}
-      title={props.title} style={props.style}>
-      <span class="ptb-swatch-chip" style={{ 'background-color': props.color && props.color !== 'mixed' ? props.color : undefined }} />
-      <input type="color" aria-label={props.title} value={validColor(props.color)} disabled={props.disabled}
-        onChange={(e) => props.onChange(e.target.value)} />
-    </label>
-  );
+  return <TabletColorField {...props} label={props.title} compact={!tabletLayout} />;
 }
 
 export default function PropertiesToolbar() {
   const { t } = useTranslation('properties');
   const { t: tCommon } = useTranslation('common');
+  const { t: tRibbon } = useTranslation('ribbon');
+  const editLength = async () => {
+    const owner = doc();
+    const ann = owner?.selectedAnnotation;
+    if (!isDirectDistance(ann) || locked()) return;
+    const { openDistanceLabelEditor } = await import('../../tools/distance-label-editor.js');
+    if (owner === doc() && owner.selectedAnnotation === ann) openDistanceLabelEditor(ann, owner);
+  };
   const selected = () => panelMode() === 'annotation' || panelMode() === 'multi';
   const locked = () => annotProps.locked === true || annotProps.locked === 'mixed';
   const doc = () => state.documents[state.activeDocumentIndex];
@@ -141,6 +139,9 @@ export default function PropertiesToolbar() {
   };
   const fields = createMemo(() => toolbarFields(selectionTypes()));
   const has = (id) => fields().some((f) => f.id === id);
+  const unitsReady = createMemo(() => has('measureDisplayUnit') && canShowMeasurementUnits());
+  const unitHint = () => unitsReady() ? tRibbon('measure.showUnitTitle')
+    : t('measurement.scaleNotSet', { defaultValue: 'Scale not set — page distance only' });
   const propOf = (id) => fields().find((f) => f.id === id)?.prop;
   // A selection of only measurements: the label size is annotation.fontSize,
   // default 11, about 6–72. Other text keeps the wider font-size combo.
@@ -308,10 +309,36 @@ export default function PropertiesToolbar() {
           </PreviewSelect>
         </Show>
         <Show when={has('lineWidth')}>
+          <Show when={!tabletLayout}><span class="ptb-label">{t('appearance.lineWidth')}</span></Show>
           <span class="ptb-combo ptb-width" title={t('appearance.lineWidth')} style={ord('lineWidth')}>
             <NumberField option="lineWidth" title={t('appearance.lineWidth')} sample="line"
               value={() => annotProps.lineWidth} setValue={(v) => updateAnnotProp('lineWidth', v)}
               options={LINE_WIDTH_OPTIONS} min={0} max={20} fallback={1} suffix="pt" disabled={locked} />
+          </span>
+        </Show>
+
+        <Show when={has('measureDisplayUnit')}>
+          <span class="ptb-group ptb-measure" data-field="measureDisplayUnit" title={unitHint()} style={ord('measureDisplayUnit')}>
+            <label for="properties-toolbar-units" class="ptb-label">{t('measurement.unit')}</label>
+            <select id="properties-toolbar-units" title={unitHint()}
+              aria-label={t('measurement.displayUnit', { defaultValue: 'Show in' })}
+              disabled={locked() || !unitsReady()} value={annotProps.measureDisplayUnit}
+              onChange={(e) => updateAnnotProp('measureDisplayUnit', e.currentTarget.value)}>
+              <Show when={annotProps.measureDisplayUnit === 'mixed'}>
+                <option value="mixed" disabled>{tCommon('mixed')}</option>
+              </Show>
+              <option value="auto">{t('measurement.followDisplay', { defaultValue: 'Follow status bar' })}</option>
+              <For each={Object.entries(DISPLAY_UNIT_LABELS).filter(([unit]) => unit !== 'auto')}>
+                {([unit, key]) => <option value={unit}>{tRibbon('measure.' + key)}</option>}
+              </For>
+            </select>
+            <Show when={panelMode() === 'annotation' && annotProps.id !== '__tool-defaults__' && isDirectDistance(doc()?.selectedAnnotation)}>
+              <button type="button" id="properties-toolbar-edit-length" class="ptb-menu-btn" disabled={locked() || !unitsReady()}
+                onClick={editLength} title={unitsReady() ? t('measurement.editLength', { defaultValue: 'Edit length' }) : unitHint()}>
+                <span class="ptb-icon" innerHTML={lucide('pencil')} />
+                {t('measurement.editLength', { defaultValue: 'Edit length' })}
+              </button>
+            </Show>
           </span>
         </Show>
 
@@ -339,6 +366,7 @@ export default function PropertiesToolbar() {
                 aria-pressed={!annotProps.fillColor} disabled={locked()}
                 onClick={() => updateAnnotProp('fillColor', null)}>
                 <span class="ptb-icon" innerHTML={lucide('square-x')} />
+                {t('toolbar.noFill')}
               </button>
             </Show>
           </span>

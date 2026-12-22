@@ -236,6 +236,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   measureDistHeadSize: 12,
   measureDistDimScale: 1,
   measureDistDimUnit: 'mm',
+  measureDistDimDisplayUnit: 'auto',
   measureDistDimPrecision: 0,
 
   // Measure Area defaults
@@ -247,6 +248,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   measureAreaOpacity: 100,
   measureAreaDimScale: 1,
   measureAreaDimUnit: 'mm',
+  measureAreaDimDisplayUnit: 'auto',
   measureAreaDimPrecision: 2,
 
   // Filled Area defaults (user-drawn contour with arcs + holes, solid + hatch fill)
@@ -271,6 +273,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   measurePerimHeadSize: 12,
   measurePerimDimScale: 1,
   measurePerimDimUnit: 'mm',
+  measurePerimDimDisplayUnit: 'auto',
   measurePerimDimPrecision: 2,
 
   // Behavior

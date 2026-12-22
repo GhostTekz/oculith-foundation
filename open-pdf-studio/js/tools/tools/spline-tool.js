@@ -1,6 +1,9 @@
+import { drawingPage, appendDistinctPoint } from './drawing-page.js';
 import { getActiveDocument } from '../../core/state.js';
 import { applyToolTransform } from '../tool-context.js';
 import { paintHoverSnap } from '../pointer-snap.js';
+
+const gesture = drawingPage();
 
 /**
  * Spline tool — multi-click Catmull-Rom spline
@@ -78,9 +81,13 @@ export const splineTool = {
     const { x, y, state, canvasCtx } = ctx;
     const prefs = state.preferences;
 
+    if (state.splinePoints.length && !gesture.matches(ctx)) splineTool.onDeactivate(ctx);
+    if (!state.splinePoints.length) gesture.start(ctx);
+
     // Right-click finishes
     if (e.button === 2) {
       _finishSpline(ctx);
+      state._suppressNextContextmenu = true;
       return;
     }
 
@@ -94,7 +101,7 @@ export const splineTool = {
     const snap = ctx.snap(x, y, null, state.splinePoints);
     const ptX = snap.snapped ? snap.x : x;
     const ptY = snap.snapped ? snap.y : y;
-    state.splinePoints.push({ x: ptX, y: ptY });
+    if (!appendDistinctPoint(state.splinePoints, ptX, ptY)) return;
     state.isDrawingSpline = true;
     ctx.redraw();
 
@@ -118,6 +125,7 @@ export const splineTool = {
       return;
     }
 
+    if (!gesture.matches(ctx)) return;
     const prefs = state.preferences;
     const snap = ctx.snap(x, y, null, state.splinePoints);
     const snapX = snap.snapped ? snap.x : x;
@@ -180,7 +188,7 @@ export const splineTool = {
 
 function _finishSpline(ctx) {
   const { state } = ctx;
-  if (state.splinePoints.length >= 3) {
+  if (gesture.matches() && state.splinePoints.length >= 3) {
     const prefs = state.preferences;
     const pts = [...state.splinePoints];
     const ann = ctx.createAnnotation({

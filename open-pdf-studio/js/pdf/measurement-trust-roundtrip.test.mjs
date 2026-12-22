@@ -310,3 +310,66 @@ test('an inch label follows endpoint edits and page scale recalculation', async 
   assert.equal(line.measureUnit, 'ft');
   assert.ok(Math.abs(line.measureValue * 12 - 84.875) < 1e-8);
 });
+
+test('existing feet-inch measurements switch to total inches and back across a PDF save without a page scale', async () => {
+  const source = await PDFDocument.create();
+  source.addPage([612, 792]);
+  const props = await import('../solid/stores/propertiesStore.js');
+  const doc = openDocument([
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 10, startY: 20, endX: 90, endY: 20,
+      measureScale: 0.125, measureUnit: '′', measureText: "10'-0\"" }),
+    createAnnotation({ type: 'measureDistance', page: 1, startX: 10, startY: 50, endX: 220, endY: 50,
+      measureValue: 10 + 1 / 24, measureUnit: 'FT', measureText: "10'-0 1/2\"" }),
+  ], {});
+  const before = geometry(doc.annotations);
+  const stored = list => list.map(m => [m.measureUnit, m.measureValue, m.measureScale]);
+  const quantities = stored(doc.annotations);
+  for (const line of doc.annotations) {
+    props.storeShowProperties(line);
+    assert.equal(props.canShowMeasurementUnits(), true);
+    assert.equal(props.updateAnnotProp('measureDisplayUnit', 'in'), true);
+  }
+  assert.deepEqual(doc.annotations.map(m => m.measureText), ['120"', '120 1/2"']);
+  assert.deepEqual(stored(doc.annotations), quantities);
+  const models = await reopen(await save(await source.save(), doc));
+  const reopened = openDocument(models, {});
+  assert.deepEqual(models.map(m => m.measureText), ['120"', '120 1/2"']);
+  assert.deepEqual(stored(models), quantities);
+  assert.equal(geometry(models), before);
+  for (const line of reopened.annotations) {
+    props.storeShowProperties(line);
+    assert.equal(props.annotProps.measureDisplayUnit, 'in');
+    props.updateAnnotProp('measureDisplayUnit', 'ft-in');
+  }
+  assert.deepEqual(models.map(m => m.measureText), ["10'-0\"", "10'-0 1/2\""]);
+  assert.deepEqual(stored(models), quantities);
+});
+
+test('an imported distance with only a file scale uses that scale without creating a stored total', () => {
+  const doc = openDocument([createAnnotation({
+    type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 80, endY: 0, measureText: "10'-0\"",
+    extMeasure: { xFactor: 0.125, xUnit: 'ft.', distance: { unit: 'ft.' } },
+  })]);
+  setMeasureDisplay({ unit: 'in' });
+  const line = doc.annotations[0];
+  assert.equal(line.measureText, '120"');
+  assert.equal(line.measureValue, undefined);
+  assert.equal(line.measureUnit, undefined);
+  assert.equal(line.extMeasure.xUnit, 'ft.');
+});
+
+test('a custom length caption displays the stored total even after the page scale changed or went away', () => {
+  for (const pageScales of [{}, { 1: { ...QUARTER_INCH } }]) {
+    const doc = openDocument([createAnnotation({
+      type: 'measureDistance', page: 1, startX: 0, startY: 0, endX: 80, endY: 0,
+      measureValue: 10, measureUnit: 'ft', measureText: "10'-0\" · Slope 75%",
+      measureCaption: ['length', 'slope'], measureSlope: 75, measureSlopeMode: 'grade', measureBaseValue: 8,
+    })], pageScales);
+    const line = doc.annotations[0];
+    setMeasureDisplay({ unit: 'in' });
+    assert.equal(line.measureText, '120" · Slope 75%');
+    assert.deepEqual([line.measureValue, line.measureUnit, line.measureBaseValue], [10, 'ft', 8]);
+    setMeasureDisplay({ unit: 'ft-in' });
+    assert.equal(line.measureText, "10'-0\" · Slope 75%");
+  }
+});

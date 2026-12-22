@@ -595,6 +595,8 @@
     "scaleReference": "Referentie {{scale}}",
     "scaleSet": "Referentieschaal {{scale}} overgenomen van de huidige pagina.",
     "scaleNeedsCalibration": "Kalibreer eerst de huidige pagina of stel de schaal in; die schaal wordt de referentie van de set.",
+    "copiedToMyTools": "{{count}} gereedschappen toegevoegd aan Mijn gereedschap.",
+    "chestFull": "Onvoldoende ruimte in de gereedschapskist. U kunt maximaal {{limit}} gereedschappen opslaan. Er is niets gekopieerd.",
     "drawingSettingsTitle": "Tekeninstellingen",
     "systemTypesTitle": "Systeemtypen beheren"
   },

@@ -21,7 +21,9 @@
 // A file with optional content (PDF layers): one open-time reader walks page
 // resources, to tell another program's markup layer from a drawing layer
 // (saver/annotatie-lagen.js). The small document cannot answer that, so by
-// default such a file is read whole too. With `optionalContent` it is made
+// default such a file is read whole too. A desktop open can opt in for
+// layers the editor lists and identifies itself (allowOwnLayers).
+// With `optionalContent` the reduced document is made
 // all the same, for a set too large to parse whole; its reader must then be
 // told that the pages' resources are not in it (zonderPaginaInhoud), and
 // takes what it cannot tell for "not known".
@@ -42,11 +44,15 @@
 // lacking it, so the result names the pages whose markups reach a left-out
 // stream (leftOutPages, by object number); their markups stay in the file.
 
+import { timeSlicer } from '../core/yield-to-main.js';
+
 const WINDOW = 4096;          // first read of an object
 const GAP = 16 * 1024;        // reads closer than this are joined
 const MAX_DEPTH = 64;
 const MAX_OBJECTS = 2_000_000;
-const SAVE_BATCH = 512;       // objects a save reads at once
+const OBJECT_BATCH = 512;     // objects parsed at once
+const OPEN_BATCHES = 8;       // on large tablet sets, join neighbouring reads across these batches
+const OPEN_READ = 2 * 1024 * 1024; // longest joined read of their object headers
 const MAX_SPAN_DEPTH = 8;     // forms within forms a page's spans follow
 const SKIP_ON_PAGE = new Set(['Contents', 'Resources', 'Thumb']);
 // From a markup: not back to its page (/P) or up to its parent (a popup's
@@ -83,6 +89,13 @@ function readToken(b, i) {
   let j = i;
   while (j < b.length && !isSpace(b[j]) && !isDelim(b[j])) j++;
   if (j >= b.length) throw new Truncated();
+  // Most keys, numbers and names are short. Avoid a temporary byte
+  // view and argument array for every token of every markup.
+  if (j - i <= 16) {
+    let word = '';
+    for (let at = i; at < j; at++) word += String.fromCharCode(b[at]);
+    return [word, j];
+  }
   return [latin1(b, i, j), j];
 }
 
@@ -261,12 +274,12 @@ class FileReader {
   }
 
   // Several [begin, end) ranges, joined where close: Map begin -> bytes from begin.
-  async readMany(ranges) {
+  async readMany(ranges, largest = Infinity) {
     const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
     const runs = [];
     for (const [a, b] of sorted) {
       const last = runs[runs.length - 1];
-      if (last && a <= last.end + GAP) last.end = Math.max(last.end, b);
+      if (last && a <= last.end + GAP && b - last.begin <= largest) last.end = Math.max(last.end, b);
       else runs.push({ begin: a, end: b, members: [] });
       runs[runs.length - 1].members.push([a, b]);
     }
@@ -433,7 +446,7 @@ async function parseXrefSection(file, b, offset) {
  * ({ node, raw, g }, a stream with its data), getDict(n) its value only (a
  * stream's dictionary without reading its data).
  */
-function objectReader(file, entries, { leaveOutOver = Infinity } = {}) {
+function objectReader(file, entries, { leaveOutOver = Infinity, streamBudget = Infinity } = {}) {
   const objStms = new Map(); // n -> Promise<{ data, offsets }>
   // Object streams hold no streams; an object from one is copied as its text.
   const objectStream = (n) => {
@@ -493,6 +506,10 @@ function objectReader(file, entries, { leaveOutOver = Infinity } = {}) {
           // Too long to read in one piece: left out, its data not read.
           const span = Math.min(file.length, offset + dataEnd + 32) - offset;
           if (span > leaveOutOver) return { node: value.node, dict: value.node, stream: true, leftOut: true, span };
+          // An extract may reach many image streams in the same batch. Keep
+          // the pending reads within its budget before allocating the bytes.
+          streamBudget -= span;
+          if (streamBudget < 0) throw new Refusal('too-large');
           bytes = await file.read(offset, offset + dataEnd + 32);
           size = bytes.length;
         }
@@ -572,7 +589,9 @@ function objectReader(file, entries, { leaveOutOver = Infinity } = {}) {
  * The bytes of a small PDF of every object of `source` (a FileRangeSource,
  * or anything with `length` and `read(begin, end)`) that the open-time
  * pdf-lib reads need, or null (see the top of this file). `maxShare`: the
- * largest result, as a share of the file. `optionalContent`: also for a
+ * largest result, as a share of the file. `allowOwnLayers`: allow a
+ * complete, unambiguous catalog of editor markup layers on desktop.
+ * `optionalContent`: also for a
  * file with PDF layers. `leaveOutOver`: a stream whose read would be
  * longer is left out unread (see the top of this file; none by default).
  * Resolves to { bytes, objects, bytesRead, reads, leftOut, leftOutPages }:
@@ -595,10 +614,14 @@ export async function readRangeDocument(source, options = {}) {
  * small file. Resolves to { bytes, objects, bytesRead, reads, xref, loaded }
  * (xref: crossReference's answer; loaded: the object numbers in the small
  * file) or { reason } when the file cannot take a save by range.
+ * For a page extract, pass { numbers, total } as `extract`. The reduced
+ * document also holds the selected pages' content and resources and the
+ * result lists their object numbers in `selected` for verification.
  */
-export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 1024, leaveOutOver = SAVE_READ_MAX_BYTES } = {}) {
+export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 1024, leaveOutOver = SAVE_READ_MAX_BYTES,
+  extract = null } = {}) {
   try {
-    return await build(source, { forSave: true, maxBytes, leaveOutOver });
+    return await build(source, { forSave: true, maxBytes, leaveOutOver, extract });
   } catch (e) {
     return { reason: e instanceof Refusal ? e.message : `unreadable: ${e?.message || e}` };
   }
@@ -606,7 +629,46 @@ export async function readRangeSaveDocument(source, { maxBytes = 128 * 1024 * 10
 
 class Refusal extends Error {}
 
-async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity, optionalContent = false, leaveOutOver = Infinity } = {}) {
+// PDF 32000-1 §8.11 permits one group to control page content and markups.
+// Only foreign groups require a resource walk in vreemdeMarkeringOcgs.
+// Prove the two catalog lists are the same set of indirect references,
+// then verify each dictionary during the normal walk. A private key on
+// one imported group alone cannot establish that the others are safe.
+function listedGroups(catalog) {
+  const groups = catalog.map.get('OCProperties')?.map?.get('OCGs')?.items;
+  const layers = catalog.map.get('OPS_AnnotLayers')?.map?.get('Layers')?.items;
+  if (!groups?.length || layers?.length !== groups.length) return null;
+  const required = new Map();
+  for (const ref of groups) {
+    if (ref.t !== 'ref' || required.has(ref.n)) return null;
+    required.set(ref.n, ref.g);
+  }
+  const seen = new Set();
+  for (const ref of layers) {
+    if (ref.t !== 'ref' || required.get(ref.n) !== ref.g || seen.has(ref.n)) return null;
+    seen.add(ref.n);
+  }
+  return required;
+}
+
+function listedGroupId(obj) {
+  if (obj.stream || typeOf(obj.node) !== 'OCG') return null;
+  // String offsets of a compressed object refer to its entire object
+  // stream. Rebase them to the one dictionary kept in raw[1].
+  const packed = typeof obj.raw[0] === 'string';
+  const bytes = obj.raw[packed ? 1 : 0];
+  const dict = packed ? parseValue(bytes, 0).node : obj.node;
+  const span = dict.map.get('OPS_LayerId')?.str;
+  if (!span || !dict.map.get('Name')?.str) return null;
+  // Accept only plain literal ids, such as those written by
+  // schrijfAnnotatieLagen. Escapes and alternate encodings are left for
+  // the full parser so a nonempty id here always decodes to the same id.
+  const token = latin1(bytes, span[0], span[1]);
+  return /^\([A-Za-z0-9_.:-]+\)$/.test(token) ? token : null;
+}
+
+async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infinity, optionalContent = false,
+  allowOwnLayers = false, leaveOutOver = Infinity, extract = null } = {}) {
   // Open-time reads: any file this does not follow goes to the whole read.
   const refuse = (reason) => { if (forSave) throw new Refusal(reason); return null; };
   const file = new FileReader(source);
@@ -617,68 +679,130 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
   const root = trailer.map.get('Root');
   if (root?.t !== 'ref') return refuse('no-root');
 
-  const out = new Map(); // n -> { g, bytes }
+  const enc = new TextEncoder();
+  const endObject = enc.encode('\nendobj\n');
+  const endStream = enc.encode('\nendstream\nendobj\n');
+  const out = new Map(); // n -> { g, parts }
   let total = 0;
   const limit = forSave ? maxBytes : file.length * maxShare;
 
   // Streams left out for their length: n -> bytes on file.
   const leftOut = new Map();
-  const { getNode, forget } = objectReader(file, entries, { leaveOutOver });
+  const reader = objectReader(file, entries, { leaveOutOver, streamBudget: extract ? maxBytes : Infinity });
+  const { getNode, forget } = reader;
+  // Keep the original page numbering for the saver and the catalog readers.
+  // Only the selected sheets need their drawing streams and resources. A
+  // sheet may inherit its resources from the nearest /Pages ancestor.
+  const withContent = new Set();
+  const selected = [];
+  if (extract) {
+    const pages = await pageListOf({ file, entries, trailer, ...reader });
+    if (!pages || pages.length !== extract.total) return refuse('page-tree');
+    for (const number of extract.numbers) {
+      const page = pages[number - 1];
+      if (!page) return refuse('page-tree');
+      selected.push(page.n);
+      withContent.add(page.n);
+      for (const n of [page.n, ...page.chain.slice().reverse()]) {
+        const resources = (await reader.getDict(n))?.map?.get('Resources');
+        if (resources?.t === 'dict' || resources?.t === 'ref') {
+          withContent.add(n);
+          break;
+        }
+      }
+    }
+  }
 
   // The catalog first: optional content makes the layer reader walk page
   // resources, which this document leaves out. Made for such a file only
   // where the caller asks (and tells its reader).
   const catalog = await getNode(root.n);
   if (!catalog || catalog.node.t !== 'dict' || catalog.leftOut) return refuse('no-catalog');
-  if (!forSave && !optionalContent && catalog.node.map.has('OCProperties')) return null;
+  let groups;
+  const layerIds = new Set();
+  if (!forSave && !optionalContent && catalog.node.map.has('OCProperties')) {
+    if (!allowOwnLayers) return null;
+    groups = listedGroups(catalog.node);
+    if (!groups) return null;
+  }
 
   const visited = new Set();
-  let level = [];
+  const level = [];
   const add = (refs) => { for (const r of refs) if (!visited.has(r.n) && entries.has(r.n) && !entries.get(r.n).free) { visited.add(r.n); level.push(r.n); } };
   const start = [];
   refsOf(trailer, start, new Set(['Prev', 'XRefStm', 'Encrypt', 'Size', 'Index', 'W', 'Length', 'Filter', 'DecodeParms']));
   add(start);
-  // A save reads a level in batches: what one batch read and parsed can go
-  // before the next (a level can be every markup of the set).
-  const batch = forSave ? SAVE_BATCH : Infinity;
+  // A level can contain every markup in the set. Keep the tablet's
+  // long-stream check within the same batch bound as other reads. Only
+  // the links from markups are needed later, not every parsed dictionary.
+  const links = !forSave && leaveOutOver !== Infinity ? new Map() : null;
+  const slice = links && timeSlicer();
+  let firsts;
+  let pending = 0;
   while (level.length) {
     if (visited.size > MAX_OBJECTS) return refuse('too-many-objects');
-    const now = level.length > batch ? level.splice(0, batch) : level;
-    if (now === level) level = [];
-    // One joined read for the first window of every object of this level.
-    const windows = now.map((n) => entries.get(n)).filter((e) => e.offset != null).map((e) => [e.offset, e.offset + WINDOW]);
-    const firsts = await file.readMany(windows);
+    if (slice) await slice();
+    if (!pending) {
+      // Do not turn each CPU break into a round trip to the tablet.
+      // Queue several batches of headers together, in bounded reads.
+      pending = Math.min(level.length, (links ? OPEN_BATCHES : 1) * OBJECT_BATCH);
+      const windows = level.slice(0, pending).map((n) => entries.get(n))
+        .filter((e) => e.offset != null).map((e) => [e.offset, e.offset + WINDOW]);
+      firsts = await file.readMany(windows, links ? OPEN_READ : Infinity);
+    }
+    const now = level.splice(0, Math.min(pending, OBJECT_BATCH));
+    pending -= now.length;
     const objects = await Promise.all(now.map((n) => {
       const e = entries.get(n);
       return getNode(n, e.offset != null ? firsts.get(e.offset) : null);
     }));
+    if (!pending) firsts = null;
     for (let k = 0; k < now.length; k++) {
       const obj = objects[k];
       if (!obj) continue;
+      if (groups?.has(now[k])) {
+        const id = listedGroupId(obj);
+        if (!id || layerIds.has(id) || groups.get(now[k]) !== obj.g) return null;
+        layerIds.add(id);
+      }
       if (obj.leftOut) {
         leftOut.set(now[k], obj.span);
         forget(now[k]);
         continue;
       }
-      // For a save, a copy of just the object's bytes: the joined read it
-      // came from (and its parsed form) can go, so memory follows the small
-      // file rather than everything read to make it.
-      const parts = obj.raw.map((p) => (typeof p === 'string' ? new TextEncoder().encode(p) : forSave ? p.slice() : p));
+      // An object's subarray can pin an entire joined read. As on save,
+      // keep just its own bytes. On open avoid copying a large stream
+      // read separately when it already owns most of the buffer.
+      const parts = obj.raw.map((p) => {
+        if (p === '\nendobj\n') return endObject;
+        if (p === '\nendstream\nendobj\n') return endStream;
+        if (typeof p === 'string') return enc.encode(p);
+        return forSave || p.byteLength < p.buffer.byteLength / 2 ? p.slice() : p;
+      });
       const size = parts.reduce((s, p) => s + p.length, 0);
       total += size;
       if (total > limit) return refuse('too-large');
       out.set(now[k], { g: obj.g, parts });
       const type = typeOf(obj.node);
-      const skip = type === 'Page' ? SKIP_ON_PAGE : type === 'Pages' ? new Set(['Resources']) : null;
+      const skip = withContent.has(now[k]) ? null
+        : type === 'Page' ? SKIP_ON_PAGE : type === 'Pages' ? new Set(['Resources']) : null;
       const refs = [];
       refsOf(obj.node, refs, skip);
       add(refs);
-      if (forSave) forget(now[k]);
+      if (links && refs.length && type !== 'Pages') {
+        const page = type === 'Page';
+        const targets = [];
+        if (page) refsOf(obj.node.map.get('Annots'), targets);
+        else refsOf(obj.node, targets, SKIP_FROM_MARKUP);
+        if (targets.length) links.set(now[k], { page, targets: targets.map((r) => r.n) });
+      }
+      forget(now[k]);
     }
   }
 
+  if (groups && layerIds.size !== groups.size) return null;
+
   // The file: header, objects, a classic cross-reference table, trailer.
-  const enc = new TextEncoder();
   const chunks = [enc.encode('%PDF-1.7\n%\xe2\xe3\xcf\xd3\n')];
   let pos = chunks[0].length;
   const offsets = new Map();
@@ -705,44 +829,29 @@ async function build(source, { maxShare = 0.5, forSave = false, maxBytes = Infin
   for (const c of chunks) { bytes.set(c, at); at += c.length; }
   const result = { bytes, objects: out.size, bytesRead: file.bytesRead, reads: file.reads, leftOut };
   if (forSave) {
+    if (extract) result.selected = selected;
     result.xref = xref;
     result.loaded = new Set(out.keys());
     result.length = file.length;
   } else {
-    result.leftOutPages = leftOut.size ? await pagesReachingLeftOut(out, leftOut, getNode) : new Set();
+    result.leftOutPages = leftOut.size ? pagesReachingLeftOut(links, leftOut) : new Set();
   }
   return result;
 }
 
 /**
- * The object numbers of the pages in `out` whose markups (/Annots, and what
- * they reference, not back to a page) reach a stream of `leftOut`. Reads
- * nothing: every object it looks at is in the small document already.
+ * Follow /Annots and the links from markups to a left-out stream. A
+ * link to a page does not lead to that page's markups.
  */
-async function pagesReachingLeftOut(out, leftOut, getNode) {
+function pagesReachingLeftOut(links, leftOut) {
   const pages = new Set();
-  for (const n of out.keys()) {
-    const page = await getNode(n);
-    if (typeOf(page?.node) !== 'Page') continue;
-    const annots = page.node.map.get('Annots');
-    if (!annots) continue;
-    const seen = new Set();
-    let todo = [];
-    refsOf(annots, todo);
-    while (todo.length && !pages.has(n)) {
-      const next = [];
-      for (const r of todo) {
-        if (leftOut.has(r.n)) { pages.add(n); break; }
-        seen.add(r.n);
-        if (!out.has(r.n)) continue;
-        const obj = await getNode(r.n);
-        const type = typeOf(obj?.node);
-        if (!obj || type === 'Page' || type === 'Pages') continue;
-        const refs = [];
-        refsOf(obj.node, refs, SKIP_FROM_MARKUP);
-        for (const x of refs) if (!seen.has(x.n)) { seen.add(x.n); next.push(x); }
-      }
-      todo = next;
+  for (const [n, link] of links) {
+    if (!link.page) continue;
+    const todo = new Set(link.targets);
+    for (const target of todo) {
+      if (leftOut.has(target)) { pages.add(n); break; }
+      const next = links.get(target);
+      if (next && !next.page) for (const child of next.targets) todo.add(child);
     }
   }
   return pages;

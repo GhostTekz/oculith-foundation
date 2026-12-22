@@ -51,7 +51,7 @@
 
 import { unwrap } from 'solid-js/store';
 import { state } from '../core/state.js';
-import { undoStackOf, redoStackOf } from '../core/undo-stacks.js';
+import { rawOf, undoStackOf, redoStackOf } from '../core/undo-stacks.js';
 import { vingerafdruk } from './ext-interop.js';
 import { isAnnotationHiddenInView, metWeergaveDoorloop } from '../annotations/view-filters.js';
 import { sourceRenderRevision, sourceWriteActive } from './source-render-revision.js';
@@ -97,13 +97,15 @@ export function gedelegeerd(doc) {
   const s = st(doc);
   // Eén berekening per tik is genoeg (de vingerafdruk is JSON van het model).
   const nu = typeof performance !== 'undefined' ? performance.now() : Date.now();
-  if (s.cache && s.cache.annotations === doc.annotations && s.cache.lengte === doc.annotations?.length
-      && s.cache.pdfiumWeb === s.pdfiumWeb && nu - s.cache.tijd < 30) return s.cache.uit;
+  const history = geschiedenisSleutel(doc);
+  const { selected, styles } = selectionStyles(doc);
+  if (s.cache && s.cache.pdfiumWeb === s.pdfiumWeb && nu - s.cache.tijd < 30
+      && zelfdeSleutel(history, s.bewerktSleutel) && zelfdeSleutel(styles, s.cache.styles)) return s.cache.uit;
   // De ruwe objecten, niet via de reactieve store: elke eigenschap lezen via
   // de proxy kostte per hertekening ~800 × enkele lookups.
   const perId = new Map();
   for (const a of unwrap(doc.annotations) || []) if (a && a.id != null) perId.set(a.id, a);
-  const volledig = volledigeControleNodig(doc, s, nu);
+  const volledig = volledigeControleNodig(history, s, nu);
   // Weergavefilters één keer gelezen voor de hele doorloop (view-filters.js).
   metWeergaveDoorloop(() => { for (const [modelId, bron] of doc._extBron) {
     if (!bron?.eigenAp) continue;
@@ -112,7 +114,7 @@ export function gedelegeerd(doc) {
     const pdfId = pdfjsIdUitRef(bron.ref);
     if (!pdfId) continue;
     if (isAnnotationHiddenInView(model)) continue;
-    if (bewerkt(doc, s, modelId, model, bron, volledig)) continue;
+    if (bewerkt(selected, s, modelId, model, bron, volledig)) continue;
     const nm = nmUniekOpPagina(bron) ? bron.nm : null;
     const index = !nm && Number.isInteger(bron.annotsIndex) && plekGeldig(doc, bron) ? bron.annotsIndex : null;
     const native = !!nm || index !== null;
@@ -120,7 +122,7 @@ export function gedelegeerd(doc) {
     if (s.pdfiumWeb && !native) continue;
     uit.set(modelId, { pdfId, page: model.page, nm, index, native });
   } });
-  s.cache = { annotations: doc.annotations, lengte: doc.annotations?.length, pdfiumWeb: s.pdfiumWeb, tijd: nu, uit };
+  s.cache = { styles, pdfiumWeb: s.pdfiumWeb, tijd: nu, uit };
   return uit;
 }
 
@@ -146,8 +148,26 @@ function zelfdeSleutel(a, b) {
   return !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-function volledigeControleNodig(doc, s, nu) {
-  const sleutel = geschiedenisSleutel(doc);
+// Properties redraws immediately, before the pending edit reaches undo
+// history. Reusing the old set here would also skip scheduling a new page
+// bitmap, leaving a removed fill painted until another redraw. Read only
+// the selected styles, without fingerprinting the whole page on each call.
+function selectionStyles(doc) {
+  const selected = new Set();
+  const styles = [];
+  const include = (item) => {
+    const model = rawOf(item);
+    if (!model || selected.has(model) || !doc._extBron.get(model.id)?.eigenAp) return;
+    selected.add(model);
+    styles.push(model, model.modifiedAt, model.fillColor);
+  };
+  include(doc.selectedAnnotation);
+  const multiple = rawOf(doc.selectedAnnotations);
+  if (Array.isArray(multiple)) multiple.forEach(include);
+  return { selected, styles };
+}
+
+function volledigeControleNodig(sleutel, s, nu) {
   const bezig = !!(state.isDragging || state.isDrawing || state.isResizing || state.isPanning);
   const nodig = !s.bewerkt || !zelfdeSleutel(sleutel, s.bewerktSleutel)
     || (!bezig && nu - (s.bewerktTijd || 0) > VANGNET_MS);
@@ -159,14 +179,8 @@ function volledigeControleNodig(doc, s, nu) {
   return nodig;
 }
 
-function geselecteerd(doc, model) {
-  if (doc.selectedAnnotation && unwrap(doc.selectedAnnotation) === model) return true;
-  const sel = doc.selectedAnnotations;
-  return Array.isArray(sel) && sel.length > 0 && sel.some((a) => a && unwrap(a) === model);
-}
-
-function bewerkt(doc, s, modelId, model, bron, volledig) {
-  if (!volledig && !geselecteerd(doc, model) && s.bewerkt.has(modelId)) return s.bewerkt.get(modelId);
+function bewerkt(selected, s, modelId, model, bron, volledig) {
+  if (!volledig && !selected.has(model) && s.bewerkt.has(modelId)) return s.bewerkt.get(modelId);
   const ja = vingerafdruk(model) !== bron.sig;
   s.bewerkt.set(modelId, ja);
   return ja;

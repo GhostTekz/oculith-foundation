@@ -56,3 +56,11 @@ test('opening a large file does not warm every sheet up front', () => {
   assert.match(panel, /workerOnly: true/);
   assert.doesNotMatch(panel, /thumbnailBlockedOnType/);
 });
+
+test('the optional vector renderer does not request a whole-file parse on range reads', () => {
+  const loader = readFileSync(new URL('./loader.js', import.meta.url), 'utf8');
+  const renderer = readFileSync(new URL('./renderer.js', import.meta.url), 'utf8');
+  assert.match(loader, /!doc\._rangeSource && doc\.pdfDoc\.numPages > 0 && window\.__aecVectorPath/);
+  assert.match(renderer, /const _vectorAllowed = !doc\._rangeSource && window\.__aecVectorPath/);
+  assert.match(renderer.slice(renderer.indexOf('async function _prefetchOnePage')), /if \(doc\._rangeSource \|\| window\.__aecVectorPath !== true\) return/);
+});

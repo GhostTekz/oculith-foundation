@@ -19,6 +19,9 @@ const ACTIONS = {
   addBookmark: 'bookmark', removeBookmark: 'bookmark', modifyBookmark: 'bookmark',
 };
 
+// Commands that set up the document for an edit (a layer to put markups on, the columns their values go in).
+const SET_UP = new Set(['modifyAnnotationLayers', 'modifyMarkupColumns']);
+
 function annotationsOf(cmd) {
   if (!cmd) return [];
   if (cmd.annotation) return [cmd.annotation];
@@ -36,7 +39,9 @@ function oneType(anns) {
 export function undoEntryInfo(cmd) {
   if (!cmd) return { action: 'other', annotationType: null, count: 0 };
   if (cmd.type === 'compound') {
-    const inner = (cmd.commands || []).map(undoEntryInfo);
+    // The layers and Markups list columns set up for what a step adds go with it: they do not rename it.
+    const own = (cmd.commands || []).filter((c) => !SET_UP.has(c?.type));
+    const inner = (own.length ? own : cmd.commands || []).map(undoEntryInfo);
     const actions = new Set(inner.map((i) => i.action));
     const anns = (cmd.commands || []).flatMap(annotationsOf);
     const action = cmd.label || (actions.size === 1 ? [...actions][0] : 'edit');
