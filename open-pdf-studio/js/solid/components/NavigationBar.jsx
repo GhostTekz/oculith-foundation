@@ -40,7 +40,8 @@ import { tabletMarkupsOpen, toggleTabletMarkups } from './tablet/TabletMarkupsPa
 import { sheetIndexOpen, toggleSheetIndex, sheetNamerOf } from '../stores/sheetIndexStore.js';
 import { STATUS_TOGGLES, TOGGLE_ICONS } from './StatusBar.jsx';
 import { isSnapToggleOn, toggleSnapPreference } from '../../tools/snap-toggles.js';
-import { pageScaleStatus } from '../../annotations/scale-entry.js';
+import { pageScaleSource, pageScaleStatus } from '../../annotations/scale-entry.js';
+import { scaleSourceWord } from '../../annotations/scale-source.js';
 import { scaleChip, openScaleChip } from '../../ui/chrome/scale-chip.js';
 import {
   formatPageField, parsePageInput, formatPageSize, paperUnitFor, pageScaleOf, scaleLabel, DIMMER_MAX,
@@ -117,6 +118,7 @@ function Btn(props) {
 
 export default function NavigationBar() {
   const { t, language } = useTranslation('statusbar');
+  const { t: tCommon } = useTranslation('common');
   const doc = () => state.documents[state.activeDocumentIndex];
   const hasPdf = () => !!doc()?.pdfDoc;
   const page = () => doc()?.currentPage || 1;
@@ -153,7 +155,10 @@ export default function NavigationBar() {
   const [pageInfo] = createResource(
     () => (hasPdf() ? { pdfDoc: doc().pdfDoc, page: page() } : null),
     async ({ pdfDoc, page: n }) => {
-      const p = await pdfDoc.getPage(n);
+      // A page read can fail. The drawing view offers Retry, and the
+      // size readout must not take the navigation controls down with it.
+      const p = await pdfDoc.getPage(n).catch(() => null);
+      if (!p) return null;
       const [x0, y0, x1, y1] = p.view;
       return { widthPt: x1 - x0, heightPt: y1 - y0, rotation: p.rotate || 0 };
     });
@@ -167,7 +172,10 @@ export default function NavigationBar() {
   };
   const chip = () => {
     const s = scaleStatus();
-    return s ? scaleChip(s, t, s.kind === 'set' ? scaleLabel(scale()) : '') : null;
+    if (!s) return null;
+    const level = s.kind === 'detected' ? null : pageScaleSource(doc(), page(), state.preferences?.measureScale);
+    return scaleChip(s, t, s.kind === 'set' ? scaleLabel(scale()) : '',
+      level ? { level, word: scaleSourceWord(level, tCommon) } : null);
   };
   // Tablet: the page the scale belongs to, so a page without one stands out
   // when paging through a set (a scale is per page).

@@ -328,6 +328,7 @@ pub fn outside_files(drawing: &Drawing, search_paths: &[PathBuf], cancel: &Atomi
             Located::Missing => list.note(raw, *kind, ExternalStatus::Missing),
             Located::Refused => list.note(raw, *kind, ExternalStatus::Refused),
             Located::OddName => list.note(raw, *kind, ExternalStatus::OddName),
+            Located::Ambiguous => list.note(raw, *kind, ExternalStatus::Ambiguous),
         }
     }
     list

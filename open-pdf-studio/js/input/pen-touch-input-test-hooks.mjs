@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const UNDER_TEST = '/js/input/pen-touch-input.js';
-const REAL = new Set(['./pointer-policy.js']);
+const REAL = new Set(['./pointer-policy.js', '../core/document-lifecycle.js']);
 
 function exportNames(source) {
   const names = new Set();

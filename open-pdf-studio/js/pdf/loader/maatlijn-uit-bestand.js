@@ -191,6 +191,7 @@ function overgenomenOpmaak(extra) {
 
 const mapMdHead = (h) => {
   switch (h) {
+    case 'None': return 'none';
     case 'OpenArrow': return 'open';
     case 'ClosedArrow': return 'closed';
     case 'Diamond': return 'diamond';
@@ -237,8 +238,9 @@ export function maatlijnUitBestand({ annot, extra = {}, convertPoint }) {
   }
   if (extraColors.opsMeasureUnit) mdProps.measureUnit = extraColors.opsMeasureUnit;
   if (Number.isFinite(extraColors.opsMeasureValue)) mdProps.measureValue = extraColors.opsMeasureValue;
-  // Read line endings from PDF LE array
-  const mdLe = annot.lineEndings || [];
+  // PDF.js also supplies None/None when /LE is absent. Keep the original
+  // default circles in older drawings, and honour an explicit /None.
+  const mdLe = extraColors.lijn ? extraColors.lijn.le || [] : annot.lineEndings || [];
   if (mdLe.length >= 2) {
     mdProps.startHead = mapMdHead(mdLe[0]);
     mdProps.endHead = mapMdHead(mdLe[1]);

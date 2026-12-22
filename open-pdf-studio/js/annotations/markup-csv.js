@@ -4,6 +4,9 @@ import { choiceColumn, choiceValue } from './custom-choice-column.js';
 import { numberColumn, numberText } from './custom-number-column.js';
 import { formulaColumn, formulaNumberSourceValue, formulaText } from './custom-formula-column.js';
 import { checkmarkColumn, checkmarkText, checkmarkValue } from './custom-checkmark-column.js';
+import {
+  expressionColumns, columnSources, evaluateExpressionColumns, expressionResultCell, expressionColumnHeader,
+} from './formula-captions.js';
 import { measureKindType } from './measure-extras.js';
 import { markupReplies } from './markup-replies.js';
 import { statusHistory, statusLabel } from './markup-status.js';
@@ -79,7 +82,17 @@ export function markupSummaryRows(annotations, selected = null, choiceDefinition
     ? [...picked].filter(annotation => inDocument.has(annotation))
     : all.filter(annotation => picked.has(annotation));
   const visible = withoutFoldedChildren(chosen, byId);
+  // Formula columns with expressions (formula-captions.js), only when the
+  // caller passes the document that defines them.
+  const expressionDocument = options.expressionDocument || null;
+  const expressions = expressionColumns(expressionDocument?.formulaCaptions?.columns);
+  const expressionSources = expressions.length ? columnSources(expressionDocument) : null;
   return visible.map(annotation => ({
+    // One cell per Formula column: the evaluated result, '' when blank.
+    expressionValues: expressions.length
+      ? evaluateExpressionColumns(annotation, expressionDocument, expressions, expressionSources)
+        .map((result, index) => expressionResultCell(result.value, expressions[index]))
+      : [],
     // Raceway runs only: { tag, size, fittings, bends } (racewayFields).
     ...(measureKindType(annotation) === 'measureRaceway' ? { raceway: racewayFields(annotation) } : {}),
     page: annotation.page,
@@ -128,6 +141,10 @@ export function markupSummaryRows(annotations, selected = null, choiceDefinition
  * `options.replyRows` adds each reply as its own row (Type "Reply") right
  * under its markup, like the list's thread; `options.statusHistory` adds a
  * Status history column (`latestStatusOnly`: the last change only).
+ * `options.expressionDocument` (the document) adds its Formula columns with
+ * expressions, at most five, after the other custom columns: the header is
+ * the one the XLSX export writes ("Name (unit)"), the cell the evaluated
+ * result with the column's decimals, blank where the XLSX cell is blank.
  */
 export function markupCsv(annotations, selected = null, columnName = '', choiceDefinition = null,
   numberDefinition = null, checkmarkDefinition = null, formulaDefinition = null, secondTextColumnName = '',
@@ -159,8 +176,9 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
   }
   const summaryRows = markupSummaryRows(annotations, selected, choice, number, checkmark, formula,
     secondChoice, secondNumber, options);
+  const expressions = expressionColumns(options.expressionDocument?.formulaCaptions?.columns);
   const customCount = [name, secondName, choice, secondChoice, number, secondNumber, checkmark, formula]
-    .filter(Boolean).length;
+    .filter(Boolean).length + expressions.length;
   // Attachments column (capture.js): when asked, or when any markup has one.
   const withAttachments = options.attachments ?? summaryRows.some(row => row.attachments.length);
   // Raceway columns only when a raceway run is exported: other exports keep their columns.
@@ -189,6 +207,7 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     ...(secondNumber ? [row.customNumberValue2] : []),
     ...(checkmark ? [checkmarkText(row.customCheckmarkValue)] : []),
     ...(formula ? [row.customFormulaValue] : []),
+    ...row.expressionValues,
     ...(options.statusHistory ? [statusHistoryText(row.statusHistory)] : []),
     ...(options.pageLabel ? [row.pageLabel] : []),
     ...(withAttachments ? [row.attachments.join('; ')] : []),
@@ -202,6 +221,7 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     ...(number ? [number.name] : []), ...(secondNumber ? [secondNumber.name] : []),
     ...(checkmark ? [checkmark.name] : []),
     ...(formula ? [formula.name] : []),
+    ...expressions.map(expressionColumnHeader),
     ...(options.statusHistory ? [options.latestStatusOnly ? 'Latest status' : 'Status history'] : []),
     ...(options.pageLabel ? ['Page label'] : []),
     ...(withAttachments ? ['Attachments'] : []),
@@ -212,9 +232,13 @@ export function markupCsv(annotations, selected = null, columnName = '', choiceD
     + (choice ? 1 : 0) + (secondChoice ? 1 : 0);
   const secondNumberIndex = numberIndex + (number ? 1 : 0);
   const formulaIndex = secondNumberIndex + (secondNumber ? 1 : 0) + (checkmark ? 1 : 0);
+  // The expression results are numbers this module formatted itself: a
+  // negative one keeps its sign without the formula guard.
+  const expressionIndex = formulaIndex + (formula ? 1 : 0);
   return '\uFEFF' + [header.map(value => cell(value)).join(','),
     ...rows.map(row => row.map((value, index) => cell(value,
       (!!number && index === numberIndex) || (!!secondNumber && index === secondNumberIndex)
-      || (!!formula && index === formulaIndex))).join(','))]
+      || (!!formula && index === formulaIndex)
+      || (index >= expressionIndex && index < expressionIndex + expressions.length))).join(','))]
     .join('\r\n') + '\r\n';
 }

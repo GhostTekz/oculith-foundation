@@ -1,7 +1,8 @@
 import { Show, For, createEffect, createMemo, createResource, onMount } from 'solid-js';
 import { state } from '../../core/state.js';
 import { useTranslation, localizeNumber } from '../../i18n/useTranslation.js';
-import { pageScaleStatus } from '../../annotations/scale-entry.js';
+import { pageScaleSource, pageScaleStatus } from '../../annotations/scale-entry.js';
+import { scaleSourceWord } from '../../annotations/scale-source.js';
 import { SNAP_TOGGLES, isSnapToggleOn, toggleSnapPreference } from '../../tools/snap-toggles.js';
 import { measureReadout, measureReadoutText } from '../../tools/measure-readout.js';
 import { typedLengthMeasurement } from '../../tools/type-length-input.js';
@@ -15,7 +16,7 @@ import { lucide } from '../data/lucideIcons.js';
 import { commandIdForTool } from '../commands/tools.js';
 import { commandLabel, getCommand } from '../commands/registry.js';
 import { scaleChip, openScaleChip } from '../../ui/chrome/scale-chip.js';
-import { ensurePageScanned } from '../../annotations/scale-proposals.js';
+import { scanDisplayedPage } from '../../annotations/scale-proposals.js';
 
 // the external editor status bar (F8, workspaceLayout.toolbars.status). Left: the command
 // hint ("Ready", the active tool, or a passing status message) and the live
@@ -109,33 +110,39 @@ export default function StatusBar() {
   const activeEngine = () => engineFor(doc()?.filePath, doc()?.currentPage);
   // Page-wide scale of the current page (document scale or a page scale
   // bar); scale regions and viewports are point-specific and only noted.
-  const scaleStatus = () => {
+  const scaleStatus = createMemo(() => {
     const d = doc();
     if (!d?.pdfDoc) return null;
     return pageScaleStatus(d, d.currentPage || 1, state.preferences?.measureScale);
-  };
+  });
   const pageScale = createMemo(() => {
     const d = doc();
     return d?.pdfDoc ? pageScaleOf(d, d.currentPage || 1, state.preferences?.measureScale) : null;
   });
   // Scale chip: green confirmed, amber read from the sheet (click to
   // review), red not set (click to set or calibrate).
-  const chip = () => {
+  // The label, tooltip and tone all describe the same scale. Resolve it once.
+  const chip = createMemo(() => {
     const s = scaleStatus();
-    return s ? scaleChip(s, t, s.kind === 'set' ? scaleLabel(pageScale()) : '') : null;
-  };
+    if (!s) return null;
+    // Which level of the scale order gives the page its scale, in words.
+    const level = s.kind === 'detected' ? null : pageScaleSource(doc(), doc().currentPage || 1, state.preferences?.measureScale);
+    return scaleChip(s, t, s.kind === 'set' ? scaleLabel(pageScale()) : '',
+      level ? { level, word: scaleSourceWord(level, tCommon) } : null);
+  });
   // Read the scale notes of each page that is shown (once per page; the
   // text comes from the text layer's PDF.js request).
   createEffect(() => {
-    const d = doc();
-    const page = d?.currentPage || 1;
-    if (d?.pdfDoc && !d.scaleProposals?.[page]) ensurePageScanned(d, page);
+    scanDisplayedPage(doc());
   });
   const paperUnit = () => paperUnitFor(pageScale()?.unit, language());
   const [pageInfo] = createResource(
     () => (doc()?.pdfDoc ? { pdfDoc: doc().pdfDoc, page: doc().currentPage || 1 } : null),
     async ({ pdfDoc, page }) => {
-      const p = await pdfDoc.getPage(page);
+      // A page read can fail. The drawing view offers Retry, and the
+      // size readout must not take the navigation controls down with it.
+      const p = await pdfDoc.getPage(page).catch(() => null);
+      if (!p) return null;
       const [x0, y0, x1, y1] = p.view;
       return { widthPt: x1 - x0, heightPt: y1 - y0, rotation: p.rotate || 0 };
     });

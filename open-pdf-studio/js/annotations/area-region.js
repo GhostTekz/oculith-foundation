@@ -148,17 +148,19 @@ function foldsBack(first, second, eps) {
 /**
  * Which rings touch or cross: `self` when a ring meets itself, `between`
  * when two different rings meet, and `count`, the number of segment pairs
- * in contact (counting stops at `limit`). A sweep over the segments sorted
+ * in contact (counting stops at `limit`). `within` (page units, optional):
+ * segments that come closer than that count as meeting too. A sweep over the segments sorted
  * by their left end; near linear for drawn shapes, quadratic only when most
  * segments span the same stretch of x.
  */
-export function ringContacts(rings, limit = Infinity) {
+export function ringContacts(rings, limit = Infinity, within = null) {
   let extent = 1;
   for (const ring of rings) for (const p of ring) {
     const a = Math.max(Math.abs(p.x), Math.abs(p.y));
     if (a > extent) extent = a;
   }
-  const eps = extent * 1e-9;
+  // `within`: count segments closer than this as in contact as well.
+  const eps = Math.max(extent * 1e-9, Number.isFinite(within) && within > 0 ? within : 0);
   const segments = [];
   rings.forEach((ring, r) => {
     const n = ring.length;
@@ -211,6 +213,22 @@ function closedPairs(ring, nudge = 0, salt = 0) {
   });
 }
 
+/**
+ * Whether any ring of `rings` ({x, y} lists, arcs expanded) comes within
+ * `distance` of itself (away from its own corners) or of another ring.
+ */
+export function ringsMeetWithin(rings, distance) {
+  let extent = 1;
+  for (const ring of rings) for (const p of ring) {
+    if (!p) continue;
+    const a = Math.max(Math.abs(p.x) || 0, Math.abs(p.y) || 0);
+    if (a > extent) extent = a;
+  }
+  const clean = rings.map((ring) => cleanRing(ring, extent * 1e-12));
+  const contacts = ringContacts(clean, 1, distance);
+  return contacts.self || contacts.between;
+}
+
 /** Area of a polygon-clipping multipolygon (shells minus their holes). */
 export function multiPolygonArea(polygons) {
   let total = 0;
@@ -239,6 +257,44 @@ function regionPolygons(rings, depths, nudge = 0) {
     }
   }
   return region;
+}
+
+/**
+ * The region of straight rings with their depths as a polygon-clipping
+ * multipolygon, or null when the boolean gives up twice (the second time
+ * with every vertex moved by less than a billionth of the sheet) or the
+ * rings ask more work than `budget`. For comparing regions with each other
+ * (quantities/group-net.js); an area's own number comes from netRegion.
+ */
+export function regionMultiPolygon(rawRings, depths, budget = COMMIT_WORK_BUDGET) {
+  let extent = 1;
+  let vertices = 0;
+  for (const ring of rawRings) for (const p of ring) {
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
+    vertices += 1;
+    extent = Math.max(extent, Math.abs(p.x), Math.abs(p.y));
+  }
+  if (vertices > budget) return null;
+  const rings = rawRings.map((ring) => cleanRing(ring, extent * 1e-12));
+  if (!rings.some((ring) => ring.length >= 3)) return [];
+  try {
+    return regionPolygons(rings, depths);
+  } catch {
+    try { return regionPolygons(rings, depths, extent * 1e-9); } catch { return null; }
+  }
+}
+
+/**
+ * The area two regions (multipolygons) have in common, page units squared,
+ * or null when the boolean gives up.
+ */
+export function sharedArea(a, b) {
+  if (!a?.length || !b?.length) return 0;
+  try {
+    return multiPolygonArea(polygonClipping.intersection(a, b));
+  } catch {
+    return null;
+  }
 }
 
 /**

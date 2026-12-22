@@ -79,3 +79,39 @@ test('a link this reader does not reproduce leaves the page to PDF.js', async ()
     assert.equal(ownMarkupList(await PDFDocument.load(bytes), 1), null, JSON.stringify(Object.keys(link.A || link)));
   }
 });
+
+test('layer membership keeps link targets, group order and visibility identical to PDF.js', async () => {
+  const bytes = await linkSheet((ctx, target) => {
+    const group = name => ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of(name) }));
+    const a = group('Shell'), b = group('Wiring');
+    const entries = [
+      { Type: 'OCMD', OCGs: a },
+      { Type: 'OCMD', OCGs: [a, b], P: 'AnyOn' },
+      ctx.register(ctx.obj({ Type: 'OCMD', OCGs: [b, a], P: 'AllOn' })),
+      { Type: 'OCMD', OCGs: ctx.register(ctx.obj([b])), P: 'AnyOff' },
+      { Type: 'OCMD', OCGs: [a, b], P: 'AllOff' },
+    ];
+    return entries.map(OC => ({ OC, A: { S: 'GoTo', D: [target, 'Fit'] } }));
+  });
+  const own = ownMarkupList(await PDFDocument.load(bytes), 1);
+  const fromPdfjs = await pdfjsList(bytes, 1);
+  assert.equal(fromPdfjs.length, 5);
+  assert.deepEqual(plain(own), plain(fromPdfjs.map(({ overlaidText, ...rest }) => rest)));
+  assert.deepEqual(own.map(a => a.oc.policy), [null, 'AnyOn', 'AllOn', 'AnyOff', 'AllOff']);
+});
+
+test('leave visibility expressions and ambiguous layer memberships to PDF.js', async () => {
+  for (const membership of [
+    a => ({ OCGs: [a], VE: ['Not', a] }),
+    () => ({ OCGs: [{ Type: 'OCG' }] }),
+    () => ({ OCGs: [] }),
+    a => ({ OCGs: [a], P: 'Other' }),
+    () => ({ OCGs: PDFString.of('Invalid') }),
+  ]) {
+    const bytes = await linkSheet((ctx, target) => {
+      const a = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of('Shell') }));
+      return [{ OC: { Type: 'OCMD', ...membership(a) }, Dest: [target, 'Fit'] }];
+    });
+    assert.equal(ownMarkupList(await PDFDocument.load(bytes), 1), null);
+  }
+});

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 
 import {
   parseScaleNote, parseScaleNotes, normalizeScaleText, scaleForPage, matchingSheet,
-  textLines, findScaleNotes, findScaleBars, proposeScales, viewRegions, noteKey,
+  textLines, findScaleNotes, findScaleBars, proposeScales, viewRegions, noteKey, placeTextItems,
 } from './scale-notes.js';
 import { pageScaleStatus } from './scale-entry.js';
 import { scaleChip } from '../ui/chrome/scale-chip.js';
@@ -346,4 +346,56 @@ test('the chip and review strings exist in English and Dutch and the code only u
       assert.ok(sb[m[1]], `${lang} statusbar.${m[1]}`);
     }
   }
+});
+
+// A fraction set as a stacked (diagonal) fraction: the numerator and the
+// denominator are their own text items, smaller than the note, one raised
+// and one lowered, with the bar between them a glyph of its own. Joined by
+// position they read "3 I16"=1'-0"" and the sheet
+// was listed as "No scale printed". The items below are the ones PDF.js
+// gives for such a note on a public substation set (positions and sizes as read).
+const SHEET_H = 1584;
+const flipY = { convertToViewportPoint: (x, y) => [x, SHEET_H - y] };
+const pdfItem = (str, size, x, y, width) => ({ str, transform: [size, 0, 0, size, x, y], width, height: size });
+
+test('a stacked fraction in a scale note is read by the positions and sizes of its digits', () => {
+  const items = placeTextItems([
+    pdfItem('SCALE:', 18.86, 964.2, 286.2, 67.1),
+    pdfItem('3', 13.2, 1036.0, 292.9, 8.4),
+    pdfItem('16', 13.2, 1044.5, 283.3, 14.7),
+    pdfItem('"=1\'-0"', 18.86, 1059.2, 286.2, 55.3),
+    // The fraction bar: a tall glyph over both digits, read as "I".
+    pdfItem('I', 24.2, 1038.77, 284.28, 8.06),
+  ], flipY);
+  const line = textLines(items).find((l) => /SCALE/.test(l.text));
+  assert.equal(line.text, 'SCALE: 3/16"=1\'-0"');
+  const [note] = findScaleNotes(items, { width: 2448, height: SHEET_H });
+  near(note.ratio, 64, 'three-sixteenths of an inch to the foot');
+  // With a whole number before it: 1 1/2" = 1'-0".
+  const whole = placeTextItems([
+    pdfItem('SCALE:', 18, 100, 300, 60), pdfItem('1', 18, 166, 300, 9),
+    pdfItem('1', 12.6, 178, 306.5, 6.3), pdfItem('2', 12.6, 185, 297, 6.3), pdfItem('"=1\'-0"', 18, 193, 300, 52),
+  ], flipY);
+  near(findScaleNotes(whole, { width: 2448, height: SHEET_H })[0].ratio, 8, '1 1/2" = 1\'-0"');
+  // A tall glyph that does not span both digits is not their bar.
+  const apart = placeTextItems([
+    pdfItem('SCALE:', 18.86, 964.2, 286.2, 67.1), pdfItem('3', 13.2, 1036.0, 292.9, 8.4),
+    pdfItem('16', 13.2, 1044.5, 283.3, 14.7), pdfItem('"=1\'-0"', 18.86, 1059.2, 286.2, 55.3),
+    pdfItem('I', 24.2, 1000, 284.28, 8.06),
+  ], flipY);
+  assert.match(textLines(apart).find((l) => /SCALE/.test(l.text)).text, /I/);
+});
+
+test('small raised or lowered digits that are not an inch fraction stay as they are', () => {
+  // m² written with a raised 2, and a footnote mark: no inch mark after them.
+  const area = placeTextItems([pdfItem('AREA 25 m', 12, 100, 500, 60), pdfItem('2', 8, 161, 505, 4)], flipY);
+  assert.ok(textLines(area).every((l) => !l.text.includes('/')), JSON.stringify(textLines(area).map((l) => l.text)));
+  // A raised and a lowered digit with a word, not an inch mark, after them.
+  const notes = placeTextItems([pdfItem('3', 12.6, 178, 306.5, 6.3), pdfItem('2', 12.6, 185, 297, 6.3),
+    pdfItem('PANELS', 18, 193, 300, 52)], flipY);
+  assert.ok(textLines(notes).every((l) => !l.text.includes('/')), JSON.stringify(textLines(notes).map((l) => l.text)));
+  // Digits of the note's own size are never a stacked fraction.
+  const plain = placeTextItems([pdfItem('3', 18, 178, 306.5, 9), pdfItem('16', 18, 188, 297, 18),
+    pdfItem('"=1\'-0"', 18, 207, 300, 52)], flipY);
+  assert.ok(textLines(plain).every((l) => !l.text.includes('3/16')), JSON.stringify(textLines(plain).map((l) => l.text)));
 });

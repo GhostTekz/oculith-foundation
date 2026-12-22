@@ -15,7 +15,11 @@ export const commentTool = {
   name: 'comment',
   cursor: 'crosshair',
 
-  onPointerDown(ctx) {
+  onPointerDown(ctx, e) {
+    if (e && e.button !== 0) return;
+    // The following native mousedown would take the focus straight back
+    // from the note and send the first typed letters to tool shortcuts.
+    e?.preventDefault?.();
     ctx.addComment(ctx.x, ctx.y);
     // Auto-reset to select tool
     import("../../tools/manager.js").then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());

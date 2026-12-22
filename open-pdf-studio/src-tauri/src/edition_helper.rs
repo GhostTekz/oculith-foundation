@@ -35,9 +35,11 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 use tauri::Emitter;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot, Mutex};
+
+mod reply;
 
 type Reply = Result<Box<RawValue>, String>;
 type Pending = Arc<std::sync::Mutex<HashMap<u64, oneshot::Sender<Reply>>>>;
@@ -56,7 +58,9 @@ struct Outgoing {
 
 struct Running {
     queue: mpsc::Sender<Outgoing>,
-    child: Child,
+    // The process is taken when its output closes, even if it is still
+    // waiting for more input. Only the running entry owns its lifetime.
+    child: Arc<std::sync::Mutex<Option<Child>>>,
     pending: Pending,
     activity: Arc<Activity>,
 }
@@ -211,21 +215,34 @@ async fn start(app: &tauri::AppHandle, path: std::path::PathBuf, package_id: Opt
         }
     });
 
+    let child = Arc::new(std::sync::Mutex::new(Some(child)));
+    let process = Arc::downgrade(&child);
     let reader_pending = pending.clone();
     let activity = Arc::new(Activity::new());
     let reader_activity = activity.clone();
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            reader_activity.touch();
-            dispatch(&app, &reader_pending, line, package_id.as_deref());
+        let mut reader = BufReader::new(stdout);
+        // The existing single-file transfer ceiling also bounds one
+        // serialized reply or event. Never dispatch a clipped result.
+        let reason = loop {
+            match reply::next(&mut reader, FILE_CAP as usize).await {
+                Ok(Some(line)) => {
+                    reader_activity.touch();
+                    dispatch(&app, &reader_pending, line, package_id.as_deref());
+                }
+                Ok(None) => break STOPPED,
+                Err(reason) => break reason,
+            }
+        };
+        // Close registration before draining. A process without a reader
+        // cannot service another call. Dropping Child terminates it, including
+        // a writer that never finishes its oversized line.
+        if let Some(process) = process.upgrade() {
+            process.lock().unwrap().take();
         }
-        // The helper ended: every call still waiting fails, and the page is
-        // told, so work the helper had accepted (and would have answered
-        // with events) fails too instead of waiting forever.
         for (_, tx) in reader_pending.lock().unwrap().drain() {
-            let _ = tx.send(Err(STOPPED.into()));
+            let _ = tx.send(Err(reason.into()));
         }
         if let Some(package_id) = package_id {
             let _ = app.emit_str("addon-helper", json!({"packageId": package_id, "event": "helper-exit", "payload": null}).to_string());
@@ -342,7 +359,7 @@ async fn send(app: &tauri::AppHandle, state: &EditionHelper, package_id: Option<
     if let Some(package_id) = package_id {
         if !crate::package_helper_enabled(app, package_id) {
             let mut running = state.running.lock().await;
-            if let Some(mut old) = running.remove(package_id) { let _ = old.child.start_kill(); }
+            running.remove(package_id);
             return Err(NO_PACKAGE_HELPER.into());
         }
     }
@@ -358,7 +375,8 @@ async fn send(app: &tauri::AppHandle, state: &EditionHelper, package_id: Option<
         // Start (or restart, after it stopped) the helper.
         let alive = running
             .get_mut(&key)
-            .is_some_and(|r| !r.queue.is_closed() && r.child.try_wait().ok().flatten().is_none());
+            .is_some_and(|r| !r.queue.is_closed() && r.child.lock().unwrap().as_mut()
+                .is_some_and(|child| matches!(child.try_wait(), Ok(None))));
         if !alive {
             let path = match package_id {
                 Some(id) => crate::package_helper_path(app, id).ok_or(NO_PACKAGE_HELPER)?,
@@ -367,7 +385,14 @@ async fn send(app: &tauri::AppHandle, state: &EditionHelper, package_id: Option<
             running.insert(key.clone(), start(app, path, package_id.map(str::to_owned)).await?);
         }
         let helper = running.get(&key).expect("started above");
-        helper.pending.lock().unwrap().insert(id, tx);
+        // Hold the pending lock while checking for a reader that closed
+        // between the liveness check and registration. A pending call can
+        // never be added after that reader has drained its last reply.
+        let mut waiting = helper.pending.lock().unwrap();
+        if helper.child.lock().unwrap().is_none() {
+            return Err(STOPPED.into());
+        }
+        waiting.insert(id, tx);
         (helper.queue.clone(), helper.pending.clone(), helper.activity.clone())
     };
     let started = Instant::now();

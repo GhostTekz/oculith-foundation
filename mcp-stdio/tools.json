@@ -968,7 +968,7 @@
       "readOnlyHint": false,
       "title": "Set measurement scale"
     },
-    "description": "Set the active document's measurement scale calibration (pixels per unit + unit, e.g. ~2.835 px/mm for 1:1 at 72 dpi) and recalculate every measurement annotation.",
+    "description": "Set the current page's measurement scale and recalculate measurements on that page. The calibration is written to the PDF when saved. Other pages and local viewports retain their own scales.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1149,7 +1149,7 @@
           "description": "false to omit, or { name, x, y, itemize } for the quantity schedule."
         },
         "setMeasureScale": {
-          "description": "Also calibrate the document's measuring scale to this drawing scale (default true).",
+          "description": "Also calibrate the target page to this drawing scale (default true).",
           "type": "boolean"
         },
         "tags": {

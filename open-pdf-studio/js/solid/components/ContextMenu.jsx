@@ -54,6 +54,7 @@ import { openStickyPopup, closeStickyPopup } from '../stores/stickyNotePopupStor
 import { createTextMarkupAnnotation, createCalloutFromSelection } from '../../text/text-markup.js';
 import { setAsDefaultStyle, applyDefaultStyle } from '../../core/preferences.js';
 import { setTool } from '../../tools/manager.js';
+import { canEditDimensionChain, setDimensionChainTarget } from '../../tools/tools/dimension-chain-tool.js';
 import {
   resolveSysteem, paneelKey, setPaneelType, addSparing, rotToRaster,
   buildSysteemraster,
@@ -68,10 +69,11 @@ import { getSysteemTypeById } from '../../annotations/systeem-typen-registry.js'
 import { getSelectedText, clearTextSelection } from '../../text/text-selection.js';
 import { showCalibrationDialog, showSetScaleDialog } from '../../annotations/measurement.js';
 import { openDialog } from '../stores/dialogStore.js';
+import { extractDialogData } from './dialogs/extract-pages.js';
 import { getSelectedPagesArray, formatPageRangeString, selectAllPages, clearPageSelection } from '../stores/panels/thumbnailStore.js';
 import { hiddenStatuses, toggleHiddenStatus } from '../stores/panels/annotationsStore.js';
 import { layersVersion, moveAnnotationsToAnnotationLayer, moveAnnotationsToNewAnnotationLayer } from '../stores/annotationLayersStore.js';
-import { layerChoices, sharedLayerId } from '../../annotations/annotatie-lagen.js';
+import { layerChoices, sharedLayerId, isLayerEditable } from '../../annotations/annotatie-lagen.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import i18next from '../../i18n/config.js';
 import { gevelPreset } from '../../gevelelement/herkenning.js';
@@ -957,22 +959,22 @@ function AnnotationMenuContent() {
         }} />
         <Separator />
         {/* Maatketting verlengen of inkorten (#477): dimension-chain-tool.js. */}
-        <MenuItem icon={convertMeasurementIcon} label={t('annotation.dimChainAdd')} disabled={isLocked()} onClick={() => {
+        <MenuItem icon={convertMeasurementIcon} label={t('annotation.dimChainAdd')} disabled={!canEditDimensionChain(ann())} onClick={() => {
           const a = ann();
           if (a) {
             setTool('dimChainAdd');
             // Pas na het kiezen: het wisselen ruimt het vorige doel op, en een
             // geweigerde wissel (alleen-lezen PDF/A) laat geen doel achter.
-            if (state.currentTool === 'dimChainAdd') state.dimChainTargetId = a.id;
+            if (state.currentTool === 'dimChainAdd') setDimensionChainTarget(a);
           }
         }} />
-        <MenuItem icon={convertMeasurementIcon} label={t('annotation.dimChainRemove')} disabled={isLocked()} onClick={() => {
+        <MenuItem icon={convertMeasurementIcon} label={t('annotation.dimChainRemove')} disabled={!canEditDimensionChain(ann())} onClick={() => {
           const a = ann();
           if (a) {
             setTool('dimChainRemove');
             // Pas na het kiezen: het wisselen ruimt het vorige doel op, en een
             // geweigerde wissel (alleen-lezen PDF/A) laat geen doel achter.
-            if (state.currentTool === 'dimChainRemove') state.dimChainTargetId = a.id;
+            if (state.currentTool === 'dimChainRemove') setDimensionChainTarget(a);
           }
         }} />
         <Separator />
@@ -1055,6 +1057,8 @@ function MultiAnnotationMenuContent() {
   const count = () => multiSelectCount();
   // Lock and Check for the whole selection (the external editor): checked when all are.
   const selected = () => { count(); position(); return getActiveDocument()?.selectedAnnotations || []; };
+  const canChange = (a) => a && !a.locked && !a.readOnly && isLayerEditable(getActiveDocument(), a);
+  const deletable = () => selected().filter(canChange);
   const allSelectedLocked = () => selected().length > 0 && selected().every(a => a.locked);
   const allSelectedChecked = () => selected().length > 0 && selected().every(isMarkupChecked);
   const toggleSelectionLock = () => {
@@ -1081,10 +1085,11 @@ function MultiAnnotationMenuContent() {
   // bring-all/send-all items live in Arrange ▸ (commands/arrange.js).
   return (
     <>
-      <MenuItem icon={cutIcon} label={t('multiSelect.cutAnnotations', { count: count() })} onClick={() => {
+      <MenuItem icon={cutIcon} label={t('multiSelect.cutAnnotations', { count: count() })} disabled={selected().some(a => !canChange(a))} onClick={() => {
         const _d = getActiveDocument();
         const _sel = _d ? expandCorrectionGroups(_d.annotations, _d.selectedAnnotations) : [];
         // Geen vergrendelde helft van een vervanging ongevraagd meenemen.
+        if (_sel.some(a => !canChange(a))) return;
         if (_sel.some(a => a.locked && !_d.selectedAnnotations.includes(a))) return;
         copyAnnotations(_sel);
         deleteAnnotationsWithUndo(_d, _sel);
@@ -1102,17 +1107,21 @@ function MultiAnnotationMenuContent() {
         if (ids.length) openDialog('copy-to-pages', { annotationIds: ids });
       }} />
       <MenuItem label={tCommon('assemblies.menu')} onClick={() => openDialog('assemblies')} />
-      <MenuItem icon={deleteIcon} label={t('multiSelect.deleteAnnotations', { count: count() })} onClick={async () => {
+      <MenuItem icon={deleteIcon} label={t('multiSelect.deleteAnnotations', { count: deletable().length })} disabled={!deletable().length} onClick={async () => {
+        const owner = getActiveDocument();
+        const targets = deletable();
+        if (!owner || !targets.length) return;
         const confirmed = await showConfirm({
           title: t('multiSelect.deleteTitle'),
-          message: t('multiSelect.deleteConfirm', { count: count() }),
+          message: t('multiSelect.deleteConfirm', { count: targets.length }),
           confirm: 'delete',
           destructive: true,
           preferenceKey: 'confirmBeforeDelete'
         });
-        if (confirmed) {
-          const _d = getActiveDocument();
-          deleteAnnotationsWithUndo(_d, _d ? [..._d.selectedAnnotations] : []);
+        if (confirmed && owner === getActiveDocument()) {
+          const current = new Set(owner.annotations);
+          if (targets.some(a => !current.has(a) || !canChange(a))) return;
+          deleteAnnotationsWithUndo(owner, targets);
           clearSelection();
           hideProperties();
           redraw();
@@ -1424,10 +1433,8 @@ function ThumbnailMenuContent() {
         }} />
       </Submenu>
       <MenuItem icon={thumbnailExtractIcon} label={t('thumbnail.extractPages')} onClick={() => {
-        const rangeStr = formatPageRangeString(pages());
-        import('../stores/dialogStore.js').then(m => m.openDialog('extract-pages', {
-          totalPages: state.documents[state.activeDocumentIndex]?.pdfDoc?.numPages, currentPage: pageNum(), pageRange: rangeStr
-        }));
+        const source = getActiveDocument();
+        if (source?.pdfDoc) openDialog('extract-pages', extractDialogData(source, pageNum(), pages()));
       }} />
       <MenuItem icon={thumbnailReplaceIcon} label={t('thumbnail.replacePages')} disabled={isMulti()} onClick={async () => {
         const { replacePages } = await import('../../pdf/page-manager.js');

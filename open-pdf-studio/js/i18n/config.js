@@ -116,7 +116,7 @@ async function fetchLocale(lng) {
         companyDescription: 'Based on Open PDF Studio by OpenAEC Foundation.',
         copyright: 'Open PDF Studio © 2026 OpenAEC Foundation; OcuDraw modifications © 2026 GhostTekz',
         license: communityBuild
-          ? 'Oculith Draw Foundation is LGPL-3.0-or-later. Request matching source from the distributor of this build.'
+          ? `${productName} is LGPL-3.0-or-later. Request matching source from the distributor of this build.`
           : edition.about?.license || 'The PDF editor core is LGPL-3.0-or-later. Edition plug-ins and engines are separately licensed.',
       },
     };

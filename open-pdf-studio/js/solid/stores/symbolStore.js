@@ -1,4 +1,4 @@
-import { createSignal, createMemo } from 'solid-js';
+import { createSignal, createMemo, createRoot } from 'solid-js';
 import { BUILT_IN_CATEGORIES } from '../data/symbolLibrary.js';
 import { NEN1414_CATEGORIES } from '../data/nen1414Library.js';
 import { NL_CATEGORIES } from '../data/nlSymbolLibrary.js';
@@ -103,7 +103,8 @@ function setCustomGroups(groups) {
 }
 
 // --- All categories (built-in + custom) ---
-const allCategories = createMemo(() => {
+// Both category memos live as long as the app: each in a root of its own, so Solid owns them.
+const allCategories = createRoot(() => createMemo(() => {
   const custom = getCustomGroups().map(g => ({
     ...g,
     builtin: false,
@@ -124,10 +125,10 @@ const allCategories = createMemo(() => {
     ...NEN1414_CATEGORIES,
     ...custom
   ];
-});
+}));
 
 // --- Filtered categories based on search + enabled state + locale ---
-const filteredCategories = createMemo(() => {
+const filteredCategories = createRoot(() => createMemo(() => {
   const q = searchQuery().toLowerCase().trim();
   const disabled = disabledGroups();
   const industry = selectedIndustry();
@@ -146,7 +147,7 @@ const filteredCategories = createMemo(() => {
       .filter(cat => cat.symbols.length > 0);
   }
   return cats;
-});
+}));
 
 // --- Category expand/collapse ---
 function toggleCategory(id) {

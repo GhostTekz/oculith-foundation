@@ -6,7 +6,7 @@
 // as (72 * inchesPerUnit / N) points.
 
 import { $RAW } from 'solid-js/store';
-import { geldigeDocumentSchaal, schaalOpPunt, paginaSchaal } from './schaal-op-punt.js';
+import { geldigeDocumentSchaal, schaalOpPunt, paginaSchaal, paginaGewist, schaalMetBronUitBronnen, verzamelSchaalBronnen } from './schaal-op-punt.js';
 import { INCHES_PER_UNIT, ratioPointsPerUnit } from './scale-string.js';
 import { readFeetInch, plainLengthMarks } from './feet-inch.js';
 import { readDecimal, ratioToDouble, scaleRatio, isThousandsGroup } from '../core/typed-decimal.js';
@@ -79,7 +79,7 @@ export function parseLengthInput(input, fallbackUnit = 'mm') {
   let value;
   let unit;
   const metric = text.match(new RegExp(String.raw`^${NUM}\s*([a-z]+)?$`, 'i'));
-  if (metric && (!metric[2] || UNIT_ALIASES[metric[2].toLowerCase()])) {
+  if (metric && (!metric[2] || Object.hasOwn(UNIT_ALIASES, metric[2].toLowerCase()))) {
     value = toNumber(metric[1]);
     unit = metric[2] ? UNIT_ALIASES[metric[2].toLowerCase()] : fallback;
   } else {
@@ -144,13 +144,13 @@ export function readLengthExact(input, unit, decimal, { strict = true } = {}) {
     const word = plain[2]?.toLowerCase();
     const value = readDecimal(plain[1]);
     if (!word || word === unit) return value;
+    if (!Object.hasOwn(UNIT_WORDS, word)) return null;
     const typedUnit = UNIT_WORDS[word];
-    if (!typedUnit) return null;
     if (typedUnit === unit) return value;
-    if (!TENTH_MM[unit]) return null;
+    if (!Object.hasOwn(TENTH_MM, unit)) return null;
     return scaleRatio(value, TENTH_MM[typedUnit], TENTH_MM[unit]);
   }
-  if (!TENTH_MM[unit]) return null;
+  if (!Object.hasOwn(TENTH_MM, unit)) return null;
   const imperial = readFeetInch(text, { bare: unit === 'ft', strict });
   if (!imperial) return null;
   return scaleRatio(imperial.exact, TENTH_MM.in, TENTH_MM[unit]);
@@ -210,7 +210,8 @@ export function normalizeRatioInput(input) {
  * scale (doc.pageScales, else a full-page PDF /VP), a scale bar, the
  * document fallback. Regions, viewports and PDF viewports smaller than the
  * page are point-specific; they are only reported as present (`regions`),
- * never as the page scale.
+ * never as the page scale. A page whose scale was cleared reads as its
+ * measurements do: no document and no legacy global scale.
  * @param {object|null} doc
  * @param {number} pageNum
  * @param {object|null} [legacyScale] state.preferences.measureScale
@@ -241,7 +242,9 @@ export function pageScaleStatus(doc, pageNum, legacyScale = null) {
     method = own?.method || 'page';
     source = own?.source || null;
   }
-  if (!scale) {
+  // A page whose scale the user cleared is uncalibrated for its measurements
+  // (measurement.js getMeasureScale): the old global scale does not apply.
+  if (!scale && !paginaGewist(doc, pageNum)) {
     const legacy = geldigeDocumentSchaal(legacyScale);
     if (legacy) { scale = legacy; method = 'preference'; }
   }
@@ -278,4 +281,22 @@ export function pageScaleStatus(doc, pageNum, legacyScale = null) {
     return { kind: 'detected', ratio: formatRatio(detected), regions };
   }
   return { kind: 'none', regions };
+}
+
+/**
+ * The level that gives pageScaleStatus its scale, as a tag of
+ * scale-source.js: the page-wide order (no point, so no region or
+ * viewport), then the old global preference, else 'none'. Null without a
+ * document.
+ * @param {object|null} doc
+ * @param {number} pageNum
+ * @param {object|null} [legacyScale] state.preferences.measureScale
+ */
+export function pageScaleSource(doc, pageNum, legacyScale = null) {
+  if (!doc) return null;
+  const tracked = Array.isArray(doc.annotations) ? doc.annotations : [];
+  void tracked.length;
+  const found = schaalMetBronUitBronnen(verzamelSchaalBronnen(doc), doc, pageNum, NaN, NaN);
+  if (found) return found.level;
+  return geldigeDocumentSchaal(legacyScale) ? 'preference' : 'none';
 }

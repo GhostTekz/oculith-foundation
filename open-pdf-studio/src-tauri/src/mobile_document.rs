@@ -134,8 +134,8 @@ mod android {
 /// still there, reading and writing it in chunks, and a shipped notice
 /// (DocumentPlugin.kt).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-const CHUNK_OPS: [&str; 22] = [
-    "exists", "readBegin", "readChunk", "readEnd", "restage", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
+const CHUNK_OPS: [&str; 23] = [
+    "exists", "readBegin", "readProgress", "readChunk", "readEnd", "restage", "writeBegin", "writeChunk", "writeCommit", "writeAbort", "adopt",
     // A save by range: the staged read copied, the appended update sent with
     // writeChunk, the result checked and committed (DocumentPlugin.appendCommit).
     "appendBegin", "appendCommit",
@@ -375,6 +375,7 @@ mod op_tests {
     #[test]
     fn only_the_listed_operations_are_forwarded() {
         assert!(CHUNK_OPS.contains(&"exists"));
+        assert!(CHUNK_OPS.contains(&"readProgress"));
         assert!(CHUNK_OPS.contains(&"writeCommit"));
         assert!(CHUNK_OPS.contains(&"takeRendererGone"));
         assert!(CHUNK_OPS.contains(&"appendBegin"));

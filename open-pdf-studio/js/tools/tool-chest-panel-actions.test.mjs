@@ -55,3 +55,65 @@ test('rename, copy to a set and set-wide mode keep the storage format', async ()
     globalThis.localStorage = previousStorage;
   }
 });
+
+test('read-only starter tools can be copied and saved without modifying the installed set', async () => {
+  const previous = globalThis.localStorage;
+  const saved = new Map();
+  globalThis.localStorage = { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) };
+  try {
+    const store = await import('./tool-chest-presets.js?panel-starter');
+    store.installBundledToolSets([{ name: 'Electrical', tools: [
+      { name: 'Door', tool: 'count', style: { markerStyle: 'dot', color: '#663300' } },
+      { name: 'Panel', tool: 'box', style: { strokeColor: '#0011ff' },
+        geometry: { kind: 'box', width: 20, height: 10, rotation: 0 }, mode: 'drawing', layer: 'Power' },
+    ] }]);
+    const [door, panel] = store.getToolChestPresets();
+    const copy = store.copyToolPreset(door.id, store.DEFAULT_TOOL_SET_ID);
+    assert.ok(copy);
+    assert.deepEqual(copy.style, door.style);
+    assert.notEqual(copy.id, door.id);
+    assert.equal(store.copyToolPreset(copy.id, door.setId), null);
+    assert.equal(store.deleteToolPreset(door.id), false);
+    assert.equal(store.moveToolPreset(door.id, store.DEFAULT_TOOL_SET_ID), null);
+    assert.equal(store.copyToolSetToMyTools(door.setId), 2);
+    const reloaded = await import('./tool-chest-presets.js?panel-starter-reload');
+    const all = reloaded.getToolChestPresets();
+    assert.equal(all.length, 3, 'only independent copies enter local storage');
+    assert.equal(new Set(all.map(tool => tool.id)).size, all.length);
+    assert.ok(all.every(tool => tool.setId === store.DEFAULT_TOOL_SET_ID));
+    assert.deepEqual(all[2], { ...panel, id: all[2].id, setId: store.DEFAULT_TOOL_SET_ID });
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});
+
+test('starter sets do not use local slots, and a set that does not fit leaves no partial copy', async () => {
+  const previous = globalThis.localStorage;
+  const saved = new Map();
+  let writes = 0;
+  globalThis.localStorage = { getItem: key => saved.get(key), setItem: (key, value) => { writes++; saved.set(key, value); } };
+  try {
+    const store = await import('./tool-chest-presets.js?panel-capacity');
+    const line = { name: 'Line', tool: 'line', style: { strokeColor: '#001122' } };
+    saved.set('oculith-tool-chest-sets-v1', JSON.stringify(Array.from({ length: store.MAX_TOOL_SETS - 1 },
+      (_, i) => ({ id: 'set_' + i, name: 'Sheet ' + i }))));
+    saved.set('oculith-tool-chest-presets-v1', JSON.stringify(Array.from({ length: store.MAX_TOOL_CHEST_TOOLS - 1 },
+      (_, i) => ({ ...line, id: 'line-' + i, setId: store.DEFAULT_TOOL_SET_ID }))));
+    store.installBundledToolSets([{ name: 'Styles', tools: [line, { ...line, name: 'Other' }] }]);
+    const pack = store.getToolChestSets().find(set => set.bundled);
+    assert.equal(store.canAddToolSet(), true);
+    assert.equal(store.canAddToolPresets(), true);
+    assert.equal(store.copyToolSetToMyTools(pack.id), null);
+    assert.equal(writes, 0, 'even the first tool must not have been written');
+    assert.equal(store.getToolChestPresets().length, store.MAX_TOOL_CHEST_TOOLS + 1);
+    const lastSet = store.createToolSet('Last');
+    assert.ok(lastSet);
+    assert.equal(store.canAddToolSet(), false);
+    assert.ok(store.copyToolPreset('line-0', lastSet.id));
+    assert.equal(store.canAddToolPresets(), false);
+    assert.equal(store.copyToolPreset('line-0', lastSet.id), null);
+    assert.equal(writes, 2);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});

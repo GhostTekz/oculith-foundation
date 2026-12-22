@@ -3,7 +3,11 @@
 # diagnostics, and the process survives a further window after that. The
 # Windows counterpart of macos-startup-smoke.sh and linux-deb-smoke.sh.
 #
-# Usage: pwsh scripts/windows-startup-smoke.ps1 -Exe <path to ocudraw-community.exe> [-SurvivalSeconds 10]
+# Usage: pwsh scripts/windows-startup-smoke.ps1 -Exe <path to ocudraw-community.exe> [-SurvivalSeconds 10] [-OpenPdf]
+#
+# With -OpenPdf the program is started with a small generated one-page PDF
+# and the check also waits for the page to be drawn: the
+# "document-page-shown" line of the startup diagnostics (raster or vector).
 #
 # The program's data directory is redirected to a fresh temporary directory
 # (OPDS_DATA_DIR), so the check reads only what this start wrote and leaves
@@ -11,7 +15,9 @@
 param(
   [Parameter(Mandatory = $true)][string]$Exe,
   [int]$ReadySeconds = 90,
-  [int]$SurvivalSeconds = 10
+  [int]$SurvivalSeconds = 10,
+  [int]$PageSeconds = 90,
+  [switch]$OpenPdf
 )
 $ErrorActionPreference = 'Stop'
 
@@ -32,8 +38,20 @@ function Stop-Tree([int]$ProcessId) {
   & taskkill.exe /PID $ProcessId /T /F 2>&1 | Out-Null
 }
 
-$process = Start-Process -FilePath $exePath -WorkingDirectory (Split-Path -Parent $exePath) -PassThru
+# The same bytes as startup-smoke-pdf.sh writes (startup-smoke-pdf.test.mjs
+# checks that they match).
+$SmokePdfBase64 = 'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvQ29udGVudHMgNCAwIFIgL1Jlc291cmNlcyA8PCA+PiA+PgplbmRvYmoKNCAwIG9iago8PCAvTGVuZ3RoIDY3ID4+CnN0cmVhbQowIDAgMCBSRyA0IHcgNzIgNzIgNDY4IDY0OCByZSBTIDAuMiAwLjQgMC44IHJnIDE0NCAyODggMzI0IDIxNiByZSBmCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDUKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjE5IDAwMDAwIG4gCnRyYWlsZXIKPDwgL1NpemUgNSAvUm9vdCAxIDAgUiA+PgpzdGFydHhyZWYKMzM2CiUlRU9GCg=='
+$pdf = $null
+if ($OpenPdf) {
+  $pdf = Join-Path $data 'startup-smoke.pdf'
+  [System.IO.File]::WriteAllBytes($pdf, [System.Convert]::FromBase64String($SmokePdfBase64))
+}
+
+$start = @{ FilePath = $exePath; WorkingDirectory = (Split-Path -Parent $exePath); PassThru = $true }
+if ($pdf) { $start.ArgumentList = @('"' + $pdf + '"') }
+$process = Start-Process @start
 $failure = $null
+$pageSkipped = $false
 try {
   $ready = $false
   $deadline = (Get-Date).AddSeconds($ReadySeconds)
@@ -44,6 +62,29 @@ try {
     Start-Sleep -Milliseconds 500
   }
   if (-not $failure -and -not $ready) { $failure = "The frontend did not report ready within $ReadySeconds s" }
+
+  $shown = $null
+  # A service session (session 0) has no desktop: the web view runs its
+  # script but never paints, so no page can be shown there. Like the macOS
+  # check without a GUI session, the page check is then skipped and said,
+  # but only where the caller allows it (WINDOWS_SMOKE_ALLOW_NO_DESKTOP=1).
+  $sessionId = [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+  Write-Host "Windows startup smoke: running in session $sessionId"
+  if (-not $failure -and $pdf -and $sessionId -eq 0 -and $env:WINDOWS_SMOKE_ALLOW_NO_DESKTOP -eq '1') {
+    Write-Host '::warning::Windows startup smoke: opened-PDF page check skipped, this runner runs in a service session with no desktop'
+    $pdf = $null
+    $pageSkipped = $true
+  }
+  if (-not $failure -and $pdf) {
+    $deadline = (Get-Date).AddSeconds($PageSeconds)
+    while ((Get-Date) -lt $deadline) {
+      if ($process.HasExited) { $failure = "The program exited while opening the PDF (exit code $($process.ExitCode))"; break }
+      $shown = @(Read-Diagnostics) | Where-Object { $_ -match '"phase":"document-page-shown"' -and $_ -match '"detail":"(raster|vector)"' } | Select-Object -First 1
+      if ($shown) { break }
+      Start-Sleep -Milliseconds 500
+    }
+    if (-not $failure -and -not $shown) { $failure = "The page of the opened PDF was not drawn within $PageSeconds s" }
+  }
 
   if (-not $failure) {
     for ($second = 0; $second -lt $SurvivalSeconds; $second++) {
@@ -66,4 +107,5 @@ if ($failure) {
   throw $failure
 }
 Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
-Write-Host "Windows startup smoke passed: frontend-ready and ${SurvivalSeconds}s survival"
+$opened = if ($pdf) { ', the opened PDF''s page drawn' } elseif ($pageSkipped) { ', opened PDF not checked (no desktop)' } else { '' }
+Write-Host "Windows startup smoke passed: frontend-ready$opened and ${SurvivalSeconds}s survival"

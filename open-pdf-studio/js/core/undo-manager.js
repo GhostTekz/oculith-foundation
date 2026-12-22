@@ -28,6 +28,36 @@ function clonePlainValue(value) {
   return JSON.parse(JSON.stringify(rawOf(value)));
 }
 
+// The document's Markups list settings: the custom column slots (two text,
+// two choice, two number, the checkmark and the formula column) and the
+// status set (false: statuses turned off).
+export const MARKUP_COLUMN_SETTINGS = Object.freeze(['markupTextColumnName', 'markupTextColumn2Name', 'markupChoiceColumn',
+  'markupChoiceColumn2', 'markupNumberColumn', 'markupNumberColumn2', 'markupCheckmarkColumn', 'markupFormulaColumn',
+  'markupStatusSet']);
+
+/**
+ * A plain copy of the document's Markups list settings, for
+ * recordMarkupColumnsChange: only the settings the document has (a slot
+ * never set, or left undefined, is not in it).
+ */
+export function markupColumnSettings(doc) {
+  const out = {};
+  if (!doc) return out;
+  for (const key of MARKUP_COLUMN_SETTINGS) {
+    const value = rawOf(doc)[key];
+    if (value !== undefined) out[key] = clonePlainValue(value);
+  }
+  return out;
+}
+
+// Put the settings of a snapshot back: a slot the snapshot does not hold is removed.
+function restoreMarkupColumnSettings(doc, snapshot) {
+  for (const key of MARKUP_COLUMN_SETTINGS) {
+    if (snapshot && Object.prototype.hasOwnProperty.call(snapshot, key)) doc[key] = clonePlainValue(snapshot[key]);
+    else if (rawOf(doc)[key] !== undefined) delete doc[key];
+  }
+}
+
 // Snapshot an annotation for the history from its raw object: reading the
 // store proxy would wrap every nested value and, inside a computation,
 // subscribe it to every property.
@@ -122,7 +152,7 @@ function pagesForCommand(cmd) {
   const skipTypes = new Set([
     'addWatermark', 'removeWatermark', 'modifyWatermark',
     'addBookmark', 'removeBookmark', 'modifyBookmark',
-    'modifyExtensionState', 'modifyAnnotationLayers', 'modifySheetNames',
+    'modifyExtensionState', 'modifyAnnotationLayers', 'modifyMarkupColumns', 'modifySheetNames',
     // pageStructure (insert/delete/reorder pages) shifts page numbers and is
     // handled by restorePageState → clearThumbnailCache + generateThumbnails,
     // which regenerates every thumbnail. A per-page hook here would be wrong.
@@ -163,7 +193,7 @@ function commandPreservesSelection(cmd) {
       cmd.type === 'reorderAnnotations' || cmd.type === 'modifyMeasureScale' ||
       cmd.type === 'modifyPageScales' || cmd.type === 'modifySpaces' ||
       cmd.type === 'modifyAssemblies' || cmd.type === 'modifyExtensionState' ||
-      cmd.type === 'modifyAnnotationLayers' || cmd.type === 'modifySheetNames') {
+      cmd.type === 'modifyAnnotationLayers' || cmd.type === 'modifyMarkupColumns' || cmd.type === 'modifySheetNames') {
     return true;
   }
   if (cmd.type !== 'compound') return false;
@@ -223,6 +253,35 @@ export function execute(cmd, doc = getActiveDocument()) {
   scheduleThumbnailRefresh(cmd);
 }
 
+// Who is told of each undo and redo step (onHistoryStep): once before the
+// step is applied and once after the whole step is, with its direction.
+const stepListeners = new Set();
+
+/**
+ * Be told of every undo and redo step: `listener({ phase, direction, doc,
+ * command })`, `phase` 'before' (the step taken off its stack, nothing
+ * applied yet) or 'after' (the whole step applied and drawn, its note said),
+ * `direction` 'undo' or 'redo'. 'after' follows every 'before', also when
+ * applying the step failed. Returns the call that stops it.
+ */
+export function onHistoryStep(listener) {
+  if (typeof listener !== 'function') return () => {};
+  stepListeners.add(listener);
+  return () => { stepListeners.delete(listener); };
+}
+
+function tellStep(phase, direction, doc, command) {
+  for (const listener of [...stepListeners]) {
+    try { listener({ phase, direction, doc, command }); } catch (error) { console.error('History step listener failed:', error); }
+  }
+}
+
+// One undo or redo step between its two notifications.
+async function toldStep(direction, doc, command, apply) {
+  tellStep('before', direction, doc, command);
+  try { await apply(); } finally { tellStep('after', direction, doc, command); }
+}
+
 // Undo. Refused while a page operation, or the undo or redo of one, still
 // replaces the PDF (history-lock.js); undoing a page operation holds that
 // lock until its PDF is restored. Other steps apply at once and hold nothing.
@@ -243,6 +302,10 @@ async function undoNu() {
   redoStack.push(cmd);
   historyChanged();
   scheduleThumbnailRefresh(cmd);
+  await toldStep('undo', doc, cmd, () => undoCommand(doc, cmd));
+}
+
+async function undoCommand(doc, cmd) {
 
   if (cmd.type === 'pageStructure') {
     const { restorePageState } = await import('../pdf/page-manager.js');
@@ -290,6 +353,7 @@ async function undoNu() {
   }
   await refresh();
   refineAreasAfterHistory(cmd);
+  await sayHistoryNote(cmd, true);
 }
 
 function historyAreaIds(cmd) {
@@ -351,6 +415,10 @@ async function redoNu() {
   undoStack.push(cmd);
   historyChanged();
   scheduleThumbnailRefresh(cmd);
+  await toldStep('redo', doc, cmd, () => redoCommand(doc, cmd));
+}
+
+async function redoCommand(doc, cmd) {
 
   if (cmd.type === 'pageStructure') {
     const { restorePageState } = await import('../pdf/page-manager.js');
@@ -393,6 +461,7 @@ async function redoNu() {
   }
   await refresh();
   refineAreasAfterHistory(cmd);
+  await sayHistoryNote(cmd, false);
 }
 
 // Edit > Undo History (docs/reference/editor/markup-tools.md): jump n steps back or forward.
@@ -615,11 +684,15 @@ function applyUndo(cmd, lookup) {
     }
     case 'modifyExtensionState': {
       globalThis.__ocudrawEdition?.undo?.restoreExtensionState?.(doc, cmd.extensionId,
-        clonePlainValue(cmd.oldState), clonePlainValue(cmd.oldMeta));
+        clonePlainValue(cmd.oldState), clonePlainValue(cmd.oldMeta), 'undo');
       break;
     }
     case 'modifyAnnotationLayers': {
       doc.annotationLayers = clonePlainValue(cmd.oldState);
+      break;
+    }
+    case 'modifyMarkupColumns': {
+      restoreMarkupColumnSettings(doc, cmd.oldState);
       break;
     }
     case 'bulkModify': {
@@ -844,11 +917,15 @@ function applyRedo(cmd, lookup) {
     }
     case 'modifyExtensionState': {
       globalThis.__ocudrawEdition?.undo?.restoreExtensionState?.(doc, cmd.extensionId,
-        clonePlainValue(cmd.newState), clonePlainValue(cmd.newMeta));
+        clonePlainValue(cmd.newState), clonePlainValue(cmd.newMeta), 'redo');
       break;
     }
     case 'modifyAnnotationLayers': {
       doc.annotationLayers = clonePlainValue(cmd.newState);
+      break;
+    }
+    case 'modifyMarkupColumns': {
+      restoreMarkupColumnSettings(doc, cmd.newState);
       break;
     }
     case 'bulkModify': {
@@ -1112,14 +1189,29 @@ function restoredPageScales(doc, oldState, followed) {
 // Per-page scale map (doc.pageScales) before and after a scale change.
 // `followed` holds, for pages that had no entry of their own, the scale they
 // took from the PDF at the time ({ [page]: scaleData | null }).
-export function recordPageScales(oldState, newState, followed = null) {
+export function recordPageScales(oldState, newState, followed = null, { note = null } = {}) {
   if (JSON.stringify(oldState) === JSON.stringify(newState)) return;
   execute({
     type: 'modifyPageScales',
     oldState: clonePlainValue(oldState),
     newState: clonePlainValue(newState),
     followed: followed && Object.keys(followed).length ? clonePlainValue(followed) : null,
+    ...(historyNote(note) ? { note: historyNote(note) } : {}),
   });
+}
+
+// What a step that changes nothing on the drawing says on the status bar when
+// it is undone or redone (a kept scale check): `{ undone, redone }` texts.
+function historyNote(note) {
+  if (!note || typeof note.undone !== 'string' || typeof note.redone !== 'string') return null;
+  return { undone: note.undone, redone: note.redone };
+}
+
+async function sayHistoryNote(cmd, undone) {
+  const text = cmd?.note?.[undone ? 'undone' : 'redone'];
+  if (!text) return;
+  const { updateStatusMessage } = await import('../ui/chrome/status-bar.js');
+  updateStatusMessage(text, 4000);
 }
 
 // Stored spaces (doc.spaces, Spaces panel) before and after an edit.
@@ -1164,6 +1256,20 @@ export function recordAnnotationLayersChange(doc, oldState, newState) {
   if (JSON.stringify(oldState) === JSON.stringify(newState)) return false;
   execute({ type: 'modifyAnnotationLayers', oldState: clonePlainValue(oldState),
     newState: clonePlainValue(newState) });
+  return true;
+}
+
+/**
+ * Record a change of the Markups list settings (the column slots and the
+ * status set, MARKUP_COLUMN_SETTINGS) as an undo step, or as part of the
+ * open undo transaction. `before` is markupColumnSettings(doc) taken before
+ * the change; the document as it is now is the state after. Refuses a
+ * document that is not the one shown, and a change that changed nothing.
+ */
+export function recordMarkupColumnsChange(doc, before, after = markupColumnSettings(doc)) {
+  if (!doc || doc !== getActiveDocument()) return false;
+  if (JSON.stringify(before || {}) === JSON.stringify(after || {})) return false;
+  execute({ type: 'modifyMarkupColumns', oldState: clonePlainValue(before || {}), newState: clonePlainValue(after || {}) });
   return true;
 }
 

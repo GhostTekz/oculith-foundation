@@ -10,7 +10,7 @@ import { expandArcPoints, hasArcPoints } from './arc-points.js';
 import { writeEngineArea, settleCommittedArea } from './measurement.js';
 import { $RAW } from 'solid-js/store';
 import { state } from '../core/state.js';
-import { ringenIndelen, vlakRegion, vlakRingen } from './vlak-ringen.js';
+import { outlineKey, ringenIndelen, vlakRegion, vlakRingen } from './vlak-ringen.js';
 import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 const TAKEOFF_TYPES = new Set(['filledArea', 'polygon', 'cloudPolyline']);
@@ -90,12 +90,14 @@ function settleAreas(list) {
 
 /**
  * Replace the stored area with the engine's page-point total when the
- * built-in boolean could not finish for this outline. `invoke` is the
- * desktop command caller; `exact` is the built-in verdict (tests pass it).
- * Returns false when the stored figure stays.
+ * built-in boolean could not finish for this outline, and keep that total
+ * on the area (measurement.js writeEngineArea). `invoke` is the desktop
+ * command caller; `exact` is the built-in verdict (tests pass it);
+ * `fromFile`: the area holds the number its file gave it (a change of it
+ * is flagged). Returns false when the stored figure stays.
  */
 export async function refineMeasureArea(annotation, invoke, doc = documentHolding(annotation),
-  exact = builtInExact(annotation?.points, annotation?.holes)) {
+  exact = builtInExact(annotation?.points, annotation?.holes), { fromFile = false } = {}) {
   if (!annotation || annotation.type !== 'measureArea' || annotation.extMeasure || typeof invoke !== 'function') return false;
   if (exact) return false;
   // An outline with a point at infinity has no area for any engine.
@@ -115,14 +117,18 @@ export async function refineMeasureArea(annotation, invoke, doc = documentHoldin
   if (JSON.stringify(classifiedRings(annotation.points, annotation.holes)) !== asked) return false;
   if (doc && !openDocuments().some((d) => raw(d) === raw(doc))) return false;
   // The scale of the area's own document, not of the tab in front by now.
-  return writeEngineArea(annotation, pixels, doc);
+  return writeEngineArea(annotation, pixels, doc, { fromFile });
 }
 
 /** Store the engine page-point area on a polygonal takeoff shape. */
 export function writeEnginePixels(annotation, pixels) {
   if (!annotation || typeof pixels !== 'number' || !Number.isFinite(pixels)) return false;
-  if (typeof annotation.enginePixels === 'number' && Math.abs(annotation.enginePixels - pixels) <= 1e-6) return false;
+  // Tied to the outline it was measured over (vlak-ringen.js engineTotal).
+  const key = outlineKey(annotation.points, annotation.holes);
+  if (typeof annotation.enginePixels === 'number' && Math.abs(annotation.enginePixels - pixels) <= 1e-6
+    && annotation.engineOutline === key) return false;
   annotation.enginePixels = pixels;
+  annotation.engineOutline = key;
   annotation.modifiedAt = new Date().toISOString();
   return true;
 }
@@ -251,8 +257,11 @@ function publish(changed) {
   return import('./rendering.js').then((mod) => mod.redrawAnnotations());
 }
 
-/** Ask the desktop engine for each finished area, takeoff shape, or pending offset. */
-export function scheduleAreaRefine(annotations) {
+/**
+ * Ask the desktop engine for each finished area, takeoff shape, or pending
+ * offset. `fromFile`: the markups were just read from a file (loader.js).
+ */
+export function scheduleAreaRefine(annotations, { fromFile = false } = {}) {
   const invoke = globalThis.window?.__TAURI__?.core?.invoke;
   const list = (Array.isArray(annotations) ? annotations : [annotations]).filter(Boolean);
   settleAreas(list);
@@ -268,7 +277,7 @@ export function scheduleAreaRefine(annotations) {
       ...offsetChanged,
       ...list
         .filter((annotation) => annotation.type === 'measureArea' && !annotation.extMeasure)
-        .map((annotation) => refineMeasureArea(annotation, invoke)),
+        .map((annotation) => refineMeasureArea(annotation, invoke, undefined, undefined, { fromFile })),
       ...list
         .filter(isTakeoffShape)
         .map((annotation) => refineShapeArea(annotation, invoke)),

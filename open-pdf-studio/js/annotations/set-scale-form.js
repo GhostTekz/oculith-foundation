@@ -73,7 +73,8 @@ function withEquation(form, eq, userPresets) {
 
 /**
  * The form when the dialog opens.
- * @param {object} data   dialog data: pageNum, detectedRatio, referencePixelLength, draft
+ * @param {object} data   dialog data: pageNum, detectedRatio, referencePixelLength, draft,
+ *   sheetUnits ('imperial' | 'metric': the units of the sheet's scale notes)
  * @param {object|null} scale  the page's current scale (paginaOfDocumentSchaal)
  * @param {Array<object>} [userPresets]
  * @returns {SetScaleForm}
@@ -115,11 +116,15 @@ export function initialSetScaleForm(data = {}, scale = null, userPresets = [], {
 
   const points = Number(data.referencePixelLength);
   if (points > 0) {
-    // 72 pt = 1 in on paper. Imperial scales measure paper in inches.
+    // 72 pt = 1 in on paper. Imperial scales measure paper in inches and
+    // real lengths in feet; metric ones both in mm. With no scale yet, the
+    // sheet's own units (its scale notes, sheet-units.js), else inches and
+    // feet as before.
     if (!draft && !existing) {
-      form.paperUnit = 'in';
-      form.realUnit = 'ft';
-      form.precision = defaultPrecision('ft');
+      const units = data.sheetUnits === 'metric' ? 'metric' : 'imperial';
+      form.paperUnit = units === 'imperial' ? 'in' : 'mm';
+      form.realUnit = units === 'imperial' ? 'ft' : 'mm';
+      form.precision = defaultPrecision(form.realUnit);
     }
     const paper = paperLengthFromPoints(points, form.paperUnit);
     form.paperText = fieldText(Number(paper.toFixed(4)));

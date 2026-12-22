@@ -35,6 +35,7 @@ async function save(bytes, model) {
   } };
   state.documents = [{ id: 'extract-layers', filePath: 'C:/layers/input.pdf', pdfDoc: {},
     annotations, annotationLayers, currentLayerId: model.currentLayerId, pageRotations: {},
+    pageScales: model.pageScales, markupTextColumnName: model.markupTextColumnName,
     _annotationPagesReady: new Set([1, 2]), textEdits: [] }];
   state.activeDocumentIndex = 0;
   assert.equal(await savePDF('C:/layers/output.pdf', { zonderHandtekeningVraag: true }), true);
@@ -147,4 +148,103 @@ test('unknown add-on catalog fields refuse extraction without an installed add-o
   reopened.catalog.delete(addonKey);
   const extract = await extractPdfLibPages(reopened, [2]);
   assert.equal(extract.getPageCount(), 1, 'unrelated catalog keys do not block extraction');
+});
+
+const load = bytes => PDFDocument.load(bytes, { updateMetadata: false });
+
+async function linkedSheets() {
+  const source = await PDFDocument.create();
+  const ctx = source.context;
+  const pages = Array.from({ length: 8 }, () => source.addPage([612, 792]));
+  const notes = pages.map((page, i) => ctx.register(ctx.obj({
+    Type: 'Annot', Subtype: 'Text', P: page.ref, Rect: [0, 0, 30, 30], Contents: PDFHexString.fromText('Sheet ' + (i + 1)),
+  })));
+  for (const [i, page] of pages.entries()) {
+    const next = pages[(i + 1) % pages.length];
+    const link = { Type: 'Annot', Subtype: 'Link', Rect: [40, 40, 90, 90], P: page.ref };
+    const direct = ctx.register(ctx.obj({ ...link, Dest: [next.ref, 'Fit'] }));
+    const action = ctx.register(ctx.obj({ ...link, A: { S: 'GoTo', D: [next.ref, 'FitH', 20] } }));
+    const local = ctx.register(ctx.obj({ ...link, Dest: [page.ref, 'Fit'] }));
+    page.node.set(N('Annots'), ctx.obj([notes[i], direct, action, local]));
+    page.node.set(N('Contents'), ctx.register(ctx.stream('q %sheet ' + (i + 1) + '\nQ\n')));
+  }
+  // The only route to the previous page's comment is /IRT.
+  ctx.lookup(notes[2]).set(N('IRT'), notes[1]);
+  ctx.lookup(notes[2]).set(N('RT'), N('R'));
+  const { writePageLabels } = await import('./page-labels.js');
+  writePageLabels(source, ['1', '2', 'E-103', 'E-104', 'E-105', 'E-106', 'E-107', 'E-108']);
+  return load(await source.save());
+}
+
+test('one extracted sheet contains no other page, stream or comment through a link or a reply', async () => {
+  const source = await linkedSheets();
+  const extract = await load(await (await extractPdfLibPages(source, [3])).save());
+  const objects = extract.context.enumerateIndirectObjects().map(([, obj]) => obj);
+  assert.equal(extract.getPageCount(), 1);
+  assert.equal(objects.filter(obj => obj instanceof PDFDict && obj.get(N('Type')) === N('Page')).length, 1);
+  assert.deepEqual(objects.filter(obj => obj instanceof PDFDict && obj.get(N('Subtype')) === N('Text'))
+    .map(obj => obj.lookup(N('Contents')).decodeText()), ['Sheet 3']);
+  const streams = objects.filter(obj => obj.getContents).map(obj => Buffer.from(obj.getContents()).toString('ascii'));
+  assert.deepEqual(streams.filter(s => s.includes('%sheet')), ['q %sheet 3\nQ\n']);
+  const page = extract.getPage(0);
+  const [note, direct, action, local] = page.node.lookup(N('Annots')).asArray().map(ref => extract.context.lookup(ref));
+  assert.equal(note.get(N('P')), page.ref);
+  assert.equal(note.has(N('IRT')), false);
+  assert.equal(note.has(N('RT')), false);
+  assert.equal(direct.has(N('Dest')), false);
+  assert.equal(action.has(N('A')), false);
+  assert.equal(local.lookup(N('Dest')).get(0), page.ref);
+  const original = source.getPage(2).node.lookup(N('Annots'));
+  assert.equal(original.lookup(0).get(N('IRT')), source.getPage(1).node.lookup(N('Annots')).get(0));
+  assert.equal(original.lookup(1).lookup(N('Dest')).get(0), source.getPage(3).ref);
+});
+
+test('links and replies between selected sheets follow the reordered pages and keep explicit labels', async () => {
+  const source = await linkedSheets();
+  const bytes = await (await extractPdfLibPages(source, [4, 3, 2])).save();
+  const extract = await load(bytes);
+  const [fourth, third, second] = extract.getPages();
+  const annots = third.node.lookup(N('Annots'));
+  assert.equal(annots.lookup(0).get(N('IRT')), second.node.lookup(N('Annots')).get(0));
+  assert.equal(annots.lookup(1).lookup(N('Dest')).get(0), fourth.ref);
+  assert.equal(annots.lookup(2).lookup(N('A')).lookup(N('D')).get(0), fourth.ref);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false, verbosity: 0 });
+  try {
+    const reader = await task.promise;
+    assert.deepEqual(await reader.getPageLabels(), ['E-104', 'E-103', '3']);
+    const links = (await (await reader.getPage(2)).getAnnotations()).filter(a => a.subtype === 'Link');
+    assert.deepEqual(await Promise.all(links.map(a => reader.getPageIndex(a.dest[0]))), [0, 0, 1]);
+  } finally { await task.destroy(); }
+});
+
+test('extracting a marked sheet keeps the calibrated scale, its column definitions and the original producer', async () => {
+  const { readMarkupTextColumn } = await import('./markup-text-column.js');
+  const { readMarkupChoiceColumn, saveMarkupChoiceColumn } = await import('./markup-choice-column.js');
+  const { leesPdfViewports } = await import('./pdf-viewports.js');
+  const { paginaSchaal } = await import('../annotations/schaal-op-punt.js');
+  const pdf = await PDFDocument.create();
+  pdf.addPage([612, 792]);
+  pdf.addPage([612, 792]);
+  const marker = Object.assign(line(2, undefined, 200), { markupTextValue: 'L-03' });
+  const bytes = await save(await pdf.save(), {
+    annotations: [marker], markupTextColumnName: 'Tag',
+    pageScales: { 2: { pixelsPerUnit: 18, unit: 'ft', method: 'ratio', scaleRatio: '1:48', precision: 'fi16' } },
+  });
+  const source = await load(bytes);
+  source.setProducer('Drawing editor');
+  source.setAuthor('Other metadata');
+  const choice = { version: 1, name: 'Review', options: ['New', 'Checked'] };
+  saveMarkupChoiceColumn(source, choice);
+  const extract = await load(await (await extractPdfLibPages(source, [2])).save());
+  const scale = paginaSchaal({ pdfViewports: leesPdfViewports(extract) }, 1);
+  assert.deepEqual([scale.unit, scale.pixelsPerUnit, scale.precision], ['ft', 18, 'fi16']);
+  assert.equal(extract.getProducer(), 'Drawing editor');
+  assert.equal(extract.getAuthor(), undefined);
+  assert.equal(readMarkupTextColumn(extract), 'Tag');
+  assert.deepEqual(readMarkupChoiceColumn(extract), choice);
+  const marks = extract.getPage(0).node.lookup(N('Annots'));
+  assert.equal(marks.size(), 1);
+  assert.equal(marks.lookup(0).lookup(N('OPS_MarkupTextValue')).decodeText(), 'L-03');
+  assert.ok(marks.lookup(0).lookup(N('AP')).lookup(N('N')).getContents().length > 0);
 });

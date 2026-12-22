@@ -1,4 +1,4 @@
-import { createSignal, createMemo, Show } from 'solid-js';
+import { createSignal, createMemo, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
@@ -18,6 +18,10 @@ export default function OffsetDialog(props) {
   const [value, setValue] = createSignal(data.value != null ? String(data.value) : '');
   const valid = createMemo(() => Number.isFinite(num(value())) && num(value()) > 0);
 
+  let distance;
+  onMount(() => queueMicrotask(() => {
+    if (distance?.isConnected) { distance.focus(); distance.select(); }
+  }));
   let done = false;
   const cancel = () => { if (!done) { done = true; cancelOffsetDistance(); } closeDialog('offset'); };
   const ok = () => {
@@ -45,7 +49,7 @@ export default function OffsetDialog(props) {
         <div class="ai-form-field">
           <label for="offset-distance">{t('editTools.offset.distance')}</label>
           <div style="display:flex;gap:6px;align-items:center">
-            <input type="number" class="ribbon-input" id="offset-distance" min="0" step="any" value={value()}
+            <input type="number" class="ribbon-input" id="offset-distance" ref={distance} min="0" step="any" value={value()}
               onInput={(e) => setValue(e.currentTarget.value)} style="flex:1" autofocus />
             <span class="offset-unit">{unitLabel}</span>
           </div>

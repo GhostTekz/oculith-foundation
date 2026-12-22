@@ -49,9 +49,15 @@ export function eraserHitsPath(x0, y0, x1, y1, path, tol) {
   if (path.length === 1) {
     return distanceToLine(path[0].x, path[0].y, x0, y0, x1, y1) <= tol;
   }
+  // Reject segments outside the swept rectangle before doing four
+  // projections. Keep boundary touches for the exact distance test.
+  const left = Math.min(x0, x1) - tol, right = Math.max(x0, x1) + tol;
+  const top = Math.min(y0, y1) - tol, bottom = Math.max(y0, y1) + tol;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];
     const b = path[i];
+    if ((a.x < left && b.x < left) || (a.x > right && b.x > right)
+        || (a.y < top && b.y < top) || (a.y > bottom && b.y > bottom)) continue;
     if (segmentDistance(x0, y0, x1, y1, a.x, a.y, b.x, b.y) <= tol) return true;
   }
   return false;

@@ -329,3 +329,148 @@ test('a saved schedule (staten) keeps the lengths of before', () => {
   const cfg = { categories: ['line-based'], fields: ['type', 'page', 'length'], filters: [], sort: [{ field: 'page', dir: 'asc', group: true }], itemize: true, format: {} };
   assert.deepEqual(vorm(buildResultForSchedule({ config: cfg })), vorm(buildSchedule(oudeStatenElementen(doc), cfg)));
 });
+
+function nativeText(t, invoke) {
+  const before = window.__TAURI__;
+  window.__TAURI__ = { core: { invoke } };
+  t.after(() => {
+    window.__TAURI__ = before;
+    q.clearBuiltInText();
+  });
+}
+
+test('large and range PDFs read only the selected sheet, in cropped and rotated model coordinates', async t => {
+  const calls = [];
+  nativeText(t, (...args) => { calls.push(args); return []; });
+  const { PDFDocument, PDFName, PDFNumber, StandardFonts, degrees } = await import('pdf-lib');
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { documentClosed } = await import('../../core/document-lifecycle.js');
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Other sheet');
+  const page = pdf.addPage([400, 300]);
+  page.setCropBox(20, 30, 320, 220);
+  page.setRotation(degrees(90));
+  page.node.set(PDFName.of('UserUnit'), PDFNumber.of(2));
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  page.drawText('OFFICE', { x: 80, y: 100, size: 12, font });
+  const task = getDocument({ data: await pdf.save(), verbosity: 0 });
+  t.after(() => task.destroy());
+  const reader = await task.promise;
+  const pages = [];
+  const pdfDoc = {
+    getPage(n) { pages.push(n); return reader.getPage(n); },
+    cleanup() { return reader.cleanup(); },
+  };
+  const categories = q.selectedCategories(), fields = q.scheduledFields();
+  t.after(() => { q.setSelectedCategories(categories); q.setScheduledFields(fields); });
+  q.setSelectedCategories(['text-built-in']);
+  q.setScheduledFields(['text', 'fontSize']);
+  for (const mode of [{ _largeOpen: true }, { _rangeSource: {} }]) {
+    const doc = openen({ ...document('Large'), ...mode, filePath: 'large.pdf',
+      pdfDoc, currentPage: 2, pageRotations: { 2: 90 } });
+    await q.loadBuiltInText();
+    assert.deepEqual(calls, []);
+    const [row] = q.builtInText();
+    assert.equal(q.builtInText().length, 1);
+    assert.equal(row.text, 'OFFICE');
+    assert.equal(row.page, 2);
+    assert.equal(row.fontSize, 24);
+    const width = font.widthOfTextAtSize('OFFICE', 12);
+    assert.ok(Math.abs(row.x - 2 * (260 - width)) < 0.01);
+    assert.ok(Math.abs(row.y - 2 * 67.6) < 0.01);
+    assert.ok(Math.abs(row.width - 2 * width) < 0.01);
+    assert.ok(Math.abs(row.height - 2 * 14.4) < 0.01);
+    const schedule = q.scheduleResult().groups.flatMap(g => g.rows);
+    assert.deepEqual(schedule.map(r => [r.vals.text, r.vals.fontSize]), [['OFFICE', 24]]);
+    doc.pageRotations[2] = 0;
+    assert.deepEqual(q.builtInText(), []);
+    state.documents = [];
+    documentClosed(doc);
+  }
+  assert.deepEqual(pages, [2, 2]);
+});
+
+test('native spans stay unchanged on ordinary PDFs and disappear when leaving the sheet', async t => {
+  const calls = [];
+  const span = { text: '  A1', x: 11, y: 20, width: 14, fontSize: 10 };
+  nativeText(t, (...args) => { calls.push(args); return JSON.stringify([{ text: ' ' }, span]); });
+  const doc = openen({ ...document('Small'), filePath: 'small.pdf', currentPage: 2 }, document('Other'));
+  await q.loadBuiltInText();
+  assert.deepEqual(calls, [['extract_page_text', { path: 'small.pdf', pageIndex: 1 }]]);
+  assert.deepEqual(q.builtInText(), [{ ...span, id: 'builtin-2-0', page: 2,
+    __category: 'text-built-in', type: 'builtinText' }]);
+  doc.currentPage = 1;
+  assert.deepEqual(q.builtInText(), []);
+  await q.loadBuiltInText();
+  state.activeDocumentIndex = 1;
+  assert.deepEqual(q.builtInText(), []);
+});
+
+test('superseded reads and failures cannot replace newer rows or undo a category clear', async t => {
+  const delayed = Promise.withResolvers();
+  const cleared = Promise.withResolvers();
+  const responses = [delayed.promise, [{ text: 'Current' }], cleared.promise];
+  nativeText(t, () => responses.shift());
+  const doc = openen({ ...document('Small'), filePath: 'small.pdf' });
+  const old = q.loadBuiltInText();
+  doc.currentPage = 2;
+  await q.loadBuiltInText();
+  delayed.reject(new Error('prior sheet closed'));
+  await old;
+  assert.equal(q.builtInText()[0]?.text, 'Current');
+  const pending = q.loadBuiltInText();
+  q.clearBuiltInText();
+  cleared.resolve([{ text: 'Hidden' }]);
+  await pending;
+  assert.deepEqual(q.builtInText(), []);
+});
+
+test('replacing a range reader while waiting for the page skips text extraction', async t => {
+  const calls = [];
+  nativeText(t, (...args) => { calls.push(args); return []; });
+  for (const key of ['pdfDoc', '_rangeSource']) {
+    const delayed = Promise.withResolvers();
+    const doc = openen({ ...document('Range'), _rangeSource: {}, filePath: 'range.pdf',
+      pdfDoc: { getPage: () => delayed.promise } });
+    const pending = q.loadBuiltInText();
+    doc[key] = {};
+    delayed.resolve({ getTextContent() { calls.push('read'); } });
+    await pending;
+  }
+  assert.deepEqual(calls, []);
+  assert.deepEqual(q.builtInText(), []);
+});
+
+test('a range error never falls back to opening the entire PDF', async t => {
+  const calls = [];
+  nativeText(t, (...args) => { calls.push(args); return []; });
+  const warning = t.mock.method(console, 'warn', () => {});
+  const refused = new Error('range refused');
+  const doc = openen({ ...document('Range'), _rangeSource: {}, filePath: 'range.pdf',
+    pdfDoc: { getPage() { throw refused; } } });
+  await q.loadBuiltInText();
+  assert.equal(warning.mock.calls[0]?.arguments[1], refused);
+  doc.pdfDoc = null;
+  await q.loadBuiltInText();
+  assert.deepEqual(calls, []);
+  assert.deepEqual(q.builtInText(), []);
+});
+
+test('switching tabs during a PDF.js text read discards the old sheet even on return', async t => {
+  const calls = [];
+  nativeText(t, (...args) => { calls.push(args); return []; });
+  const delayed = Promise.withResolvers();
+  const sheet = {
+    getTextContent() { calls.push('read'); return delayed.promise; },
+    getViewport() { calls.push('position'); },
+  };
+  openen({ ...document('Large'), _largeOpen: true, pdfDoc: { getPage: () => sheet } }, document('Other'));
+  const pending = q.loadBuiltInText();
+  await Promise.resolve();
+  state.activeDocumentIndex = 1;
+  state.activeDocumentIndex = 0;
+  delayed.resolve({ items: [] });
+  await pending;
+  assert.deepEqual(calls, ['read']);
+  assert.deepEqual(q.builtInText(), []);
+});

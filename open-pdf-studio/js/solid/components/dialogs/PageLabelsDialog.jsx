@@ -99,6 +99,7 @@ export default function PageLabelsDialog(props) {
   return (
     <Dialog
       title={t('pageLabels.title')}
+      overlayClass="sheet-review-overlay"
       dialogClass="sheet-links-dialog page-labels-dialog"
       bodyClass="sheet-links-body"
       onClose={close}

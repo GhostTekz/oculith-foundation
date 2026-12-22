@@ -37,6 +37,7 @@ import { initDomElements } from './ui/dom-elements.js';
 import { initPropertiesPanel } from './ui/panels/properties-panel.js';
 import { initToolPalette } from './solid/components/ToolPalette.jsx';
 import { initSymbolPalette } from './solid/stores/symbolStore.js';
+import { initSymbolLibrary } from './symbols/symbol-library.js';
 import { restoreWorkspaceProfile } from './solid/stores/workspaceProfiles.js';
 import { restoreWorkspaceLayout } from './solid/stores/workspaceLayout.js';
 import { initSteelCatalogs } from './symbols/steel-catalog-store.js';
@@ -246,6 +247,10 @@ async function init() {
   // AI-koppeling volgens de instelling (niet wachten: bindt alleen een poort).
   if (hasCapability('mcp')) import('./core/mcp-koppeling.js').then(m => m.pasMcpInstellingToe());
 
+  // Register count symbols before the Tool Chest validates saved presets
+  // on first render. Installing the starter sets can finish asynchronously.
+  initSymbolLibrary().catch(e => console.warn('symbol library', e));
+
   // Single render call — mounts the entire UI tree
   // render() is synchronous, so DOM elements exist immediately after
   bootMark('before-render');
@@ -266,8 +271,6 @@ async function init() {
   // Re-register downloaded parametric steel catalogs from preferences so the
   // palette entries (parametricId) resolve to templates after a restart.
   initSteelCatalogs();
-  // The electrical starter symbols and imported symbols, as count tools in the Tool Chest.
-  import('./symbols/symbol-library.js').then(m => m.initSymbolLibrary()).catch(e => console.warn('symbol library', e));
   initLineworkCatalogs();
 
   // Load installed plugins (extension palettes, custom annotation types, etc.)

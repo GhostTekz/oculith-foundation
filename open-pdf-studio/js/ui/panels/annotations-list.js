@@ -16,7 +16,7 @@ import { annotationSheetsLoaded } from '../../pdf/loader.js';
 import { viewport, markAnchored } from '../../pdf/pdf-viewport.js';
 import { stopAlleWielScrollers } from '../../pdf/wiel-scroll.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
-import { paginaNaarWeergave } from '../../pdf/weergave-ruimte.js';
+import { paginaNaarWeergave, paginaOorsprong } from '../../pdf/weergave-ruimte.js';
 import { switchLeftPanelTab } from './left-panel.js';
 import { matchesMarkupSearch } from './markup-search.js';
 import { memoizeMarkupSortValue, sortMarkupRows } from './markup-column-sort.js';
@@ -31,6 +31,7 @@ import { markupSpacePather, collectSpaces } from '../../spaces/model.js';
 import { markupReplies, newReply } from '../../annotations/markup-replies.js';
 import { commitAnnotationMutation } from '../../annotations/mutations.js';
 import { attachmentCount, attachmentNames } from '../../annotations/capture.js';
+import { markupReadOnly } from '../../annotations/markup-read-only.js';
 import { layerOf, layerIdOf, layerDisplayName, isLayerHidden } from '../../annotations/annotatie-lagen.js';
 import { recordModify, recordBulkModify } from '../../core/undo-manager.js';
 import {
@@ -40,6 +41,8 @@ import { cloneAnnotation } from '../../annotations/factory.js';
 import { isDocumentLine, pendingValueChange } from '../../annotations/value-change.js';
 import { statusKey, statusLabel, statusColor, statusHistory, applyStatusChange } from '../../annotations/markup-status.js';
 import { fieldColumnDefined, fieldValue, runMarkupFieldHooks } from '../../annotations/markup-fields.js';
+import { hasMarkupNotes, markupNote } from '../../editions/markup-notes.js';
+import { activeProfile } from '../../solid/stores/workspaceLayout.js';
 import {
   expandedThreads, replyTarget, openThread, setReplyTarget, columnFilters, setSheetsPending,
   expandGroup, setExpandedMarkupGroups, items as markupListItems,
@@ -310,14 +313,18 @@ function markupTime(ann) {
 
 // Update annotations list - pushes data to the Solid.js store
 export function updateAnnotationsList(filterValue) {
-  const perfT0 = performance.now();
-  try { return updateAnnotationsListNow(filterValue); } finally { perfRecord('list.build', performance.now() - perfT0); }
+  return refreshList(filterValue);
 }
 
-function updateAnnotationsListNow(filterValue) {
+function refreshList(filterValue, token) {
+  const perfT0 = performance.now();
+  try { return updateAnnotationsListNow(filterValue, token); } finally { perfRecord('list.build', performance.now() - perfT0); }
+}
+
+function updateAnnotationsListNow(filterValue, token) {
   layerNameMemo = { doc: state.documents[state.activeDocumentIndex], names: new Map() };
   try {
-    lastBuild = { token: listInputsToken(), at: Date.now() };
+    lastBuild = { token: token ?? listInputsToken(), at: Date.now() };
     buildAnnotationsList(filterValue);
   } finally {
     layerNameMemo = null;
@@ -366,6 +373,12 @@ function listInputsToken() {
   h = mixNum(h, state.activeDocumentIndex);
   if (!doc) return String(h);
   h = mixNum(h, doc.currentPage || 0);
+  h = mixNum(h, doc.readOnly || (doc.pdfaCompliance && !doc.pdfADismissed) ? 1 : 0);
+  const layers = rawOf(doc.annotationLayers);
+  if (Array.isArray(layers)) for (const layer of layers) {
+    h = mixStr(h, String(layer?.id || ''));
+    h = mixNum(h, layer?.locked ? 1 : 0);
+  }
   const list = rawOf(doc.annotations) || [];
   h = mixNum(h, list.length);
   for (let i = 0; i < list.length; i++) {
@@ -391,9 +404,12 @@ function listInputsToken() {
 }
 
 export function updateAnnotationsListIfChanged() {
-  if (!lastBuild || listInputsToken() !== lastBuild.token) {
+  // The check and build are synchronous. Reuse the snapshot instead of
+  // hashing every field of every markup again on each new selection.
+  const token = listInputsToken();
+  if (!lastBuild || token !== lastBuild.token) {
     if (trailingTimer) { clearTimeout(trailingTimer); trailingTimer = 0; }
-    updateAnnotationsList();
+    refreshList(undefined, token);
     return;
   }
   if (trailingTimer) return;
@@ -540,6 +556,8 @@ function buildAnnotationsList(filterValue) {
   // reads, and a proxy read per field per markup was most of its time on a
   // large drawing. currentListMarkups hands out the store's objects.
   const annotations = (doc && rawOf(doc.annotations)) || [];
+  // Annotation IDs may occur in several open copies of a drawing.
+  if (replyTarget() != null && replyDocumentId !== doc?.id) setReplyTarget(null);
   refreshCountingPanels(doc, annotations);
   const defs = columnDefinitions(doc);
   const { definedChoice, definedSecondChoice, definedNumber, definedSecondNumber, definedCheckmark,
@@ -748,9 +766,11 @@ function buildAnnotationsList(filterValue) {
 
   // What every markup row depends on besides its markup and its place: the
   // language, the status set and the custom column definitions.
+  // An edition's note on a markup depends on the workspace profile too (markup-notes.js).
+  const noteContext = hasMarkupNotes() ? { profile: activeProfile(), doc } : null;
   let rowContext;
   try {
-    rowContext = JSON.stringify([i18next.language ?? null, rawOf(doc?.markupStatusSet) ?? null,
+    rowContext = JSON.stringify([noteContext?.profile ?? null, i18next.language ?? null, rawOf(doc?.markupStatusSet) ?? null,
       doc?.markupTextColumnName ?? null, doc?.markupTextColumn2Name ?? null, definedChoice ?? null,
       definedSecondChoice ?? null, definedNumber ?? null, definedSecondNumber ?? null, definedCheckmark ?? null,
       definedFormula ?? null]);
@@ -844,6 +864,7 @@ function buildAnnotationsList(filterValue) {
   // row with its members under it, in the section of its dominant markup
   // (else of its first listed member).
   const hiddenMemo = new Map();
+  const layerLocks = new Map();
   const layerHiddenOf = (ann) => {
     const id = layerIdOf(ann);
     let hidden = hiddenMemo.get(id);
@@ -885,19 +906,22 @@ function buildAnnotationsList(filterValue) {
     const correction = listPreview(ann, byId);
     const layerName = markupLayerName(doc, ann);
     const layerHidden = layerHiddenOf(ann);
+    const readOnly = markupReadOnly(doc, ann, layerLocks);
     const pageLabel = pageLabelOf(ann.page);
     const spaceName = spaceOf(ann);
     const expression = expressionFields(ann, defs.expressionResults);
     const expressionText = defs.expressionResults ? JSON.stringify(expression) : '';
     const fieldsHash = markupFieldsHash(ann);
+    const note = noteContext ? markupNote(ann, noteContext) : '';
     const rowKey = `annotation:${ann.id}`;
     const cached = rowCache.get(ann);
     let row;
     if (cached && cached.fieldsHash === fieldsHash && cached.context === rowContext && cached.key === key
       && cached.depth === depth && cached.mgAncestors === mgAncestors && cached.threadOpen === threadOpen
       && cached.selected === selected && cached.correction === correction && cached.layerName === layerName
+      && cached.row.readOnly === readOnly
       && cached.layerHidden === layerHidden && cached.pageLabel === pageLabel && cached.spaceName === spaceName
-      && cached.expressionText === expressionText && nextItems.get(rowKey) !== cached.row) {
+      && cached.expressionText === expressionText && cached.note === note && nextItems.get(rowKey) !== cached.row) {
       row = cached.row;
     } else {
       const hasStatus = statusKey(ann.status) !== 'none';
@@ -923,6 +947,7 @@ function buildAnnotationsList(filterValue) {
         subject: ann.subject || '',
         subjectLabel: markupSubjectLabel(ann.subject, displayName(ann)),
         date: formatDate(ann.modifiedAt || ann.createdAt),
+        readOnly,
         ownLock: !!ann.locked,
         customTextValue: ann.markupTextValue || '',
         customTextValue2: ann.markupTextValue2 || '',
@@ -945,11 +970,13 @@ function buildAnnotationsList(filterValue) {
         attachmentCount: attachmentCount(ann),
         attachmentNames: attachmentNames(ann).join('; '),
         spaceName,
+        // What the edition says of this markup in this profile ('' for nothing).
+        note,
         statusKey: statusKey(ann.status),
         statusColor: hasStatus ? statusColor(ann.status, doc?.markupStatusSet) : null,
         statusTitle: hasStatus ? statusLabel(ann.status, doc?.markupStatusSet) : null,
         statusBy: hasStatus ? (ann.statusBy || '') : '',
-        locked: !!(ann.locked || ann.readOnly),
+        locked: !!ann.locked || readOnly,
         replyCount,
         threadCount: replyCount + historyCount,
         threadOpen,
@@ -961,7 +988,7 @@ function buildAnnotationsList(filterValue) {
       row = previous && sameItem(previous, item) ? previous : item;
       rowCache.set(ann, {
         row, fieldsHash, context: rowContext, key, depth, mgAncestors, threadOpen, selected, correction,
-        layerName, layerHidden, pageLabel, spaceName, expressionText,
+        layerName, layerHidden, pageLabel, spaceName, expressionText, note,
       });
     }
     if (!nextItems.has(rowKey)) nextItems.set(rowKey, row); // a second row with the same id keeps its own object
@@ -997,10 +1024,11 @@ function buildAnnotationsList(filterValue) {
       flatItems.push(reuse(`reply-input:${ann.id}`, {
         isHeader: false,
         isReplyInput: true,
+        mgAncestors,
         groupKey: key,
         parentId: ann.id,
         page: ann.page,
-        locked: !!(ann.locked || ann.readOnly),
+        locked: !!ann.locked || readOnly,
       }));
     }
   };
@@ -1034,7 +1062,7 @@ function buildAnnotationsList(filterValue) {
       totalsText: groupTotalsText(totals),
       eye: categoryEyeState(leden, layerHiddenOf),
       groupSelected: leden.every(a => selectedIds.has(String(a.id))),
-      locked: leden.some(a => a.locked || a.readOnly),
+      locked: leden.some(a => a.locked || markupReadOnly(doc, a, layerLocks)),
       nested: leden.some(a => pathOf(a).length > depth + 1),
     }));
     // The listed markups of each subgroup, in row order (one pass).
@@ -1314,16 +1342,16 @@ export function scrollToAnnotation(annotation) {
     return;
   }
 
-  if (getActiveDocument()?.viewMode === 'continuous') {
-    const pageWrapper = document.querySelector(`.page-wrapper[data-page="${annotation.page}"]`);
-    if (!pageWrapper) return;
-    const canvasContainer = pageWrapper.querySelector('.canvas-container-cont');
-    if (!canvasContainer) return;
-
-    const wrapperOffset = pageWrapper.offsetTop;
-    const canvasOffset = canvasContainer.offsetTop;
-    const scrollX = centerX - pdfContainer.clientWidth / 2;
-    const scrollY = wrapperOffset + canvasOffset + centerY - pdfContainer.clientHeight / 2;
+  if (doc?.viewMode === 'continuous') {
+    // A page may be in the second column of a spread or centred below
+    // a wider sheet. Measure its origin relative to the scrollable area.
+    const origin = paginaOorsprong(annotation.page ?? doc.currentPage, doc);
+    if (!origin) return;
+    const view = pdfContainer.getBoundingClientRect();
+    const pageX = pdfContainer.scrollLeft + origin.links - view.left - pdfContainer.clientLeft;
+    const pageY = pdfContainer.scrollTop + origin.boven - view.top - pdfContainer.clientTop;
+    const scrollX = pageX + centerX - pdfContainer.clientWidth / 2;
+    const scrollY = pageY + centerY - pdfContainer.clientHeight / 2;
     // Een lopende wieluitloop zou deze vloeiende sprong afbreken (#522).
     stopAlleWielScrollers();
     pdfContainer.scrollTo({ left: Math.max(0, scrollX), top: Math.max(0, scrollY), behavior: 'smooth' });
@@ -1516,7 +1544,7 @@ export function setMarkupsSubject(annotations, subject) {
   const naam = String(subject ?? '').trim();
   if (!doc || !naam) return 0;
   const doelen = expandCorrectionGroups(doc.annotations, (annotations || []).filter(Boolean))
-    .filter(a => !a.locked && !a.readOnly && a.subject !== naam);
+    .filter(a => !a.locked && !markupReadOnly(doc, a) && a.subject !== naam);
   if (!doelen.length) return 0;
   const before = doelen.map(cloneAnnotation);
   const now = new Date().toISOString();
@@ -1539,7 +1567,7 @@ export function setMarkupsSubject(annotations, subject) {
 export async function dropMarkupsOnCategory(ids, target) {
   const doc = getActiveDocument();
   const set = new Set(ids || []);
-  const markups = (doc?.annotations || []).filter(a => set.has(a.id));
+  const markups = (doc?.annotations || []).filter(a => set.has(a.id) && !markupReadOnly(doc, a));
   if (!doc || !markups.length || !target) return 0;
   if (extensionGrouping?.ownsGroup?.(target.groupId) || addonGroupOwners.has(target.groupId)) return 0;
   if (target.groupId) {
@@ -1582,7 +1610,7 @@ export function isDropCategory(sortMode) {
 export function addMarkupReply(id, text) {
   const doc = getActiveDocument();
   const annotation = (doc?.annotations || []).find(a => a.id === id);
-  if (!annotation || annotation.locked || annotation.readOnly) return false;
+  if (markupReadOnly(doc, annotation) || annotation.locked) return false;
   const reply = newReply(text, state.defaultAuthor || 'User');
   if (!reply) return false;
   commitAnnotationMutation(annotation, current => {
@@ -1605,7 +1633,7 @@ export function addMarkupReply(id, text) {
 export function setMarkupStatus(id, status) {
   const doc = getActiveDocument();
   const annotation = (doc?.annotations || []).find(a => a.id === id);
-  if (!annotation || annotation.locked || annotation.readOnly) return false;
+  if (markupReadOnly(doc, annotation) || annotation.locked) return false;
   if (statusKey(status) === statusKey(annotation.status)) return false;
   commitAnnotationMutation(annotation, current => {
     applyStatusChange(current, status, state.defaultAuthor || 'User');
@@ -1626,7 +1654,7 @@ export function setMarkupStatus(id, status) {
 export function setMarkupField(id, field, raw) {
   const doc = getActiveDocument();
   const annotation = (doc?.annotations || []).find(a => a.id === id);
-  if (!annotation || annotation.locked || annotation.readOnly || !fieldColumnDefined(doc, field)) return false;
+  if (markupReadOnly(doc, annotation) || annotation.locked || !fieldColumnDefined(doc, field)) return false;
   const value = fieldValue(doc, field, raw);
   if (value === undefined) return false;
   const before = annotation[field] ?? (field.startsWith('markupNumber') ? null : '');
@@ -1643,10 +1671,14 @@ export function setMarkupField(id, field, raw) {
   return true;
 }
 
+let replyDocumentId;
+
 /** Open the inline reply box under a markup (list context menu "Reply"). */
 export function startMarkupReply(id) {
-  const annotation = (getActiveDocument()?.annotations || []).find(a => a.id === id);
+  const doc = getActiveDocument();
+  const annotation = (doc?.annotations || []).find(a => a.id === id);
   if (!annotation) return false;
+  replyDocumentId = doc.id;
   openThread(id);
   setReplyTarget(id);
   updateAnnotationsList();

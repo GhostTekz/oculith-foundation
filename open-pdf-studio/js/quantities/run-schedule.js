@@ -2,7 +2,7 @@
 // (conduit, cable tray, wireway, pipe, duct), totalled by system / service,
 // material and size, with fittings and marks counted, supports, duct surface
 // area, a table to place on the page and CSV
-// (docs/reference/editor/pipe-and-duct-runs.md, "Takeoff").
+// (docs/reference/editor/pipe-and-duct-runs.md, "Run schedule").
 //
 // Lengths add up only when every run of a row has the same unit and is
 // calibrated; an uncalibrated row keeps page points with "Scale not set" and
@@ -25,10 +25,24 @@ export const RUN_SCHEDULES = Object.freeze(['all', 'raceway', 'piping', 'duct'])
 const SCHEDULE_KINDS = Object.freeze({
   all: null, raceway: ['conduit', 'tray', 'wireway'], piping: ['pipe'], duct: ['duct'],
 });
-/** English titles (i18n: properties racewaySchedule.title*). */
+/** English titles (i18n: properties racewaySchedule.title*). The all-runs
+ * view lists pipe and duct too, which are not raceways: the "Run schedule".
+ * Conduit, tray and wireway are the "Raceway schedule". */
 export const RUN_SCHEDULE_TITLES = Object.freeze({
-  all: 'Takeoff', raceway: 'Raceway schedule', piping: 'Piping schedule', duct: 'Duct schedule',
+  all: 'Run schedule', raceway: 'Raceway schedule', piping: 'Piping schedule', duct: 'Duct schedule',
 });
+
+/**
+ * The schedule whose title a view takes. A family's view takes its own. The
+ * all-runs view takes the one family's title when the runs are of one family
+ * only (a drawing with conduit and tray alone shows the Raceway schedule),
+ * else the Run schedule. `present` is runSchedulesPresent's answer.
+ */
+export function runScheduleTitleKey(schedule, present = []) {
+  if (schedule !== 'all') return schedule;
+  const families = (present || []).filter((s) => s !== 'all');
+  return families.length === 1 ? families[0] : 'all';
+}
 /** Grouping: system + material + size (default), by tag too, by material, by system. */
 export const RUN_GROUPINGS = Object.freeze(['size', 'tag', 'material', 'system']);
 

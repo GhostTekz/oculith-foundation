@@ -1,3 +1,4 @@
+import { editorKeyAction } from '../../tools/text-edit-keys.js';
 import { Show, createEffect, createMemo, createSignal, untrack, onCleanup } from 'solid-js';
 import {
   active, overlayStyle, setOverlayStyle, text, setText, setLineRuns, initialRuns, onCommit, onCancel,
@@ -269,18 +270,22 @@ export default function TextEditOverlay() {
     import('../../tools/manager.js').then(m => m.setTool && m.setTool('select')).catch(() => {});
   };
 
+  // Escape keeps the typed text and ends the edit (text-edit-keys.js), as
+  // Done does; then back to Select, so the next click does not place
+  // another box.
+  const commitEdit = () => {
+    if (document.activeElement === editorRef) editorRef.blur(); else handleBlur();
+    import('../../tools/manager.js').then(m => m.setTool && m.setTool('select')).catch(() => {});
+  };
+
   const handleKeyDown = (e) => {
-    if (e.key === 'Escape') {
+    const action = editorKeyAction(e);
+    if (action) {
       e.preventDefault();
       e.stopPropagation();
-      cancelEdit();
+      if (action === 'commit') commitEdit();
+      else applyFormat(action);
       return;
-    }
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === 'b') { e.preventDefault(); e.stopPropagation(); applyFormat('fontBold'); return; }
-      if (k === 'i') { e.preventDefault(); e.stopPropagation(); applyFormat('fontItalic'); return; }
-      if (k === 'u') { e.preventDefault(); e.stopPropagation(); applyFormat('fontUnderline'); return; }
     }
     // Toetsen niet doorgeven tijdens het bewerken.
     e.stopPropagation();
@@ -375,6 +380,15 @@ export default function TextEditOverlay() {
     return ts;
   });
 
+  // Text on a drawing is a value (a tag like LP-2A, T1): the on-screen
+  // keyboard must not change it. Chromium on Android builds the keyboard's
+  // EditorInfo from the focused element's attributes, a contenteditable
+  // included: autocorrect="off" leaves out TYPE_TEXT_FLAG_AUTO_CORRECT,
+  // autocomplete="off" sets TYPE_TEXT_FLAG_NO_SUGGESTIONS, and
+  // autocapitalize="off" leaves out TYPE_TEXT_FLAG_CAP_SENTENCES (the keyboard
+  // turned a first "callout" into "Callout" on space). spellcheck=false reaches
+  // no keyboard flag, so it never stopped the replacement. The same three go
+  // on the other fields where an exact value is typed.
   return (
     <Show when={active()}>
       <div ref={wrapRef} style={wrapperStyle()}>
@@ -384,6 +398,9 @@ export default function TextEditOverlay() {
           dir="auto"
           contenteditable="true"
           spellcheck={false}
+          autocorrect="off"
+          autocomplete="off"
+          autocapitalize="off"
           style={editorStyle()}
           onInput={handleInput}
           onPaste={handlePaste}

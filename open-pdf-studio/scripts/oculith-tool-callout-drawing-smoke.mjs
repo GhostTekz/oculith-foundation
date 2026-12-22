@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PDFArray, PDFDocument, PDFName, degrees } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
@@ -14,13 +14,12 @@ target.setCropBox(36, 40, 540, 720);
 target.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-callout-drawing-'));
-const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -44,17 +43,16 @@ try {
     doc.annotations.push(source);
     doc.selectedAnnotations = [source]; doc.selectedAnnotation = source;
   }, input);
-  await page.getByRole('button', { name: 'Create tool set' }).click();
-  await page.getByRole('textbox', { name: 'New tool set name' }).fill('Portable leaders');
-  await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await page.getByRole('button', { name: 'Save selected' }).click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Review callout');
+  await chest.open();
+  await chest.create('Portable leaders');
+  await chest.saveSelected('Portable leaders').click();
+  await chest.name.fill('Review callout');
   assert.equal(await page.getByRole('checkbox', { name: /Include text and size for Drawing Mode/u }).count(), 0,
     'callout content capture is unavailable');
   const captureGeometry = page.getByRole('checkbox', { name: /Include box and leader shape for Drawing Mode and tool set export/u });
   assert.equal(await captureGeometry.isChecked(), false, 'relative geometry requires explicit opt-in');
   await captureGeometry.check();
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
+  await chest.save();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('oculith-tool-chest-presets-v1'))[0]);
   assert.equal(stored.tool, 'callout');
   assert.equal(stored.mode, 'properties');
@@ -65,9 +63,9 @@ try {
     'PRIVATE SOURCE REPLY', '"page":1', '"arrowX":100', '"x":210']) {
     assert.equal(JSON.stringify(stored).includes(sourceOnly), false, `${sourceOnly} is not reusable appearance`);
   }
-  await page.getByRole('button', { name: 'Switch Review callout to Drawing Mode' }).click();
+  await chest.mode('Review callout', 'drawing', 'Portable leaders');
   const exportDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export set' }).click();
+  await chest.exportSet('Portable leaders');
   const portableBytes = await readFile(await (await exportDownload).path());
   const portable = JSON.parse(portableBytes.toString('utf8'));
   assert.deepEqual(Object.keys(portable), ['format', 'version', 'name', 'tools']);
@@ -81,13 +79,13 @@ try {
       `${sourceOnly} must not enter portable JSON`);
   }
   const chooser = page.waitForEvent('filechooser');
-  await page.getByRole('button', { name: 'Import set' }).click();
+  await chest.importSet();
   await (await chooser).setFiles({ name: 'portable-leaders.ocudraw-tools.json',
     mimeType: 'application/json', buffer: portableBytes });
-  await page.getByRole('status').getByText(/Portable leaders \(2\) imported with 1 tools/u).waitFor();
+  await chest.status.getByText(/Portable leaders \(2\) imported with 1 tools/u).waitFor();
 
   await page.reload({ waitUntil: 'networkidle' });
-  await page.getByRole('combobox', { name: 'Tool set', exact: true }).selectOption({ label: 'Portable leaders (2)' });
+  await chest.open('Portable leaders (2)');
   await page.evaluate(async bytes => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
     const { loadPDF } = await import('/js/pdf/loader.js');
@@ -101,7 +99,7 @@ try {
   assert.ok(bounds && bounds.width > bounds.height && bounds.height > 300,
     'rotated nonzero-CropBox page is visible');
   const at = (u, v) => ({ x: bounds.x + bounds.width * u, y: bounds.y + bounds.height * v });
-  await page.getByRole('button', { name: /Draw callout with Review callout style \(Drawing Mode\)/u }).click();
+  await chest.preset('Review callout', 'Callout', 'Drawing', 'Portable leaders (2)').click();
   const arrow = at(0.28, 0.59);
   await page.mouse.click(arrow.x, arrow.y);
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()

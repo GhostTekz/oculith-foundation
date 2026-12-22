@@ -12,6 +12,7 @@
 // annotations keep their base type so handles, transforms and the PDF form
 // stay those of the base measurement.
 
+import { pickedSheet, onPickedSheet } from '../measure-sheet.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { recordAdd } from '../../core/undo-manager.js';
 import {
@@ -34,35 +35,21 @@ function withKindCreators(ctx) {
   };
 }
 
-// keyboard-handlers' Enter block only finishes the base tool names; the extra
-// tools finish on Enter here (same routine as Escape / right-click).
-function finishOnEnter(base, ctx, e, minPoints) {
-  if (e.key !== 'Enter') return false;
-  const inHoles = state.measurePhase === 'holes' && state.measureOuterPoints;
-  if (!inHoles && !(state.measurePoints && state.measurePoints.length >= minPoints)) return false;
-  e.preventDefault();
-  base.onEscape(withKindCreators({ state, redraw: ctx.redraw, recordAdd }));
-  return true;
-}
-
-function wrapMultiClick(name, base, minPoints) {
+function wrapMultiClick(name, base) {
   return {
     name,
     cursor: 'crosshair',
     onPointerDown(ctx, e) { base.onPointerDown(withKindCreators(ctx), e); },
     onPointerMove(ctx, e) { base.onPointerMove(withKindCreators(ctx), e); },
-    onKeyDown(ctx, e) {
-      if (finishOnEnter(base, ctx, e, minPoints)) return;
-      if (base.onKeyDown) base.onKeyDown(ctx, e);
-    },
+    onKeyDown(ctx, e) { base.onKeyDown(withKindCreators(ctx), e); },
     onWheel(ctx, e) { if (base.onWheel) base.onWheel(ctx, e); },
     onEscape(ctx, e) { return base.onEscape(withKindCreators(ctx), e); },
     onDeactivate(ctx) { if (base.onDeactivate) base.onDeactivate(withKindCreators(ctx)); },
   };
 }
 
-export const measurePolylengthTool = wrapMultiClick('measurePolylength', measurePerimeterTool, 2);
-export const measureVolumeTool = wrapMultiClick('measureVolume', measureAreaTool, 3);
+export const measurePolylengthTool = wrapMultiClick('measurePolylength', measurePerimeterTool);
+export const measureVolumeTool = wrapMultiClick('measureVolume', measureAreaTool);
 
 // ── 3-point tools ──
 
@@ -80,7 +67,7 @@ function finish(ann) {
 }
 
 function makeThreePointTool(name, kind) {
-  const st = { pts: [] };
+  const st = { pts: [], sheet: null };
   const color = () => state.preferences?.measurePerimStrokeColor || '#FF0000';
 
   function preview(ctx, cursor) {
@@ -143,6 +130,8 @@ function makeThreePointTool(name, kind) {
     onPointerDown(ctx, e) {
       if (e.button === 2) { st.pts = []; ctx.redraw(); return; }
       if (e.button !== 0 || e.detail === 2) return;
+      if (st.pts.length && !onPickedSheet(st.sheet, ctx)) st.pts = [];
+      if (!st.pts.length) st.sheet = pickedSheet(ctx);
       const p = snapped(ctx);
       const pt = { x: p.x, y: p.y };
       const last = st.pts[st.pts.length - 1];
@@ -156,6 +145,7 @@ function makeThreePointTool(name, kind) {
       ctx.redraw();
     },
     onPointerMove(ctx) {
+      if (st.pts.length && !onPickedSheet(st.sheet, ctx)) return;
       const p = snapped(ctx);
       if (!st.pts.length) {
         ctx.redraw();

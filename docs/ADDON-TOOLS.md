@@ -51,7 +51,7 @@ The registered descriptors (without handlers) are sent to the native MCP server 
 ## Rules for add-on tools
 
 - Mark every tool that changes a document, the app's state or a file with `writes: true`. Changing the view counts.
-- Record document changes through the editor's undo manager, as the editor's own commands do, so the call is one undo step.
+- Record document changes through the editor's undo manager, as the editor's own commands do, so the call is one undo step. That includes what a change sets up: a new layer (`recordAnnotationLayersChange`), and Markups list columns or a status set (`recordMarkupColumnsChange(doc, before)`, with `before` from `markupColumnSettings(doc)` taken first).
 - Keep tools local. A tool that uses the network must say so in its description and must not run without the user's consent.
 - Return document text only through `documentText`, and keep results small: offer `limit` and page arguments.
 - Do not ask the model for file paths silently: show the path in `summarize`, or let the user pick it in a save dialog after approval.
@@ -102,7 +102,7 @@ The two routes differ only in who shows the card: `/mcp/ask` names the owner `as
 - `{ on: false, handle }` releases that handle. The route closes when the last handle is released, so two chats do not close each other's port. Without a handle it closes for everyone.
 - With no request and no renewal for 12 minutes the route closes by itself, so a page that reloaded and lost its handle cannot leave it open. It also closes with the app.
 
-This route hands out a token but does not refuse a request without it yet (`ADDON_ROUTE_REQUIRES_TOKEN` in `src-tauri/src/mcp_koppeling.rs`); it becomes mandatory once the program that starts the agents sends it. Until then a program on the same computer could, while a turn has the route open, call the read-only tools on that port, and could ask for a change: the card that then appears looks like one from the user's own agent, so read what it says before approving.
+Every request on this route must carry the route's `token` as `Authorization: Bearer <token>`, on `/mcp` and `/mcp/ask` alike; the add-on gives it to the agent it starts. A request without it, or with another, is refused (`401`) before its body is read, and does not count as use, so a program on the same computer that only knows the port can neither call a tool nor keep the route open. A request with no token at all is answered with a message to update the add-on: an add-on older than the editor does not send one. The token is new each time the route opens; the editor keeps it in memory and writes no token file for this route.
 
 **The development route.** Starting the app with `--mcp-server` (a debug build, or a release build with `OPS_ENABLE_MCP=1` in the environment) serves every tool, test tools included, on `/mcp` without the approval card and without a token: automated tests drive the app through it. It is never started from the settings.
 

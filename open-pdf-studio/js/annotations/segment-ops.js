@@ -20,6 +20,7 @@ import {
   recordBulkModify, recordBulkDelete, recordBulkAdd,
   beginUndoTransaction, endUndoTransaction,
 } from '../core/undo-manager.js';
+import { isLayerEditable } from './annotatie-lagen.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import {
   groupMarkups, ungroupMarkups, removeFromGroup, removeGroupNesting, renameGroup, groupPathOf, correctionGroupIds,
@@ -49,6 +50,7 @@ function _inheritStyle(src) {
   return {
     id: _newId(),
     page: src.page,
+    layer: src.layer,
     color: src.color,
     strokeColor: src.strokeColor || src.color,
     lineWidth: src.lineWidth,
@@ -83,7 +85,7 @@ function _pointsOf(ann) {
 export function explodeSelection() {
   const doc = getActiveDocument();
   if (!doc) return 0;
-  const sel = (doc.selectedAnnotations || []).filter(a => a && !a.locked && POLY_TYPES.has(a.type));
+  const sel = (doc.selectedAnnotations || []).filter(a => a && !a.locked && isLayerEditable(doc, a) && POLY_TYPES.has(a.type));
   if (sel.length === 0) return 0;
 
   // Build the replacement segments first — only touch the document (and the
@@ -133,7 +135,7 @@ export function explodeSelection() {
 export function joinSelection(tol = 2.0) {
   const doc = getActiveDocument();
   if (!doc) return 0;
-  const sel = (doc.selectedAnnotations || []).filter(a => a && !a.locked);
+  const sel = (doc.selectedAnnotations || []).filter(a => a && !a.locked && isLayerEditable(doc, a));
   // Build a pool of { ann, pts } for joinable annotations.
   const pool = [];
   for (const ann of sel) {
@@ -155,7 +157,7 @@ export function joinSelection(tol = 2.0) {
   while (extended) {
     extended = false;
     for (let i = 0; i < pool.length; i++) {
-      if (used.has(i)) continue;
+      if (used.has(i) || pool[i].ann.page !== pool[0].ann.page) continue;
       const pts = pool[i].pts;
       const head = chain[0];
       const tail = chain[chain.length - 1];

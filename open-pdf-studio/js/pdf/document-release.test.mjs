@@ -6,8 +6,10 @@ import test from 'node:test';
 
 import {
   padNogInGebruik, vrijgaveplan, sleutelsMetPad, isWerkbestand, onthoudWerkbestand, vergeetWerkbestand,
-  losgelatenWerkbestanden, ruimWerkbestandenOp,
+  losgelatenWerkbestanden, ruimWerkbestandenOp, releaseStagedReader, geefDocumentVrij,
 } from './document-release.js';
+
+import { pageTextContent, pendingPageTextReads } from './page-text-content.js';
 
 const doc = (id, filePath, extra = {}) => ({ id, filePath, pdfDoc: { id }, ...extra });
 
@@ -218,4 +220,55 @@ test('de opruiming bij de start neemt oude werkbestanden van import en paginabew
   }
   // Een tijd in de toekomst (klok verzet) is geen reden om op te ruimen.
   assert.equal(ouderdomWerkbestand(`opds-edit-${nu + dag}.pdf`, nu), -dag);
+});
+
+test('the final staged tab drains its own in-flight text streams, including an evicted sheet', async () => {
+  const pdfDoc = { _transport: {} };
+  let destroyed = false;
+  pdfDoc.loadingTask = { destroy: async () => { destroyed = true; }, _worker: { destroy: () => assert.fail('forced worker termination') } };
+  const reads = [];
+  let answer;
+  const first = new Promise((resolve) => { answer = resolve; });
+  for (let i = 0; i < 6; i++) {
+    reads.push(pageTextContent({ _transport: pdfDoc._transport, pageNumber: i + 1,
+      getTextContent: async () => i ? { items: [] } : first }));
+  }
+  await Promise.all(reads.slice(1));
+  assert.equal(pendingPageTextReads(pdfDoc).length, 1);
+  assert.equal(pendingPageTextReads({ _transport: {} }).length, 0);
+  const release = releaseStagedReader(pdfDoc);
+  await Promise.resolve();
+  assert.equal(destroyed, false);
+  answer({ items: [] });
+  await release;
+  assert.ok(destroyed);
+  assert.equal(pendingPageTextReads(pdfDoc).length, 0);
+});
+
+test('a stalled termination cannot keep the closed staged file and its own worker alive', async () => {
+  let forced = 0, normal = 0;
+  const worker = { destroy() { forced++; } };
+  const stalled = { _worker: worker, destroy() { normal++; return new Promise(() => {}); } };
+  await releaseStagedReader({ loadingTask: stalled }, 5);
+  assert.equal(normal, 1);
+  assert.equal(forced, 1);
+  const borrowed = { destroy() { normal++; } };
+  await releaseStagedReader({ loadingTask: borrowed }, 5);
+  assert.equal(normal, 2);
+  assert.equal(forced, 1);
+});
+
+test('a new tab with the same URI keeps its own staged copy if close is still finishing', async () => {
+  const path = 'content://provider/drawing.pdf';
+  const remaining = [];
+  const old = { filePath: path, _rangeSource: { url: 'http://ocudoc.localhost/read-1.pdf' } };
+  let resume;
+  old.pdfDoc = { loadingTask: { destroy: () => new Promise((resolve) => { resume = resolve; }) } };
+  const closing = geefDocumentVrij(old, remaining);
+  remaining.push({ filePath: path, _rangeSource: { url: 'http://ocudoc.localhost/read-2.pdf' } });
+  resume();
+  const plan = await closing;
+  assert.deepEqual(plan.paden, []);
+  assert.equal(old.pdfDoc, null);
+  assert.equal(remaining[0]._rangeSource.url, 'http://ocudoc.localhost/read-2.pdf');
 });

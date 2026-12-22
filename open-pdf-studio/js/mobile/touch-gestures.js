@@ -1,5 +1,11 @@
 import { setZoom, fitWidth, fitPage, goToPage } from '../pdf/renderer.js';
 import { state, getActiveDocument } from '../core/state.js';
+import { NAVIGATION_TOOLS } from '../input/pointer-policy.js';
+
+// With a markup tool in use a finger draws, selects or places (pointer-
+// policy.js): a quick horizontal stroke is not a page swipe and two taps
+// are not a zoom.
+const navigating = () => !state.currentTool || NAVIGATION_TOOLS.includes(state.currentTool);
 
 /**
  * Initialize pinch-to-zoom on a container element.
@@ -123,6 +129,7 @@ export function initSwipeNavigation(container) {
   container.addEventListener('touchend', (e) => {
     if (!tracking) return;
     tracking = false;
+    if (!navigating()) return;
 
     if (e.changedTouches.length !== 1) return;
 
@@ -169,6 +176,7 @@ export function initDoubleTap(container) {
   container.addEventListener('touchend', (e) => {
     // Only handle single-finger taps
     if (e.changedTouches.length !== 1 || e.touches.length > 0) return;
+    if (!navigating()) { lastTapTime = 0; return; }
 
     const touch = e.changedTouches[0];
     const now = Date.now();

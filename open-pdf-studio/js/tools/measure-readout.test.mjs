@@ -138,3 +138,43 @@ test('Measure Angle reports the angle once the vertex is placed', () => {
   assert.equal(measureReadout().kind, 'angle');
   assert.equal(text(), 'Value: 90.0 °');
 });
+
+test('a tool display override follows the preview and label, leaving feet and other tools unchanged', async () => {
+  const { measureLabel } = await import('./measure-label.js');
+  openDoc({ pixelsPerUnit: 10, unit: 'ft' });
+  state.isDrawingDimension = true;
+  state.dimPoints = [{ x: 0, y: 0 }];
+  const captions = [];
+  const ctx = { ...ctxAt(100, 0), drawDimension: (_canvas, opts) => captions.push(opts.measureText) };
+  state.preferences.measureDistDimDisplayUnit = 'in';
+  measureDistanceTool.onPointerMove(ctx, move);
+  assert.equal(measureReadout().value, 10);
+  assert.equal(measureReadout().unit, 'ft');
+  assert.equal(text(), 'Value: 120"');
+  const raw = { value: 10, unit: 'ft', calibrated: true };
+  assert.deepEqual(measureLabel(raw, 'in', measurement.formatDimensionText),
+    { measureText: '120"', measureDisplayUnit: 'in' });
+  state.preferences.measureDistDimDisplayUnit = 'auto';
+  measureDistanceTool.onPointerMove(ctx, move);
+  assert.equal(text(), 'Value: 10\'-0"');
+  assert.deepEqual(captions, ['120"', '10\'-0"']);
+  assert.deepEqual(measureLabel(raw, 'auto', measurement.formatDimensionText), { measureText: '10\'-0"' });
+  assert.equal(state.preferences.measureDisplayUnit, 'auto');
+  assert.equal(state.preferences.measureAreaDimDisplayUnit, 'auto');
+  assert.equal(state.preferences.measurePerimDimDisplayUnit, 'auto');
+});
+
+test('area and perimeter tool units are independent of each other and of the physical scale', () => {
+  openDoc({ pixelsPerUnit: 10, unit: 'ft' });
+  state.preferences.measureAreaDimDisplayUnit = 'in';
+  state.preferences.measurePerimDimDisplayUnit = 'm';
+  state.measurePoints = [{ x: 0, y: 0 }, { x: 30, y: 0 }];
+  measureAreaTool.onPointerMove(ctxAt(30, 40), move);
+  assert.equal(text(), 'Value: 864.00 in²');
+  assert.equal(measureReadout().unit, 'ft²');
+  assert.equal(measureReadout().value, 6);
+  measurePerimeterTool.onPointerMove(ctxAt(30, 40), move);
+  assert.equal(text(), 'Value: 2.134 m');
+  assert.equal(measureReadout().unit, 'ft');
+  assert.equal(measureReadout().value, 7);
+});

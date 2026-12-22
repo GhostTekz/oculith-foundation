@@ -83,8 +83,9 @@ test('opening a file records its identity; opening it again records the file as 
   await close(doc);
 });
 
-test('a document opened from bytes the editor was handed has no file identity', async () => {
-  // Bytes from a print capture or the browser's file input: no file was read.
+test('a document opened from bytes the editor was handed for a file takes them for what the file holds', async () => {
+  // Bytes a caller read from the file, or wrote to the app's own backing
+  // file: a save writes back only over them (save-handed-bytes.test.mjs).
   const path = '/sets/identity-preloaded.pdf';
   state.documents = [createDocument(path)];
   state.activeDocumentIndex = 0;
@@ -92,10 +93,22 @@ test('a document opened from bytes the editor was handed has no file identity', 
   globalThis.__loaderTest = { impl: { isTauri: () => false, setViewMode: async () => { L.notePagePainted(doc); }, showMessage: () => {} } };
   const quiet = console.error;
   console.error = () => {};
-  try { await L.loadPDF(path, 0, await sheet('handed over'), { exactScopeGranted: true }); } finally { console.error = quiet; }
+  const handed = await sheet('handed over');
+  // pdf.js takes the buffer it is given: a copy, so the test keeps its own.
+  try { await L.loadPDF(path, 0, handed.slice(), { exactScopeGranted: true }); } finally { console.error = quiet; }
   assert.ok(doc.pdfDoc);
-  assert.equal(I.diskIdentityOf(path), null);
+  assert.ok(I.matchesIdentity(I.diskIdentityOf(path), handed), 'the identity of the bytes handed over');
   await close(doc);
+  // A memory key (a print capture held in memory) is no file: nothing is recorded.
+  const key = '__memory__capture-1';
+  state.documents = [createDocument(key)];
+  state.activeDocumentIndex = 0;
+  const captured = state.documents[0];
+  globalThis.__loaderTest.impl.setViewMode = async () => { L.notePagePainted(captured); };
+  console.error = () => {};
+  try { await L.loadPDF(key, 0, await sheet('captured'), { exactScopeGranted: true }); } finally { console.error = quiet; }
+  assert.equal(I.diskIdentityOf(key), null);
+  await close(captured);
 });
 
 test('a renamed file keeps its identity under the new name', () => {

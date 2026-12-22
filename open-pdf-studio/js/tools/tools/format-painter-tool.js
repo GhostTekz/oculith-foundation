@@ -66,8 +66,11 @@ export const formatPainterTool = {
       say(hit.locked ? 'locked' : 'otherFamily');
       return;
     }
+    const patch = formatPatch(source, hit);
+    if (Object.entries(patch).every(([key, value]) =>
+      hit[key] === value || (value && typeof value === 'object' && JSON.stringify(hit[key]) === JSON.stringify(value)))) return;
     const before = ctx.cloneAnnotation(hit);
-    Object.assign(hit, formatPatch(source, hit), { modifiedAt: new Date().toISOString() });
+    Object.assign(hit, patch, { modifiedAt: new Date().toISOString() });
     ctx.recordModify(hit.id, before, ctx.cloneAnnotation(hit));
     ctx.redraw();
   },

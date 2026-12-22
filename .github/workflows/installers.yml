@@ -21,6 +21,10 @@ concurrency:
   group: foundation-installers-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The token reads the repository only; a job that publishes asks for more.
+permissions:
+  contents: read
+
 jobs:
   installers:
     if: >-
@@ -42,9 +46,6 @@ jobs:
       # tesseract-rs hardcodes /MD. MSVC appends _CL_ after those flags, so
       # Windows C/C++ objects match the workspace's static Rust CRT.
       _CL_: ${{ matrix.bundle == 'nsis' && '/MT' || '' }}
-      # Release builds only (a push to main): sign the updater artefacts.
-      TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
       # Release builds only: the public half of the manifest key, with which
       # the app verifies a release's hold and rollout share (update-desktop.json).
       OCULITH_UPDATE_PUBKEY: ${{ github.event_name == 'push' && vars.OCULITH_UPDATE_PUBKEY || '' }}
@@ -71,7 +72,10 @@ jobs:
       - name: Verify public source boundary
         working-directory: open-pdf-studio
         run: node scripts/community-export-verify.mjs --published
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust stable
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash open-pdf-studio/scripts/install-rust-toolchain.sh stable
       - name: Native dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -98,6 +102,12 @@ jobs:
           cp "${worker}${suffix}" "src-tauri/binaries/ocudraw-community-pdfium-worker-${triple}${suffix}"
       - name: Build installer
         working-directory: open-pdf-studio
+        env:
+          # Release builds only (a push to main): sign the updater artefacts.
+          # Only the steps that build the packages see the key, not the
+          # dependency installs or the actions before them.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: npm run tauri:community -- --bundles ${{ matrix.bundle }}
       - name: Install and start Foundation DEB (Ubuntu 22.04)
         if: matrix.bundle == 'deb'
@@ -111,6 +121,8 @@ jobs:
           docker run --rm \
             -v "$package:/input/foundation.deb:ro" \
             -v "$PWD/scripts/linux-deb-smoke.sh:/input/linux-deb-smoke.sh:ro" \
+            -v "$PWD/scripts/startup-smoke-pdf.sh:/input/startup-smoke-pdf.sh:ro" \
+            -e STARTUP_SMOKE_OPEN_PDF=1 \
             ubuntu:22.04 \
             bash /input/linux-deb-smoke.sh /input/foundation.deb 10
       - name: Verify public editor bundle
@@ -130,6 +142,12 @@ jobs:
       - name: Build AppImage (Linux)
         if: matrix.bundle == 'deb'
         working-directory: open-pdf-studio
+        env:
+          # Release builds only (a push to main): sign the updater artefacts.
+          # Only the steps that build the packages see the key, not the
+          # dependency installs or the actions before them.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: npm run tauri:community -- --bundles appimage
       - name: Start AppImage on Debian 13 (Linux)
         if: matrix.bundle == 'deb'
@@ -144,6 +162,8 @@ jobs:
             -v "$appimage:/input/oculith-draw.AppImage:ro" \
             -v "$PWD/scripts/linux-appimage-smoke.sh:/input/linux-appimage-smoke.sh:ro" \
             -v "$PWD/scripts/check-appimage-elf.py:/input/check-appimage-elf.py:ro" \
+            -v "$PWD/scripts/startup-smoke-pdf.sh:/input/startup-smoke-pdf.sh:ro" \
+            -e STARTUP_SMOKE_OPEN_PDF=1 \
             debian:13-slim \
             bash -lc 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends dbus-x11 gvfs libegl1 libgles2 libgtk-3-0t64 python3 xauth xvfb && cp /input/oculith-draw.AppImage /tmp/oculith-draw.AppImage && bash /input/linux-appimage-smoke.sh /tmp/oculith-draw.AppImage 10'
       - name: Start AppImage on Fedora 44 (Linux)
@@ -159,6 +179,8 @@ jobs:
             -v "$appimage:/input/oculith-draw.AppImage:ro" \
             -v "$PWD/scripts/linux-appimage-smoke.sh:/input/linux-appimage-smoke.sh:ro" \
             -v "$PWD/scripts/check-appimage-elf.py:/input/check-appimage-elf.py:ro" \
+            -v "$PWD/scripts/startup-smoke-pdf.sh:/input/startup-smoke-pdf.sh:ro" \
+            -e STARTUP_SMOKE_OPEN_PDF=1 \
             fedora:44 \
             bash -lc 'dnf install -y --setopt=install_weak_deps=False dbus-daemon dbus-tools findutils gtk3 gvfs libwayland-client libwayland-cursor libwayland-egl libwayland-server libxcb libXau libXdmcp libxkbcommon mesa-libEGL libglvnd-gles python3 xorg-x11-server-Xvfb xorg-x11-xauth && cp /input/oculith-draw.AppImage /tmp/oculith-draw.AppImage && bash /input/linux-appimage-smoke.sh /tmp/oculith-draw.AppImage 10'
       - name: Check installer output
@@ -199,7 +221,7 @@ jobs:
           set -euo pipefail
           app="$(find target/community/release/bundle/macos -maxdepth 1 -name '*.app' -print -quit)"
           test -d "$app"
-          bash open-pdf-studio/scripts/macos-startup-smoke.sh "$app"
+          STARTUP_SMOKE_OPEN_PDF=1 bash open-pdf-studio/scripts/macos-startup-smoke.sh "$app"
       - name: Verify installed notices and public-only contents (Linux and macOS)
         if: matrix.bundle == 'deb' || matrix.bundle == 'app'
         shell: bash
@@ -267,7 +289,7 @@ jobs:
           # release builds once it has a recorded pass on this runner image
           # (drop the event condition then).
           if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            & "$env:GITHUB_WORKSPACE/open-pdf-studio/scripts/windows-startup-smoke.ps1" -Exe (Join-Path $installed 'ocudraw-community.exe')
+            & "$env:GITHUB_WORKSPACE/open-pdf-studio/scripts/windows-startup-smoke.ps1" -Exe (Join-Path $installed 'ocudraw-community.exe') -OpenPdf
           }
           $uninstaller = Join-Path $installed 'uninstall.exe'
           if (-not (Test-Path $uninstaller)) { throw 'Foundation uninstaller is missing' }
@@ -312,9 +334,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
+      - name: Install Rust stable
+        shell: bash
+        working-directory: ${{ github.workspace }}
+        run: bash open-pdf-studio/scripts/install-rust-toolchain.sh stable --target aarch64-linux-android
       - name: Android SDK and NDK
         shell: bash
         run: |
@@ -366,6 +389,24 @@ jobs:
         if: env.RELEASE != 'yes'
         working-directory: open-pdf-studio
         run: npm run tauri:android:test-apk
+      # What the tablet installs holds only the editor: no add-on file, no
+      # source map, nothing only private code contains.
+      - name: Audit the APK contents
+        working-directory: open-pdf-studio
+        shell: bash
+        run: |
+          set -euo pipefail
+          found=0
+          # The release APK may not have web view debugging; the debug test APK has it by design.
+          while IFS= read -r -d '' apk; do
+            node scripts/verify-foundation-package.mjs --apk "$apk"
+            found=1
+          done < <(find ../android-out -name '*.apk' -print0 2>/dev/null)
+          while IFS= read -r -d '' apk; do
+            node scripts/verify-foundation-package.mjs --apk "$apk" --debug-build
+            found=1
+          done < <(find src-tauri/gen/android/app/build/outputs/apk -path '*/debug/*' -name '*.apk' -print0 2>/dev/null)
+          test "$found" = 1
       - name: Upload the APK
         if: env.RELEASE == 'yes'
         uses: actions/upload-artifact@v7

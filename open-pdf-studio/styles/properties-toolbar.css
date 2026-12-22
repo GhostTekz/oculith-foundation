@@ -124,36 +124,114 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Colour swatch: a chip with the native colour input stretched over it. */
+/* The same palette as touch, sized for a desktop pointer. The popover
+   mounts outside the row so horizontal scrolling cannot clip it. */
 .ptb-swatch {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 3px;
   flex: none;
-  width: 24px;
+  padding: 0 3px;
   height: 24px;
   border: 1px solid var(--theme-border);
   border-radius: var(--ox-r-xs, 3px);
   background: var(--theme-surface);
 }
 
-.ptb-swatch-chip {
+.ptb-swatch .tablet-chip {
   width: 16px;
   height: 16px;
   border: 1px solid var(--ox-line-2, rgba(0, 0, 0, 0.25));
   border-radius: 2px;
 }
 
-.ptb-swatch.none .ptb-swatch-chip {
+.ptb-swatch.none .tablet-chip {
   background: linear-gradient(135deg, transparent 44%, var(--ox-danger, #d33) 44%, var(--ox-danger, #d33) 56%, transparent 56%);
 }
 
-.ptb-swatch.mixed .ptb-swatch-chip {
+.ptb-swatch.mixed .tablet-chip {
   background: conic-gradient(#e33, #ec3, #3c6, #39e, #c3e, #e33);
 }
 
-.ptb-swatch input,
+.ptb-nofill { font: inherit; white-space: nowrap; }
+.ptb-swatch + .tablet-opt-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.ptb-pop-layer { position: fixed; inset: 0; z-index: 10040; }
+
+.ptb-pop-layer .tablet-opt-pop {
+  position: absolute;
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  overflow: auto;
+  padding: 10px;
+  background: var(--theme-panel-bg);
+  color: var(--theme-text);
+  border: 1px solid var(--theme-border);
+  border-radius: 6px;
+  box-shadow: var(--ox-shadow-3, 0 6px 22px rgb(0 0 0 / 25%));
+  font-size: var(--ox-fs-sm, 12px);
+}
+
+.ptb-pop-layer .tablet-opt-title,
+.ptb-pop-layer .tablet-opt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ptb-pop-layer .tablet-opt-title { font-weight: 600; }
+.ptb-pop-layer code { color: var(--theme-text-secondary); }
+.ptb-pop-layer .tablet-palette {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--tablet-palette-rows), 28px);
+  grid-auto-columns: 28px;
+  margin: 8px 0;
+}
+
+.ptb-pop-layer button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font: inherit;
+  padding: 2px;
+}
+
+.ptb-pop-layer .tablet-opt-action {
+  flex: 1;
+  min-height: 28px;
+  border-color: var(--theme-border);
+  white-space: nowrap;
+}
+
+.ptb-pop-layer .tablet-opt-icon svg { display: block; width: 14px; height: 14px; }
+.ptb-pop-layer .tablet-swatch-chip {
+  width: 100%;
+  height: 100%;
+  border: 1px solid rgb(0 0 0 / 16%);
+  border-radius: 3px;
+}
+
+.ptb-pop-layer button.selected,
+.ptb-pop-layer button[aria-pressed=true] { border-color: var(--theme-accent); }
+.ptb-pop-layer button:hover,
+.ptb-pop-layer button:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: -2px;
+  background: var(--theme-hover);
+}
+
 .ptb-select select {
   position: absolute;
   inset: 0;
@@ -195,7 +273,7 @@
 .ptb-linestyle .ptb-select-preview { width: 100px; }
 
 .ptb-select.disabled,
-.ptb-swatch.disabled,
+.ptb-swatch:disabled,
 .ptb-icon-btn:disabled,
 .properties-toolbar .pref-combo.disabled { opacity: 0.5; }
 
@@ -203,6 +281,20 @@
 .ptb-combo { display: inline-flex; flex: none; }
 .ptb-combo .pref-combo { height: 24px; border-radius: var(--ox-r-xs, 3px); }
 .ptb-opacity .pref-combo { width: 64px; }
+.ptb-measure select {
+  height: 24px;
+  padding: 0 3px;
+  background: var(--theme-surface);
+  color: var(--theme-text);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--ox-r-xs, 3px);
+  font: inherit;
+}
+.ptb-measure button { font: inherit; gap: 4px; padding: 0 6px; white-space: nowrap; }
+.ptb-measure :disabled { opacity: 0.5; }
+.ptb-measure select:focus-visible { outline: 2px solid var(--theme-accent); }
+.ptb-tablet .ptb-measure :is(select, button) { height: var(--tt); min-width: var(--tt); }
+
 .ptb-width .pref-combo { width: 70px; }
 .ptb-fontsize .pref-combo { width: 52px; }
 .ptb-combo .pref-combo-input { font-variant-numeric: tabular-nums; }

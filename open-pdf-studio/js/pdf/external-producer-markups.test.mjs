@@ -403,9 +403,13 @@ test('the loader\'s and the worker\'s pdf-lib reads keep the file\'s info dictio
   // The worker's parse (pdf-lib-worker.js) is the same read off the main
   // thread, which node does not run: its options are checked here.
   const worker = readFileSync(new URL('./pdf-lib-worker.js', import.meta.url), 'utf8');
-  assert.match(worker, /PDFDocument\.load\(data, \{[^}]*updateMetadata: false[^}]*\}\)/u);
+  // Both read through the reader for protected files (saver/protected-pdf.js
+  // loadReadable), which passes the options on to PDFDocument.load.
+  assert.match(worker, /loadReadable\(data, \{[^}]*updateMetadata: false[^}]*\}\)/u);
   const loader = readFileSync(new URL('./loader.js', import.meta.url), 'utf8');
-  assert.match(loader, /PDFDocument\.load\(pdfBytes, \{[^}]*updateMetadata: false[^}]*\}\)/u);
+  assert.match(loader, /loadReadable\(pdfBytes, \{[^}]*updateMetadata: false[^}]*\}\)/u);
+  const reader = readFileSync(new URL('./saver/protected-pdf.js', import.meta.url), 'utf8');
+  assert.match(reader, /PDFDocument\.load\(bytes, \{ \.\.\.options, ignoreEncryption: true \}\)/u);
 });
 
 // ── After a save, a markup the save wrote again is the editor's object ──

@@ -1,6 +1,8 @@
 // Hoeveelheden — config-store. Solid-signals voor de schedule-config + memo's
 // die de pure engine aanroepen. Visibility blijft in scheduleStore (re-exported).
-import { createSignal, createMemo } from 'solid-js';
+import { createSignal, createMemo, createRoot, createComputed } from 'solid-js';
+import { modelViewport, textItemBox } from '../../pdf/region-text.js';
+import { noteActivity } from '../../pdf/pdfjs-idle-cleanup.js';
 import { getActiveDocument, getAnnotationBounds } from '../../core/state.js';
 import { scheduleWithGroupNet } from '../../quantities/group-net.js';
 // Koppelt de label-hook van quantities/categories.js aan i18next (side-effect).
@@ -118,7 +120,8 @@ function computeSchedule() {
 // met het paneel dicht kostte zo elke toevoeging, verwijdering of ongedaan-stap
 // een volledige herberekening (#491). Dicht leest de memo alleen
 // scheduleVisible(); gaat het paneel open, dan rekent hij vers.
-const scheduleInView = createMemo(() => (scheduleVisible() ? computeSchedule() : null));
+// De memo leeft zolang de app: in een eigen root, zodat Solid hem bezit.
+const scheduleInView = createRoot(() => createMemo(() => (scheduleVisible() ? computeSchedule() : null)));
 
 /** De hoeveelhedenstaat van het actieve document. Met het paneel open uit de
  *  memo; anders op verzoek berekend (zonder bij te houden). */
@@ -126,14 +129,71 @@ export function scheduleResult() {
   return scheduleInView() ?? computeSchedule();
 }
 
-/** Laadt native PDF-tekst van de huidige pagina als text-built-in pseudo-elementen. */
-export async function loadBuiltInText() {
-  const doc = getActiveDocument();
-  const invoke = window.__TAURI__?.core?.invoke;
-  if (!doc?.filePath || !invoke) { setBuiltInText([]); return; }
+// One request owns the rows until the category is cleared or its sheet changes.
+// Invalidate both pending reads and already published rows, even on a quick
+// switch away and back to the same tab.
+const [textSource, setTextSource] = createSignal(null);
+createRoot(() => createComputed(() => {
+  const source = textSource();
+  if (!source) return;
+  const { doc, pdfDoc, path, page, rotation } = source;
+  if (getActiveDocument() !== doc || doc.pdfDoc !== pdfDoc || doc.filePath !== path
+      || doc._rangeSource !== source.rangeSource
+      || (doc.currentPage || 1) !== page || (doc.pageRotations?.[page] || 0) !== rotation) {
+    clearBuiltInText();
+  }
+}));
+
+export function clearBuiltInText() {
+  setTextSource(null);
+  setBuiltInText([]);
+}
+
+async function readSheetText(source) {
+  const { doc, pdfDoc, page, rotation } = source;
   try {
-    const page = doc.currentPage || 1;
-    const json = await invoke('extract_page_text', { path: doc.filePath, pageIndex: page - 1 });
+    const sheet = await pdfDoc.getPage(page);
+    if (textSource() !== source) return;
+    const { items } = await sheet.getTextContent();
+    if (textSource() !== source) return;
+    const viewport = modelViewport(sheet, rotation);
+    const rows = [];
+    for (const item of items) {
+      if (!item?.str?.trim()) continue;
+      const box = textItemBox(item, viewport);
+      if (!box) continue;
+      const size = Math.hypot(item.transform[2], item.transform[3]) || item.height;
+      rows.push({
+        id: `builtin-${page}-${rows.length}`, __category: 'text-built-in', type: 'builtinText', page,
+        text: item.str, fontSize: size * (sheet.userUnit || 1), ...box,
+      });
+    }
+    setBuiltInText(rows);
+  } finally {
+    if (doc.pdfDoc === pdfDoc) noteActivity(doc);
+  }
+}
+
+/** Laadt PDF-tekst van de huidige pagina als text-built-in pseudo-elementen. */
+export async function loadBuiltInText() {
+  clearBuiltInText();
+  const doc = getActiveDocument();
+  if (!doc) return;
+  const { pdfDoc, filePath: path } = doc;
+  const page = doc.currentPage || 1;
+  const source = { doc, pdfDoc, path, page, rangeSource: doc._rangeSource, rotation: doc.pageRotations?.[page] || 0 };
+  setTextSource(source);
+  try {
+    // extract_page_text opens and caches the entire file. Keep large sets on
+    // the existing PDF.js reader, including when a range read fails.
+    if (doc._largeOpen || doc._rangeSource) {
+      if (pdfDoc?.getPage) await readSheetText(source);
+      return;
+    }
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!path || !invoke) return;
+    const json = await invoke('extract_page_text', { path, pageIndex: page - 1 });
+    if (textSource() !== source) return;
     const spans = typeof json === 'string' ? JSON.parse(json) : json;
     setBuiltInText((spans || [])
       .filter(s => s && s.text && String(s.text).trim())
@@ -142,12 +202,11 @@ export async function loadBuiltInText() {
         text: s.text, fontSize: s.fontSize, x: s.x, y: s.y, width: s.width,
       })));
   } catch (e) {
-    console.warn('extract_page_text faalde', e);
-    setBuiltInText([]);
+    if (textSource() !== source) return;
+    console.warn('PDF-tekst ophalen faalde', e);
+    clearBuiltInText();
   }
 }
-
-export function clearBuiltInText() { setBuiltInText([]); }
 
 export {
   selectedCategories, setSelectedCategories,

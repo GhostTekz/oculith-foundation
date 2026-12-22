@@ -4,7 +4,9 @@
  * status, assignee, due date, notes and photos). The pin is added when the
  * form is saved (annotations/issue-actions.js).
  */
-import { getActiveDocument } from '../../core/state.js';
+import { drawingPage } from './drawing-page.js';
+
+const gesture = drawingPage();
 
 const revertToSelect = () =>
   import('../manager.js').then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());
@@ -14,18 +16,19 @@ export const issuePinTool = {
   cursor: 'crosshair',
   onPointerDown(ctx, e) {
     if (e.button !== 0) return;
+    gesture.start(ctx);
     ctx.state.isDrawing = true;
   },
   onPointerUp(ctx) {
     const { state } = ctx;
     if (!state.isDrawing) return false;
     state.isDrawing = false;
-    const doc = getActiveDocument();
-    const page = ctx.pageNum || doc?.currentPage || 1;
+    if (!gesture.matches(ctx)) return true;
+    const page = ctx.pageNum || 1;
     const x = state.startX;
     const y = state.startY;
     import('../../annotations/issue-actions.js')
-      .then((m) => m.startNewIssue(page, x, y))
+      .then((m) => gesture.matches(ctx) && m.startNewIssue(page, x, y))
       .then(() => revertToSelect())
       .catch(err => console.error('[issuePin] place failed', err));
     return true;

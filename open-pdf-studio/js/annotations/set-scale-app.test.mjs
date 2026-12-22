@@ -159,3 +159,54 @@ test('every scale entry point is the Set Scale dialog', () => {
     assert.match(read(src), /'tools\.measure\.setScale'/u, src);
   }
 });
+
+test('the calibration pick asks for ends first at every snap: press, hover and drag', () => {
+  openDocument({ annotations: [] });
+  const asked = [];
+  const ctx = (x, y) => ({ ...pickCtx(x, y), snap: (...args) => { asked.push(args[4]); return { snapped: false }; },
+    drawSnapIndicator() {}, canvasCtx: new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ width: 0 })) }) });
+  calibrationPickTool.onPointerMove?.(ctx(5, 5), {});
+  calibrationPickTool.onPointerDown(ctx(10, 10), { button: 0 });
+  calibrationPickTool.onPointerMove?.(ctx(20, 10), {});
+  assert.ok(asked.length >= 2, `snapped ${asked.length} times`);
+  // Ends first, and the drawing's points before the points of markups on it.
+  for (const options of asked) assert.deepEqual(options, { aimAtEnds: true, drawingFirst: true });
+  state.calibrationPoints = [];
+});
+
+// The undo of a kept scale check changes nothing on the drawing (a check
+// never changes the scale), so it says what it undid on the status bar: a
+// Ctrl+Z with no visible effect looked like a dead key.
+test('undoing and redoing a kept check says so on the status bar; the calibration step does not', async () => {
+  const { recordCalibrationCheck } = await import('./measurement.js');
+  const { checkRecord } = await import('./calibration-record.js');
+  const doc = openDocument();
+  doc.selectedAnnotations = [];
+  const form = initialSetScaleForm({ referencePixelLength: 300, referencePoints: [{ x: 100, y: 200 }, { x: 400, y: 200 }] },
+    null, [], { system: 'imperial' });
+  const { scaleData } = setScaleCommit({ ...form, realText: `16'-8"` }, { pageNum: 1, pageCount: 1, at: '2026-12-19T00:00:00.000Z' });
+  applyPageScale(scaleData, [1]);
+  const check = checkRecord({ points: [{ x: 0, y: 0 }, { x: 0, y: 180 }], pickedPt: 180, scale: scaleData,
+    known: 10, unit: 'ft', at: '2026-12-19T00:00:00.000Z' });
+  const note = { undone: 'Undone: the scale check on page 1', redone: 'Redone: the scale check on page 1' };
+  assert.equal(recordCalibrationCheck(1, check, note), true);
+  state.statusMessage = '';
+  await undoManager.undo();
+  assert.equal(doc.pageScales[1].calibration?.checks, undefined);
+  assert.equal(state.statusMessage, note.undone);
+  await undoManager.redo();
+  assert.equal(doc.pageScales[1].calibration.checks.length, 1);
+  assert.equal(state.statusMessage, note.redone);
+  await undoManager.undo();
+  state.statusMessage = '';
+  await undoManager.undo();
+  assert.equal(state.statusMessage, '', 'the calibration undo says nothing extra');
+});
+
+test('the scale check dialog has the undo and redo words', () => {
+  const d = JSON.parse(readFileSync(new URL('../i18n/locales/en/dialogs.json', import.meta.url), 'utf8'));
+  assert.match(d.scaleCheck.undone, /\{\{page\}\}/);
+  assert.match(d.scaleCheck.redone, /\{\{page\}\}/);
+  const dialog = readFileSync(new URL('../solid/components/dialogs/ScaleCheckDialog.jsx', import.meta.url), 'utf8');
+  assert.match(dialog, /recordCalibrationCheck\(pageNum, check, note\)/, 'the dialog passes the words with the check');
+});

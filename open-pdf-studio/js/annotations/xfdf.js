@@ -1,6 +1,7 @@
 import { state, getActiveDocument } from '../core/state.js';
 import { typedNumber } from '../core/typed-number.js';
 import { createAnnotation, cloneAnnotation } from './factory.js';
+import { storedCountCategoryId } from './count-category-ids.js';
 import { recordBulkAdd } from '../core/undo-manager.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
@@ -534,7 +535,7 @@ function annotationToXFDF(ann, doc = getActiveDocument()) {
       return `    <square ${commonAttrs(ann, doc, around)} color="${colorToXFDF(ann.strokeColor || ann.color)}"${opacityAttr(ann)}` +
              ` opstype="count" opscountat="${ann.x},${ann.y}"` +
              ` opscountnumber="${Number.isFinite(Number(ann.number)) ? Number(ann.number) : 0}"` +
-             (ann.categoryId ? ` opscountcategory="${escapeXml(ann.categoryId)}"` : '') +
+             (ann.categoryId ? ` opscountcategory="${escapeXml(storedCountCategoryId(ann))}"` : '') +
              ` opsmarkerstyle="${ann.markerStyle === 'symbol' ? 'symbol' : 'dot'}"` +
              (ann.symbolId ? ` opssymbolid="${escapeXml(ann.symbolId)}"` : '') +
              (Number.isFinite(ann.symbolSize) ? ` opssymbolsize="${ann.symbolSize}"` : '') +

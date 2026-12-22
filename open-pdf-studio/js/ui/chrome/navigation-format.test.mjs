@@ -75,6 +75,9 @@ test('page scale source: the page scale, else the document scale, else none', ()
   assert.equal(pageScaleOf({ ...doc, measureScale: { pixelsPerUnit: 3.6, unit: 'ft' } }, 1).pixelsPerUnit, 3.6);
   assert.equal(pageScaleOf(doc, 1, { pixelsPerUnit: 2, unit: 'mm' }).pixelsPerUnit, 2, 'legacy preference last');
   assert.equal(pageScaleOf(null, 1), null);
+  // A page whose scale was cleared is uncalibrated, as its measurements are: no document or legacy global scale.
+  const cleared = { ...doc, pageScales: { ...(doc.pageScales || {}), 1: null }, measureScale: { pixelsPerUnit: 3.6, unit: 'ft' } };
+  assert.equal(pageScaleOf(cleared, 1, { pixelsPerUnit: 2, unit: 'mm' }), null);
 });
 
 test('cursor coordinates: real lengths with a scale, paper lengths without', () => {

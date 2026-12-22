@@ -1,3 +1,4 @@
+import { drawingPage, appendDistinctPoint } from './drawing-page.js';
 import { state as appState, getActiveDocument } from '../../core/state.js';
 import { applyToolTransform, getEffectiveScale } from '../tool-context.js';
 import { getAnnotationType } from '../../plugins/annotation-type-registry.js';
@@ -10,6 +11,9 @@ import {
 } from '../type-length-input.js';
 import { activeDrawingToolPreset, applyActiveToolPreset, finishToolPresetPlacement } from '../tool-chest-presets.js';
 import { paintHoverSnap } from '../pointer-snap.js';
+
+const polyPage = drawingPage();
+const cloudPage = drawingPage();
 
 // Last cursor position seen during onPointerMove — used to compute the
 // direction for an Enter-committed segment.
@@ -26,6 +30,9 @@ export const polylineTool = {
   onPointerDown(ctx, e) {
     const { x, y, state, canvasCtx, scale } = ctx;
     const prefs = state.preferences;
+
+    if (state.polylinePoints.length && !polyPage.matches(ctx)) polylineTool.onDeactivate(ctx);
+    if (!state.polylinePoints.length) polyPage.start(ctx);
 
     // Right-click finishes. Mark _suppressNextContextmenu zodat de
     // contextmenu-event die direct na deze pointerdown vuurt, niet ook
@@ -89,7 +96,7 @@ export const polylineTool = {
       }
     }
 
-    state.polylinePoints.push({ x: ptX, y: ptY });
+    if (!appendDistinctPoint(state.polylinePoints, ptX, ptY)) return;
     state.isDrawingPolyline = true;
     // Arm type-length capture for next segment (anchored at the just-placed point)
     if (state.polylinePoints.length === 1) {
@@ -98,7 +105,7 @@ export const polylineTool = {
     } else {
       setTypeLengthStart(ptX, ptY);
     }
-    ctx.redraw();
+    ctx.redraw({ overlayOnly: state.currentTool === 'polyline' });
 
     // Draw in-progress polyline
     if (state.polylinePoints.length > 0) {
@@ -120,6 +127,7 @@ export const polylineTool = {
 
   onPointerMove(ctx, e) {
     const { x, y, state, canvasCtx, scale } = ctx;
+    if (state.isDrawingPolyline && !polyPage.matches(ctx)) return;
     _polyCursor.x = x; _polyCursor.y = y;
     if (!state.isDrawingPolyline || state.polylinePoints.length === 0) {
       _drawHoverSnap(ctx, x, y);
@@ -212,6 +220,7 @@ export const polylineTool = {
 
   onDeactivate(ctx) {
     const { state } = ctx;
+    state._closeContourPending = false;
     if (state.isDrawingPolyline) {
       state.polylinePoints = [];
       state.isDrawingPolyline = false;
@@ -227,6 +236,7 @@ export const polylineTool = {
 // in the current cursor direction.
 function _commitPolySegmentByLength(ctx) {
   const pts = appState.polylinePoints;
+  if (!polyPage.matches()) { polylineTool.onDeactivate(ctx); return; }
   if (!pts || pts.length === 0) return;
   const last = pts[pts.length - 1];
   const ep = applyToEndpoint(last.x, last.y, _polyCursor.x, _polyCursor.y);
@@ -244,9 +254,13 @@ export const cloudPolylineTool = {
     const { x, y, state, canvasCtx, scale } = ctx;
     const prefs = state.preferences;
 
+    if (state.cloudPolylinePoints.length && !cloudPage.matches(ctx)) cloudPolylineTool.onDeactivate(ctx);
+    if (!state.cloudPolylinePoints.length) cloudPage.start(ctx);
+
     // Right-click finishes
     if (e.button === 2) {
       _finishCloudPolyline(ctx);
+      state._suppressNextContextmenu = true;
       return;
     }
 
@@ -288,9 +302,9 @@ export const cloudPolylineTool = {
       }
     }
 
-    state.cloudPolylinePoints.push({ x: ptX, y: ptY });
+    if (!appendDistinctPoint(state.cloudPolylinePoints, ptX, ptY)) return;
     state.isDrawingCloudPolyline = true;
-    ctx.redraw();
+    ctx.redraw({ overlayOnly: true });
 
     // Draw in-progress cloud polyline
     if (state.cloudPolylinePoints.length > 1) {
@@ -306,6 +320,7 @@ export const cloudPolylineTool = {
 
   onPointerMove(ctx, e) {
     const { x, y, state, canvasCtx, scale } = ctx;
+    if (state.isDrawingCloudPolyline && !cloudPage.matches(ctx)) return;
     if (!state.isDrawingCloudPolyline || state.cloudPolylinePoints.length === 0) {
       _drawHoverSnap(ctx, x, y);
       return;
@@ -379,7 +394,7 @@ export const cloudPolylineTool = {
 // Shared helpers
 function _finishPolyline(ctx) {
   const { state } = ctx;
-  if (state.polylinePoints.length >= 2) {
+  if (polyPage.matches() && state.polylinePoints.length >= 2) {
     const prefs = state.preferences;
     const doc = getActiveDocument();
 
@@ -418,6 +433,7 @@ function _finishPolyline(ctx) {
   }
   state.polylinePoints = [];
   state.isDrawingPolyline = false;
+  state._closeContourPending = false;
   exitTypeLengthMode();
   appState._typeLengthCommit = null;
   ctx.redraw();
@@ -460,7 +476,7 @@ function _createPolylineAnnotation(ctx, points) {
 
 function _finishCloudPolyline(ctx) {
   const { state } = ctx;
-  if (state.cloudPolylinePoints.length >= 3) {
+  if (cloudPage.matches() && state.cloudPolylinePoints.length >= 3) {
     _createCloudPolylineAnnotation(ctx, state.cloudPolylinePoints);
   }
   state.cloudPolylinePoints = [];

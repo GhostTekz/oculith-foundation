@@ -27,12 +27,17 @@ function resolveSpec(spec, from) {
 async function loadTool(rel) {
   const url = new URL(rel, import.meta.url);
   const src = readFileSync(url, 'utf8')
+    // Finishing may ask the UI to auto-select. The tool itself owns the mark.
+    .replace("import('../../tools/manager.js')", 'Promise.resolve({})')
     .replace(/^import\s[\s\S]*?from\s+'([^']+)';[ \t]*\r?$/gm, (whole, spec) => (spec === '../tool-context.js'
       ? 'const applyToolTransform = () => {};'
       : whole.replace(`'${spec}'`, `'${resolveSpec(spec, url)}'`)));
   return import('data:text/javascript;base64,' + Buffer.from(src, 'utf8').toString('base64'));
 }
 const { measureDistanceTool, measureAreaTool, measurePerimeterTool } = await loadTool('./tools/measurement-tool.js');
+
+const { radiusTool, diameterTool } = await loadTool('./tools/dimension-radius-tool.js');
+const { measureAngleTool } = await loadTool('./tools/angle-tool.js');
 
 const canvasCtx = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => ({ width: 0 })), set: (t, k, v) => { t[k] = v; return true; } });
 const click = { button: 0, shiftKey: false, ctrlKey: false };
@@ -234,4 +239,107 @@ test('a coalesced pointer frame still sees Shift after the event drops it', () =
   assert.equal(live.clientX, 3);
   const same = eventWithHeldModifiers(quiet, heldModifiers(queuedModifiers(quiet), { shiftKey: false }));
   assert.equal(same, quiet);
+});
+
+
+test('a click on another sheet starts a new measurement in that coordinate space', () => {
+  for (const tool of [measureDistanceTool, measureAngleTool, measureAreaTool, measurePerimeterTool]) {
+    openDoc();
+    tool.onPointerDown(ctxAt(20, 30, { pageNum: 1 }), click);
+    doc().currentPage = 2;
+    tool.onPointerDown(ctxAt(100, 25, { pageNum: 2 }), click);
+    const points = state.dimPoints.length ? state.dimPoints : state.measurePoints;
+    assert.deepEqual([...points], [{ x: 100, y: 25 }], tool.name);
+    tool.onDeactivate(ctxAt(100, 25));
+    assert.equal(doc().annotations.length, 0, tool.name);
+  }
+  for (const tool of [radiusTool, diameterTool]) {
+    openDoc();
+    tool.onPointerDown(ctxAt(10, 10, { pageNum: 1 }), click);
+    doc().currentPage = 2;
+    tool.onPointerDown(ctxAt(20, 30, { pageNum: 2 }), click);
+    assert.equal(doc().annotations.length, 0);
+    tool.onPointerDown(ctxAt(50, 30, { pageNum: 2, prefs: state.preferences, createAnnotation: a => a,
+      formatMeasurement: measurement.formatMeasurement }), click);
+    const [mark] = doc().annotations;
+    assert.deepEqual([mark.page, mark.startX, mark.startY, mark.endX, mark.endY], [2, 20, 30, 50, 30]);
+  }
+});
+
+test('keyboard completion, typed lengths and tool changes cannot copy a preview to another sheet', () => {
+  for (const [tool, leave] of [[measureDistanceTool, 'onEscape'], [measureDistanceTool, 'onDeactivate'],
+    [measurePerimeterTool, 'onKeyDown'], [measureAreaTool, 'onDeactivate'], [measureAreaTool, 'onKeyDown']]) {
+    openDoc();
+    const old = ctxAt(15, 30, { pageNum: 1 });
+    tool.onPointerDown(old, click);
+    tool.onPointerDown(ctxAt(60, 30), click);
+    if (tool === measureAreaTool) tool.onPointerDown(ctxAt(60, 70), click);
+    doc().currentPage = 2;
+    tool[leave](old, { key: 'Enter', preventDefault() {} });
+    assert.equal(doc().annotations.length, 0, tool.name);
+    assert.equal(state.measurePoints, null);
+    assert.equal(state.dimPoints.length, 0);
+    assert.equal(state._typeLengthCommit, null);
+  }
+
+  openDoc();
+  measureDistanceTool.onPointerDown(ctxAt(20, 20), click);
+  state.documents = [{ ...doc(), id: 'another-drawing' }];
+  state._typeLengthCommit(20);
+  assert.equal(state.dimPoints.length, 0);
+  assert.equal(state._typeLengthCommit, null);
+});
+
+test('Enter finishes the entire area including its current hole, and clears input state once', () => {
+  openDoc();
+  const ctx = ctxAt(0, 0, { createMeasureAreaAnnotation: (points, holes) => ({ type: 'measureArea', points, holes }) });
+  for (const [x, y] of [[0, 0], [120, 0], [120, 90], [0, 90], [0, 0], [25, 25], [65, 25], [65, 65]]) {
+    measureAreaTool.onPointerDown(ctxAt(x, y), click);
+  }
+  assert.equal(state.measurePhase, 'holes');
+  let handled = false;
+  measureAreaTool.onKeyDown(ctx, { key: 'Enter', preventDefault() { handled = true; } });
+  assert.equal(handled, true);
+  assert.equal(state.measurePoints, null);
+  assert.equal(state.measureOuterPoints, null);
+  assert.equal(state.measurePhase, 'outer');
+  assert.equal(state._typeLengthCommit, null);
+  measureAreaTool.onDeactivate(ctx);
+  assert.equal(doc().annotations.length, 1);
+  assert.equal(doc().annotations[0].points.length, 4);
+  assert.deepEqual([...doc().annotations[0].holes[0]], [{ x: 25, y: 25 }, { x: 65, y: 25 }, { x: 65, y: 65 }]);
+});
+
+test('dimension chain target stays in its tab and rejects a hidden or locked sibling', async () => {
+  register('../pdf/saver-test-hooks.mjs', import.meta.url, { data: { real: ['js/pdf/loader.js'] } });
+  const { canEditDimensionChain, setDimensionChainTarget, dimChainAddTool } = await import('./tools/dimension-chain-tool.js');
+  const { addLayer } = await import('../annotations/annotatie-lagen.js');
+  openDoc();
+  const member = id => ({ type: 'measureDistance', page: 1, id, opsKettingId: 'chain' });
+  doc().annotations = [member('same'), member('next')];
+  const [target, neighbor] = doc().annotations;
+  assert.equal(canEditDimensionChain(target), true);
+  neighbor.readOnly = true;
+  assert.equal(canEditDimensionChain(target), false);
+  neighbor.readOnly = false;
+  neighbor.hidden = true;
+  assert.equal(canEditDimensionChain(target), false);
+  neighbor.hidden = false;
+  neighbor.layer = addLayer(doc(), { name: 'Locked', locked: true }).layer.id;
+  assert.equal(canEditDimensionChain(target), false);
+  neighbor.page = 2;
+  assert.equal(canEditDimensionChain(target), true);
+  setDimensionChainTarget(target);
+  let snaps = 0;
+  const hover = pageNum => dimChainAddTool.onPointerMove(ctxAt(35, 22, { pageNum, snap() { snaps++; return { snapped: false }; } }));
+  hover(1);
+  assert.equal(snaps, 1);
+  hover(2);
+  assert.equal(snaps, 1);
+  state.documents = [{ ...doc(), id: 'copy', annotations: [member('same')] }];
+  hover(1);
+  assert.equal(snaps, 1, 'the same id in another open tab cannot become the target');
+  setDimensionChainTarget(target);
+  assert.equal(state.dimChainTargetId, null, 'stale context-menu event from the original tab');
+  dimChainAddTool.onDeactivate();
 });

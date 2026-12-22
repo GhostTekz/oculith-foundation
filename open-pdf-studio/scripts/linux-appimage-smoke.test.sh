@@ -25,6 +25,16 @@ printf '%s\n' \
   '  fi' \
   '  exit 0' \
   'fi' \
+  'pdf=""' \
+  'for arg in "$@"; do [[ "$arg" == *.pdf ]] && pdf=$arg; done' \
+  'if [[ -n "$pdf" ]]; then' \
+  '  [[ -s "$pdf" && -n "${OPDS_DATA_DIR:-}" ]] || exit 3' \
+  '  [[ "${FAKE_EXIT_ON_PDF:-0}" == "1" ]] && exit 4' \
+  '  if [[ "${FAKE_NO_PAGE:-0}" != "1" ]]; then' \
+  '    sleep 1; mkdir -p "$OPDS_DATA_DIR/app/logs"' \
+  '    echo "{\"detail\":\"${FAKE_PAGE_KIND:-raster}\",\"phase\":\"document-page-shown\",\"session\":\"1\",\"timestampMs\":1}" >> "$OPDS_DATA_DIR/app/logs/startup-diagnostics.jsonl"' \
+  '  fi' \
+  'fi' \
   'if [[ "${BASH_SOURCE[0]}" == *"-gvfs.AppImage" ]]; then' \
   '  echo "Failed to load module: libgvfsdbus.so: undefined symbol: g_task_set_static_name" >&2' \
   'fi' \
@@ -98,3 +108,27 @@ if FAKE_ELF_FILE="$tmp/elf/libexample.so" SMOKE_NO_DISPLAY_WRAPPERS=1 \
   exit 1
 fi
 grep -q 'AppImage contains damaged ELF files' "$tmp/smoke-elf.log"
+
+# STARTUP_SMOKE_OPEN_PDF=1: the generated PDF is passed, the page line is
+# awaited, and a program that never draws it or exits on it fails.
+STARTUP_SMOKE_OPEN_PDF=1 SMOKE_NO_DISPLAY_WRAPPERS=1 bash "$smoke" "$fake" 1 >"$tmp/pdf.log" 2>&1 || { cat "$tmp/pdf.log" >&2; exit 1; }
+grep -q 'opened PDF drawn' "$tmp/pdf.log"
+STARTUP_SMOKE_OPEN_PDF=1 FAKE_PAGE_KIND=vector SMOKE_NO_DISPLAY_WRAPPERS=1 bash "$smoke" "$fake" 1 >"$tmp/pdf-vector.log" 2>&1 || { cat "$tmp/pdf-vector.log" >&2; exit 1; }
+if STARTUP_SMOKE_OPEN_PDF=1 STARTUP_SMOKE_PAGE_SECONDS=3 FAKE_NO_PAGE=1 SMOKE_NO_DISPLAY_WRAPPERS=1 \
+    bash "$smoke" "$fake" 1 >"$tmp/no-page.log" 2>&1; then
+  echo "smoke unexpectedly accepted a start that never drew the PDF's page" >&2
+  exit 1
+fi
+grep -q 'was not drawn within 3s' "$tmp/no-page.log"
+if STARTUP_SMOKE_OPEN_PDF=1 STARTUP_SMOKE_PAGE_SECONDS=3 FAKE_PAGE_KIND=unknown SMOKE_NO_DISPLAY_WRAPPERS=1 \
+    bash "$smoke" "$fake" 1 >"$tmp/unknown-page.log" 2>&1; then
+  echo "smoke unexpectedly accepted a page line without raster or vector" >&2
+  exit 1
+fi
+if STARTUP_SMOKE_OPEN_PDF=1 FAKE_EXIT_ON_PDF=1 SMOKE_NO_DISPLAY_WRAPPERS=1 \
+    bash "$smoke" "$fake" 1 >"$tmp/exit-pdf.log" 2>&1; then
+  echo "smoke unexpectedly accepted a program that exits on the PDF" >&2
+  exit 1
+fi
+grep -q 'exited while opening the PDF' "$tmp/exit-pdf.log"
+echo "AppImage smoke self-test passed"

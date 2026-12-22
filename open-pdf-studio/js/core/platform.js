@@ -6,22 +6,24 @@
  */
 
 // ── Web file cache ──────────────────────────────────────────────────────────
-// When running in a browser, files opened via <input type="file"> are stored
-// here so that readBinaryFile() can retrieve them by name.
-const _webFileCache = new Map(); // filename -> Uint8Array
+// A file selected or dropped in the browser can be read again by name.
+// Retain the File for reopen. Its JS bytes belong to the open document
+// and can be freed on close. Generated files only have their bytes.
+const _webFileCache = new Map(); // filename -> File | Uint8Array
 
 import { isContentUri, documentName, rememberDocumentName, mimeTypeFor } from './document-name.js';
 import { watchNative } from './native-watch.js';
 export { isContentUri, documentName } from './document-name.js';
 
 /**
- * Leg bytes onder een bestandsnaam klaar voor readBinaryFile(). Dit is de
+ * Leg een bestand of bytes klaar voor readBinaryFile(). Dit is de
  * in-geheugenroute van de webversie: de bestandskiezer gebruikt hem, en sinds
  * #456 ook slepen en neerzetten, zodat er één route te onderhouden is.
  * @returns {string} de naam waaronder de bytes klaarstaan
  */
 export function cacheWebFile(name, data) {
-  _webFileCache.set(name, data instanceof Uint8Array ? data : new Uint8Array(data));
+  _webFileCache.set(name, typeof data?.arrayBuffer === 'function' || data instanceof Uint8Array
+    ? data : new Uint8Array(data));
   return name;
 }
 
@@ -221,15 +223,40 @@ export async function mobileDocumentExists(uri) {
   return !!res?.exists;
 }
 
+// Never queue polls behind each other, or let a late response change the
+// progress card for another tab. Fast opens need no extra bridge calls.
+let nextOpen = 0;
+async function beginStagedRead(uri, progress) {
+  if (!progress) return documentOp('readBegin', { uri });
+  const progressId = Date.now() + '-' + (++nextOpen);
+  let pending = true;
+  const poll = async () => {
+    if (!pending || !progress.active()) return;
+    try {
+      const info = await documentOp('readProgress', { token: progressId });
+      if (!pending || !progress.active()) return;
+      if (Number.isFinite(info?.loaded)) progress.show(info);
+      timer = setTimeout(poll, 500);
+    } catch { /* Progress is optional. The read reports its own errors. */ }
+  };
+  let timer = setTimeout(poll, 750);
+  try {
+    return await documentOp('readBegin', { uri, progressId });
+  } finally {
+    pending = false;
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Stages a content:// document in the app cache for range reads (StagedRangeSource):
  * { file, size, token, end } with end() deleting the copy, or null when the
  * plugin gives no staged file. `token` names the staged copy to
  * mobileDocumentAppend.
  */
-export async function mobileDocumentStage(uri) {
+export async function mobileDocumentStage(uri, progress = null) {
   await mobileDocumentInfo(uri).catch((e) => console.warn('[document] no details for', uri, e));
-  const { token, size, file } = await documentOp('readBegin', { uri });
+  const { token, size, file } = await beginStagedRead(uri, progress);
   if (!file) {
     await documentOp('readEnd', { token }).catch(() => {});
     return null;
@@ -544,7 +571,7 @@ export async function openFileDialog(extensions, options = {}) {
     input.accept = accept;
     if (options.multiple) input.multiple = true;
     input.style.display = 'none';
-    input.addEventListener('change', async () => {
+    input.addEventListener('change', () => {
       const files = Array.from(input.files || []);
       document.body.removeChild(input);
       if (files.length === 0) { resolve(null); return; }
@@ -552,12 +579,7 @@ export async function openFileDialog(extensions, options = {}) {
         reject(new Error(`Selected file exceeds the ${options.maxBytes}-byte limit.`));
         return;
       }
-      const names = [];
-      for (const file of files) {
-        const data = new Uint8Array(await file.arrayBuffer());
-        _webFileCache.set(file.name, data);
-        names.push(file.name);
-      }
+      const names = files.map(file => cacheWebFile(file.name, file));
       // Mirror the Tauri dialog contract: array when multiple was requested,
       // single name otherwise.
       resolve(options.multiple ? names : names[0]);
@@ -571,7 +593,9 @@ export async function openFileDialog(extensions, options = {}) {
   });
 }
 
-export async function saveFileDialog(defaultPath, filters) {
+// A cancelled Save dialog resolves to null. Callers that can show a
+// retryable error can opt into a rejection when the picker itself fails.
+export async function saveFileDialog(defaultPath, filters, { throwOnError = false } = {}) {
   if (isTauri() && isMobile()) {
     // The system "create document" picker, suggesting the file name only,
     // with the filter's extension when the name has none.
@@ -594,10 +618,12 @@ export async function saveFileDialog(defaultPath, filters) {
         });
         return result;
       } catch (e) {
+        if (throwOnError) throw e;
         console.error('Dialog plugin error:', e);
       }
     }
 
+    if (throwOnError) throw new Error('The Save dialog is unavailable.');
     return null;
   }
 
@@ -639,8 +665,8 @@ export async function readBinaryFile(path) {
   // Web fallback: check the in-memory file cache first
   if (!isTauri()) {
     const cached = _webFileCache.get(path);
-    if (cached) return cached;
-    return null;
+    if (!cached) return null;
+    return cached instanceof Uint8Array ? cached : new Uint8Array(await cached.arrayBuffer());
   }
 
   if (isContentUri(path)) return await mobileDocumentRead(path);

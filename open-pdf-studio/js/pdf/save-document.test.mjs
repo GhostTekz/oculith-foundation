@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { clearRenderCachesForPath } from './render-cache-invalidation.js';
+import { saveFailureMessage } from './saver/save-failure.js';
 
 // Execute the production save functions with controlled I/O. The app imports
 // require a webview; only those dependencies and dynamic imports are replaced.
@@ -54,7 +55,7 @@ function harness() {
     i18next: { t: x => x }, showMessage() {}, window: {},
     console: { error() {}, warn() {} },
     saveFileDialog: async () => 'copy.pdf',
-    clearRenderCachesForPath,
+    clearRenderCachesForPath, saveFailureMessage,
     loadModule: async path => {
       if (path.includes('verificatie')) return { bevestigOpslaanMetHandtekeningen: async () => true, verifieerHandtekeningen: async () => {} };
       if (path.includes('opslaan')) return { moetOpnieuwVerifieren: () => false, opslaanAlsStandaardPad: doc => doc.filePath };

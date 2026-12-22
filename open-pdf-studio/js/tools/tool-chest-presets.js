@@ -362,10 +362,22 @@ export function getToolChestSets() {
   return [{ id: DEFAULT_TOOL_SET_ID, name: 'My tools', builtIn: true }, ...toolSets(), ...bundledSets()];
 }
 
+// The limit applies to saved tools and sets. Starter packs are rendered
+// alongside them but are reinstalled at startup and never use storage.
+export function canAddToolSet() {
+  ensureLoaded();
+  return toolSets().length < MAX_TOOL_SETS;
+}
+
+export function canAddToolPresets(count = 1) {
+  ensureLoaded();
+  return Number.isInteger(count) && count > 0 && presets().length + count <= MAX_PRESETS;
+}
+
 export function createToolSet(name) {
   ensureLoaded();
   const trimmed = String(name || '').trim().slice(0, 48);
-  if (!trimmed || toolSets().length >= MAX_TOOL_SETS ||
+  if (!trimmed || !canAddToolSet() ||
       getToolChestSets().some(set => set.name.toLocaleLowerCase() === trimmed.toLocaleLowerCase())) return null;
   const set = { id: `set_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random()}`}`, name: trimmed };
   persistSets([...toolSets(), set]);
@@ -404,7 +416,7 @@ export function exportToolSet(id) {
 export function importToolSet(bytes) {
   const incoming = parsePortableToolSetBytes(bytes);
   ensureLoaded();
-  if (toolSets().length >= MAX_TOOL_SETS) throw new Error('The Tool Chest already has the maximum number of named sets.');
+  if (!canAddToolSet()) throw new Error('The Tool Chest already has the maximum number of named sets.');
   if (presets().length + incoming.tools.length > MAX_PRESETS) {
     throw new Error('There is not enough room for every tool in this set.');
   }
@@ -482,15 +494,28 @@ export function renameToolPreset(id, name) {
   return updated;
 }
 
-/** Copy a saved tool to the end of a set (Copy to ▸); null when the chest is full. */
+// Validate and clone the whole selection before one storage write. Starter
+// packs are read-only sources, like a shared set that is not checked out.
+function copyPresets(source, setId) {
+  if (!knownSet(setId) || !canEditToolSet(setId) || !canAddToolPresets(source.length)) return null;
+  const copies = source.map(preset => cleanPreset({ ...preset, id: newId('tc'), setId }));
+  if (copies.some(copy => !copy)) return null;
+  persist([...presets(), ...copies]);
+  return copies;
+}
+
+/** Copy a tool to the end of a writable set without changing its source. */
 export function copyToolPreset(id, setId) {
-  ensureLoaded();
-  const preset = presets().find(item => item.id === id);
-  if (!preset || !knownSet(setId) || !canEditToolSet(setId) || presets().length >= MAX_PRESETS) return null;
-  const copy = cleanPreset({ ...preset, id: `tc_${globalThis.crypto?.randomUUID?.() || `${Date.now()}_${Math.random()}`}`, setId });
-  if (!copy) return null;
-  persist([...presets(), copy]);
-  return copy;
+  const preset = getToolChestPresets().find(item => item.id === id);
+  if (!preset) return null;
+  return copyPresets([preset], setId)?.[0] ?? null;
+}
+
+/** Add the complete set, even when the panel search shows only a few of its tools. */
+export function copyToolSetToMyTools(setId) {
+  if (setId === DEFAULT_TOOL_SET_ID) return null;
+  const source = getToolChestPresets().filter(item => item.setId === setId);
+  return copyPresets(source, DEFAULT_TOOL_SET_ID)?.length ?? null;
 }
 
 /**
@@ -986,7 +1011,7 @@ export function replaceToolSetTools(setId, content) {
  */
 export function importToolSetContent(content) {
   ensureLoaded();
-  if (toolSets().length >= MAX_TOOL_SETS) throw new Error('The Tool Chest already has the maximum number of named sets.');
+  if (!canAddToolSet()) throw new Error('The Tool Chest already has the maximum number of named sets.');
   const used = new Set(getToolChestSets().map(set => set.name.toLocaleLowerCase()));
   const set = createToolSet(uniqueName(String(content?.name || 'Imported tools').trim().slice(0, 48) || 'Imported tools', used, 48));
   if (!set) throw new Error('Could not create the tool set.');

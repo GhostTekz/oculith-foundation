@@ -1,3 +1,4 @@
+import { sketchTarget } from '../sketch-target.js';
 // Split & Break — click-driven CAD edit tools that operate on straight lines
 // (line / arrow / measureDistance). They follow the same interaction contract
 // as trim-tool / extend-tool: work purely off pointer clicks, no drag preview.
@@ -6,10 +7,7 @@
 //   * Break — two clicks on the SAME line remove the span between the picks,
 //             leaving a gap (two shorter lines).
 //
-// Both keep the original annotation as the FIRST piece (recordModify) and add
-// the remaining piece(s) as fresh line annotations (recordAdd), matching the
-// non-atomic multi-step undo convention already used by trim-tool.
-
+// Both pieces are one undo step.
 import { getActiveDocument } from '../../core/state.js';
 import { cloneAnnotation } from '../../annotations/factory.js';
 import { openPathOf, pathOf, splitAtCrossing, splitAtPoint } from '../../annotations/path-cross.js';
@@ -129,6 +127,7 @@ export const splitTool = {
     if (_splitState.armed) {
       const target = _splitState.armed;
       _splitState.armed = null;
+      if (!sketchTarget(target, ctx)) return;
       const targetPath = openPathOf(target);
       if (!targetPath) return;
       if (clicked && clicked !== target && pathOf(clicked)) {
@@ -151,6 +150,7 @@ export const splitTool = {
       return;
     }
 
+    if (!sketchTarget(clicked, ctx)) return;
     if (!_isLine(clicked)) {
       if (!openPathOf(clicked)) return;
       _splitState.armed = clicked;
@@ -208,7 +208,7 @@ export const breakTool = {
 
     if (!_breakState.line) {
       const clicked = ctx.findAnnotationAt(x, y);
-      if (!_isLine(clicked)) return;
+      if (!_isLine(clicked) || !sketchTarget(clicked, ctx)) return;
       const a = { x: clicked.startX, y: clicked.startY };
       const b = { x: clicked.endX, y: clicked.endY };
       const pr = _project({ x, y }, a, b);
@@ -223,6 +223,7 @@ export const breakTool = {
 
     // Second click: only valid on the SAME line.
     const line = _breakState.line;
+    if (!sketchTarget(line, ctx) || ctx.findAnnotationAt(x, y) !== line) { _reset(); return; }
     const a = { x: line.startX, y: line.startY };
     const b = { x: line.endX, y: line.endY };
     const pr2 = _project({ x, y }, a, b);

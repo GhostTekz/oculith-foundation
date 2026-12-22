@@ -52,3 +52,36 @@ test('a moderate sheet with a hidden layer still spreads over the pool', async (
   assert.equal(args.spread, true);
   assert.deepEqual(args.ocgVisibility, HIDDEN);
 });
+
+test('an unmeasured large page stays on one PDFium worker with or without layers', async () => {
+  const { isHeavyPage, isExtremePage, pageContentBytes } = await import('./progressive-render.js');
+  for (const visibility of [[], HIDDEN]) {
+    const req = await regionRequest(null, visibility);
+    assert.equal(req.spread, false);
+    assert.deepEqual(req.ocgVisibility, visibility);
+    assert.equal(await pageContentBytes(req.path, 1), null);
+    assert.equal(await isHeavyPage(req.path, 1), true);
+    assert.equal(await isExtremePage(req.path, 1), true);
+    assert.equal(calls.filter((c) => c.cmd === 'page_content_size').length, 1);
+  }
+  const empty = await regionRequest(0, []);
+  assert.equal(empty.spread, true);
+  assert.equal(await isHeavyPage(empty.path, 1), false);
+});
+
+test('tiles share the cold probe and a result after close cannot replace the new answer', async () => {
+  const { forgetContentBytes, pageContentBytes } = await import('./progressive-render.js');
+  const path = '/drawings/shared.pdf';
+  calls.length = 0;
+  let finish;
+  contentBytes = new Promise((resolve) => { finish = resolve; });
+  const readers = Array.from({ length: 8 }, () => pageContentBytes(path, 1));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(calls.filter((c) => c.cmd === 'page_content_size').length, 1);
+  forgetContentBytes(path);
+  contentBytes = 1234;
+  assert.equal(await pageContentBytes(path, 1), 1234);
+  finish(555);
+  assert.deepEqual(await Promise.all(readers), Array(8).fill(555));
+  assert.equal(await pageContentBytes(path, 1), 1234);
+});

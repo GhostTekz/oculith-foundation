@@ -197,7 +197,7 @@ test('a tap keeps its hands off a control it did not press', () => {
   assert.equal(doc.activeElement, doc.body);
 });
 
-test('only the menus and the typed note close when the focus leaves them, and both keep a tap\'s focus', () => {
+test('menus, notes and the length editor keep a tap\'s focus while open', () => {
   // Every focusout handler in the editor and the add-on: a new one that
   // closes something on focus loss must keep a tap's focus too.
   const root = new URL('../../', import.meta.url);
@@ -217,10 +217,14 @@ test('only the menus and the typed note close when the focus leaves them, and bo
     'components/TooltipLayer.jsx', // hides the focused control's tooltip
     'tablet/TabletPropertiesPane.jsx', // a field left ends its run of - and + steps, closes nothing
     'text/page-paint-live.js', // a class on the root, closes nothing
+    'tools/distance-label-editor.js', // data-keep-tap-focus: kept
   ]);
   const menu = readFileSync(new URL('js/solid/components/ContextMenu.jsx', root), 'utf8');
   assert.match(menu, /role="menuitem" tabIndex=\{props\.disabled \? -1 : 0\}/);
   assert.match(menu, /class="context-menu"[\s\S]{0,120}role="menu"/);
+  const length = readFileSync(new URL('js/tools/distance-label-editor.js', root), 'utf8');
+  assert.match(length, /form\.setAttribute\('data-keep-tap-focus', ''\)/);
+  assert.match(length, /form\.addEventListener\('focusout'/);
   const note = readFileSync(new URL('js/solid/components/StickyNotePopup.jsx', root), 'utf8');
   assert.match(note, /class="sticky-popup"\s+data-keep-tap-focus=""/);
   assert.match(note, /onFocusOut=\{\(\) => setFocused\(false\)\}/);

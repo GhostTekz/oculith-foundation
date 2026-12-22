@@ -1,19 +1,22 @@
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PDFDocument, PDFName, PDFArray } from 'pdf-lib';
 import { chromium } from 'playwright';
-import { createServer } from 'vite';
+import { startToolChestServer, toolChest } from './tool-chest-smoke-ui.mjs';
 
 const fixture = await PDFDocument.create();
 fixture.addPage([612, 792]);
 const bytes = Array.from(await fixture.save());
-const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
-await server.listen();
+const directory = await mkdtemp(join(tmpdir(), 'tool-chest-'));
+const server = await startToolChestServer(directory);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
   const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
+  const chest = toolChest(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -36,26 +39,24 @@ try {
     doc.selectedAnnotation = source;
   }, bytes);
 
-  const saveSelected = page.getByRole('button', { name: 'Save selected' });
+  await chest.open();
+  const saveSelected = chest.saveSelected();
   await saveSelected.waitFor();
   assert.equal(await saveSelected.isEnabled(), true, 'selected line enables Tool Chest capture');
-  await page.getByRole('button', { name: 'Create tool set' }).click();
-  const newSetName = page.getByRole('textbox', { name: 'New tool set name' });
-  await newSetName.fill('Electrical review');
-  await newSetName.press('Enter');
-  const setSelector = page.getByRole('combobox', { name: 'Tool set', exact: true });
-  assert.equal(await setSelector.inputValue(), await page.evaluate(async () =>
-    (await import('/js/tools/tool-chest-presets.js')).getToolChestSets().find(set => set.name === 'Electrical review').id));
-  await saveSelected.click();
-  await page.getByRole('textbox', { name: 'Tool name' }).fill('Orange review line');
-  await page.locator('.sp-docked .sp-my-tools-form button[type="submit"]').click();
-  await page.getByRole('button', { name: /Draw line with Orange review line style/ }).waitFor();
+  const set = 'Electrical review';
+  const label = 'Orange review line';
+  await chest.create(set, true);
+  const setId = await page.evaluate(async name =>
+    (await import('/js/tools/tool-chest-presets.js')).getToolChestSets().find(set => set.name === name).id, set);
+  assert.equal(await chest.section(set).getAttribute('data-section'), 'set:' + setId);
+  await chest.saveSelected(set).click();
+  await chest.name.fill(label);
+  await chest.save();
+  const usePreset = chest.preset(label, 'Line', 'Properties', set);
+  await usePreset.waitFor();
 
   await page.reload({ waitUntil: 'networkidle' });
-  const setSelectorAfterReload = page.getByRole('combobox', { name: 'Tool set', exact: true });
-  await setSelectorAfterReload.waitFor();
-  await setSelectorAfterReload.selectOption({ label: 'Electrical review' });
-  const usePreset = page.getByRole('button', { name: /Draw line with Orange review line style/ });
+  await chest.open(set);
   await usePreset.waitFor();
   await page.evaluate(async content => {
     const { createTab } = await import('/js/ui/chrome/tabs.js');
@@ -82,7 +83,7 @@ try {
   assert.equal(created.ann.opacity, 0.65, 'new markup uses saved opacity');
   assert.equal(created.ann.startX, 140, 'new markup uses new geometry');
   assert.equal(created.ann.subject, '', 'source metadata does not leak into new markup');
-  const recentTool = page.getByRole('button', { name: 'Use recent line style' });
+  const recentTool = page.getByRole('button', { name: 'Line · Line · session style', exact: true });
   await recentTool.waitFor();
   assert.equal(await recentTool.count(), 1, 'drawing the saved style records one recent entry');
   await recentTool.click();
@@ -110,31 +111,117 @@ try {
   assert.ok(color && color[0] > 0.85 && color[0] < 0.95 && color[1] > 0.35 && color[1] < 0.45,
     'saved PDF line retains the preset orange stroke');
 
-  const movePreset = page.getByRole('combobox', { name: 'Move Orange review line to tool set' });
-  await movePreset.selectOption({ label: 'My tools' });
+  await chest.move(label, set, 'My Tools');
   assert.equal(await usePreset.count(), 0, 'moving a tool removes it from the previous set');
-  await setSelectorAfterReload.selectOption({ label: 'My tools' });
+  const inMyTools = chest.preset(label, 'Line');
+  await inMyTools.waitFor();
+  await chest.move(label, 'My Tools', set);
   await usePreset.waitFor();
-  await movePreset.selectOption({ label: 'Electrical review' });
-  await setSelectorAfterReload.selectOption({ label: 'Electrical review' });
-  await usePreset.waitFor();
-  await page.getByRole('button', { name: 'Delete current tool set' }).click();
-  await usePreset.waitFor();
-  assert.equal(await setSelectorAfterReload.locator('option').count(), 1,
-    'deleting a named set returns its tools to My tools');
+  await chest.setAction(set, 'Remove');
+  await inMyTools.waitFor();
+  assert.equal(await chest.localSets.count(), 1, 'deleting a named set returns its tools to My Tools');
 
-  await page.getByRole('button', { name: 'Delete Orange review line' }).click();
-  assert.equal(await page.getByRole('button', { name: /Draw line with Orange review line style/ }).count(), 0);
+  await chest.context(label);
+  await chest.item('Delete').click();
+  assert.equal(await inMyTools.count(), 0);
   await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
+  assert.equal(await inMyTools.count(), 0, 'the deleted tool stays deleted');
   await waitUntil(page, async () => {
     try { return (await import('/js/tools/tool-chest-presets.js')).getRecentTools().length === 0; }
     catch { return false; }
   });
-  assert.equal(await page.getByRole('button', { name: 'Use recent line style' }).count(), 0,
+  assert.equal(await recentTool.count(), 0,
     'Recent Tools clear when the app session reloads');
+  // Read-only starter tools can be copied into a writable set. The
+  // original stays in its pack and only the independent copy is stored.
+  const pack = await page.evaluate(async () => {
+    const store = await import('/js/tools/tool-chest-presets.js');
+    const set = store.getToolChestSets().find(set => set.bundled);
+    return { ...set, tools: store.getToolChestPresets().filter(tool => tool.setId === set.id) };
+  });
+  assert.ok(pack.tools.length);
+  const starter = pack.tools[0];
+  await chest.openSection(pack.name);
+  await chest.context(starter.name, pack.name);
+  assert.equal(await chest.item('Delete').isDisabled(), true);
+  await chest.item('Copy to').hover();
+  await chest.item('My Tools').click();
+  const storedTools = () => page.evaluate(() => JSON.parse(localStorage.getItem('oculith-tool-chest-presets-v1')));
+  const copies = await storedTools();
+  assert.equal(copies.length, 1);
+  assert.equal(copies[0].setId, 'my-tools');
+  assert.notEqual(copies[0].id, starter.id);
+  assert.deepEqual(copies[0].style, starter.style);
+  await chest.tile(starter.name).waitFor();
+  await chest.context(starter.name);
+  await chest.item('Delete').click();
+  const search = page.getByRole('searchbox', { name: 'Search tools' });
+  await search.fill(starter.name);
+  assert.ok(await chest.section(pack.name).locator('.tc-tool').count() < pack.tools.length);
+  await chest.setAction(pack.name, 'Add to My Tools');
+  assert.equal(await search.inputValue(), '', 'all tools are shown after copying a filtered set');
+  const wholeSet = await storedTools();
+  assert.deepEqual(wholeSet.map(tool => tool.style), pack.tools.map(tool => tool.style));
+  assert.ok(wholeSet.every(tool => tool.setId === 'my-tools'));
+  assert.equal(await chest.section(pack.name).locator('.tc-tool').count(), pack.tools.length);
+  await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
+  assert.deepEqual(await storedTools(), wholeSet);
+  assert.equal(await chest.section().locator('.tc-tool').count(), pack.tools.length);
+
+  // A later save must not overwrite the reloaded tools with a shorter list.
+  const chooser = page.waitForEvent('filechooser');
+  const importing = page.evaluate(async () =>
+    (await import('/js/solid/commands/registry.js')).runCommand('tools.symbols.import'));
+  await (await chooser).setFiles({
+    name: 'Bench.svg', mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" stroke="black" /></svg>'),
+  });
+  await importing;
+  const library = page.locator('.symbol-library-dialog');
+  await library.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await chest.setAction('My symbols', 'Add to My Tools');
+  const resaved = await storedTools();
+  assert.equal(resaved.length, wholeSet.length + 1);
+  assert.deepEqual(resaved.slice(0, -1), wholeSet);
+  assert.equal(resaved.at(-1).name, 'Bench');
+  assert.equal(resaved.at(-1).style.markerStyle, 'symbol');
+  await page.reload({ waitUntil: 'networkidle' });
+  await chest.open();
+  assert.equal(await chest.section().locator('.tc-tool').count(), resaved.length);
+  await chest.tile('Bench').waitFor();
+  const loaded = await page.evaluate(async () =>
+    (await import('/js/tools/tool-chest-presets.js')).getToolChestPresets().filter(tool => tool.setId === 'my-tools'));
+  assert.deepEqual(loaded, resaved);
+  await page.evaluate(async content => {
+    const { createTab } = await import('/js/ui/chrome/tabs.js');
+    const { loadPDF } = await import('/js/pdf/loader.js');
+    const { index } = createTab('starter-count.pdf');
+    await loadPDF('starter-count.pdf', index, Uint8Array.from(content));
+  }, bytes);
+  const first = chest.section().locator('button[aria-keyshortcuts="1"]');
+  await first.click();
+  assert.equal(await first.getAttribute('aria-pressed'), 'true');
+  const canvas = await page.locator('#pdf-canvas').boundingBox();
+  await page.mouse.click(canvas.x + canvas.width * 0.5, canvas.y + canvas.height * 0.25);
+  await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()?.annotations.length === 1);
+  const count = await page.evaluate(async () => (await import('/js/core/state.ts')).getActiveDocument().annotations[0]);
+  assert.deepEqual([count.type, count.markerStyle, count.symbolId, count.number],
+    ['count', 'symbol', starter.style.symbolId, 1]);
+  const countDownload = page.waitForEvent('download');
+  await page.evaluate(async () => (await import('/js/pdf/saver.js')).savePDF());
+  const output = await PDFDocument.load(await readFile(await (await countDownload).path()));
+  const refs = output.getPage(0).node.Annots();
+  assert.equal(refs.size(), 1);
+  const marker = output.context.lookup(refs.get(0));
+  assert.equal(marker.get(PDFName.of('OPS_SymbolId')).decodeText(), starter.style.symbolId);
+  assert.equal(marker.get(PDFName.of('OPS_MarkerStyle')).decodeText(), 'symbol');
+  assert.ok(marker.get(PDFName.of('AP')));
   assert.deepEqual(errors, []);
-  console.log('Tool Chest smoke passed: create/move/delete named set, saved presets, Recent Tools, PDF save');
+  console.log('Tool Chest smoke passed: create/move/delete named set, saved presets, Recent Tools, starter and imported symbols after reload, PDF save');
 } finally {
   await browser.close();
   await server.close();
+  await rm(directory, { recursive: true, force: true });
 }

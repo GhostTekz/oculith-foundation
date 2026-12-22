@@ -14,7 +14,7 @@
 // the system default outside the PDF area. Setting body cursor would change
 // the cursor over the toolbar, sidebar, dialogs, etc.
 
-import { createMemo, createEffect } from 'solid-js';
+import { createMemo, createEffect, createRoot } from 'solid-js';
 import { state, getActiveDocument } from '../core/state.js';
 import { interactionState } from '../core/stores/interaction-store.js';
 import { getAnnotationHoverCursor } from './cursors/annotation-cursors.js';
@@ -62,9 +62,10 @@ function _toolCursor(tool) {
 }
 
 // The reactive memo. Reading it returns the cursor that should be visible
-// right NOW given the current state. Branches are ordered by priority —
+// right NOW given the current state. It lives as long as the app, in a root
+// of its own, so Solid owns it. Branches are ordered by priority —
 // higher items in this function override lower ones.
-const cursor = createMemo(() => {
+const cursor = createRoot(() => createMemo(() => {
   // 1. Pan in progress (any kind) → grabbing
   if (interactionState.isPanning) return 'grabbing';
 
@@ -109,7 +110,7 @@ const cursor = createMemo(() => {
 
   // 8. Default for the current tool
   return _toolCursor(state.currentTool);
-});
+}));
 
 // Cached .main-view ref. The element is created by SolidJS App.jsx and lives
 // for the lifetime of the app, but isConnected goes false on hot reload, so
@@ -139,12 +140,13 @@ export function initCursor() {
   if (_initialized) return;
   _initialized = true;
 
-  createEffect(() => {
+  // Started once from app start-up, outside any component: in a root of its own.
+  createRoot(() => createEffect(() => {
     const c = cursor();
     const el = _findMainView();
     if (el) el.style.cursor = c;
     document.body.classList.toggle('pdf-cursor-override', _isOverrideMode());
-  });
+  }));
 }
 
 // Exported for debugging — read the current derived cursor without subscribing.

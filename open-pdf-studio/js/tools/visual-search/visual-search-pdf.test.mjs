@@ -123,7 +123,7 @@ async function searchAndCount({ rotate = 0, cropBox, viewBox }) {
     const results = await session.runSearch({ pages: [1], createCanvas });
     assert.equal(store.status(), 'done');
     const chosen = store.chosenResults();
-    const counts = await session.createCountMarkups('stopcontacten');
+    const counts = await session.createCountMarkups('receptacles');
     const bytes = await save(fx.bytes);
     return { fx, expected, results, chosen, counts, bytes };
   } finally {
@@ -145,7 +145,7 @@ test('25 receptacles in four rotations: â‰¥ 24 found at the default threshold, â
     // Numbered counts in the chosen category, in reading order.
     assert.equal(counts.length, chosen.length);
     assert.deepEqual(counts.map((c) => c.number), counts.map((_, i) => i + 1));
-    assert.ok(counts.every((c) => c.type === 'count' && c.categoryId === 'stopcontacten' && c.page === 1));
+    assert.ok(counts.every((c) => c.type === 'count' && c.categoryId === 'receptacles' && c.page === 1));
     for (let i = 1; i < counts.length; i++) {
       const [a, b] = [counts[i - 1], counts[i]];
       assert.ok(b.y > a.y - 8, 'numbers run top to bottom');
@@ -162,7 +162,7 @@ test('25 receptacles in four rotations: â‰¥ 24 found at the default threshold, â
     }
     assert.ok(onSymbol >= 24, `${onSymbol} saved counts sit on a receptacle`);
     assert.deepEqual(raw.map((r) => r.number).sort((a, b) => a - b), counts.map((c) => c.number));
-    assert.ok(raw.every((r) => r.category === 'stopcontacten'));
+    assert.ok(raw.every((r) => r.category === 'receptacles'));
 
     // Reopened: same numbers, category and positions.
     const back = await reopenCounts(bytes);
@@ -170,7 +170,7 @@ test('25 receptacles in four rotations: â‰¥ 24 found at the default threshold, â
     for (const c of counts) {
       const b = back.find((x) => x.number === c.number);
       assert.ok(b, `count ${c.number} reopened`);
-      assert.equal(b.categoryId, 'stopcontacten');
+      assert.equal(b.categoryId, 'receptacles');
       assert.ok(Math.abs(b.x - c.x) < 0.01 && Math.abs(b.y - c.y) < 0.01);
     }
   });
@@ -233,4 +233,96 @@ test('a pick on blank paper gives no template', { skip: !napi && 'no @napi-rs/ca
   } finally {
     await destroy();
   }
+});
+
+test('offscreen search sheets release their operator lists, preserving visible sheets and concurrent renders',
+  { skip: !napi && 'no @napi-rs/canvas' }, async () => {
+    const fx = await buildReceptacleFixture({ pages: 4 });
+    const { doc, destroy } = await openDoc(fx.bytes, 'lifetime');
+    try {
+      const pages = await Promise.all([1, 2, 3, 4].map(n => doc.pdfDoc.getPage(n)));
+      const render = n => session.renderSearchPage(doc, n, 0.5, createCanvas);
+      const visible = await render(1);
+      const first = await render(2);
+      await render(3);
+      await render(4);
+      assert.ok(pages[0]._intentStates.size > 0, 'keep the current sheet');
+      for (const page of pages.slice(1)) assert.equal(page._intentStates.size, 0, 'no cached display list');
+      const both = await Promise.all([render(2), render(2)]);
+      for (const raster of both) assert.deepEqual(raster.rgba, first.rgba);
+      assert.equal(pages[1]._intentStates.size, 0);
+      assert.deepEqual((await render(1)).rgba, visible.rgba);
+
+      // A second tab is displaying the very same PDF.js page.
+      state.documents.push({ id: 'sibling', pdfDoc: doc.pdfDoc, currentPage: 3 });
+      await render(3);
+      assert.ok(pages[2]._intentStates.size > 0);
+      // Navigation while rasterizing changes which sheet is in use.
+      await session.renderSearchPage(doc, 4, 0.5, (w, h) => {
+        doc.currentPage = 4;
+        return createCanvas(w, h);
+      });
+      assert.ok(pages[3]._intentStates.size > 0);
+    } finally {
+      await destroy();
+    }
+  });
+
+test('a tab switch cannot rotate a pending search raster or continue a scan in another tab',
+  { skip: !napi && 'no @napi-rs/canvas' }, async () => {
+    const fx = await buildReceptacleFixture({ pages: 3 });
+    const { doc, destroy } = await openDoc(fx.bytes, 'switch');
+    try {
+      state.documents.push({ id: 'unrelated', currentPage: 2, pageRotations: { 2: 90 } });
+      const pending = session.renderSearchPage(doc, 2, 1, createCanvas);
+      state.activeDocumentIndex = 1;
+      assert.equal((await pending).width, 792, 'raster uses the source document rotation');
+      state.activeDocumentIndex = 0;
+      const [x, y] = puntNaarAppRuimte(fx.symbols[0].cx, fx.symbols[0].cy, [0, 0, 792, 612], 0);
+      store.setTemplate(await session.buildTemplate(doc, 1, { x: x - 12, y: y - 12, width: 24, height: 24 }, createCanvas));
+      let renders = 0;
+      await session.runSearch({ pages: [2, 3], createCanvas(w, h) {
+        renders++;
+        state.activeDocumentIndex = 1;
+        return createCanvas(w, h);
+      } });
+      assert.equal(renders, 1);
+      assert.equal(store.status(), 'cancelled');
+      assert.equal((await doc.pdfDoc.getPage(2))._intentStates.size, 0);
+    } finally {
+      await destroy();
+    }
+  });
+
+test('search holds are shared with other readers and released on failure',
+  { skip: !napi && 'no @napi-rs/canvas' }, async () => {
+    const { holdPage, pageHeld } = await import('../../pdf/page-holds.js');
+    const fx = await buildReceptacleFixture({ pages: 2 });
+    const { doc, destroy } = await openDoc(fx.bytes, 'readers');
+    try {
+      const page = await doc.pdfDoc.getPage(2);
+      const release = holdPage(doc.pdfDoc, 2);
+      await session.renderSearchPage(doc, 2, 1, createCanvas);
+      assert.ok(page._intentStates.size > 0, 'other reader can still use decoded objects');
+      assert.equal(release(), true);
+      await assert.rejects(session.renderSearchPage(doc, 2, 1, () => { throw new Error('no canvas'); }), /no canvas/);
+      assert.equal(pageHeld(doc.pdfDoc, 2), false);
+      assert.equal(page._intentStates.size, 0);
+    } finally {
+      await destroy();
+    }
+  });
+
+test('closing the source tab releases Visual Search thumbnails and template', async () => {
+  const { documentClosed } = await import('../../core/document-lifecycle.js');
+  const doc = { id: 'target' };
+  store.setTemplate({ docId: doc.id });
+  store.setResultsDocId(doc.id);
+  store.setResults([{ thumb: { data: new Uint8ClampedArray(100) } }]);
+  documentClosed({ id: 'unrelated' }, [doc]);
+  assert.equal(store.results().length, 1);
+  documentClosed(doc);
+  assert.equal(store.results().length, 0);
+  assert.equal(store.template(), null);
+  assert.equal(store.resultsDocId(), null);
 });

@@ -3,7 +3,7 @@ import { state, createDocument, getActiveDocument, findDocumentByPath, clearSele
 import { appVersion } from '../../core/app-version.js';
 import { edition } from '../../editions/active.js';
 import { undoStackOf } from '../../core/undo-stacks.js';
-import { renderPage, renderContinuous, clearPdfView } from '../../pdf/renderer.js';
+import { renderPage, renderContinuous, clearPdfView, releasePageDetails } from '../../pdf/renderer.js';
 import { hideFormFieldsBar } from '../../pdf/form-layer.js';
 import { redrawAnnotations, redrawContinuous, updateQuickAccessButtons } from '../../annotations/rendering.js';
 import { updateAllStatus } from './status-bar.js';
@@ -17,7 +17,7 @@ import { persistReaderPosition, restoreReaderPosition } from '../../pdf/reader-m
 import { hasPendingRestore } from '../../core/reader-mode-tracking.js';
 import { actiefNaSluiten } from '../../pdf/handtekeningen/opslaan.js';
 import { clearRegionSelection } from '../../tools/region-selection.js';
-import { documentClosed, documentPathChanged } from '../../core/document-lifecycle.js';
+import { beforeLeavingSheet, documentClosed, documentPathChanged } from '../../core/document-lifecycle.js';
 import { commitFocusedPropertyField } from './commit-focused-field.js';
 import { documentName } from '../../core/document-name.js';
 
@@ -69,6 +69,12 @@ export function switchToTab(index) {
   // Commit a pending Properties field edit to the document it belongs to.
   if (index !== state.activeDocumentIndex) commitFocusedPropertyField();
 
+  // Finish the open text session while its drawing still owns the history.
+  if (index !== state.activeDocumentIndex) {
+    if (state.isEditingText) document.querySelector('.inline-text-editor')?.blur();
+    closeAllPopups();
+  }
+
   // Save scroll position of current document
   const currentDoc = getActiveDocument();
   if (currentDoc) {
@@ -86,6 +92,9 @@ export function switchToTab(index) {
 
   // Cancel any pending zoom render from the previous document
   cancelPendingZoom();
+
+  // Roll back a pending edit before its selection or document changes.
+  beforeLeavingSheet(currentDoc);
 
   // Clear any selected annotation (panel stays open per user preference)
   const curDoc = getActiveDocument();
@@ -148,6 +157,7 @@ export function switchToTab(index) {
   const pdfContainer = document.getElementById('pdf-container');
 
   if (newDoc && newDoc.pdfDoc) {
+    releasePageDetails();
     // Show PDF container, hide placeholder
     if (placeholder) placeholder.style.display = 'none';
     if (pdfContainer) pdfContainer.classList.add('visible');
@@ -227,6 +237,8 @@ export async function closeTab(index, force = false, dialogAction = null) {
   if (index < 0 || index >= state.documents.length) return false;
 
   const doc = state.documents[index];
+
+  if (index === state.activeDocumentIndex) beforeLeavingSheet(doc);
 
   // Check for unsaved changes - show Save / Don't Save / Cancel dialog.
   // `dialogAction` ('save'|'dontsave') slaat de native dialoog over — voor de

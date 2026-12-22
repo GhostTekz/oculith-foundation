@@ -291,3 +291,43 @@ test('een bewerking buiten selectie en geschiedenis valt binnen een seconde op, 
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(ap.gedelegeerd(d).has('a'), false, 'na het gebaar valt de bewerking op');
 });
+
+test('No fill on a selected imported box invalidates its painted appearance before the pending undo step', (t) => {
+  // The properties redraw can be the only redraw after the click. Keep it
+  // inside the bitmap cache window, including on slow test machines.
+  t.mock.method(performance, 'now', () => 100);
+  for (const [before, after] of [['#ff0000', null], [null, 'none']]) {
+    const { doc, modellen } = maakDoc();
+    const box = Object.assign(modellen[0], { type: 'box', fillColor: before });
+    doc._extBron.get(box.id).sig = vingerafdruk(box);
+    doc.selectedAnnotation = box;
+    state.documents = [doc];
+    const d = state.documents[0];
+    const painted = new Set(['10R', '11R']);
+    assert.equal(ap.apOverslaan(d, 1, painted).klopt, true);
+    box.fillColor = after;
+    const next = ap.apOverslaan(d, 1, painted);
+    assert.equal(next.klopt, false, 'the page bitmap needs repainting');
+    assert.deepEqual([...next.overslaan], ['b'], 'only the untouched appearance remains delegated');
+    assert.deepEqual(ap.apToonVoorPagina(d, 1).nms, ['b']);
+  }
+});
+
+test('a bulk fill edit and undo both invalidate cached appearances in the same frame', (t) => {
+  t.mock.method(performance, 'now', () => 100);
+  const { doc, modellen } = maakDoc();
+  doc.selectedAnnotations = modellen.slice(0, 2);
+  state.documents = [doc];
+  const d = state.documents[0];
+  assert.deepEqual(ap.apToonVoorPagina(d, 1).nms, ['a', 'b']);
+  for (const model of d.selectedAnnotations) model.fillColor = 'none';
+  assert.equal(ap.apToonVoorPagina(d, 1), null);
+  // History changes must also be seen when the selection no longer
+  // contains either of the annotations that undo restores.
+  d.selectedAnnotations = [];
+  d.undoStack.push({ type: 'bulkModify' });
+  assert.equal(ap.apToonVoorPagina(d, 1), null);
+  d.redoStack.push(d.undoStack.pop());
+  for (const model of modellen.slice(0, 2)) delete model.fillColor;
+  assert.deepEqual(ap.apToonVoorPagina(d, 1).nms, ['a', 'b']);
+});

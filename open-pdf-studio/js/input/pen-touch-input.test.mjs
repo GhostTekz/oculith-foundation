@@ -177,6 +177,53 @@ async function fresh(tool = 'line') {
 
 // Touch first: after a pen, palm rejection ignores fingers for a while.
 
+test('pinching cannot leave a dimension, arc, volume or cutout point behind', async () => {
+  for (const tool of ['radius', 'diameter', 'measureRadius3', 'measureArc', 'measureVolume', 'addHole']) {
+    await fresh(tool);
+    finger('down', 50, 80, 60);
+    finger('down', 51, 140, 60);
+    finger('move', 50, 50, 60);
+    finger('move', 51, 170, 60);
+    finger('up', 51, 170, 60);
+    finger('up', 50, 50, 60);
+    assert.deepEqual(tools, [], tool);
+    finger('down', 52, 80, 60);
+    finger('up', 52, 83, 61);
+    assert.deepEqual(tools, ['down 52@83,61', 'up 52@83,61'], tool);
+  }
+});
+
+test('a deferred point cannot land as a different tool after a switch', async () => {
+  await fresh('measureArea');
+  finger('down', 55, 80, 60);
+  state.currentTool = 'count';
+  finger('up', 55, 80, 60);
+  assert.deepEqual(tools, []);
+});
+
+test('a second touch awaiting the first line end stays provisional when snap data arrives', async () => {
+  await fresh('line');
+  finger('down', 57, 10, 10);
+  finger('up', 57, 10, 10);
+  finger('down', 58, 80, 60);
+  // The first tap starts the line as its geometry comes in. Finger 58
+  // is still down and has yet to become a pinch with finger 59.
+  state.isDrawing = true;
+  try {
+    readGeometryAt(10, 10);
+    await settle();
+    finger('down', 59, 140, 60);
+    finger('move', 58, 50, 60);
+    finger('move', 59, 170, 60);
+    finger('up', 59, 170, 60);
+    finger('up', 58, 50, 60);
+    assert.deepEqual(tools, ['down 57@10,10', 'up 57@10,10']);
+    assert.equal(gesturesCancelled, 0, 'the previous endpoint stays active');
+  } finally {
+    state.isDrawing = false;
+  }
+});
+
 test('a finger held for the geometry and lifted, then a finger that needs none: the held one lands first', async () => {
   await fresh();
   finger('down', 1, 10, 10);
@@ -228,6 +275,20 @@ test('a pinch with two fingers puts nothing into the drawing tool, also after th
   await settle();
   assert.deepEqual(tools, [], 'neither finger reaches the line tool');
   assert.ok(navigation.includes('pinch-start'), 'both fingers pinch (the held finger moves the pinch too)');
+});
+
+test('a held finger cannot place a point on a new sheet, and the old canvas is released', async () => {
+  const { beforeLeavingSheet } = await import('../core/document-lifecycle.js');
+  await fresh('measureArea');
+  state.activeContinuousCanvas = surface;
+  state.activeContinuousPage = 1;
+  finger('down', 73, 50, 50);
+  beforeLeavingSheet(doc);
+  finger('up', 73, 50, 50);
+  await settle();
+  assert.deepEqual(tools, []);
+  assert.equal(state.activeContinuousCanvas, null);
+  assert.equal(state.activeContinuousPage, null);
 });
 
 test('finger points of a point tool land in the order they were tapped', async () => {
@@ -531,4 +592,18 @@ test('a held tap whose page point could not be told lands only while the view is
   assert.deepEqual(landed.map((l) => `${l.type} ${l.id}`), ['down 58', 'up 58'], 'the tap without a page point is dropped');
   near(landed[0].x, 20, 'the other lands on its page point, x');
   near(landed[0].y, 20, 'the other lands on its page point, y');
+});
+
+test('leaving a sheet cancels pending pen taps before the next sheet can receive the release', async () => {
+  const { beforeLeavingSheet } = await import('../core/document-lifecycle.js');
+  await fresh();
+  pen('down', 72, 10, 10);
+  pen('up', 72, 10, 10);
+  pen('down', 72, 20, 20);
+  beforeLeavingSheet(doc);
+  pen('up', 72, 20, 20);
+  readGeometryAt(10, 10);
+  readGeometryAt(20, 20);
+  await settle();
+  assert.deepEqual(tools, []);
 });

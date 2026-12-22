@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { pageStepTarget } from './page-step.js';
+import { pageStepTarget, settlePageStep } from './page-step.js';
 
 const docOf = (page, numPages = 1000) => ({ currentPage: page, pdfDoc: { numPages } });
 
@@ -51,4 +51,26 @@ test('facing view: goToPage turns spreads, so steps do not stack', () => {
 test('no document or no pages', () => {
   assert.equal(pageStepTarget(null, 1), null);
   assert.equal(pageStepTarget({ currentPage: 1, pdfDoc: { numPages: 0 } }, 1), null);
+});
+
+test('returning to the first sheet after Next never replays an earlier step', () => {
+  const doc = docOf(1);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(pageStepTarget(doc, 1), 2);
+    doc.currentPage = 2;
+    settlePageStep(doc, 2);
+    doc.currentPage = 1;
+  }
+});
+
+test('an intermediate render retains the last target, a direct jump clears it', () => {
+  const doc = docOf(1);
+  assert.equal(pageStepTarget(doc, 1), 2);
+  assert.equal(pageStepTarget(doc, 1), 3);
+  doc.currentPage = 2;
+  settlePageStep(doc, 2);
+  assert.equal(pageStepTarget(doc, 1), 4);
+  doc.currentPage = 1;
+  settlePageStep(doc);
+  assert.equal(pageStepTarget(doc, 1), 2);
 });

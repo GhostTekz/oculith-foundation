@@ -1,3 +1,4 @@
+import { sketchTarget } from '../sketch-target.js';
 // Lengthen — click-driven CAD tool that changes a straight line's length while
 // keeping its direction. Two clicks:
 //   1. Click a line near the END you want to move (the nearer endpoint is
@@ -45,7 +46,7 @@ export const lengthenTool = {
 
     if (!_state.line) {
       const clicked = ctx.findAnnotationAt(x, y);
-      if (!_isLine(clicked)) return;
+      if (!_isLine(clicked) || !sketchTarget(clicked, ctx)) return;
       const dStart = Math.hypot(x - clicked.startX, y - clicked.startY);
       const dEnd = Math.hypot(x - clicked.endX, y - clicked.endY);
       _state.line = clicked;
@@ -57,6 +58,7 @@ export const lengthenTool = {
     }
 
     const line = _state.line;
+    if (!sketchTarget(line, ctx)) { _reset(); return; }
     // The fixed endpoint anchors the direction; the moving endpoint slides.
     const anchor = _state.movingEnd === 'start'
       ? { x: line.endX, y: line.endY }

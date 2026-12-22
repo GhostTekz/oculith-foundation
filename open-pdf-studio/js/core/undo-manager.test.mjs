@@ -311,6 +311,47 @@ test('annotation layer creation joins object acceptance in one undo transaction'
   assert.equal(doc.annotations[0].id, 'plug-1');
 });
 
+test('the Markups list column settings and the status set join an object add in one undo step, and come back exactly', async () => {
+  const doc = openen([]);
+  // What the document had: one text column of its own, no choice or number columns, statuses turned off.
+  doc.markupTextColumnName = 'Remark';
+  doc.markupStatusSet = false;
+  const before = undo.markupColumnSettings(doc);
+  assert.deepEqual(Object.keys(before), ['markupTextColumnName', 'markupStatusSet'], 'only what the document has');
+  assert.deepEqual([...undo.MARKUP_COLUMN_SETTINGS], ['markupTextColumnName', 'markupTextColumn2Name', 'markupChoiceColumn', 'markupChoiceColumn2',
+    'markupNumberColumn', 'markupNumberColumn2', 'markupCheckmarkColumn', 'markupFormulaColumn', 'markupStatusSet']);
+  undo.beginUndoTransaction();
+  // A tool claims columns and a status set, then adds its object.
+  doc.markupChoiceColumn = { version: 1, name: 'Kind', options: ['Straight', 'Tee'] };
+  doc.markupNumberColumn = { version: 1, name: 'Length (ft)' };
+  doc.markupStatusSet = { statuses: [{ key: 'open', label: 'Open' }] };
+  assert.equal(undo.recordMarkupColumnsChange(doc, before), true);
+  const object = vak('tray-1', 10, { markupChoiceValue: 'Straight' });
+  doc.annotations.push(object);
+  undo.recordBulkAdd([object]);
+  undo.endUndoTransaction();
+  assert.equal(doc.undoStack.length, 1, 'one step');
+  const after = undo.markupColumnSettings(doc);
+  // The settings are copied when recorded: a later change to the document's objects does not reach the step.
+  doc.markupChoiceColumn.options.push('Cross');
+  doc.markupChoiceColumn.options.pop();
+  await undo.undo();
+  assert.deepEqual(kloon(undo.markupColumnSettings(doc)), kloon(before));
+  assert.equal(doc.markupChoiceColumn, undefined, 'a column the document did not have is gone, not left empty');
+  assert.equal(doc.markupNumberColumn, undefined);
+  assert.equal(doc.markupStatusSet, false, 'statuses turned off stay off');
+  assert.equal(doc.markupTextColumnName, 'Remark');
+  assert.deepEqual(kloon(doc.annotations), []);
+  assert.equal(doc.modified, false, 'back to the saved state');
+  await undo.redo();
+  assert.deepEqual(kloon(undo.markupColumnSettings(doc)), kloon(after));
+  assert.equal(doc.annotations[0].id, 'tray-1');
+  // Nothing changed: no step. Another document than the one shown: refused.
+  assert.equal(undo.recordMarkupColumnsChange(doc, undo.markupColumnSettings(doc)), false);
+  assert.equal(undo.recordMarkupColumnsChange({ ...doc, id: 'another-document' }, before), false);
+  assert.equal(doc.undoStack.length, 1);
+});
+
 test('undo of a page rotation after a save wrote it into the file (/Rotate) turns the page back', async () => {
   const doc = openen([]);
   doc.pdfDoc = null; // nothing to draw
@@ -363,4 +404,48 @@ test('a debounced property change obeys the PDF-byte limit of the history', () =
   assert.deepEqual(doc.undoStack.map((c) => c.type), ['pageStructure', 'modifyAnnotation'],
     'the oldest step over the 256 MB limit went');
   assert.equal(doc.savedUndoStackLength, 1, 'the clean point moved with it');
+});
+
+test('each undo and redo step is told before and after the whole step, with its direction, also to the state restore hook', async () => {
+  const doc = openen([vak('a', 0)]);
+  const log = [];
+  const previousEdition = globalThis.__ocudrawEdition;
+  globalThis.__ocudrawEdition = { undo: { restoreExtensionState(target, id, value, meta, direction) {
+    if (id !== 'sample') return false;
+    log.push(`restore ${direction} ${value.n}`);
+    target.sampleExtensionState = value;
+    return true;
+  } } };
+  const stop = undo.onHistoryStep(({ phase, direction, doc: stepDoc, command }) => {
+    assert.equal(stepDoc, doc);
+    // Before: nothing of the step applied yet. After: all of it, the annotation moved and the state restored.
+    log.push(`${phase} ${direction} ${command.type} x=${doc.annotations[0].x} n=${doc.sampleExtensionState?.n ?? '-'}`);
+  });
+  try {
+    doc.sampleExtensionState = { n: 1 };
+    klaarzetten(doc, { type: 'compound', commands: [
+      { type: 'modifyAnnotation', id: 'a', oldState: vak('a', 0), newState: vak('a', 9) },
+      { type: 'modifyExtensionState', extensionId: 'sample', oldState: { n: 0 }, newState: { n: 1 }, oldMeta: null, newMeta: null },
+    ] });
+    doc.annotations[0].x = 9;
+    await undo.undo();
+    await undo.redo();
+    assert.deepEqual(log, [
+      'before undo compound x=9 n=1', 'restore undo 0', 'after undo compound x=0 n=0',
+      'before redo compound x=0 n=0', 'restore redo 1', 'after redo compound x=9 n=1',
+    ]);
+    // Stopped: told no more. A hook that throws stops neither the step nor the others.
+    stop();
+    const throwing = undo.onHistoryStep(() => { throw new Error('listener'); });
+    const seen = [];
+    const second = undo.onHistoryStep(({ phase, direction }) => seen.push(`${phase} ${direction}`));
+    const error = console.error;
+    console.error = () => {};
+    try { await undo.undo(); } finally { console.error = error; throwing(); second(); }
+    assert.deepEqual(seen, ['before undo', 'after undo']);
+    assert.equal(log.length, 7);
+    assert.equal(doc.annotations[0].x, 0);
+    // Something that is not a function is not kept (a restore hook of four arguments: the test above).
+    assert.equal(undo.onHistoryStep(null)(), undefined);
+  } finally { stop(); globalThis.__ocudrawEdition = previousEdition; }
 });

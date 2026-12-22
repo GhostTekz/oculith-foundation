@@ -123,7 +123,7 @@ test('a symbol count preset placed from the Tool Chest numbers in its category a
   source.addPage([595, 842]);
   const doc = openDocument([
     // A dot count in another category is not part of this numbering.
-    createAnnotation({ type: 'count', page: 1, x: 20, y: 20, categoryId: 'deuren', number: 1, markerStyle: 'dot', color: '#e11d48' }),
+    createAnnotation({ type: 'count', page: 1, x: 20, y: 20, categoryId: 'doors', number: 1, markerStyle: 'dot', color: '#e11d48' }),
   ]);
   tools.activateToolPreset(preset.id);
   const placed = [place(100, 200), place(160, 200), place(220, 200)];

@@ -8,6 +8,7 @@ import {
   setLoadingVisible as setVisible, setLoadingMessage as setMessage,
 } from '../../bridge.js';
 import i18next from '../../i18n/config.js';
+import { extractDialogData } from '../../solid/components/dialogs/extract-pages.js';
 
 // Show loading overlay
 export function showLoading(message = 'Loading...') {
@@ -177,16 +178,12 @@ export function hideInsertPageDialog() {
 // Extract Pages Dialog (Solid.js)
 // ============================================
 
-export function showExtractPagesDialog() {
-  const activeDoc = getActiveDocument();
-  if (!activeDoc?.pdfDoc) {
+export function showExtractPagesDialog(data = extractDialogData(getActiveDocument())) {
+  if (!data.pdfDoc) {
     showMessage(i18next.t('noDocumentOpen'));
     return;
   }
-  openDialog('extract-pages', {
-    currentPage: activeDoc.currentPage,
-    totalPages: activeDoc.pdfDoc.numPages,
-  });
+  openDialog('extract-pages', data);
 }
 
 export function hideExtractPagesDialog() {

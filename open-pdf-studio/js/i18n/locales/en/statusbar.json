@@ -12,6 +12,7 @@
     "formRadio": "Form Radio Button",
     "screenshot": "Screenshot",
     "calibrationPick": "Calibrate: click two points of a known length (Esc cancels)",
+    "measureDistance": "Length: click the start and the end, then click once more on the side for the dimension line (Esc keeps it; a pen or finger finishes at the end)",
     "snapshot": "Snapshot",
     "formatPainter": "Format Painter"
   },
@@ -176,5 +177,7 @@
     "moveHint": "Drop on the other split to move the document there"
   },
   "areaHoleFailed": "Could not subtract this hole. The area was kept unchanged.",
-  "snapReading": "Reading the drawing to snap to…"
+  "snapReading": "Reading the drawing to snap to…",
+  "scaleSourceTitle": "Scale source: {{source}}.",
+  "scaleWithSource": "{{scale}} · {{source}}"
 }

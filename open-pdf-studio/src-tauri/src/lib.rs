@@ -558,10 +558,20 @@ fn save_catalog(id: String, data: String) -> Result<bool, String> {
     Ok(true)
 }
 
+// Only a missing file permits callers to create a fresh catalog. Preserve
+// read failures so a temporarily unreadable library cannot be replaced.
+fn read_catalog(path: &std::path::Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 #[tauri::command(async)]
-fn load_catalog(id: String) -> Option<String> {
+fn load_catalog(id: String) -> Result<Option<String>, String> {
     let path = get_catalogs_dir().join(veilige_catalogus_bestandsnaam(&id));
-    fs::read_to_string(&path).ok()
+    read_catalog(&path)
 }
 
 #[tauri::command(async)]
@@ -4193,6 +4203,7 @@ async fn render_tile_scene_region(
     let (doc, meta) = {
         let (app, path) = (app.clone(), path.clone());
         run_blocking("Document load", move || {
+            require_optional_parse(&path)?;
             let doc = get_or_load_doc_at_generation(&path, &app.state::<PdfBytesCache>(), &app.state::<DocHandleCache>(), generation)?;
             if doc.has_optional_content() {
                 return Err("OCG content requires PDFium renderer".into());
@@ -4338,20 +4349,36 @@ fn perf_enabled() -> bool {
 /// per pagina).
 type ContentSizes = std::collections::HashMap<String, ((u64, Option<std::time::SystemTime>), std::sync::Arc<Vec<u64>>)>;
 static CONTENT_SIZES: std::sync::OnceLock<std::sync::Mutex<ContentSizes>> = std::sync::OnceLock::new();
+static CONTENT_PROBES: std::sync::OnceLock<single_flight::SingleFlight> = std::sync::OnceLock::new();
 
-fn page_content_sizes(path: &str) -> Result<std::sync::Arc<Vec<u64>>, String> {
+// Classification and scene rendering are optional. Both have a PDFium
+// fallback, but opening their document handle copies every stream first.
+fn require_optional_parse(path: &str) -> Result<(), String> {
+    let len = fs::metadata(path).map_err(|e| format!("stat: {}", e))?.len();
+    if len > display_list_cache::DOCUMENT_BYTES as u64 {
+        return Err("large document requires page rendering with PDFium".into());
+    }
+    Ok(())
+}
+
+fn page_content_sizes(path: &str, limit: u64) -> Result<Option<Arc<Vec<u64>>>, String> {
     use lopdf::{Document, Object};
-    let meta = std::fs::metadata(path).map_err(|e| format!("stat: {}", e))?;
+    use std::io::Read;
+    let file = File::open(path).map_err(|e| format!("open: {}", e))?;
+    let meta = file.metadata().map_err(|e| format!("stat: {}", e))?;
+    if meta.len() > limit {
+        return Ok(None);
+    }
     let identity = (meta.len(), meta.modified().ok());
     let cache = CONTENT_SIZES.get_or_init(|| std::sync::Mutex::new(Default::default()));
     if let Ok(c) = cache.lock() {
         if let Some((id, sizes)) = c.get(path) {
             if *id == identity {
-                return Ok(sizes.clone());
+                return Ok(Some(sizes.clone()));
             }
         }
     }
-    let doc = Document::load(path).map_err(|e| format!("load: {}", e))?;
+    let doc = Document::load_from(file.take(meta.len())).map_err(|e| format!("load: {}", e))?;
     let sizes: Vec<u64> = doc
         .get_pages() // BTreeMap<u32, ObjectId>, gesorteerd op paginanummer
         .values()
@@ -4383,7 +4410,20 @@ fn page_content_sizes(path: &str) -> Result<std::sync::Arc<Vec<u64>>, String> {
         }
         c.insert(path.to_string(), (identity, sizes.clone()));
     }
-    Ok(sizes)
+    Ok(Some(sizes))
+}
+
+fn probe_content_size(path: &str, page_index: usize, limit: u64) -> Result<Option<u64>, String> {
+    if let Some(size) = one_page_content_size(path, page_index) {
+        return Ok(Some(size));
+    }
+    // Two different pages can miss the mapped probe together. The first
+    // fallback computes every page, so let the next caller reuse its result.
+    CONTENT_PROBES.get_or_init(single_flight::SingleFlight::new).run(path, || {
+        let Some(sizes) = page_content_sizes(path, limit)? else { return Ok(None) };
+        sizes.get(page_index).copied().map(Some)
+            .ok_or_else(|| format!("page {} out of range", page_index))
+    })
 }
 
 /// Goedkope zwaarte-probe: som van de GECOMPRIMEERDE content-stream-lengtes van
@@ -4393,21 +4433,16 @@ fn page_content_sizes(path: &str) -> Result<std::sync::Arc<Vec<u64>>, String> {
 /// draait op de hoofdthread en bevroor het venster tijdens het inlezen.
 /// The page is read on its own first (content_sizes.rs: the cross-reference
 /// table, the page tree and the page's streams, through a memory map), so a
-/// large set is not parsed whole for one page's number; a file that reader
-/// does not follow is loaded whole as before.
+/// large set is not parsed whole for one page's number. A null response
+/// requests a single PDFium worker when a full probe would exceed budget.
 #[tauri::command]
-async fn page_content_size(app: tauri::AppHandle, path: String, page_index: u32) -> Result<u64, String> {
+async fn page_content_size(app: tauri::AppHandle, path: String, page_index: u32) -> Result<Option<u64>, String> {
     fs_authority::require_readable(&app, &path)?;
-    let sizes = tauri::async_runtime::spawn_blocking(move || {
-        if let Some(size) = one_page_content_size(&path, page_index as usize) {
-            return Ok(Ok(size));
-        }
-        page_content_sizes(&path).map(|sizes| sizes.get(page_index as usize).copied()
-            .ok_or_else(|| format!("page {} out of range", page_index)))
+    tauri::async_runtime::spawn_blocking(move || {
+        probe_content_size(&path, page_index as usize, display_list_cache::DOCUMENT_BYTES as u64)
     })
         .await
-        .map_err(|e| format!("join: {}", e))??;
-    sizes
+        .map_err(|e| format!("join: {}", e))?
 }
 
 fn one_page_content_size(path: &str, page_index: usize) -> Option<u64> {
@@ -4499,6 +4534,7 @@ async fn analyze_page_type(
     let result = {
         let (app, path) = (app.clone(), path.clone());
         run_blocking("Page analysis", move || {
+            require_optional_parse(&path)?;
             let doc = get_or_load_doc_at_generation(&path, &app.state::<PdfBytesCache>(), &app.state::<DocHandleCache>(), generation)?;
             Ok(match doc.analyze_page_type(page_index as usize).map_err(|e| format!("{}", e))? {
                 open_pdf_render::PageType::Vector => "vector".to_string(),
@@ -4562,6 +4598,7 @@ async fn analyze_page_type_batch(
     let batch_results = {
         let (app, path) = (app.clone(), path.clone());
         run_blocking("Page analysis", move || {
+            require_optional_parse(&path)?;
             let doc = get_or_load_doc_at_generation(&path, &app.state::<PdfBytesCache>(), &app.state::<DocHandleCache>(), generation)?;
             Ok(doc.analyze_page_types_batch(&pages))
         }).await?
@@ -5399,7 +5436,9 @@ pub fn run(opts: StartupOpts) {
             // (the app blocks its menu entry and shortcuts otherwise). With
             // WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:<port> set as well, the
             // inspector can be reached from another machine over a tunnel.
-            #[cfg(desktop)]
+            // A release build has the inspector only when built with
+            // --features devtools; shipped builds are not.
+            #[cfg(all(desktop, any(debug_assertions, feature = "devtools")))]
             if std::env::var("OPDS_DEVTOOLS").map(|v| v == "1").unwrap_or(false) {
                 if let Some(window) = app.get_webview_window("main") {
                     window.open_devtools();
@@ -5811,6 +5850,49 @@ mod file_shell_tests {
         let path = dir.join("a&b|c^d%PATH%.pdf");
         fs::write(&path, b"%PDF-1.7").unwrap();
         path
+    }
+
+    #[test]
+    fn mapped_probe_precedes_budget_and_whole_probe_respects_it() {
+        use lopdf::{dictionary, xref::XrefType, Document, Stream};
+        let path = temp_file("probe");
+        let file = path.to_str().unwrap();
+        let mut doc = Document::with_version("1.5");
+        let pages = doc.new_object_id();
+        let stream = doc.add_object(Stream::new(dictionary! {}, b"q Q".to_vec()));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages, "Contents" => stream,
+        });
+        doc.objects.insert(pages, dictionary! {
+            "Type" => "Pages", "Count" => 1, "Kids" => vec![page.into()],
+        }.into());
+        let root = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages });
+        doc.trailer.set("Root", root);
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceTable;
+        doc.save(&path).unwrap();
+        assert_eq!(probe_content_size(file, 0, 1), Ok(Some(3)));
+        doc.reference_table.cross_reference_type = XrefType::CrossReferenceStream;
+        doc.save(&path).unwrap();
+        let len = fs::metadata(&path).unwrap().len();
+        assert_eq!(probe_content_size(file, 0, len - 1), Ok(None));
+        assert_eq!(probe_content_size(file, 0, len), Ok(Some(3)));
+        assert!(probe_content_size(file, 1, len).is_err());
+        assert_eq!(require_optional_parse(file), Ok(()));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn catalog_read_distinguishes_missing_from_unreadable() {
+        let path = temp_file("catalog");
+        let dir = path.parent().unwrap();
+        assert_eq!(read_catalog(&dir.join("missing.json")), Ok(None));
+        assert!(read_catalog(dir).is_err());
+        fs::write(&path, [0xff, 0xfe]).unwrap();
+        assert!(read_catalog(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), [0xff, 0xfe]);
+        fs::write(&path, "{}").unwrap();
+        assert_eq!(read_catalog(&path), Ok(Some("{}".into())));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

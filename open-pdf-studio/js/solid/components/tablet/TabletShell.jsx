@@ -206,7 +206,17 @@ export default function TabletShell() {
       // when the fingers lift): fitting now threw the page back mid-gesture.
       if (!rotated && pinchActief()) return;
       if (!shouldRefit({ rotated, scale: doc.scale, fittedScale: doc.fittedScale })) return;
-      import('../../../pdf/renderer.js').then((m) => m.refitView()).catch(() => {});
+      // The first resize also fires as the drawing replaces the start
+      // screen. Its fitted sheet can still be painting. Do not supersede it
+      // with an identical render or refit a tab that has since taken over.
+      import('../../../pdf/renderer.js').then(async (m) => {
+        if (getActiveDocument() !== doc) return;
+        if (!rotated) {
+          if (!(await m.fitIsOff()) || pinchActief() || getActiveDocument() !== doc) return;
+          if (!shouldRefit({ rotated, scale: doc.scale, fittedScale: doc.fittedScale })) return;
+        }
+        await m.refitView();
+      }).catch(() => {});
     };
     // The keyboard went away with nothing being typed: a sheet that opened
     // fitted while it was up (picked through the sheet index's search) was

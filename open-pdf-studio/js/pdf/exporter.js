@@ -327,7 +327,7 @@ export async function exportAsImages({ format = 'png', quality = 0.92, dpi = 150
  * @param {number} options.dpi - Export resolution, default 300
  * @param {number[]} options.pages - Array of 1-based page numbers
  */
-export async function exportAsRasterPdf({ dpi = 300, pages, doc = getActiveDocument() }) {
+export async function exportAsRasterPdf({ dpi = 300, pages, doc = getActiveDocument(), checkDestination }) {
   const pdf = doc?.pdfDoc, path = doc?.filePath;
   if (!pdf || !isTauri()) return;
   const selectionRevision = nativeOcgSelectionForDocument(doc).revision;
@@ -342,8 +342,9 @@ export async function exportAsRasterPdf({ dpi = 300, pages, doc = getActiveDocum
 
   const outputPath = await saveFileDialog(defaultName, [
     { name: 'PDF Files', extensions: ['pdf'] }
-  ]);
+  ], { throwOnError: !!checkDestination });
   if (!outputPath) return;
+  if (checkDestination) await checkDestination(outputPath);
 
   showLoading('Exporting raster PDF...');
   const capped = [];
@@ -390,7 +391,12 @@ export async function exportAsRasterPdf({ dpi = 300, pages, doc = getActiveDocum
 
     const pdfBytes = await newPdf.save();
     ensureCurrent();
-    await writeBinaryFileAtomic(outputPath, pdfBytes);
+    if (checkDestination) {
+      await checkDestination(outputPath);
+      ensureCurrent();
+    }
+    const written = await writeBinaryFileAtomic(outputPath, pdfBytes);
+    if (checkDestination && !written) throw new Error(i18next.t('dialogs:extractPages.failedWrite'));
     cappedExportWarning(capped, dpi);
 
     // Open the rasterised result in a new tab. Each page is now a flat image,
@@ -405,6 +411,7 @@ export async function exportAsRasterPdf({ dpi = 300, pages, doc = getActiveDocum
       console.error('Could not open raster PDF in a new tab:', e);
     }
   } catch (error) {
+    if (checkDestination) throw error;
     console.error('[export raster PDF]', error);
     showMessage(error?.message || String(error));
     return false;

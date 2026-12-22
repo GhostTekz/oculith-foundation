@@ -164,10 +164,10 @@ export class RangeRequestTooLong extends Error {
 // waiting for ever (a range transport has no way to fail a request).
 // range-big-object.test.mjs holds this to the PDF.js in use.
 export const REFUSED_MARK = 'range-refused-on-this-device';
-function failedAnswer(error) {
+function failedAnswer(error, mark = REFUSED_MARK) {
   const standIn = Object.create(ArrayBuffer.prototype);
   Object.defineProperty(standIn, 'byteLength', { value: 0 });
-  Object.defineProperty(standIn, 'length', { get() { throw new Error(`${REFUSED_MARK}: ${error.message}`); } });
+  Object.defineProperty(standIn, 'length', { get() { throw new Error(`${mark}: ${error.message ?? error}`); } });
   const view = new Uint8Array(0);
   Object.defineProperty(view, 'buffer', { value: standIn });
   return view;
@@ -202,7 +202,15 @@ export function createRangeTransport(pdfjsLib, source, initialData = null, { onT
         if (this.aborted) return;
         try { this.onDataRange(begin, chunk); } catch { /* the reader was cancelled meanwhile */ }
       }, (e) => {
-        if (!this.aborted) console.error(`[file-range] read ${begin}-${end} failed:`, e?.message ?? e);
+        if (this.aborted) return;
+        console.error(`[file-range] read ${begin}-${end} failed:`, e?.message ?? e);
+        // A failed read must settle the request too. During open the
+        // loader can reject the whole task and dispose of its worker.
+        // Later, fail just this read without reporting a size refusal.
+        if (this.onOpenError) this.onOpenError(e);
+        else {
+          try { this.onDataRange(begin, failedAnswer(e, 'range-read-failed')); } catch { /* cancelled meanwhile */ }
+        }
       });
     }
     abort() { this.aborted = true; }

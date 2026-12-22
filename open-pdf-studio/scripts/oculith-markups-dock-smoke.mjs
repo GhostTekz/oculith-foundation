@@ -12,7 +12,7 @@
 //           + Highlight by "Bob" with a Rejected review reply
 //   page 2: Highlight by "Carol" + a status reply (Text annot with
 //           /IRT -> Carol's highlight, /State Accepted, /StateModel
-//           Review), so exactly one row has a review status.
+//           Review), so exactly one row has an Accepted review status.
 //
 // Run: node scripts/oculith-markups-dock-smoke.mjs   (from open-pdf-studio/)
 
@@ -148,8 +148,20 @@ try {
   page.on('console', msg => {
     if (msg.type() === 'error') console.error('  [browser]', msg.text());
   });
+  // Exercise a saved compact, page-grouped layout on all sheets. The shipping
+  // layout starts folded on the current sheet, grouped by Subject.
+  await page.addInitScript(() => {
+    const key = 'ocudraw.markups.visibleColumns.v2';
+    if (!localStorage.getItem(key)) {
+      localStorage.setItem(key, JSON.stringify(['page', 'subject', 'comment', 'status', 'author']));
+      localStorage.setItem('ocudraw.markups.groupBy.v1', 'page');
+      localStorage.setItem('ocudraw-markups-list-filter', 'all');
+    }
+    window.addEventListener('ocudraw:ready', () => { window.fixtureReady = true; }, { once: true });
+  });
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
+  await page.waitForFunction(() => window.fixtureReady);
 
   // 2a. Open the fixture through the real tab/loader/state stack
   const loaded = await page.evaluate(async (bytesArr) => {
@@ -178,9 +190,11 @@ try {
   const alice = loaded.annotations.find(a => a.author === 'Alice');
   assert(!!alice && alice.text.length > 0, 'Alice (FreeText) has comment text in the model');
 
-  // 2b. The bottom host starts open in the Oculith profile; its » toggle
-  // collapses and expands it.
-  assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'true', 'bottom host starts open (aria-expanded=true)');
+  // 2b. Open the initially folded host with one click, then check both directions.
+  assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'false', 'bottom host initially folded');
+  await page.click(DOCK_TOGGLE);
+  await page.waitForSelector('.markups-dock.open', { timeout: 5000 });
+  assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'true', 'bottom host opens on first click (aria-expanded=true)');
   await page.click(DOCK_TOGGLE);
   await page.waitForSelector('.markups-dock.collapsed', { timeout: 5000 });
   assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'false', 'toggle collapses (aria-expanded=false)');
@@ -190,15 +204,15 @@ try {
   assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'true', 'toggle expands (aria-expanded=true)');
 
   // 2c. Labeled header columns
-  const headers = await page.$$eval('.markups-dock .annotation-list-header .annotation-cell',
+  const headers = await page.$$eval('.markups-dock .annotation-list-header .annotation-cell:not(.annotation-cell-gutter)',
     cells => cells.map(c => (c.textContent || '').trim()));
-  assert(JSON.stringify(headers) === JSON.stringify(['Page', 'Type', 'Comment', 'Status', 'Author']),
+  assert(JSON.stringify(headers) === JSON.stringify(['Page Index', 'Subject', 'Comments', 'Status', 'Author']),
     `header row shows the 5 labeled columns (was ${JSON.stringify(headers)})`);
   const sortControls = await page.evaluate(() => {
     const header = document.querySelector('.markups-dock .annotation-list-header');
     return {
       invalidTableSemantics: header.hasAttribute('role') || !!header.querySelector('[role], [aria-sort]'),
-      buttons: [...header.querySelectorAll('button')].map(button => ({
+      buttons: [...header.querySelectorAll('button.annotation-column-sort')].map(button => ({
         tag: button.tagName, pressed: button.getAttribute('aria-pressed'), label: button.getAttribute('aria-label'),
       })),
     };
@@ -214,7 +228,7 @@ try {
   const alignment = await page.evaluate(() => {
     const header = document.querySelector('.markups-dock .annotation-list-header');
     const rows = [...document.querySelectorAll('.markups-dock .annotation-list-item')];
-    const cells = element => [...element.querySelectorAll(':scope > .annotation-cell')]
+    const cells = element => [...element.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')]
       .map(cell => ({ x: cell.getBoundingClientRect().x, width: cell.getBoundingClientRect().width }));
     return { header: cells(header), rows: rows.map(cells) };
   });
@@ -227,6 +241,15 @@ try {
   assert((await aliceRow.locator('.annotation-cell-comment').innerText()).includes('Rebar spacing'), 'comment preview appears in its column');
   const carolRow = page.locator('.markups-dock .annotation-list-item').filter({ has: page.locator('.annotation-cell-author', { hasText: 'Carol' }) });
   assert((await carolRow.locator('.annotation-cell-status').innerText()).includes('Accepted'), 'review status appears in its column');
+  await aliceRow.locator('.annotation-cell-comment').click();
+  const comment = aliceRow.getByRole('textbox', { name: 'Comment', exact: true });
+  await comment.waitFor();
+  assert(await comment.evaluate(input => document.activeElement === input),
+    'the first press on a comment places the caret in its editor');
+  await page.keyboard.type('Draft');
+  assert((await comment.inputValue()) === 'Draft', 'typing immediately edits the comment instead of activating tools');
+  await page.keyboard.press('Escape');
+  assert((await comment.inputValue()) === alice.text, 'Escape restores the original comment');
   await aliceRow.click();
   await page.waitForFunction(() => document.querySelector('.markups-dock .annotation-list-item.selected'));
   const selectedId = await page.evaluate(async () => {
@@ -243,13 +266,13 @@ try {
       .map(cell => cell.textContent.trim()).join('|') === authors.join('|'), expected);
   const headerAction = (label, direction) => page.getByRole('button', { name: new RegExp(`^Sort ${label} ${direction} .*groups$`, 'u') });
   const sortHeader = label => headerAction(label, 'ascending');
-  await sortHeader('Page').click();
-  await headerAction('Page', 'descending').click();
+  await sortHeader('Page Index').click();
+  await headerAction('Page Index', 'descending').click();
   await waitForAuthors(['Carol', 'Alice', 'Bob']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Carol', 'Alice', 'Bob']),
     'Page descending reverses page groups and keeps rows in each page');
-  assert((await headerAction('Page', 'ascending').getAttribute('aria-pressed')) === 'true' &&
-    (await page.locator('.markups-dock .annotations-sort-summary').innerText()).includes('Page ↓ across page groups'),
+  assert((await headerAction('Page Index', 'ascending').getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator('.markups-dock .annotations-sort-summary').innerText()).includes('Page Index ↓ across page groups'),
   'Page sort exposes its direction and scope through a pressed button and visible summary');
   await sortHeader('Author').click();
   await headerAction('Author', 'descending').click();
@@ -258,11 +281,11 @@ try {
     'Author descending reorders rows inside the current page groups');
   assert((await page.locator('.markups-dock .annotations-sort-summary').innerText()).includes('Author ↓ within groups'),
     'the visible summary makes within-group sorting explicit');
-  await sortHeader('Comment').click();
+  await sortHeader('Comments').click();
   await waitForAuthors(['Bob', 'Alice', 'Carol']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Bob', 'Alice', 'Carol']),
     'Comment ascending sorts the displayed preview inside each group');
-  await headerAction('Comment', 'descending').click();
+  await headerAction('Comments', 'descending').click();
   await waitForAuthors(['Alice', 'Bob', 'Carol']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Alice', 'Bob', 'Carol']),
     'Comment descending reverses the displayed preview order');
@@ -274,6 +297,14 @@ try {
   await waitForAuthors(['Bob', 'Alice', 'Carol']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Bob', 'Alice', 'Carol']),
     'Status descending puts reviewed markups first within each page');
+  // Subject now anchors each row. Type is a separate optional column.
+  const columnsButton = page.getByRole('button', { name: 'Columns', exact: true });
+  await columnsButton.click();
+  const subjectMenu = page.getByRole('group', { name: 'Visible Markups List columns' });
+  assert(!(await subjectMenu.getByRole('checkbox', { name: 'Type', exact: true }).isChecked()),
+    'Type is available without crowding the compact five-column layout');
+  await subjectMenu.getByRole('checkbox', { name: 'Type', exact: true }).check();
+  await columnsButton.click();
   await sortHeader('Type').click();
   await waitForAuthors(['Alice', 'Bob', 'Carol']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Alice', 'Bob', 'Carol']),
@@ -282,34 +313,28 @@ try {
   await waitForAuthors(['Bob', 'Alice', 'Carol']);
   assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Bob', 'Alice', 'Carol']),
     'Type descending uses displayed markup type inside page groups');
-  await page.getByRole('button', { name: 'Columns' }).click();
-  const subjectMenu = page.getByRole('group', { name: 'Visible Markups List columns' });
-  assert(!(await subjectMenu.getByRole('checkbox', { name: 'Subject' }).isChecked()),
-    'Subject is available without crowding the default five-column layout');
-  await subjectMenu.getByRole('checkbox', { name: 'Subject' }).check();
-  await page.getByRole('button', { name: 'Columns' }).click();
-  const subjectCells = await page.locator('.markups-dock .annotation-list-item .annotation-cell-subject').allInnerTexts();
-  assert(JSON.stringify(subjectCells) === JSON.stringify(['Check load calculation', '', 'Update title block date']),
+  const subjectCells = await page.locator('.markups-dock .annotation-list-item .annotation-cell-subject-label').allInnerTexts();
+  assert(JSON.stringify(subjectCells) === JSON.stringify(['Check load calculation', 'Text Box', 'Update title block date']),
     'Subject displays markup metadata independently of the comment preview');
   await sortHeader('Subject').click();
-  await waitForAuthors(['Alice', 'Bob', 'Carol']);
-  await headerAction('Subject', 'descending').click();
   await waitForAuthors(['Bob', 'Alice', 'Carol']);
-  assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Bob', 'Alice', 'Carol']),
+  await headerAction('Subject', 'descending').click();
+  await waitForAuthors(['Alice', 'Bob', 'Carol']);
+  assert(JSON.stringify(await visibleAuthors()) === JSON.stringify(['Alice', 'Bob', 'Carol']),
     'Subject sorts rows within their page groups');
-  await page.getByRole('button', { name: 'Columns' }).click();
-  await subjectMenu.getByRole('checkbox', { name: 'Subject' }).uncheck();
-  await page.getByRole('button', { name: 'Columns' }).click();
+  await columnsButton.click();
+  await subjectMenu.getByRole('checkbox', { name: 'Type', exact: true }).uncheck();
+  await columnsButton.click();
   const selectionAfterSorting = await page.evaluate(async () => {
     const { getActiveDocument } = await import('/js/core/state.ts');
     return getActiveDocument()?.selectedAnnotation?.id;
   });
   assert(selectionAfterSorting === alice.id, 'column sorting leaves canvas selection intact');
-  await headerAction('Page', 'ascending').focus();
+  await headerAction('Page Index', 'ascending').focus();
   await page.keyboard.press('Enter');
   await waitForAuthors(['Alice', 'Bob', 'Carol']);
-  assert((await headerAction('Page', 'descending').getAttribute('aria-pressed')) === 'true' &&
-    (await page.locator('.markups-dock .annotations-sort-summary').innerText()).includes('Page ↑ across page groups'),
+  assert((await headerAction('Page Index', 'descending').getAttribute('aria-pressed')) === 'true' &&
+    (await page.locator('.markups-dock .annotations-sort-summary').innerText()).includes('Page Index ↑ across page groups'),
   'keyboard Enter sorts Page and updates the pressed state and visible direction');
 
   await page.evaluate(async () => {
@@ -368,75 +393,92 @@ try {
   const wideLayout = await page.evaluate(() => {
     const header = document.querySelector('.markups-dock .annotation-list-header');
     const row = document.querySelector('.markups-dock .annotation-list-item');
-    const headerCells = [...header.querySelectorAll(':scope > .annotation-cell')];
-    const rowCells = [...row.querySelectorAll(':scope > .annotation-cell')];
+    const headerCells = [...header.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
+    const rowCells = [...row.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
     return {
       aligned: headerCells.every((cell, index) => Math.abs(cell.getBoundingClientRect().x - rowCells[index].getBoundingClientRect().x) <= 1),
       canvasHeight: document.querySelector('#pdf-container')?.getBoundingClientRect().height || 0,
     };
   });
   assert(wideLayout.aligned && wideLayout.canvasHeight > 300, 'columns and PDF viewport remain usable at 1920px width');
-  await page.getByRole('button', { name: 'Columns' }).click();
+  await columnsButton.click();
   const columnsMenu = page.getByRole('group', { name: 'Visible Markups List columns' });
-  assert((await columnsMenu.getByRole('checkbox', { name: 'Type' }).isDisabled()),
-    'Type remains visible so rows can always be identified');
+  assert((await columnsMenu.getByRole('checkbox', { name: 'Subject' }).isDisabled()),
+    'Subject remains visible so rows can always be identified');
   await columnsMenu.getByRole('checkbox', { name: 'Comment' }).uncheck();
   await columnsMenu.getByRole('checkbox', { name: 'Author' }).uncheck();
   const compactColumns = await page.evaluate(() => {
     const header = document.querySelector('.markups-dock .annotation-list-header');
     const row = document.querySelector('.markups-dock .annotation-list-item');
-    const heads = [...header.querySelectorAll(':scope > .annotation-cell')];
-    const cells = [...row.querySelectorAll(':scope > .annotation-cell')];
+    const heads = [...header.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
+    const cells = [...row.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
     return {
       names: heads.map(cell => cell.textContent.trim()),
       aligned: heads.length === cells.length && heads.every((cell, index) =>
         Math.abs(cell.getBoundingClientRect().x - cells[index].getBoundingClientRect().x) <= 1),
       rows: document.querySelectorAll('.markups-dock .annotation-list-item').length,
-      stored: JSON.parse(localStorage.getItem('ocudraw.markups.visibleColumns.v1')),
+      stored: JSON.parse(localStorage.getItem('ocudraw.markups.visibleColumns.v2')),
     };
   });
-  const normalizedColumns = names => names.map(name => name.replace(/[▲▼]/gu, '').trim().toLowerCase());
-  assert(JSON.stringify(normalizedColumns(compactColumns.names)) === JSON.stringify(['page', 'type', 'status'])
+  const normalizedColumns = names => names.map(name => name.replace(/[▲▼]/gu, '').trim().toLowerCase().replace(/^page index$/u, 'page'));
+  assert(JSON.stringify(normalizedColumns(compactColumns.names)) === JSON.stringify(['page', 'subject', 'status'])
     && compactColumns.aligned && compactColumns.rows === 3,
   'hidden columns leave three aligned headers and all markup rows');
   await columnsMenu.getByRole('checkbox', { name: 'Status' }).uncheck();
   assert((await page.locator('.markups-dock .annotations-sort-summary').count()) === 0,
     'hiding the active sort column clears its now invisible sort');
   await columnsMenu.getByRole('checkbox', { name: 'Status' }).check();
-  assert(JSON.stringify(compactColumns.stored) === JSON.stringify(['page', 'type', 'status']),
+  assert(JSON.stringify(compactColumns.stored) === JSON.stringify(['page', 'subject', 'status']),
     'visible column choices persist locally');
-  const movePage = columnsMenu.getByRole('button', { name: 'Move Page right' });
+  const movePage = columnsMenu.getByRole('button', { name: 'Move Page Index right' });
   await movePage.focus();
   await page.keyboard.press('Enter');
   const reordered = await page.evaluate(() => {
     const header = document.querySelector('.markups-dock .annotation-list-header');
     const row = document.querySelector('.markups-dock .annotation-list-item');
-    const heads = [...header.querySelectorAll(':scope > .annotation-cell')];
-    const cells = [...row.querySelectorAll(':scope > .annotation-cell')];
+    const heads = [...header.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
+    const cells = [...row.querySelectorAll(':scope > .annotation-cell:not(.annotation-cell-gutter)')];
     return {
       names: heads.map(cell => cell.textContent.trim().toLowerCase()),
       classes: cells.map(cell => [...cell.classList].find(name => name.startsWith('annotation-cell-'))),
       aligned: heads.every((cell, index) => Math.abs(cell.getBoundingClientRect().x - cells[index].getBoundingClientRect().x) <= 1),
-      stored: JSON.parse(localStorage.getItem('ocudraw.markups.visibleColumns.v1')),
+      stored: JSON.parse(localStorage.getItem('ocudraw.markups.visibleColumns.v2')),
     };
   });
-  assert(JSON.stringify(reordered.names) === JSON.stringify(['type', 'page', 'status'])
-    && JSON.stringify(reordered.classes) === JSON.stringify(['annotation-cell-type', 'annotation-cell-page', 'annotation-cell-status'])
-    && reordered.aligned && JSON.stringify(reordered.stored) === JSON.stringify(['type', 'page', 'status']),
+  assert(JSON.stringify(normalizedColumns(reordered.names)) === JSON.stringify(['subject', 'page', 'status'])
+    && JSON.stringify(reordered.classes) === JSON.stringify(['annotation-cell-subject', 'annotation-cell-page', 'annotation-cell-status'])
+    && reordered.aligned && JSON.stringify(reordered.stored) === JSON.stringify(['subject', 'page', 'status']),
   'keyboard column move reorders aligned headers and cells and persists the order');
-  await page.getByRole('button', { name: 'Columns' }).click();
+  await columnsButton.click();
   await search.fill('Carol Accepted');
   await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 1);
   assert((await page.locator('.markups-dock .annotation-list-item').count()) === 1,
     'search still uses hidden author data');
+  // Reply from a note can target a markup outside the filtered list. Its
+  // editor stays visible without changing the saved view or export scope.
+  await page.evaluate(async id => (await import('/js/ui/panels/annotations-list.js')).startMarkupReply(id), alice.id);
+  const reply = page.locator('.markups-dock .annotation-reply-form input');
+  await reply.waitFor();
+  assert((await reply.evaluate(input => document.activeElement === input)) &&
+    (await page.locator('.markups-dock .annotation-reply-text').first().innerText()).includes('Rebar spacing'),
+    'a filtered-out markup still opens a focused reply editor with the parent comment');
+  await page.keyboard.press('Escape');
+  await reply.waitFor({ state: 'hidden' });
+  assert((await search.inputValue()) === 'Carol Accepted' &&
+    (await page.locator('.markups-dock .annotation-list-item').count()) === 1,
+    'cancelling a reply preserves the search and matching rows');
   await search.fill('rebar');
   await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 1);
   assert((await page.locator('.markups-dock .annotation-list-item').count()) === 1,
     'search still uses hidden comment data');
+  await search.fill('Text Highlight');
+  await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 2);
+  assert((await page.locator('.markups-dock .annotation-list-item .annotation-cell-type').count()) === 0,
+    'search finds both highlights with the Type column hidden');
   await search.fill('Check load calculation');
   await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 1);
-  assert((await page.locator('.markups-dock .annotation-list-item .annotation-cell-type').count()) === 1,
-    'search still uses hidden subject data');
+  assert((await page.locator('.markups-dock .annotation-list-item .annotation-cell-subject').count()) === 1,
+    'search still uses the subject and hidden comment data');
   await search.fill('');
   await page.reload({ waitUntil: 'networkidle' });
   await page.evaluate(async bytesArr => {
@@ -447,8 +489,8 @@ try {
   }, Array.from(fixtureBytes));
   if ((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'false') await page.click(DOCK_TOGGLE);
   await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 3);
-  const reopenedColumns = await page.locator('.markups-dock .annotation-list-header > .annotation-cell').allInnerTexts();
-  assert(JSON.stringify(normalizedColumns(reopenedColumns)) === JSON.stringify(['type', 'page', 'status']),
+  const reopenedColumns = await page.locator('.markups-dock .annotation-list-header > .annotation-cell:not(.annotation-cell-gutter)').allInnerTexts();
+  assert(JSON.stringify(normalizedColumns(reopenedColumns)) === JSON.stringify(['subject', 'page', 'status']),
     'column choices and order restore after reopening the app');
   const firstRow = page.locator('.markups-dock .annotation-list-item').first();
   const secondRow = page.locator('.markups-dock .annotation-list-item').nth(1);
@@ -549,7 +591,7 @@ try {
   });
   await page.setViewportSize({ width: 1920, height: 1080 });
 
-  const filtersButton = page.getByRole('button', { name: 'Filters' });
+  const filtersButton = page.getByRole('button', { name: 'Saved filters', exact: true });
   await page.evaluate(async () => {
     const store = await import('/js/solid/stores/panels/annotationsStore.js');
     store.setFilterMode('current');
@@ -592,6 +634,10 @@ try {
     await loadPDF('markups-filter-reopened.pdf', index, new Uint8Array(bytesArr));
   }, Array.from(fixtureBytes));
   if ((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'false') await page.click(DOCK_TOGGLE);
+  await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 2);
+  assert((await page.evaluate(() => localStorage.getItem('ocudraw-markups-list-filter'))) === 'current',
+    'the restored current-sheet scope shows the two markups on page 1');
+  await page.evaluate(async () => (await import('/js/ui/panels/annotations-list.js')).updateAnnotationsList('all'));
   await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 3);
   await filtersButton.click();
   assert((await filtersMenu.getByRole('button', { name: 'Open Bob reviews', exact: true }).count()) === 1,
@@ -617,6 +663,52 @@ try {
   assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'false', 'Alt+L toggles the Markups List (collapse)');
   await page.keyboard.press('Alt+L');
   assert((await page.getAttribute(DOCK_TOGGLE, 'aria-expanded')) === 'true', 'Alt+L toggles the Markups List (expand)');
+  // The More menu acts on the complete selection, even after repeated
+  // opens, and must re-check locks after the confirmation dialog.
+  await search.fill('');
+  await page.waitForFunction(() => document.querySelectorAll('.markups-dock .annotation-list-item').length === 2);
+  await page.evaluate(async () => {
+    const { getActiveDocument, state } = await import('/js/core/state.ts');
+    state.preferences.confirmBeforeDelete = true;
+    window.reviewDoc = getActiveDocument();
+    window.reviewState = state;
+  });
+  const more = page.locator('.markups-dock .ml-more .annotations-toolbar-btn');
+  const moreAction = name => page.locator('.annotations-menu .annotations-menu-item[role="button"]')
+    .filter({ has: page.locator('.annotations-menu-label', { hasText: new RegExp(`^${name}$`, 'u') }) });
+  const question = page.locator('.confirm-dialog-message');
+  await firstRow.click();
+  await more.click();
+  await moreAction('Delete').click();
+  assert((await question.textContent()) === 'Delete this annotation?', 'one selected markup shows the single-delete prompt');
+  await page.locator('.confirm-dialog-btn-no').click();
+  await secondRow.focus();
+  await page.keyboard.press('Control+Enter');
+  await page.waitForFunction(() => window.reviewDoc.selectedAnnotations.length === 2);
+  await more.click();
+  await moreAction('Delete').focus();
+  await page.keyboard.press('Enter');
+  assert((await question.textContent()) === 'Delete 2 annotations?', 'keyboard Delete names both selected markups');
+  await page.evaluate(() => { window.reviewDoc.selectedAnnotations[0].locked = true; });
+  await page.locator('.confirm-dialog-btn-yes').click();
+  await more.click();
+  for (const name of ['Cut', 'Delete', 'Flatten']) {
+    assert(await moreAction(name).isDisabled(), `${name} is unavailable on a mixed locked selection`);
+  }
+  assert(await moreAction('Copy').isEnabled(), 'protected markups can still be copied');
+  assert(await page.evaluate(() => window.reviewDoc.annotations.length === 3 && window.reviewDoc.selectedAnnotations.length === 2),
+    'a lock acquired during confirmation cancels the entire delete');
+  await page.evaluate(() => { window.reviewDoc.selectedAnnotations[0].locked = false; });
+  await moreAction('Cut').click();
+  await page.waitForFunction(() => window.reviewDoc.annotations.length === 1);
+  assert(await page.evaluate(() => window.reviewDoc.annotations[0].author === 'Carol'
+    && window.reviewState.clipboardAnnotations.map(a => a.author).sort().join('|') === 'Alice|Bob'),
+  'Cut puts both selected markups on the clipboard and leaves page 2 untouched');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => window.reviewDoc.annotations.length === 3);
+  assert(await page.evaluate(() => window.reviewDoc.annotations.map(a => a.author).sort().join('|') === 'Alice|Bob|Carol'),
+    'one undo restores both cut markups');
+
   if (failures) throw new Error(`${failures} Markups List smoke assertions failed`);
   console.log('Markups List dock smoke passed: columns, selection, status, viewport, toggle, access-bar tab and Alt+L');
 } finally {

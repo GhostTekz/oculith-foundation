@@ -20,13 +20,15 @@ import { measureKindType, summaryValue, MEASURE_KIND_NAMES } from '../../../../a
 import { formatMeasurement, showSetScaleDialog } from '../../../../annotations/measurement.js';
 import { measurementLegend, legendTotalText, legendTable } from '../../../../quantities/measurement-legend.js';
 import {
-  runTakeoff, runTakeoffTable, runTakeoffCsv, runLengthText, runAreaText, runSchedulesPresent, RUN_SCHEDULE_TITLES, RUN_GROUPINGS,
+  runTakeoff, runTakeoffTable, runTakeoffCsv, runLengthText, runAreaText, runSchedulesPresent, RUN_SCHEDULE_TITLES, runScheduleTitleKey, RUN_GROUPINGS,
 } from '../../../../quantities/run-schedule.js';
 import { fittingsText } from '../../../../annotations/raceway.js';
 import { fittingTitle } from '../../../../annotations/runs/fittings.js';
 import { createAnnotation } from '../../../../annotations/factory.js';
 import { recordAdd } from '../../../../core/undo-manager.js';
 import { exportFileName } from '../../../../core/document-name.js';
+import { activeProfile } from '../../../stores/workspaceLayout.js';
+import { markupNote, markupNotes, tablePlacementRefusal } from '../../../../editions/markup-notes.js';
 
 function redraw() {
   const doc = getActiveDocument();
@@ -230,7 +232,11 @@ export default function MeasurementsPanel() {
     return runTakeoff(doc.annotations, { page: scopePage(), schedule: scheduleNow(), groupBy: runGroup() });
   });
   const rt = (key, def, opts = {}) => t(`racewaySchedule.${key}`, { defaultValue: def, ...opts });
-  const scheduleTitle = (k = scheduleNow()) => rt({ all: 'titleAll', raceway: 'title', piping: 'titlePipe', duct: 'titleDuct' }[k], RUN_SCHEDULE_TITLES[k]);
+  // The all-runs view is the Run schedule; with one family on the drawing it takes that family's title.
+  const scheduleTitle = (k = scheduleNow()) => {
+    const key = runScheduleTitleKey(k, runTabs());
+    return rt({ all: 'titleAll', raceway: 'title', piping: 'titlePipe', duct: 'titleDuct' }[key], RUN_SCHEDULE_TITLES[key]);
+  };
   const takeoffLabels = () => ({
     title: scheduleTitle(), tag: rt('tag', 'Tag'), system: rt('system', 'System'), material: rt('material', 'Material'),
     size: rt('sizeOnly', 'Size'), runs: rt('runs', 'Runs'), length: rt('length', 'Length'), bends: rt('bends', 'Max bends'),
@@ -241,6 +247,20 @@ export default function MeasurementsPanel() {
     fitting: (k) => fittingTitle(k),
     ...legendLabels(),
   });
+  // What the edition says of the editor's runs in this workspace profile
+  // (editions/markup-notes.js): a status under the section title, and a
+  // sentence instead of the table when it declines to place it.
+  const noteContext = () => ({ profile: activeProfile(), doc: getActiveDocument() });
+  const scheduleNotes = createMemo(() => {
+    measurements();
+    const doc = listDoc();
+    if (!doc) return [];
+    const page = scopePage();
+    return markupNotes((doc.annotations || []).filter((a) => a?.measureKind === 'raceway' && (page == null || a.page === page)), noteContext());
+  });
+  // Shown once Place on page was asked for, for as long as the profile declines it.
+  const [placeAsked, setPlaceAsked] = createSignal(false);
+  const placeRefused = () => (placeAsked() ? tablePlacementRefusal('runSchedule', noteContext()) : '');
   const rowName = (row) => [row.tag, row.system, row.material, row.size].filter(Boolean).join(' \u2022 ');
 
   // Place the schedule on the current page as a table, like the legend.
@@ -249,6 +269,8 @@ export default function MeasurementsPanel() {
     const doc = getActiveDocument();
     const rows = racewayRows();
     if (!doc || !rows.length) return;
+    setPlaceAsked(true);
+    if (tablePlacementRefusal('runSchedule', noteContext())) return;
     const pageNum = currentPage();
     let maxWidth = 0;
     try {
@@ -276,8 +298,8 @@ export default function MeasurementsPanel() {
     const rows = racewayRows();
     if (!rows.length) return;
     const bytes = new TextEncoder().encode('\ufeff' + runTakeoffCsv(rows, takeoffLabels()));
-    // Named after the drawing, like the markups CSV: "<drawing>-takeoff.csv".
-    const fileName = exportFileName(getActiveDocument(), scheduleTitle() || 'Takeoff', 'csv');
+    // Named after the drawing and the view, like the markups CSV: "<drawing>-run-schedule.csv" ("-raceway-schedule.csv" with raceways alone).
+    const fileName = exportFileName(getActiveDocument(), scheduleTitle() || RUN_SCHEDULE_TITLES.all, 'csv');
     const { isTauri, saveFileDialog, writeBinaryFile } = await import('../../../../core/platform.js');
     if (!isTauri()) {
       const url = URL.createObjectURL(new Blob([bytes], { type: 'text/csv' }));
@@ -517,6 +539,9 @@ export default function MeasurementsPanel() {
             <span>{scheduleTitle()}</span>
             <span class="measurements-count">{racewayRows().length}</span>
           </div>
+          <For each={scheduleNotes()}>{(note) => (
+            <div class="measurements-markup-note" data-run-schedule-note role="note">{note}</div>
+          )}</For>
           <Show when={runTabs().length > 2}>
             <div class="measurements-legend-scope" role="tablist" aria-label={scheduleTitle('all')}>
               <For each={runTabs()}>{(k) => (
@@ -558,6 +583,9 @@ export default function MeasurementsPanel() {
               {rt('csv', 'Export CSV')}
             </button>
           </div>
+          <Show when={placeRefused()}>
+            <div class="measurements-markup-note" data-run-schedule-refused role="status">{placeRefused()}</div>
+          </Show>
           <Show when={racewayRows().length === 0}>
             <div class="measurements-empty">{rt('none', 'No runs on this page')}</div>
           </Show>
@@ -627,6 +655,9 @@ export default function MeasurementsPanel() {
                           Page {m.page}
                           {m.measureText ? ' \u2022 ' + m.measureText : ''}
                         </span>
+                        <Show when={markupNote(m, noteContext())}>
+                          <span class="measurements-item-detail measurements-markup-note" data-markup-note>{markupNote(m, noteContext())}</span>
+                        </Show>
                       </span>
                     </button>
                   </div>

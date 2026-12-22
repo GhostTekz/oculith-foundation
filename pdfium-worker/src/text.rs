@@ -277,6 +277,7 @@ mod raw {
     /// The open file PDFium reads blocks from (FPDF_FILEACCESS.m_Param).
     struct Source {
         file: std::fs::File,
+        bytes_read: std::sync::atomic::AtomicU64,
     }
 
     unsafe extern "C" fn get_block(param: *mut c_void, position: c_ulong, buf: *mut u8, size: c_ulong) -> c_int {
@@ -298,6 +299,7 @@ mod raw {
                 Ok(n) => done += n,
             }
         }
+        source.bytes_read.fetch_add(done as u64, std::sync::atomic::Ordering::Relaxed);
         1
     }
 
@@ -308,7 +310,7 @@ mod raw {
         handle: Handle,
         // Kept alive (and at a fixed address) while PDFium holds pointers to them.
         _access: Box<FileAccess>,
-        _source: Box<Source>,
+        source: Box<Source>,
     }
 
     /// Reads page text with PDFium's text API, the document kept open for
@@ -337,7 +339,13 @@ mod raw {
     }
 
     impl TextReader {
-        /// Close the text document (the file was rewritten, or the worker is idle).
+        pub fn file_usage(&self) -> Option<(u64, u64)> {
+            self.doc.as_ref().map(|doc| {
+                (doc.len, doc.source.bytes_read.load(std::sync::atomic::Ordering::Relaxed))
+            })
+        }
+
+        /// Close the text document after a large read, a rewrite, or an idle period.
         pub fn close(&mut self) {
             if let (Some(api), Some(doc)) = (self.api.as_ref(), self.doc.take()) {
                 // Safety: a document this reader opened and has not closed.
@@ -365,7 +373,7 @@ mod raw {
             }
             self.close();
             let api = self.api.as_ref().expect("opened above");
-            let mut source = Box::new(Source { file });
+            let mut source = Box::new(Source { file, bytes_read: Default::default() });
             let mut access = Box::new(FileAccess {
                 len: c_ulong::try_from(len).map_err(|_| anyhow!("file too large for PDFium"))?,
                 get_block,
@@ -376,7 +384,7 @@ mod raw {
             if handle.is_null() {
                 return Err(anyhow!("PDFium parse failed"));
             }
-            self.doc = Some(Doc { path: path.to_string(), mtime, len, handle, _access: access, _source: source });
+            self.doc = Some(Doc { path: path.to_string(), mtime, len, handle, _access: access, source });
             Ok(handle)
         }
 

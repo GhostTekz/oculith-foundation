@@ -30,8 +30,12 @@ export const memoryRangeSource = (bytes) => ({ length: bytes.length, read: async
  * Close readers: each one's worker ends. A PDF.js document is destroyed
  * through its loading task (the document itself has no destroy()).
  */
-export function closePageReaders(readers) {
+export async function closePageReaders(readers) {
+  // Start every close immediately. Sequential callers can wait for the
+  // workers and their range buffers to be released before the next sheet.
+  const closing = [];
   for (const reader of readers || []) {
-    try { void reader?.loadingTask?.destroy()?.catch?.(() => {}); } catch { /* closed already */ }
+    try { closing.push(reader?.loadingTask?.destroy()); } catch { /* closed already */ }
   }
+  await Promise.allSettled(closing);
 }

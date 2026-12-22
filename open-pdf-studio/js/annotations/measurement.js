@@ -3,17 +3,17 @@ import { $RAW } from 'solid-js/store';
 import { state, getActiveDocument } from '../core/state.js';
 import { openDialog } from '../solid/stores/dialogStore.js';
 import { redrawAnnotations, redrawContinuous } from './rendering.js';
-import { getScaleForPoint } from './scale-bar.js';
 import { getScaleFromRegion, getScaleFromRegionIn } from './scale-region.js';
 import { schaalBronnen, schaalBronnenInDoorloop, metSchaalBronnen } from './schaal-bronnen.js';
-import { geldigeDocumentSchaal, geldigeSchaal, paginaSchaal, paginaOfDocumentSchaal, paginaGewist, schaalOpPunt, schaalOpPuntUitBronnen } from './schaal-op-punt.js';
+import { geldigeDocumentSchaal, geldigeSchaal, paginaSchaal, paginaOfDocumentSchaal, paginaGewist, schaalMetBronUitBronnen, schaalOpPuntUitBronnen, verzamelSchaalBronnen } from './schaal-op-punt.js';
+import { SCALE_SOURCE, scaleSourceWord } from './scale-source.js';
 import { paginasVoorSchaal, metPaginaSchaal, migreerLegacySchaal, leesLegacySchaal, legacySchaalSleutel } from './pagina-schaal.js';
 import { cloneAnnotation } from './factory.js';
-import { DISPLAY_UNITS, displayDenominator, displayText, formatLengthWithPrecision, implicitPrecision, otherSystemText, roundingStepIn, roundToPreferenceStep } from './measure-precision.js';
-import { measuredRegion, nettoVlakOppervlak, vlakRegion } from './vlak-ringen.js';
+import { DISPLAY_UNITS, supportsDisplayUnit, displayDenominator, displayText, formatLengthWithPrecision, implicitPrecision, otherSystemText, roundingStepIn, roundToPreferenceStep } from './measure-precision.js';
+import { contactReason, engineTotal, measuredRegion, measuredRegionOf, nettoVlakOppervlak, outlineKey, outlineSlack, vlakRegion } from './vlak-ringen.js';
 import { bindValueChange, currentValue, flagValueChange, valueChangeOf } from './value-change.js';
-import { earlierReading, isAreaShape, markAreaChecked, suspectReading, unsettledOutline } from './area-rule.js';
-import { computeMeasureExtras, hasMeasureExtras, MEASURE_EXTRA_OUTPUTS } from './measure-extras.js';
+import { APPROXIMATE_MARK, earlierReading, isAreaShape, markAreaChecked, suspectReading, unsettledOutline } from './area-rule.js';
+import { computeMeasureExtras, dimensionPrefix, hasMeasureExtras, MEASURE_EXTRA_OUTPUTS } from './measure-extras.js';
 import { scaleWithCheck } from './calibration-record.js';
 import { CROSSING_TYPES, centroidOf, choiceFor, crossingScale, hasAmbiguousMark, markAmbiguous, measurementSamplePoints, pointsPerMetre, scaleNoteText, stripAmbiguousMark } from './scale-crossing.js';
 import { herrekenExtMaat, refreshFileMeasurementText } from './ext-measure.js';
@@ -24,6 +24,10 @@ import {
   beginUndoTransaction,
   endUndoTransaction,
 } from '../core/undo-manager.js';
+import { sheetUnitSystem } from './sheet-units.js';
+
+// Share scale sources only during one synchronous pass over a drawing.
+export { metSchaalBronnen as withScaleSources };
 
 // Scale calibration: pixels per unit
 // Priority: scaleRegion (innermost containing point) → viewport annotation →
@@ -31,22 +35,41 @@ import {
 //          itself, #400) → page scale (doc.pageScales, else a full-page /VP)
 //          → per-document scale (legacy localStorage / MCP) → scaleBar
 //          elsewhere → legacy global → uncalibrated PDF page points
-// The point-bound part of that order lives in schaal-op-punt.js (via
-// getScaleForPoint), shared with the light scale bridges.
+// The point-bound part of that order lives in schaal-op-punt.js, shared
+// with the light scale bridges (scale-bar.js getScaleForPoint).
+// Which level answered is named to the user (scale-source.js).
 export function getMeasureScale(pageNum, x, y) {
+  return measureScaleWithSource(pageNum, x, y).scale;
+}
+
+/**
+ * The level of the order that gives getMeasureScale(pageNum, x, y) its
+ * scale, as a tag of scale-source.js ('scaleRegion', 'viewport',
+ * 'scaleBar', 'pdfViewport', 'page', 'document', 'scaleBarElsewhere',
+ * 'preference', 'none').
+ */
+export function getMeasureScaleSource(pageNum, x, y) {
+  return measureScaleWithSource(pageNum, x, y).level;
+}
+
+// getMeasureScale with the level that answered beside the scale. The scale
+// object is built exactly as before; the level is not put on it.
+function measureScaleWithSource(pageNum, x, y) {
   // 1. Check scaleRegion (innermost) — highest priority when a point is given
   if (pageNum != null && x != null && y != null) {
     const regionScale = getScaleFromRegion(pageNum, x, y);
-    if (regionScale) return { ...regionScale, calibrated: true };
-    const sbScale = getScaleForPoint(pageNum, x, y);
-    if (sbScale) return { ...sbScale, calibrated: true };
+    if (regionScale) return { scale: { ...regionScale, calibrated: true }, level: SCALE_SOURCE.region };
+    const active = getActiveDocument();
+    const sb = active ? schaalMetBronUitBronnen(schaalBronnen(active), active, pageNum, x, y) : null;
+    if (sb) return { scale: { ...sb.scale, calibrated: true }, level: sb.level };
   } else {
     // No point specified — check if any scaleBar exists (global fallback)
     const doc = getActiveDocument();
     if (doc?.annotations) {
       const scaleBars = schaalBronnen(doc).schaalbalken.filter(geldigeSchaal);
       if (scaleBars.length === 1) {
-        return { pixelsPerUnit: scaleBars[0].pixelsPerUnit, unit: scaleBars[0].unit || 'mm', calibrated: true };
+        return { scale: { pixelsPerUnit: scaleBars[0].pixelsPerUnit, unit: scaleBars[0].unit || 'mm', calibrated: true },
+          level: scaleBars[0].page === (pageNum ?? doc.currentPage ?? 1) ? SCALE_SOURCE.bar : SCALE_SOURCE.barElsewhere };
       }
     }
   }
@@ -56,8 +79,8 @@ export function getMeasureScale(pageNum, x, y) {
   if (pageNum == null || x == null || y == null) {
     const pageScale = paginaSchaal(doc, pageNum ?? doc?.currentPage ?? 1);
     if (pageScale) {
-      return { pixelsPerUnit: pageScale.pixelsPerUnit, unit: pageScale.unit, calibrated: true,
-        ...(pageScale.precision != null ? { precision: pageScale.precision } : {}) };
+      return { scale: { pixelsPerUnit: pageScale.pixelsPerUnit, unit: pageScale.unit, calibrated: true,
+        ...(pageScale.precision != null ? { precision: pageScale.precision } : {}) }, level: SCALE_SOURCE.page };
     }
   }
   // A page whose scale the user cleared stays uncalibrated: no document or
@@ -65,19 +88,19 @@ export function getMeasureScale(pageNum, x, y) {
   if (!paginaGewist(doc, pageNum ?? doc?.currentPage ?? 1)) {
     const docScale = geldigeDocumentSchaal(doc?.measureScale);
     if (docScale) {
-      return { ...docScale, calibrated: true };
+      return { scale: { ...docScale, calibrated: true }, level: SCALE_SOURCE.document };
     }
   } else {
-    return { pixelsPerUnit: 1, unit: 'pt', calibrated: false };
+    return { scale: { pixelsPerUnit: 1, unit: 'pt', calibrated: false }, level: SCALE_SOURCE.none };
   }
   // 3. Legacy global preference
   const ms = geldigeDocumentSchaal(state.preferences.measureScale);
   if (ms) {
-    return { ...ms, calibrated: true };
+    return { scale: { ...ms, calibrated: true }, level: SCALE_SOURCE.preference };
   }
   // One page-view unit is one PDF point at the displayed page scale. This is
   // useful geometry, but it is not an architectural drawing calibration.
-  return { pixelsPerUnit: 1, unit: 'pt', calibrated: false };
+  return { scale: { pixelsPerUnit: 1, unit: 'pt', calibrated: false }, level: SCALE_SOURCE.none };
 }
 
 // getMeasureScale at a point of a given document: the active one goes through
@@ -85,15 +108,24 @@ export function getMeasureScale(pageNum, x, y) {
 // switched tabs, a background load) is looked up in its own sources, in the
 // same order, instead of in the active tab's.
 export function getMeasureScaleIn(doc, pageNum, x, y) {
-  if (!doc || doc === getActiveDocument()) return getMeasureScale(pageNum, x, y);
+  return measureScaleWithSourceIn(doc, pageNum, x, y).scale;
+}
+
+/** getMeasureScaleSource at a point of a given document (see getMeasureScaleIn). */
+export function getMeasureScaleSourceIn(doc, pageNum, x, y) {
+  return measureScaleWithSourceIn(doc, pageNum, x, y).level;
+}
+
+function measureScaleWithSourceIn(doc, pageNum, x, y) {
+  if (!doc || doc === getActiveDocument()) return measureScaleWithSource(pageNum, x, y);
   const regionScale = getScaleFromRegionIn(doc, pageNum, x, y);
-  if (regionScale) return { ...regionScale, calibrated: true };
-  const pointScale = schaalOpPunt(doc, pageNum, x, y);
-  if (pointScale) return { ...pointScale, calibrated: true };
-  if (paginaGewist(doc, pageNum)) return { pixelsPerUnit: 1, unit: 'pt', calibrated: false };
+  if (regionScale) return { scale: { ...regionScale, calibrated: true }, level: SCALE_SOURCE.region };
+  const point = schaalMetBronUitBronnen(verzamelSchaalBronnen(doc), doc, pageNum, x, y);
+  if (point) return { scale: { ...point.scale, calibrated: true }, level: point.level };
+  if (paginaGewist(doc, pageNum)) return { scale: { pixelsPerUnit: 1, unit: 'pt', calibrated: false }, level: SCALE_SOURCE.none };
   const ms = geldigeDocumentSchaal(state.preferences.measureScale);
-  if (ms) return { ...ms, calibrated: true };
-  return { pixelsPerUnit: 1, unit: 'pt', calibrated: false };
+  if (ms) return { scale: { ...ms, calibrated: true }, level: SCALE_SOURCE.preference };
+  return { scale: { pixelsPerUnit: 1, unit: 'pt', calibrated: false }, level: SCALE_SOURCE.none };
 }
 
 // Snap an endpoint so that the distance from (fromX,fromY) to the result
@@ -129,10 +161,22 @@ function precisionOf(scale) {
 // `doc` is the document the measurement is in (default the active one; a
 // background tab is looked up in its own sources).
 export function measurementScaleAt(pageNum, points, reference, choice = null, doc = getActiveDocument()) {
+  return measurementScaleWithSource(pageNum, points, reference, choice, doc).resolved;
+}
+
+// measurementScaleAt with the level of the scale it settled on beside it.
+function measurementScaleWithSource(pageNum, points, reference, choice, doc) {
   if (pageNum == null || !Array.isArray(points) || !points.length) {
-    return { scale: getMeasureScale(), crossing: false, ambiguous: false, options: [], chosen: null };
+    const page = measureScaleWithSource();
+    return { resolved: { scale: page.scale, crossing: false, ambiguous: false, options: [], chosen: null }, level: page.level };
   }
-  const scaleAt = (x, y) => getMeasureScaleIn(doc, pageNum, x, y);
+  // The level of every scale object handed out below, by the object.
+  const levels = new Map();
+  const scaleAt = (x, y) => {
+    const found = measureScaleWithSourceIn(doc, pageNum, x, y);
+    levels.set(found.scale, found.level);
+    return found.scale;
+  };
   const resolve = () => {
     // A page without a scale that covers only part of it (a scale region,
     // a viewport): every point has the page's scale, one lookup does.
@@ -144,8 +188,32 @@ export function measurementScaleAt(pageNum, points, reference, choice = null, do
   };
   // One collection of the scale sources for every point (not one per
   // point); inside a running pass (recalculateAllMeasurements) its own.
-  return schaalBronnenInDoorloop(doc) ? resolve() : metSchaalBronnen(resolve);
+  const resolved = schaalBronnenInDoorloop(doc) ? resolve() : metSchaalBronnen(resolve);
+  return { resolved, level: levels.get(resolved.scale) ?? SCALE_SOURCE.none };
 }
+
+/**
+ * The level that gives a measurement its scale (a tag of scale-source.js):
+ * 'markup' for a measurement with a scale of its own (a /Measure from the
+ * file, a per-markup override), else the level of the scale
+ * measurementScaleOf settles on: with points under different scales the
+ * chosen one, else the reference point's. Null for a markup that is not a
+ * distance, an area or a perimeter, or that has no points.
+ */
+export function measurementScaleSourceOf(ann, doc = getActiveDocument()) {
+  if (!ann || !CROSSING_TYPES.includes(ann.type)) return null;
+  if (ann.extMeasure || (ann.type === 'measureDistance' && Number(ann.measureScale) > 0)) return SCALE_SOURCE.markup;
+  const { page, points, reference } = measurementSamplePoints(ann);
+  if (!points.length) return null;
+  return measurementScaleWithSource(page, points, reference, ann.measureScaleChoice, doc).level;
+}
+
+/** The word for measurementScaleSourceOf ("viewport", "bar", "legacy", …), '' for none. */
+export function measurementScaleSourceWord(ann, t, doc = getActiveDocument()) {
+  return scaleSourceWord(measurementScaleSourceOf(ann, doc), t);
+}
+
+export { SCALE_SOURCE, scaleSourceWord } from './scale-source.js';
 
 // Whether a part of the page can have a scale of its own: a scale region,
 // an app viewport or a PDF viewport smaller than the page.
@@ -239,8 +307,8 @@ function areaMarks(region) {
   return region.exact ? {} : { approximate: true };
 }
 
-/** The mark in front of an area that is only approximately measured. */
-export const APPROXIMATE_MARK = '\u2248 ';
+/** The mark in front of an area that is only approximately measured (area-rule.js). */
+export { APPROXIMATE_MARK };
 /** The label of an area whose outline has no area to give. */
 export const INVALID_AREA_TEXT = 'Outline not valid';
 
@@ -385,7 +453,9 @@ export function forgetSetScaleDraft() {
 export function showCalibrationDialog(referencePixelLength, options = {}) {
   const draft = setScaleDraft;
   setScaleDraft = null;
-  openDialog('setScale', { ...(draft ? { draft } : {}), ...options,
+  const doc = getActiveDocument();
+  const sheetUnits = sheetUnitSystem(doc, Number(options.pageNum) || doc?.currentPage || 1);
+  openDialog('setScale', { ...(draft ? { draft } : {}), ...(sheetUnits ? { sheetUnits } : {}), ...options,
     referencePixelLength: referencePixelLength || null });
 }
 
@@ -444,7 +514,7 @@ export function followsScale(annotation) {
 // existing measurements never keep a stale value. The scale is stored per
 // page in doc.pageScales and written to the PDF as /VP + /Measure on save
 // (pdf/pagina-schaal-vp.js), not to localStorage.
-export function applyPageScale(scaleData, pages = 'current') {
+export function applyPageScale(scaleData, pages = 'current', { onlyTargetPages = false } = {}) {
   const doc = getActiveDocument();
   if (!doc) return;
   const targets = paginasVoorSchaal(pages, doc);
@@ -458,10 +528,14 @@ export function applyPageScale(scaleData, pages = 'current') {
     if (oldPageScales && Object.prototype.hasOwnProperty.call(oldPageScales, page)) continue;
     followed[page] = paginaOfDocumentSchaal(doc, page);
   }
-  const measurements = doc.annotations.filter(followsScale);
+  // A scoped command must not rewrite other sheets' labels, measured
+  // markups or pending area refinements as a side effect of calibration.
+  const annotations = onlyTargetPages
+    ? doc.annotations.filter(ann => targets.includes(ann.page || 1)) : doc.annotations;
+  const measurements = annotations.filter(followsScale);
   const originals = measurements.map(annotation => cloneAnnotation(annotation));
   doc.pageScales = metPaginaSchaal(doc.pageScales, scaleData || null, targets);
-  recalculateAllMeasurements();
+  recalculateFor(doc, annotations);
   beginUndoTransaction();
   recordBulkModify(measurements, originals);
   recordPageScales(oldPageScales, doc.pageScales, followed);
@@ -474,7 +548,7 @@ export function applyPageScale(scaleData, pages = 'current') {
  * not changed: a check only records the disagreement. False when the page
  * scale has no two-point calibration to keep it with.
  */
-export function recordCalibrationCheck(pageNum, check) {
+export function recordCalibrationCheck(pageNum, check, note = null) {
   const doc = getActiveDocument();
   const page = Number(pageNum);
   if (!doc || !Number.isInteger(page) || page < 1) return false;
@@ -486,7 +560,8 @@ export function recordCalibrationCheck(pageNum, check) {
     followed[page] = paginaOfDocumentSchaal(doc, page);
   }
   doc.pageScales = metPaginaSchaal(doc.pageScales, next, [page]);
-  recordPageScales(oldPageScales, doc.pageScales, followed);
+  // The check changes nothing on the drawing: its undo and redo say what they did.
+  recordPageScales(oldPageScales, doc.pageScales, followed, { note });
   return true;
 }
 
@@ -553,10 +628,24 @@ function formatStoredValue(ann, scale, ambiguous) {
   }
 }
 
+function retainDimensionPrefix(ann) {
+  const prefix = dimensionPrefix(ann);
+  if (!prefix || !ann.measureText || ann.measureText.startsWith(prefix)) return;
+  if (Array.isArray(ann.measureCaption) && ann.measureCaption.length && !ann.measureCaption.includes('length')) return;
+  ann.measureText = prefix + ann.measureText;
+}
+
 function refreshLabel(ann, doc) {
   if (ann.extMeasure) {
     // Preserve the source scale, including rise/drop and label text.
-    refreshFileMeasurementText(ann, state.preferences?.measureDisplayUnit);
+    const display = state.preferences?.measureDisplayUnit;
+    if (!refreshFileMeasurementText(ann, display) && ann.type === 'measureDistance'
+        && ann.extMeasure.xFactor > 0) {
+      // Some imported lines carry /Measure and a caption but no total.
+      // Read the file's scale on a copy so relabelling cannot set a value.
+      const copy = { ...ann };
+      if (herrekenExtMaat(copy, display)) ann.measureText = copy.measureText;
+    }
     return;
   }
   const resolved = measurementScaleOf(ann, doc);
@@ -572,19 +661,40 @@ function refreshLabel(ann, doc) {
     // Sloped and segmented runs have compound captions. Copy only the
     // formatted labels back, never derived geometry or quantities.
     const copy = { ...ann };
-    applyMeasureExtras(copy, ambiguous ? { ...scale, ambiguous } : scale, doc?.annotations);
+    applyMeasureExtras(copy, ambiguous ? { ...scale, ambiguous } : scale, doc?.annotations, { displayOnly: true });
     ann.measureText = copy.measureText;
     if (copy.measureSegmentTexts) ann.measureSegmentTexts = copy.measureSegmentTexts;
   } else {
     formatStoredValue(ann, scale, ambiguous);
   }
+  retainDimensionPrefix(ann);
+}
+
+// Never infer a quantity from a caption: it can be rounded or user-authored.
+// A stored reading with a physical unit is enough even without a page scale.
+export function canDisplayMeasurement(ann, doc = getActiveDocument()) {
+  if (!CROSSING_TYPES.includes(ann?.type)) return false;
+  if (ann.id === '__tool-defaults__') return true;
+  const distance = ann.type === 'measureDistance';
+  const file = ann.extMeasure;
+  const own = distance && ann.measureScale > 0;
+  const stored = Number.isFinite(ann.measureValue);
+  if (file || own || (stored && ann.measureUnit)) {
+    const unit = file ? (ann.type === 'measureArea' ? file.area?.unit || file.xUnit + '²' : file.xUnit)
+      : ann.measureUnit || 'mm';
+    if (!supportsDisplayUnit(unit)) return false;
+    return stored || (distance && (file ? file.xFactor > 0 : own)
+      && [ann.startX, ann.startY, ann.endX, ann.endY].every(Number.isFinite));
+  }
+  const scale = measurementScaleOf(ann, doc)?.scale;
+  return !!scale?.calibrated && supportsDisplayUnit(scale.unit);
 }
 
 export function setMarkupDisplayUnit(ann, unit) {
   if (!CROSSING_TYPES.includes(ann?.type) || !DISPLAY_UNITS.includes(unit)) return;
   if (unit === 'auto') delete ann.measureDisplayUnit;
   else ann.measureDisplayUnit = unit;
-  refreshLabel(ann, getActiveDocument());
+  if (ann.id !== '__tool-defaults__') refreshLabel(ann, getActiveDocument());
 }
 
 export function refreshMeasurementLabels() {
@@ -604,16 +714,18 @@ export function refreshMeasurementLabels() {
 // Each annotation gets its scale from its position (scaleBar region awareness)
 export function recalculateAllMeasurements() {
   const doc = getActiveDocument();
-  if (!doc) return;
+  if (doc) recalculateFor(doc, doc.annotations);
+}
 
+function recalculateFor(doc, annotations) {
   // One pass: the scale sources are collected once instead of once per
   // annotation, and the measurement updates reach the reactive views as one
   // change instead of four per annotation (#491).
-  batch(() => metSchaalBronnen(() => recalculateMeasurementsIn(doc)));
+  batch(() => metSchaalBronnen(() => recalculateMeasurementsIn(doc, annotations)));
   // The batch above stores the shoelace total. The desktop engine replaces
   // it when it is linked; the import stays dynamic so this module does not
   // load the command wrapper while the wrapper is still loading us.
-  void import('./geos-area.js').then((mod) => mod.scheduleAreaRefine(doc.annotations));
+  void import('./geos-area.js').then((mod) => mod.scheduleAreaRefine(annotations));
 
   // Redraw canvas
   if (getActiveDocument()?.viewMode === 'continuous') {
@@ -623,8 +735,8 @@ export function recalculateAllMeasurements() {
   }
 }
 
-function recalculateMeasurementsIn(doc) {
-  for (const ann of doc.annotations) {
+function recalculateMeasurementsIn(doc, annotations) {
+  for (const ann of annotations) {
     // A markup a follower keeps (registerScaleFollower): its value at the scale there now.
     const follower = scaleFollowers.size && !MEASUREMENT_TYPES.includes(ann?.type) ? followerOf(ann) : null;
     if (follower) {
@@ -634,6 +746,9 @@ function recalculateMeasurementsIn(doc) {
     // A value kept from the file stays until its own points or a scale
     // under them change: a scale set on another page, a region drawn
     // elsewhere, a display setting are not its business.
+    // A stored distance with an explicit units-per-point override is independent
+    // of sheet and region scale changes. Its own editor updates its value.
+    if (ann.type === 'measureDistance' && !ann.extMeasure && Number(ann.measureScale) > 0 && Number.isFinite(ann.measureValue)) continue;
     if (showsFiledValue(ann, doc)) continue;
     recalculateMeasurement(ann, doc);
   }
@@ -689,12 +804,9 @@ function recalculateMeasurementValue(ann, doc) {
     if (ann.points && ann.points.length >= 3) {
       // Use position-aware scale directly instead of calculateArea's global fallback;
       // de ringindeling (gat of extra deel) is dezelfde als in calculateArea.
-      let region = measuredRegion(ann.points, ann.holes);
-      // The desktop engine's total for an outline the built-in routine could
-      // not measure (geos-area.js; an edit of the outline drops it).
-      if (!region.exact && !region.invalid && Number.isFinite(ann.enginePixels)) {
-        region = { ...region, area: ann.enginePixels, exact: true };
-      }
+      // With the desktop engine's total for an outline the built-in routine
+      // could not measure (geos-area.js), while it is this outline's.
+      const region = measuredRegionOf(ann);
       const netPixelArea = region.area;
       const scaledArea = netPixelArea / (scale.pixelsPerUnit * scale.pixelsPerUnit);
       const areaUnit = scale.unit + '\u00B2';
@@ -719,14 +831,19 @@ function recalculateMeasurementValue(ann, doc) {
       ann.measureText = formatMeasurement({ value, unit: scale.unit, calibrated: scale.calibrated, ambiguous, ...precisionOf(scale) });
     }
   }
-  applyMeasureExtras(ann, ambiguous ? { ...scale, ambiguous } : scale, doc.annotations);
+  // An area's extras (slope, depth) start from the same total as its value.
+  const pixelArea = ann.type === 'measureArea' && Array.isArray(ann.points) && ann.points.length >= 3
+    ? measuredRegionOf(ann).area : undefined;
+  applyMeasureExtras(ann, ambiguous ? { ...scale, ambiguous } : scale, doc.annotations, { pixelArea });
 }
 
 // Depth, slope, polylength/arc/volume values and the caption (measure-extras.js).
 // Only annotations that use one of them are touched.
 // A raceway branch also gets the document's runs (its tee / cross / reducer).
-function applyMeasureExtras(ann, scale, annotations = ann?.raceway?.branchOf ? documentAnnotationsOf(ann) : undefined, pixelArea) {
+function applyMeasureExtras(ann, scale, annotations = ann?.raceway?.branchOf ? documentAnnotationsOf(ann) : undefined,
+    { pixelArea, displayOnly = false } = {}) {
   const patch = computeMeasureExtras(ann, scale, {
+    displayOnly,
     formatMeasurement: (m) => formatMeasurement({ ...m, displayUnit: ann.measureDisplayUnit }),
     formatDimensionText: (m) => formatDimensionText({ ...m, displayUnit: ann.measureDisplayUnit }),
     annotations,
@@ -743,6 +860,7 @@ function applyMeasureExtras(ann, scale, annotations = ann?.raceway?.branchOf ? d
     const display = ann.measureDisplayUnit || state.preferences?.measureDisplayUnit;
     if (!ann.extMeasure && display && display !== 'auto') formatStoredValue(ann, scale, scale?.ambiguous);
   }
+  retainDimensionPrefix(ann);
 }
 
 /** The annotations of the document holding `ann` (the active one for a new annotation). */
@@ -768,36 +886,50 @@ function documentOf(ann) {
 }
 
 /**
- * Replace a stored area with the engine's page-point total. Slope, depth and
- * volume captions are rebuilt from that total. Returns false when the
- * shoelace figure should stay, including an external-file measurement.
- * The scale is the one at the area in its OWN document (`doc`, else the
- * document that holds it), not the tab in front when the result arrives.
+ * Keep the desktop engine's page-point total on a measured area whose
+ * outline the built-in routine could not measure exactly, and store the
+ * value that total gives: the same recalculation as every other (scale from
+ * all the area's points, extras from the same total), so a later
+ * recalculation, the label's mark and the scale found back from the stored
+ * value (ext-natief.js schaalVanMeting) all read that total while the
+ * outline stays as it was measured (vlak-ringen.js engineTotal). The scale
+ * is the one at the area in its OWN document (`doc`, else the document that
+ * holds it), not the tab in front when the result arrives.
+ * `fromFile`: the area was just read from a file and holds the file's
+ * number; a change of that number is flagged (value-change.js) whenever
+ * its label changes with it.
+ * Returns false when nothing changed, including an external-file
+ * measurement and an outline the built-in routine measures exactly.
  */
-export function writeEngineArea(ann, pixels, doc = null) {
+export function writeEngineArea(ann, pixels, doc = null, { fromFile = false } = {}) {
   if (!ann || ann.type !== 'measureArea' || typeof pixels !== 'number' || !Number.isFinite(pixels)) return false;
   const owner = doc || documentOf(ann) || documentOf(storeProxy(ann)) || getActiveDocument();
   ann = storeProxy(ann);
-  if (herrekenExtMaat(ann, state.preferences?.measureDisplayUnit)) return false;
+  if (ann.extMeasure) return false;
   if (!Array.isArray(ann.points) || ann.points.length < 3) return false;
   const builtIn = vlakRegion(ann.points, ann.holes);
-  if (Math.abs(builtIn.area - pixels) <= Math.max(1e-6, builtIn.tolerance)) return false;
-  const pt = getAnnotationPoint(ann);
-  // In the active document the scale comes from all the area's points
-  // (scale-crossing.js); another tab keeps the lookup at its centroid.
-  const resolved = measurementScaleOf(ann, owner || getActiveDocument());
-  const ambiguous = !!resolved?.ambiguous;
-  const scale = resolved ? resolved.scale : getMeasureScaleIn(owner, pt.page, pt.x, pt.y);
-  if (hasMeasureExtras(ann)) {
-    applyMeasureExtras(ann, ambiguous ? { ...scale, ambiguous } : scale, owner?.annotations || documentAnnotationsOf(ann), pixels);
-  } else {
-    const perUnit = scale.pixelsPerUnit > 0 ? scale.pixelsPerUnit : 1;
-    const area = { value: pixels / (perUnit * perUnit), unit: scale.unit + '\u00B2', pixels, calibrated: scale.calibrated, ambiguous };
-    ann.measureValue = area.value;
-    ann.measureUnit = area.unit;
-    ann.measureText = formatMeasurement({ ...area, displayUnit: ann.measureDisplayUnit });
-  }
+  // Measured exactly here: the engine has nothing to add.
+  if (builtIn.exact || builtIn.invalid) return false;
+  const key = outlineKey(ann.points, ann.holes);
+  if (ann.enginePixels === pixels && ann.engineOutline === key) return false;
+  const before = { value: ann.measureValue, unit: ann.measureUnit, text: ann.measureText };
+  ann.enginePixels = pixels;
+  ann.engineOutline = key;
+  if (!owner) return true;
+  // A number the file shows under scales with none chosen stays the file's.
+  if (showsFiledValue(ann, owner)) return true;
+  batch(() => metSchaalBronnen(() => recalculateMeasurementValue(ann, owner)));
+  markAreaChecked(ann);
   ann.modifiedAt = new Date().toISOString();
+  if (fromFile && Number.isFinite(before.value) && !valueChangeOf(ann) && ann.measureText !== before.text
+      && !(ann.measureUnit === before.unit && sameNumber(ann.measureValue, before.value))) {
+    // The file's number was the sum of the rings (marked approximate): say
+    // what the engine's region differs by.
+    const reason = contactReason(ann.points, ann.holes);
+    if (flagValueChange(ann, { reason, from: before.value, unit: before.unit, text: before.text })) {
+      void import('./value-change-notice.js').then((m) => m.noteFlaggedLater(ann)).catch(() => {});
+    }
+  }
   return true;
 }
 
@@ -982,6 +1114,11 @@ function reviewStoredArea(ann, doc, reading) {
   // A crossing measurement that shows the file's own value keeps it; the
   // recalculation that one day replaces it flags it.
   if (showsFiledValue(ann, doc)) return false;
+  // Points under different scales with none chosen: no one scale to compare
+  // at, whether or not the crossing mark was given yet (the same answer in
+  // either order, as for an outline note below).
+  const crossing = measurementScaleOf(ann, doc);
+  if (crossing?.crossing && crossing.ambiguous) return false;
   const today = cloneAnnotation(ann);
   delete today.measureFiled;
   recalculateMeasurementValue(today, doc);
@@ -1013,10 +1150,11 @@ function reviewStoredArea(ann, doc, reading) {
 // The bound within which a stored value is the area of its outline, in the
 // value's own unit: the arithmetic bound of the region and, for rings that
 // are nested or apart (their area is the plain sum the note's `slack` was
-// derived for), the rounding of the coordinates in the file; both times the
-// factor from page units squared to the value's unit.
-function outlineBound(region, note, perPixel, a, b) {
-  const slack = region.plain && Number.isFinite(note.slack) ? note.slack : 0;
+// derived for) and stay apart by more than that rounding can move them
+// (vlak-ringen.js outlineSlack), the rounding of the coordinates in the
+// file; both times the factor from page units squared to the value's unit.
+function outlineBound(ann, region, note, perPixel, a, b) {
+  const slack = region.plain ? outlineSlack(ann.points, ann.holes, note.slack) : 0;
   return (region.tolerance + slack) * Math.abs(perPixel) + 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
@@ -1062,7 +1200,13 @@ function reviewNotedArea(ann, doc) {
   const note = unsettledOutline(ann);
   if (!note || !Number.isFinite(ann.measureValue) || valueChangeOf(ann)) return false;
   if (showsFiledValue(ann, doc) || !fileScalesRead(doc) || !scaleIsTheFiles(ann, doc)) return false;
-  const region = measuredRegion(ann.points, ann.holes);
+  // Points under different scales with none chosen: no one scale the
+  // number was measured at. It stays as filed, whether or not its label has
+  // been given its crossing mark yet (syncCrossingLabels), and the
+  // recalculation that replaces it flags it.
+  const resolved = measurementScaleOf(ann, doc);
+  if (resolved?.crossing && resolved.ambiguous) return false;
+  const region = measuredRegionOf(ann);
   if (!region.exact || !(region.area > 0)) return false;
   const today = cloneAnnotation(ann);
   delete today.measureFiled;
@@ -1070,7 +1214,7 @@ function reviewNotedArea(ann, doc) {
   if (!Number.isFinite(today.measureValue) || today.measureUnit !== ann.measureUnit) return false;
   const from = { value: ann.measureValue, unit: ann.measureUnit, text: ann.measureText };
   const perPixel = today.measureValue / region.area;
-  if (Math.abs(from.value - today.measureValue) <= outlineBound(region, note, perPixel, from.value, today.measureValue)) {
+  if (Math.abs(from.value - today.measureValue) <= outlineBound(ann, region, note, perPixel, from.value, today.measureValue)) {
     delete ann.outlineNote;
     return false;
   }
@@ -1088,10 +1232,10 @@ function flagOverwrittenArea(ann, unchecked) {
     // An outline note: flagged whatever the label reads, unless the new
     // number is the old one within the bound of the outline's area (it was
     // the outline's all along; only comparable in the same unit).
-    const region = measuredRegion(ann.points, ann.holes);
+    const region = measuredRegionOf(ann);
     if (ann.measureUnit === unchecked.unit && region.exact && region.area > 0
         && Math.abs(ann.measureValue - unchecked.value)
-          <= outlineBound(region, unchecked.note, ann.measureValue / region.area, ann.measureValue, unchecked.value)) return;
+          <= outlineBound(ann, region, unchecked.note, ann.measureValue / region.area, ann.measureValue, unchecked.value)) return;
   } else if (ann.measureText === unchecked.text) {
     // The same label as before: nothing the person can see changed.
     return;
@@ -1130,7 +1274,7 @@ export function settleCommittedArea(ann, doc = null) {
   const region = vlakRegion(ann.points, ann.holes);
   const marked = typeof ann.measureText === 'string'
     && (ann.measureText.startsWith(APPROXIMATE_MARK) || ann.measureText === INVALID_AREA_TEXT);
-  const inexact = region.invalid || (!region.exact && !Number.isFinite(ann.enginePixels));
+  const inexact = region.invalid || (!region.exact && engineTotal(ann) === null);
   if (marked !== inexact && owner && !showsFiledValue(ann, owner)) {
     batch(() => metSchaalBronnen(() => recalculateMeasurement(ann, owner)));
   }

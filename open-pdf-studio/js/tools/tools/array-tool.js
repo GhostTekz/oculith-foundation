@@ -1,6 +1,6 @@
-import { state, getActiveDocument } from '../../core/state.js';
+import { sketchTarget } from '../sketch-target.js';
+import { getActiveDocument } from '../../core/state.js';
 import { recordBulkAdd } from '../../core/undo-manager.js';
-import { redrawAnnotations } from '../../annotations/rendering.js';
 // Edit-ops contract: duplication via cloneForInsert, translation via the
 // generic applyMove field-walker — NO per-type offset code in tools.
 import { cloneForInsert } from '../edit-ops.js';
@@ -17,18 +17,24 @@ export const arrayTool = {
   cursor: 'crosshair',
 
   onPointerDown(ctx, e) {
+    if (e.button !== 0) return;
     const { x, y } = ctx;
     const doc = getActiveDocument();
     if (!doc) return;
     const selected = doc.selectedAnnotations;
-    if (!selected || selected.length === 0) return;
+    if (!selected?.length || selected.some(a => !sketchTarget(a, ctx))) {
+      _arrayState.basePoint = null;
+      return;
+    }
 
     if (!_arrayState.basePoint) {
-      _arrayState.basePoint = { x, y };
+      _arrayState.basePoint = { x, y, docId: doc.id, page: ctx.pageNum, ids: selected.map(a => a.id) };
       return;
     }
 
     const base = _arrayState.basePoint;
+    if (base.docId !== doc.id || base.page !== ctx.pageNum || base.ids.length !== selected.length
+      || selected.some((a, i) => a.id !== base.ids[i])) { _arrayState.basePoint = null; return; }
     const dx = x - base.x;
     const dy = y - base.y;
     const count = _arrayState.count;
@@ -54,14 +60,14 @@ export const arrayTool = {
     doc.annotations.push(...created);
     recordBulkAdd(created);
 
-    redrawAnnotations();
+    ctx.redraw();
     _arrayState.basePoint = null;
     import("../../tools/manager.js").then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());
   },
 
   onPointerMove(ctx, e) {
-    if (_arrayState.basePoint) {
-      redrawAnnotations();
+    if (_arrayState.basePoint?.docId === getActiveDocument()?.id && _arrayState.basePoint?.page === ctx.pageNum) {
+      ctx.redraw();
       const { x, y, canvas } = ctx;
       const c = canvas.getContext('2d');
       const base = _arrayState.basePoint;
@@ -96,7 +102,7 @@ export const arrayTool = {
     }
   },
 
-  onDeactivate() { _arrayState.basePoint = null; },
+  onDeactivate(ctx) { if (_arrayState.basePoint) { _arrayState.basePoint = null; ctx.redraw(); } },
 };
 
 export function setArrayCount(n) { _arrayState.count = Math.max(2, Math.min(50, n)); }

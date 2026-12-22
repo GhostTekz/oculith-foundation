@@ -1,6 +1,10 @@
 use crate::byte_lru::ByteLru;
 use std::sync::Arc;
 
+/// File-size budget of the parsed document cache. Optional page probes
+/// and rendering accelerators must not parse larger files in full.
+pub const DOCUMENT_BYTES: usize = 512 * 1024 * 1024;
+
 /// The generation protects inserts into the document cache and related page
 /// classification and tile-scene caches. Callers hold the outer mutex while
 /// checking a generation and touching a related cache.
@@ -15,7 +19,7 @@ impl<T> Default for GenerationCache<T> {
             generation: 0,
             // File size estimates the cost of a parsed document. The count
             // also bounds font registries on small, complex sheets.
-            entries: ByteLru::new(4, 512 * 1024 * 1024),
+            entries: ByteLru::new(4, DOCUMENT_BYTES),
         }
     }
 }

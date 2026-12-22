@@ -33,7 +33,7 @@ const { contentRenderScale, contentBoundsFromPixels, applyCropBoxes, MM_TO_POINT
 const { CONTRACTOR_STAMPS } = await import('../annotations/stamp-templates.js');
 const { runBatch, batchFileList } = await import('./runner.js');
 const { batchOpJob } = await import('./batch-ops-job.js');
-const { BATCH_OP_IDS, headerFooterSpec, batchPrintPdf, resolvePages, suffixedName } = await import('./ops.js');
+const { BATCH_OPS, BATCH_OP_IDS, headerFooterSpec, batchPrintPdf, resolvePages, suffixedName } = await import('./ops.js');
 const { batchStampModel, displayedPage } = await import('./stamp-place.js');
 const { MENUS } = await import('../solid/commands/menus.js');
 
@@ -371,6 +371,18 @@ test('Print (desktop) spools one job per file in order; the print PDF renders li
       assert.ok(diffShare(await render(printable, p), await render(bytes, p)) < 0.01, `${path} p${p}: prints what is shown`);
     }
     assert.equal((await annotsOf(printable)).annots.length, 0, 'markups are drawn, not annotations');
+  }
+});
+
+test('Split keeps the producer used to recognise imported markups in every part', async () => {
+  const input = await PDFDocument.load(sources.A, { updateMetadata: false });
+  input.setProducer('Drawing editor');
+  const { outputs } = await BATCH_OPS.split({ bytes: await input.save() }, { options: { every: 1 } });
+  assert.equal(outputs.length, 2);
+  for (const { bytes } of outputs) {
+    const part = await PDFDocument.load(bytes, { updateMetadata: false });
+    assert.equal(part.getProducer(), 'Drawing editor');
+    assert.ok(part.getPage(0).node.lookup(PDFName.of('Annots')).size() > 0);
   }
 });
 

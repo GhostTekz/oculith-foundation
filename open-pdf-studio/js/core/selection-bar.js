@@ -147,6 +147,32 @@ export function placeMenu(anchor, menu, area, { margin = BAR_MARGIN_DP, gap = 8,
   return { x, y: Math.round(area.top + margin), place: 'above', maxHeight: Math.max(0, Math.floor(roomAbove)) };
 }
 
+/**
+ * How far down (px, 0 or more) the notices over the page move so that none
+ * lies on the selection bar or its menu. The notices are above the bar in
+ * the stack: at their own place a tap on a button of a bar near the top of
+ * the page landed on the notice. `home`: { top, bottom } of the notices at
+ * their own place; `bands`: { top, bottom } of what must stay free, the bar
+ * first; `floor`: the lowest a notice may reach (the bottom of what shows,
+ * above the keyboard). The notices stay where they are when that is clear,
+ * else go just under the nearest band that leaves them clear of all; never
+ * up, where the toolbars are. Without room for every band the last ones are
+ * given up (the menu before the bar); with no room at all, 0.
+ */
+export function noticeShift(home, bands, { floor = Infinity, gap = BAR_GAP_DP } = {}) {
+  if (!home || !(home.bottom > home.top)) return 0;
+  const list = (bands || []).filter((b) => b && b.bottom > b.top);
+  const clear = (dy, some) => some.every((b) => home.bottom + dy + gap <= b.top || home.top + dy >= b.bottom + gap);
+  for (let n = list.length; n > 0; n--) {
+    const some = list.slice(0, n);
+    if (clear(0, some)) return 0;
+    const tries = some.map((b) => Math.ceil(b.bottom + gap - home.top)).filter((dy) => dy > 0).sort((a, b) => a - b);
+    const dy = tries.find((d) => home.bottom + d <= floor && clear(d, some));
+    if (dy !== undefined) return dy;
+  }
+  return 0;
+}
+
 /** The union of screen boxes ({ left, top, width, height }), or null. */
 export function unionRect(rects) {
   let out = null;

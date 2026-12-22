@@ -8,7 +8,9 @@ import { createServer } from 'vite';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const server = await createServer({ root, configFile: false, logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0 },
+  // A dependency refresh during the WASM load must not navigate away
+  // from the page doing the full series of pixel comparisons.
+  server: { host: '127.0.0.1', port: 0, hmr: false },
   plugins: [{ name: 'pixel-test-page', configureServer(s) {
     s.middlewares.use((req, res, next) => {
       if (req.url !== '/__pixel-test') return next();

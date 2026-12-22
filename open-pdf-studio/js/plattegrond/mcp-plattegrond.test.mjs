@@ -805,3 +805,32 @@ test('enkele wand: kozijnargumenten gaan naar het symbool', async () => {
   });
   assert.equal(r.openings[0].wallThicknessMm, 100);
 });
+
+test('dimension-chain edits refuse a different page or a locked member before starting history', async () => {
+  const o = omgevingMet();
+  const walls = await plattegrondOpdracht(gevel, o);
+  const made = await plattegrondOpdracht({ action: 'dimensions', wallIds: walls.wallIds, side: 'right' }, o);
+  const chain = o.doc.annotations.filter(a => a.opsKettingId === made.chainId);
+  const target = chain[0], neighbor = chain[1], total = chain.find(a => a.opsMaatRol === 'total');
+  const request = { action: 'dimensions', chainOf: target.id, page: 1 };
+  const addPoints = [{ x: 2000, y: 175 }], removePoints = [{ x: 0, y: 175 }];
+  const untouched = async (args, message) => {
+    const before = JSON.stringify(o.doc);
+    const steps = o.log.length;
+    const r = await plattegrondOpdracht({ ...request, ...args }, o);
+    assert.equal(r.ok, false);
+    assert.match(r.error, message);
+    assert.equal(o.log.length, steps);
+    assert.equal(JSON.stringify(o.doc), before);
+  };
+  await untouched({ addPoints, page: 2 }, /page/);
+  for (const [owner, key] of [[target, 'locked'], [neighbor, 'locked'], [total, 'readOnly'], [o.doc, 'readOnly']]) {
+    owner[key] = true;
+    await untouched({ addPoints }, /locked|read-only/);
+    await untouched({ removePoints }, /locked|read-only/);
+    delete owner[key];
+  }
+  // A chain on another sheet can have the same id and its own locks.
+  o.doc.annotations.push({ ...target, id: 'unrelated', page: 2, locked: true });
+  assert.equal((await plattegrondOpdracht({ ...request, addPoints }, o)).ok, true);
+});

@@ -1,5 +1,7 @@
 import { state, getActiveDocument } from '../core/state.js';
-import { AnnotationMode, OPS } from 'pdfjs-dist';
+import { pageHeld } from '../pdf/page-holds.js';
+import { OPS } from 'pdfjs-dist';
+import { geometryBatches } from './pdf-edge-operators.js';
 import { getPageRotation } from '../core/state.js';
 import { slaSnapExtractieOver } from './snap-extractie-beleid.js';
 import RBush from '../vendor/rbush.js';
@@ -116,7 +118,10 @@ export async function ensureSnapGeometryNear(pageNum, x, y, radius, { budgetMs =
 // let go again (cleanup waits on a render or read still using it).
 function freeListAfterLanding(doc, pageNum) {
   if (!pageCache.has(pageNum) || getActiveDocument() !== doc || !doc?.pdfDoc) return;
-  doc.pdfDoc.getPage(pageNum).then((page) => { page.cleanup(); }, () => {});
+  const pdfDoc = doc.pdfDoc;
+  pdfDoc.getPage(pageNum).then((page) => {
+    if (!pageHeld(pdfDoc, pageNum)) page.cleanup();
+  }, () => {});
 }
 
 /** Whether snap geometry is at hand for (x, y) within `radius` on a page. */
@@ -424,6 +429,10 @@ export function clearPdfVectorCache() {
  * appearances of the annotations saved in the PDF (the snap geometry reads
  * it so; see the top of this file). Without it each appearance is read
  * where the annotation is drawn: on its /Rect, through its /Matrix.
+ * On a full drawing-only edge pass with the document's own page,
+ * `options.observeDrawing(page)` can return { add(batch), complete(kept) }
+ * to read each batch synchronously. Only a finished read calls complete.
+ * kept() checks the lifetime of the page's objects (drawingOperators).
  */
 async function readPageGeometry(pageNum, options = {}) {
   const doc = options.document || getActiveDocument();
@@ -448,7 +457,10 @@ async function readPageGeometry(pageNum, options = {}) {
       import('../core/platform.js'),
     ]);
     let pageType = getCachedPageType(doc.filePath, pageNum - 1);
-    if (!pageType && nativePathAccess()) {
+    // A cold native classification parses and retains the entire file.
+    // For large drawings keep the existing page reader and walk its edges
+    // normally when the optional raster shortcut is unavailable.
+    if (!pageType && !doc._rangeSource && !doc._largeOpen && nativePathAccess()) {
       try {
         pageType = await invoke('analyze_page_type', { path: doc.filePath, pageIndex: pageNum - 1 });
         cachePageType(doc.filePath, pageNum - 1, pageType);
@@ -474,10 +486,6 @@ async function readPageGeometry(pageNum, options = {}) {
   const viewport = page.getViewport(vpOpts);
   const viewportTransform = viewport.transform;
 
-  const opList = await page.getOperatorList(options.withoutAnnotations ? { annotationMode: AnnotationMode.DISABLE } : undefined);
-  // A reader's page is not drawn: its operator list and fonts are freed (the list in hand stays).
-  if (options.reader) page.cleanup();
-  checkActive();
   // Hidden PDF layers give no snap points or edges (docs/foundation/PDF-LAYERS.md).
   // `options.allLayers` reads every layer regardless of the view.
   const ocConfig = options.allLayers ? null : await nativeOcgPdfJsConfig(doc).catch(() => null);
@@ -505,143 +513,148 @@ async function readPageGeometry(pageNum, options = {}) {
 
   const pause = pacer(checkActive);
 
-  const ops = opList.fnArray;
-  const argsArray = opList.argsArray;
+  // One graphics state and path walker for the whole page, including
+  // saves, transforms and layer scopes that span worker batches.
+  let visited = 0;
+  for await (const opList of geometryBatches(page, options, checkActive)) {
+    const ops = opList.fnArray;
+    const argsArray = opList.argsArray;
 
-  for (let i = 0; i < ops.length; i++) {
-    if (i % 2000 === 1999) await pause();
-    const op = ops[i];
-    const a = argsArray[i];
+    for (let i = 0; i < ops.length; i++) {
+      if (visited++ % 2000 === 1999) await pause();
+      const op = ops[i];
+      const a = argsArray[i];
 
-    if (op === OPS.beginMarkedContentProps) { layers.begin(a); continue; }
-    if (op === OPS.beginMarkedContent) { layers.begin(null); continue; }
-    if (op === OPS.endMarkedContent) { layers.end(); continue; }
-    if (layers.hidden() && (op === OPS.constructPath || op === OPS.rectangle)) continue;
+      if (op === OPS.beginMarkedContentProps) { layers.begin(a); continue; }
+      if (op === OPS.beginMarkedContent) { layers.begin(null); continue; }
+      if (op === OPS.endMarkedContent) { layers.end(); continue; }
+      if (layers.hidden() && (op === OPS.constructPath || op === OPS.rectangle)) continue;
 
-    switch (op) {
-      case OPS.save:
-        matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
-        break;
+      switch (op) {
+        case OPS.save:
+          matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
+          break;
 
-      case OPS.restore:
-        if (matrixStack.length > 0) {
-          [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
-        }
-        break;
-
-      case OPS.setLineWidth:
-        if (Number.isFinite(a?.[0])) lineWidth = a[0];
-        break;
-
-      case OPS.setGState:
-        for (const [k, v] of a?.[0] || []) {
-          if (k === 'LW' && Number.isFinite(v)) lineWidth = v;
-          if (k === 'D') dash = Array.isArray(v) ? v : null;
-        }
-        break;
-
-      case OPS.setDash:
-        dash = a || null;
-        break;
-
-      // pdf.js hands every colour space over as RGB hex; a pattern has none.
-      case OPS.setStrokeRGBColor:
-        strokeColor = typeof a?.[0] === 'string' ? a[0] : null;
-        break;
-
-      case OPS.setFillRGBColor:
-        fillColor = typeof a?.[0] === 'string' ? a[0] : null;
-        break;
-
-      case OPS.setStrokeColorN:
-      case OPS.setStrokeTransparent:
-        strokeColor = null;
-        break;
-
-      case OPS.setFillColorN:
-      case OPS.setFillTransparent:
-        fillColor = null;
-        break;
-
-      case OPS.transform: {
-        const [ta, tb, tc, td, te, tf] = a;
-        ctm = multiplyMatrices(ctm, [ta, tb, tc, td, te, tf]);
-        break;
-      }
-
-      // A form XObject: drawn through its /Matrix, its graphics state scoped
-      // to the form (PDF.js paints it between a save and a restore).
-      case OPS.paintFormXObjectBegin:
-        matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
-        if (a?.[0]?.length === 6) ctm = multiplyMatrices(ctm, Array.from(a[0]));
-        break;
-
-      case OPS.paintFormXObjectEnd:
-        if (matrixStack.length > 0) {
-          [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
-        }
-        break;
-
-      // An annotation's appearance stream ([id, rect, transform, matrix, ...]).
-      // Its content is in the appearance's form space; PDF.js draws it from
-      // the page's base transform through `transform` (the appearance's BBox
-      // fitted onto the annotation's /Rect) and then its /Matrix, in a fresh
-      // graphics state. Without them the appearance would land at the page
-      // origin instead of on the markup.
-      case OPS.beginAnnotation: {
-        annotationDepths.push(matrixStack.length);
-        matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
-        const t = a?.[2]?.length === 6 ? Array.from(a[2]) : [1, 0, 0, 1, 0, 0];
-        const m = a?.[3]?.length === 6 ? Array.from(a[3]) : [1, 0, 0, 1, 0, 0];
-        ctm = multiplyMatrices(t, m);
-        lineWidth = 1;
-        strokeColor = '#000000';
-        fillColor = '#000000';
-        dash = null;
-        break;
-      }
-
-      case OPS.endAnnotation:
-        // Back to the state before the appearance, whatever it left unrestored.
-        if (annotationDepths.length > 0) {
-          const depth = annotationDepths.pop();
-          if (matrixStack.length > depth) {
-            matrixStack.length = depth + 1;
+        case OPS.restore:
+          if (matrixStack.length > 0) {
             [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
           }
+          break;
+
+        case OPS.setLineWidth:
+          if (Number.isFinite(a?.[0])) lineWidth = a[0];
+          break;
+
+        case OPS.setGState:
+          for (const [k, v] of a?.[0] || []) {
+            if (k === 'LW' && Number.isFinite(v)) lineWidth = v;
+            if (k === 'D') dash = Array.isArray(v) ? v : null;
+          }
+          break;
+
+        case OPS.setDash:
+          dash = a || null;
+          break;
+
+        // pdf.js hands every colour space over as RGB hex; a pattern has none.
+        case OPS.setStrokeRGBColor:
+          strokeColor = typeof a?.[0] === 'string' ? a[0] : null;
+          break;
+
+        case OPS.setFillRGBColor:
+          fillColor = typeof a?.[0] === 'string' ? a[0] : null;
+          break;
+
+        case OPS.setStrokeColorN:
+        case OPS.setStrokeTransparent:
+          strokeColor = null;
+          break;
+
+        case OPS.setFillColorN:
+        case OPS.setFillTransparent:
+          fillColor = null;
+          break;
+
+        case OPS.transform: {
+          const [ta, tb, tc, td, te, tf] = a;
+          ctm = multiplyMatrices(ctm, [ta, tb, tc, td, te, tf]);
+          break;
         }
-        break;
 
-      case OPS.constructPath: {
-        // pdf.js v5.x format:
-        //   a[0] = paint OPS code (endPath=28, fill=22, stroke=20, etc.)
-        //   a[1] = [interleavedPathData] — array containing one typed-array-like object
-        //   a[2] = minMax bounding box
-        // A read of a region: a path whose bounds lie outside the region
-        // gives nothing there, so it is not unpacked. Unpacked, every path
-        // of the sheet became objects only to be dropped: a region read of
-        // a sheet of two million segments allocated as much as the whole
-        // page's read, once per tap that waited for snap geometry.
-        if (region && pathOutsideRegion(a[2], ctm, viewportTransform, region)) break;
-        const pathData = a[1]?.[0];
-        if (!pathData || !pathData.length) break;
+        // A form XObject: drawn through its /Matrix, its graphics state scoped
+        // to the form (PDF.js paints it between a save and a restore).
+        case OPS.paintFormXObjectBegin:
+          matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
+          if (a?.[0]?.length === 6) ctm = multiplyMatrices(ctm, Array.from(a[0]));
+          break;
 
-        // Every subpath (even of endPath — for snap purposes all geometry is
-        // useful) gives its points and edges. Each edge carries how it was
-        // painted and its stroke width in page points, so Dynamic Fill can
-        // ignore thin lines and unpainted clip paths, and its pen: the colour
-        // it was painted in (null for a pattern) and its dash pattern in page
-        // points ('' for a solid line).
-        const paint = paintKind(a[0]);
-        await walker.path(pathData, ctm, viewportTransform, () => ({ paint, w: strokeWidthOnPage(lineWidth, ctm, viewportTransform),
-          c: paint === 'f' ? fillColor : strokeColor, d: dashKey(dash, ctm, viewportTransform) }), pause);
-        break;
-      }
+        case OPS.paintFormXObjectEnd:
+          if (matrixStack.length > 0) {
+            [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
+          }
+          break;
 
-      case OPS.rectangle: {
-        const [rx, ry, rw, rh] = a;
-        walker.rectangle(rx, ry, rw, rh, ctm, viewportTransform);
-        break;
+        // An annotation's appearance stream ([id, rect, transform, matrix, ...]).
+        // Its content is in the appearance's form space; PDF.js draws it from
+        // the page's base transform through `transform` (the appearance's BBox
+        // fitted onto the annotation's /Rect) and then its /Matrix, in a fresh
+        // graphics state. Without them the appearance would land at the page
+        // origin instead of on the markup.
+        case OPS.beginAnnotation: {
+          annotationDepths.push(matrixStack.length);
+          matrixStack.push([ctm.slice(), lineWidth, strokeColor, fillColor, dash]);
+          const t = a?.[2]?.length === 6 ? Array.from(a[2]) : [1, 0, 0, 1, 0, 0];
+          const m = a?.[3]?.length === 6 ? Array.from(a[3]) : [1, 0, 0, 1, 0, 0];
+          ctm = multiplyMatrices(t, m);
+          lineWidth = 1;
+          strokeColor = '#000000';
+          fillColor = '#000000';
+          dash = null;
+          break;
+        }
+
+        case OPS.endAnnotation:
+          // Back to the state before the appearance, whatever it left unrestored.
+          if (annotationDepths.length > 0) {
+            const depth = annotationDepths.pop();
+            if (matrixStack.length > depth) {
+              matrixStack.length = depth + 1;
+              [ctm, lineWidth, strokeColor, fillColor, dash] = matrixStack.pop();
+            }
+          }
+          break;
+
+        case OPS.constructPath: {
+          // pdf.js v5.x format:
+          //   a[0] = paint OPS code (endPath=28, fill=22, stroke=20, etc.)
+          //   a[1] = [interleavedPathData] — array containing one typed-array-like object
+          //   a[2] = minMax bounding box
+          // A read of a region: a path whose bounds lie outside the region
+          // gives nothing there, so it is not unpacked. Unpacked, every path
+          // of the sheet became objects only to be dropped: a region read of
+          // a sheet of two million segments allocated as much as the whole
+          // page's read, once per tap that waited for snap geometry.
+          if (region && pathOutsideRegion(a[2], ctm, viewportTransform, region)) break;
+          const pathData = a[1]?.[0];
+          if (!pathData || !pathData.length) break;
+
+          // Every subpath (even of endPath — for snap purposes all geometry is
+          // useful) gives its points and edges. Each edge carries how it was
+          // painted and its stroke width in page points, so Dynamic Fill can
+          // ignore thin lines and unpainted clip paths, and its pen: the colour
+          // it was painted in (null for a pattern) and its dash pattern in page
+          // points ('' for a solid line).
+          const paint = paintKind(a[0]);
+          await walker.path(pathData, ctm, viewportTransform, () => ({ paint, w: strokeWidthOnPage(lineWidth, ctm, viewportTransform),
+            c: paint === 'f' ? fillColor : strokeColor, d: dashKey(dash, ctm, viewportTransform) }), pause);
+          break;
+        }
+
+        case OPS.rectangle: {
+          const [rx, ry, rw, rh] = a;
+          walker.rectangle(rx, ry, rw, rh, ctm, viewportTransform);
+          break;
+        }
       }
     }
   }
@@ -655,7 +668,7 @@ async function readPageGeometry(pageNum, options = {}) {
   // tap cannot start a region read in between that would fetch the list
   // again. A region read leaves it: it runs while the whole read is on its
   // way, which gets the same list from PDF.js instead of a second one.
-  if (!region && !options.reader) page.cleanup();
+  if (!region && !options.reader && !pageHeld(pdfDoc, pageNum)) page.cleanup();
   return geometry;
 }
 
@@ -672,11 +685,20 @@ function emptyGeometry() {
  * Extract vector geometry from a PDF page's operator list: { points, edges,
  * index } as objects (see readPageGeometry for the options). `edgesOnly`
  * gives { points: [], edges } without an index; a sheet with nothing to read
- * gives { points: [], edges: [] }.
+ * gives { points: [], edges: [] }. For an edge-only consumer that can use
+ * the reader's arrays, packedEdges returns the exact coordinates and pen
+ * indices (-1 for a rectangle). Only asking for edges makes the objects.
  */
 export async function extractPageGeometry(pageNum, options = {}) {
   const g = await readPageGeometry(pageNum, options);
   if (g.empty) return { points: [], edges: [] };
+  if (options.edgesOnly && options.packedEdges) {
+    return {
+      points: [],
+      packedEdges: { xy: g.ec, pen: g.epen, pens: g.pens },
+      get edges() { return g.allEdges(); },
+    };
+  }
   if (options.edgesOnly) return { points: [], edges: g.allEdges() };
   return { points: g.allPoints(), edges: g.allEdges(), index: g.index };
 }

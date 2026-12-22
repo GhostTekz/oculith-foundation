@@ -12,6 +12,9 @@ pub enum Request {
         page_index: u32,
         scale: f32,
         rotation: i32,
+        /// A thumbnail or scan. Older hosts omit this, keeping the sheet warm.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        background: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         ocg_visibility: Vec<LayerVisibility>,
         /// Annotaties (op /NM) die met hun eigen uiterlijk (/AP) mee
@@ -119,6 +122,7 @@ mod tests {
             page_index: 5,
             scale: 0.25,
             rotation: 0,
+            background: false,
             ocg_visibility: vec![],
             annot_appearance: None,
             annot_appearance_index: None,
@@ -126,6 +130,11 @@ mod tests {
         let line = serde_json::to_string(&req).unwrap();
         let parsed: Request = serde_json::from_str(&line).unwrap();
         assert_eq!(req, parsed);
+        assert!(!line.contains("background"), "legacy render requests stay unchanged");
+        let mut scan = serde_json::to_value(req).unwrap();
+        scan["background"] = serde_json::json!(true);
+        let decoded: Request = serde_json::from_value(scan).unwrap();
+        assert!(matches!(decoded, Request::Render { background: true, .. }));
         assert!(!line.contains("ocg_visibility"), "default protocol stays unchanged");
         assert!(!line.contains("annot_appearance"), "default protocol stays unchanged");
         assert!(!line.contains("annot_appearance_index"), "default protocol stays unchanged");

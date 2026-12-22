@@ -154,7 +154,7 @@
     },
     {
       "name": "app_set_measure_scale",
-      "description": "Set the active document's measurement scale calibration (pixels per unit + unit, e.g."
+      "description": "Set the current page's measurement scale and recalculate measurements on that page."
     },
     {
       "name": "app_get_takeoff",

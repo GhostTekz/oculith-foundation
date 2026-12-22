@@ -219,9 +219,10 @@ async function _decodeImage(cacheKey, w, h, imgBytes) {
   }
 }
 
+/** Draws the page's cached vector commands; true when they were all drawn. */
 export function renderVectorPage(ctx, filePath, pageNum, transform, rotation) {
   const entry = _cache.get(_key(filePath, pageNum, rotation));
-  if (!entry) return;
+  if (!entry) return false;
   import('../solid/stores/engineStatusStore.js')
     .then((m) => m.reportActiveEngine('vector', filePath, pageNum))
     .catch(() => {});
@@ -390,7 +391,8 @@ export function renderVectorPage(ctx, filePath, pageNum, transform, rotation) {
       }
       default:
         console.warn(`[vector-renderer] Unknown opcode ${op} at position ${pos - 1}`);
-        return; // bail out on unknown command
+        return false; // bail out on unknown command
     }
   }
+  return true;
 }

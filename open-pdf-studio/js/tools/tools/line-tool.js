@@ -4,6 +4,7 @@
  * Press-drag-release also works: releasing at least LINE_DRAG_COMMIT_PX
  * screen pixels away from the start point ends the line there.
  */
+import { drawingPage } from './drawing-page.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import {
   enterTypeLengthMode,
@@ -13,6 +14,9 @@ import {
 } from '../type-length-input.js';
 import { activeDrawingToolPreset } from '../tool-chest-presets.js';
 import { paintHoverSnap } from '../pointer-snap.js';
+import { shiftLineEnd } from '../drawing-constraints.js';
+
+const gesture = drawingPage();
 
 // Internal state for click-click line drawing.
 // lockDirX/Y: direction anchor frozen at the moment the user STARTS typing a
@@ -33,6 +37,22 @@ const _lineState = {
 // Minimum drag distance, in screen pixels, before a release ends the line.
 export const LINE_DRAG_COMMIT_PX = 5;
 
+function markupLine() {
+  return state.currentTool === 'line' || state.currentTool === 'arrow';
+}
+
+function lineEnd(ctx, e) {
+  const { x, y } = ctx;
+  const end = shiftLineEnd(state.currentTool, e, state.preferences, _lineState.startX, _lineState.startY, x, y);
+  if (end) {
+    state.lastSnapResult = null;
+    return end;
+  }
+  const snap = ctx.snap(x, y);
+  state.lastSnapResult = snap.snapped ? snap : null;
+  return snap.snapped ? snap : { x: ctx.snapToGrid(x), y: ctx.snapToGrid(y) };
+}
+
 export const lineTool = {
   name: 'line',
   cursor: 'crosshair',
@@ -44,6 +64,7 @@ export const lineTool = {
       return;
     }
 
+    if (_lineState.drawing && !gesture.matches(ctx)) _cancelLineDrawing(ctx);
     if (activeDrawingToolPreset(state.currentTool)) {
       if (_lineState.drawing) _cancelLineDrawing(ctx);
       const tool = state.currentTool;
@@ -61,6 +82,7 @@ export const lineTool = {
     }
 
     if (!_lineState.drawing) {
+      gesture.start(ctx);
       // First click: record start point
       _lineState.startX = state.startX;
       _lineState.startY = state.startY;
@@ -86,10 +108,7 @@ export const lineTool = {
         endX = ep.x;
         endY = ep.y;
       } else {
-        const rawX = ctx.x, rawY = ctx.y;
-        const endSnap = ctx.snap(rawX, rawY);
-        endX = endSnap.snapped ? endSnap.x : ctx.snapToGrid(rawX);
-        endY = endSnap.snapped ? endSnap.y : ctx.snapToGrid(rawY);
+        ({ x: endX, y: endY } = lineEnd(ctx, e));
       }
 
       _commitLineAt(ctx, e, endX, endY);
@@ -104,6 +123,7 @@ export const lineTool = {
       return;
     }
 
+    if (!gesture.matches(ctx)) return;
     // Temporarily set state.startX/Y to the saved first-click position
     // so drawShapePreview uses the correct origin
     const savedStartX = state.startX;
@@ -111,24 +131,25 @@ export const lineTool = {
     state.startX = _lineState.startX;
     state.startY = _lineState.startY;
 
-    // Snap cursor position for preview
-    const snap = ctx.snap(x, y);
-    let previewX = snap.snapped ? snap.x : x;
-    let previewY = snap.snapped ? snap.y : y;
-    state.lastSnapResult = snap.snapped ? snap : null;
-
-    // Shift = angle snap (straighten). Applied to the preview AND remembered
-    // as the type-length direction so a typed measurement commits along the
-    // straightened direction — not along the raw diagonal cursor.
-    const prefs = state.preferences;
-    if (!snap.snapped && e.shiftKey && prefs.enableAngleSnap && ctx.snapAngle) {
-      const dx = previewX - _lineState.startX;
-      const dy = previewY - _lineState.startY;
-      const len = Math.sqrt(dx * dx + dy * dy);
-      const angle = Math.atan2(dy, dx) * (180 / Math.PI);
-      const snappedA = ctx.snapAngle(angle, prefs.angleSnapDegrees) * (Math.PI / 180);
-      previewX = _lineState.startX + len * Math.cos(snappedA);
-      previewY = _lineState.startY + len * Math.sin(snappedA);
+    let previewX, previewY;
+    if (markupLine()) {
+      ({ x: previewX, y: previewY } = lineEnd(ctx, e));
+    } else {
+      // Construction tools keep their own snap priority and angle behavior.
+      const snap = ctx.snap(x, y);
+      previewX = snap.snapped ? snap.x : x;
+      previewY = snap.snapped ? snap.y : y;
+      state.lastSnapResult = snap.snapped ? snap : null;
+      const prefs = state.preferences;
+      if (!snap.snapped && e.shiftKey && prefs.enableAngleSnap && ctx.snapAngle) {
+        const dx = previewX - _lineState.startX;
+        const dy = previewY - _lineState.startY;
+        const len = Math.sqrt(dx * dx + dy * dy);
+        const angle = Math.atan2(dy, dx) * (180 / Math.PI);
+        const snappedA = ctx.snapAngle(angle, prefs.angleSnapDegrees) * (Math.PI / 180);
+        previewX = _lineState.startX + len * Math.cos(snappedA);
+        previewY = _lineState.startY + len * Math.sin(snappedA);
+      }
     }
 
     // Direction lock while typing: the FIRST buffered character freezes the
@@ -161,7 +182,9 @@ export const lineTool = {
       _lineState.lastCursorY = ep.y;
       state.lastSnapResult = null;
     }
-    ctx.drawShapePreview(previewX, previewY, e);
+    // Line and arrow endpoints are final, including typed coordinates.
+    // The creator must not snap them a second time.
+    ctx.drawShapePreview(previewX, previewY, markupLine() ? null : e);
 
     // Restore state.startX/Y (the dispatcher may have overwritten them)
     state.startX = savedStartX;
@@ -173,6 +196,7 @@ export const lineTool = {
     const wasPressed = _lineState.pressed;
     _lineState.pressed = false;
     if (!_lineState.drawing) return false;
+    if (!gesture.matches(ctx)) return _cancelLineDrawing(ctx);
     // Drag-to-create: the button went down on the start point and comes up
     // somewhere else, so the release is the end point. A release on (or near)
     // the start point keeps click-click mode: the next click ends the line.
@@ -182,8 +206,9 @@ export const lineTool = {
       const dx = ctx.x - _lineState.startX;
       const dy = ctx.y - _lineState.startY;
       if (Math.hypot(dx, dy) * scale >= LINE_DRAG_COMMIT_PX) {
-        // End where the preview showed it (snap and Shift straightening).
-        _commitLineAt(ctx, e, _lineState.lastCursorX, _lineState.lastCursorY);
+        // Shift or the position can change between the last move and lift.
+        const end = markupLine() ? lineEnd(ctx, e) : { x: _lineState.lastCursorX, y: _lineState.lastCursorY };
+        _commitLineAt(ctx, e, end.x, end.y);
         return true;
       }
     }
@@ -238,6 +263,7 @@ function _cancelLineDrawing(ctx) {
 }
 
 function _commitLine(ctx, e) {
+  if (!gesture.matches()) return _cancelLineDrawing(ctx);
   // Commit using last known cursor direction + buffered length
   const ep = applyToEndpoint(
     _lineState.startX,
@@ -257,7 +283,7 @@ function _commitLineAt(ctx, e, endX, endY) {
   if (ctx.clearPolarAnchor) ctx.clearPolarAnchor();
 
   const tool = state.currentTool;
-  const ann = ctx.createAnnotationFromTool(tool, _lineState.startX, _lineState.startY, endX, endY, e);
+  const ann = ctx.createAnnotationFromTool(tool, _lineState.startX, _lineState.startY, endX, endY, markupLine() ? null : e);
   if (ann) {
     const doc = state.documents[state.activeDocumentIndex];
     if (doc) doc.annotations.push(ann);
@@ -287,11 +313,11 @@ function _commitLineAt(ctx, e, endX, endY) {
     enterTypeLengthMode(endX, endY);
     state._typeLengthCommit = () => _commitLine(ctx, e);
     if (ctx.setPolarAnchor) ctx.setPolarAnchor(endX, endY, ctx.pageNum);
-    ctx.redraw();
+    ctx.redraw({ appended: ann });
     return;
   }
 
-  ctx.redraw();
+  ctx.redraw({ appended: ann });
 
   // Auto-reset to select tool
   import("../../tools/manager.js").then(m => m.maybeRevertToSelect && m.maybeRevertToSelect());

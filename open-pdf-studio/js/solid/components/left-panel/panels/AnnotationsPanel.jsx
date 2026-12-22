@@ -1,11 +1,13 @@
 import { For, Show, createSignal, createEffect, createMemo, onMount, onCleanup } from 'solid-js';
 import { activeTab, panelShown } from '../../../stores/leftPanelStore.js';
-import { items, countText, emptyMessage, sortMode, setSortMode, columnSort, setColumnSort, filterMode, setFilterMode, searchQuery, setSearchQuery, hiddenStatuses, toggleHiddenStatus, replaceHiddenStatuses, collapsedGroups, toggleGroup, expandAllGroups, collapseAllGroups, toggleThread, columnFilters, setColumnFilters, allMarkupsHidden, setAllMarkupsHidden, expandedMarkupGroups, toggleMarkupGroup, sheetsPending } from '../../../stores/panels/annotationsStore.js';
+import { items, replyTarget, countText, emptyMessage, sortMode, setSortMode, columnSort, setColumnSort, filterMode, setFilterMode, searchQuery, setSearchQuery, hiddenStatuses, toggleHiddenStatus, replaceHiddenStatuses, collapsedGroups, toggleGroup, expandAllGroups, collapseAllGroups, toggleThread, columnFilters, setColumnFilters, allMarkupsHidden, setAllMarkupsHidden, expandedMarkupGroups, toggleMarkupGroup, sheetsPending } from '../../../stores/panels/annotationsStore.js';
 import { FILTERABLE_COLUMNS, activeColumnFilters, toggleColumnFilterValue, setColumnFilterValues, normalizeColumnFilters } from '../../../../ui/panels/markup-column-filter.js';
 import { showAnnotationMenu, showMultiAnnotationMenu } from '../../../stores/contextMenuStore.js';
 import { openDialog } from '../../../stores/dialogStore.js';
+import { activeProfile } from '../../../stores/workspaceLayout.js';
 import { lucide } from '../../../data/lucideIcons.js';
 import CaptureThumbTip, { showCaptureTip, hideCaptureTip } from '../../capture/CaptureThumbTip.jsx';
+import { markupReadOnly } from '../../../../annotations/markup-read-only.js';
 import { REPLY_TEXT_MAX } from '../../../../annotations/markup-replies.js';
 import { statusSet as validStatusSet, statusOptions, statusLines, parseStatusLines, DEFAULT_STATUS_SET,
   STATUS_SET_NAME_MAX } from '../../../../annotations/markup-status.js';
@@ -13,7 +15,7 @@ import { useTranslation } from '../../../../i18n/useTranslation.js';
 import { valueChangeRowLabel } from '../../../../annotations/value-change-words.js';
 import { state, clearSelection, getActiveDocument } from '../../../../core/state.js';
 import { commitAnnotationMutation, deleteAnnotationsWithUndo } from '../../../../annotations/mutations.js';
-import { expandCorrectionGroups } from '../../../../annotations/corrections/model.js';
+import { expandCorrectionGroups, replaceParentOf } from '../../../../annotations/corrections/model.js';
 import { markupCsv, markupSummaryRows } from '../../../../annotations/markup-csv.js';
 import { customTextColumnName, customTextValue, CUSTOM_TEXT_NAME_MAX, CUSTOM_TEXT_VALUE_MAX } from '../../../../annotations/custom-text-column.js';
 import { choiceColumn as validChoiceColumn, choiceValue, CHOICE_SCHEMA_VERSION,
@@ -122,6 +124,13 @@ export default function AnnotationsPanel() {
     if (panelShown('annotations')) {
       import('../../../../ui/panels/annotations-list.js').then(m => m.refreshAnnotationsListIfStale());
     }
+  });
+
+  // A row's note follows the workspace profile (editions/markup-notes.js).
+  createEffect((before) => {
+    const profile = activeProfile();
+    if (before !== undefined && before !== profile) import('../../../../ui/panels/annotations-list.js').then(m => m.updateAnnotationsList());
+    return profile;
   });
 
   const { t: tRibbon } = useTranslation('ribbon');
@@ -463,7 +472,7 @@ export default function AnnotationsPanel() {
     event.preventDefault();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!annotation || annotation.locked || annotation.readOnly) return;
+    if (markupReadOnly(doc, annotation) || annotation.locked) return;
     const value = customTextValue(customValueInput());
     if (value === (annotation.markupTextValue || '')) return;
     commitAnnotationMutation(annotation, current => { current.markupTextValue = value; });
@@ -498,7 +507,7 @@ export default function AnnotationsPanel() {
     event.preventDefault();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!annotation || annotation.locked || annotation.readOnly) return;
+    if (markupReadOnly(doc, annotation) || annotation.locked) return;
     const value = customTextValue(secondTextValueInput());
     if (value === (annotation.markupTextValue2 || '')) return;
     commitAnnotationMutation(annotation, current => { current.markupTextValue2 = value; });
@@ -563,7 +572,7 @@ export default function AnnotationsPanel() {
     const definition = choiceDefinition();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!definition || !annotation || annotation.locked || annotation.readOnly) return;
+    if (!definition || markupReadOnly(doc, annotation) || annotation.locked) return;
     const value = choiceValue(event.currentTarget.value, definition.options);
     if (value === (annotation.markupChoiceValue || '')) return;
     commitAnnotationMutation(annotation, current => { current.markupChoiceValue = value; });
@@ -617,7 +626,7 @@ export default function AnnotationsPanel() {
     const definition = secondChoiceDefinition();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!definition || !annotation || annotation.locked || annotation.readOnly) return;
+    if (!definition || markupReadOnly(doc, annotation) || annotation.locked) return;
     const value = choiceValue(event.currentTarget.value, definition.options);
     if (value === (annotation.markupChoiceValue2 || '')) return;
     commitAnnotationMutation(annotation, current => { current.markupChoiceValue2 = value; });
@@ -654,7 +663,7 @@ export default function AnnotationsPanel() {
     event.preventDefault();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!numberDefinition() || !annotation || annotation.locked || annotation.readOnly) return;
+    if (!numberDefinition() || markupReadOnly(doc, annotation) || annotation.locked) return;
     const entered = numberValueInput().trim();
     const value = entered ? numberValue(entered) : null;
     if (entered && value === null) {
@@ -698,7 +707,7 @@ export default function AnnotationsPanel() {
     event.preventDefault();
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!secondNumberDefinition() || !annotation || annotation.locked || annotation.readOnly) return;
+    if (!secondNumberDefinition() || markupReadOnly(doc, annotation) || annotation.locked) return;
     const entered = secondNumberValueInput().trim();
     const value = entered ? numberValue(entered) : null;
     if (entered && value === null) {
@@ -741,7 +750,7 @@ export default function AnnotationsPanel() {
   const saveCheckmarkValue = (event) => {
     const doc = getActiveDocument();
     const annotation = doc?.annotations?.find(candidate => candidate.id === selectedCustomMarkup()?.id);
-    if (!checkmarkDefinition() || !annotation || annotation.locked || annotation.readOnly) return;
+    if (!checkmarkDefinition() || markupReadOnly(doc, annotation) || annotation.locked) return;
     const value = checkmarkValue(event.currentTarget.value);
     if (value === checkmarkValue(annotation.markupCheckmarkValue)) return;
     commitAnnotationMutation(annotation, current => { current.markupCheckmarkValue = value; });
@@ -953,8 +962,9 @@ export default function AnnotationsPanel() {
 
   // Lock column (the external editor): toggles the markup's own lock, with undo.
   const toggleLock = (item) => {
-    const annotation = getActiveDocument()?.annotations?.find(candidate => candidate.id === item.id);
-    if (!annotation) return;
+    const doc = getActiveDocument();
+    const annotation = doc?.annotations?.find(candidate => candidate.id === item.id);
+    if (markupReadOnly(doc, annotation)) return;
     commitAnnotationMutation(annotation, current => { current.locked = !current.locked; });
     if (getActiveDocument()?.selectedAnnotation === annotation) {
       import('../../../../ui/panels/properties-panel.js').then(m => m.showProperties(annotation));
@@ -1149,6 +1159,16 @@ export default function AnnotationsPanel() {
     else if (bottom > viewBottom) listElement.scrollTop = bottom - listElement.clientHeight;
     setListScrollTop(listElement.scrollTop);
   };
+  // The reply row may be below the last visible markup, or outside the
+  // virtual window entirely. Reveal it after the list has opened and sized.
+  createEffect(() => {
+    const target = replyTarget();
+    if (target == null) return;
+    const index = visibleRows().findIndex(row => row.isReplyInput && row.parentId === target);
+    if (index < 0) return;
+    const frame = requestAnimationFrame(() => scrollToRowIndex(index));
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
   const focusMarkupRow = (id, fromId = null) => {
     const selector = `.annotation-list-item[data-annotation-id="${CSS.escape(String(id))}"]`;
     let attempts = 0;
@@ -1159,7 +1179,9 @@ export default function AnnotationsPanel() {
       listElement?.querySelector(selector)?.focus({ preventScroll: true });
       if (++attempts < 4) requestAnimationFrame(focus);
     };
-    requestAnimationFrame(focus);
+    // Key repeats can arrive before the next paint. Move focus now, then
+    // restore it if Solid replaces the destination row during navigation.
+    focus();
   };
   let sizeObserver;
   let revealListener;
@@ -1287,6 +1309,7 @@ export default function AnnotationsPanel() {
         style={item.depth ? { 'padding-left': `${item.depth * 14 + 18}px` } : undefined}>
         <span class="annotation-type-glyph" style={{ color: item.color }} innerHTML={typeGlyph(item.type)}></span>
         <span class="annotation-cell-subject-label">{item.subjectLabel}</span>
+        <Show when={item.note}><span class="annotation-markup-note" data-markup-note title={item.note}>{item.note}</span></Show>
         <Show when={item.threadCount > 0}>
           <button type="button" class="annotation-thread-toggle" aria-expanded={!!item.threadOpen}
             aria-label={t(item.threadOpen ? 'markupsList.hideReplies' : 'markupsList.showReplies', { count: item.threadCount })}
@@ -1299,7 +1322,7 @@ export default function AnnotationsPanel() {
         </Show>
       </div>;
       case 'lock': return <div class="annotation-cell annotation-cell-lock">
-        <input type="checkbox" checked={item.ownLock} aria-label={t('markupsList.lockFor', { markup: item.subjectLabel })}
+        <input type="checkbox" checked={item.ownLock} disabled={item.readOnly} aria-label={t('markupsList.lockFor', { markup: item.subjectLabel })}
           title={t('markupsList.lockFor', { markup: item.subjectLabel })}
           on:click={(event) => { event.stopPropagation(); toggleLock(item); }}
           on:keydown={(event) => event.stopPropagation()} />
@@ -1402,7 +1425,8 @@ export default function AnnotationsPanel() {
         doc.markupChoiceColumn, doc.markupNumberColumn, doc.markupCheckmarkColumn,
         doc.markupFormulaColumn, doc.markupTextColumn2Name, doc.markupChoiceColumn2,
         doc.markupNumberColumn2, { replyRows: true, layerName: await markupLayerNamer(doc),
-          spaceOf: await markupSpaceNamer(doc), scaleNote: await markupScaleNoter(doc) });
+          spaceOf: await markupSpaceNamer(doc), scaleNote: await markupScaleNoter(doc),
+          expressionDocument: doc });
       await sink.write(new TextEncoder().encode(csv));
       setExportMessage(`Exported ${selectionOnly ? 'selected ' : ''}markups CSV.`);
     } catch (error) {
@@ -1472,7 +1496,7 @@ export default function AnnotationsPanel() {
         bytes = new TextEncoder().encode(markupCsv(doc.annotations, markups, doc.markupTextColumnName,
           doc.markupChoiceColumn, doc.markupNumberColumn, doc.markupCheckmarkColumn,
           doc.markupFormulaColumn, doc.markupTextColumn2Name, doc.markupChoiceColumn2,
-          doc.markupNumberColumn2, options));
+          doc.markupNumberColumn2, { ...options, expressionDocument: doc }));
       } else if (format === 'xml') {
         const { markupSummaryXml } = await import('../../../../annotations/markup-xml.js');
         bytes = new TextEncoder().encode(markupSummaryXml({ sourcePath, rows: rows(), ...columns,
@@ -1515,56 +1539,100 @@ export default function AnnotationsPanel() {
     ]);
   };
 
-  const cutSelected = () => {
-    const doc = getActiveDocument();
+  // Use the whole selection, including both halves of a replacement.
+  // A mixed selection must never be partly cut or deleted.
+  const selectedMarkups = (doc) => {
     const ann = doc?.selectedAnnotation;
-    if (!ann) return;
-    import('../../../../annotations/clipboard.js').then(({ copyAnnotation, copyAnnotations }) => {
-      // Een vervanging (#508) wordt in haar geheel geknipt.
-      const weg = expandCorrectionGroups(doc.annotations, [ann]);
-      // Een vergrendelde andere helft gaat niet ongevraagd mee.
-      if (weg.some(a => a.locked && a !== ann)) return;
-      if (weg.length > 1) copyAnnotations(weg);
-      else copyAnnotation(ann);
-      deleteAnnotationsWithUndo(doc, weg);
-      if (doc) { doc.selectedAnnotation = null; doc.selectedAnnotations = []; }
-      import('../../../../annotations/rendering.js').then(({ redrawAnnotations }) => redrawAnnotations());
-      import('../../../../ui/panels/annotations-list.js').then(m => m.updateAnnotationsList());
+    if (!ann) return [];
+    return expandCorrectionGroups(doc.annotations, doc.selectedAnnotations?.length ? doc.selectedAnnotations : [ann]);
+  };
+  const editableMarkups = (doc) => {
+    const ann = doc?.selectedAnnotation;
+    if (!ann || ann.locked || markupReadOnly(doc, ann)) return;
+    const weg = expandCorrectionGroups(doc.annotations, [ann]);
+    // Een vergrendelde andere helft gaat niet ongevraagd mee.
+    if (weg.some(a => a.locked && a !== ann)) return;
+    const targets = doc.selectedAnnotations?.length > 1 ? selectedMarkups(doc) : weg;
+    if (targets.some(a => a.locked || markupReadOnly(doc, a))) return;
+    return targets;
+  };
+  const canChangeSelection = createMemo(() => menuOpen() && !!editableMarkups(getActiveDocument()));
+  // Check the same objects again after a module load or confirmation. A tab
+  // change, undo, lock or new selection cancels the pending action.
+  const stillEditable = (doc, targets) => {
+    if (getActiveDocument() !== doc) return false;
+    const current = editableMarkups(doc);
+    if (current?.length !== targets.length || current.some((a, i) => a !== targets[i])) return false;
+    const present = new Set(doc.annotations);
+    return targets.every(a => present.has(a));
+  };
+  const afterRemoval = (doc) => {
+    clearSelection();
+    import('../../../../ui/panels/properties-panel.js').then(m => {
+      if (getActiveDocument() === doc && !doc.selectedAnnotation && !doc.selectedAnnotations?.length) {
+        m.hideProperties({ redraw: false });
+      }
+    });
+    import('../../../../annotations/rendering.js').then(m => {
+      if (getActiveDocument() !== doc) return;
+      if (doc.viewMode === 'continuous') m.redrawContinuous();
+      else m.redrawAnnotations();
+    });
+    import('../../../../ui/panels/annotations-list.js').then(m => {
+      if (getActiveDocument() === doc) m.updateAnnotationsList();
     });
   };
-
-  const copySelected = () => {
+  const copySelected = async (cut = false) => {
     const doc = getActiveDocument();
-    const ann = doc?.selectedAnnotation;
-    if (!ann) return;
-    import('../../../../annotations/clipboard.js').then(({ copyAnnotation }) => copyAnnotation(ann));
+    const targets = cut ? editableMarkups(doc) : selectedMarkups(doc);
+    if (!targets?.length) return;
+    const { copyAnnotation, copyAnnotations } = await import('../../../../annotations/clipboard.js');
+    if (getActiveDocument() !== doc || (cut && !stillEditable(doc, targets))) return;
+    const multiple = targets.length > 1;
+    const previous = multiple ? state.clipboardAnnotations : state.clipboardAnnotation;
+    if (multiple) copyAnnotations(targets);
+    else copyAnnotation(targets[0]);
+    if (!cut) return;
+    // Never remove an item the internal clipboard did not receive.
+    const copied = multiple ? state.clipboardAnnotations : state.clipboardAnnotation;
+    const clips = multiple ? copied : [copied];
+    if (copied === previous || clips?.length !== targets.length ||
+        targets.some((a, i) => clips[i]?.id !== a.id || clips[i]?.type !== a.type)) return;
+    if (deleteAnnotationsWithUndo(doc, targets).length) afterRemoval(doc);
   };
+  const cutSelected = () => copySelected(true);
 
   const deleteSelected = async () => {
     const doc = getActiveDocument();
-    const ann = doc?.selectedAnnotation;
-    if (!ann) return;
+    const targets = editableMarkups(doc);
+    if (!targets) return;
     const { showConfirm } = await import('../../../../ui/chrome/confirm-dialog.js');
+    if (!stillEditable(doc, targets)) return;
+    const multiple = targets.length > 1 && !replaceParentOf(targets, doc.annotations);
     const confirmed = await showConfirm({
-      title: t('deleteAnnotation.title'),
-      message: t('deleteAnnotation.confirmSingle'),
+      title: tContext(multiple ? 'multiSelect.deleteTitle' : 'deleteAnnotation.title'),
+      message: multiple ? tContext('multiSelect.deleteConfirm', { count: targets.length })
+        : tContext('deleteAnnotation.confirmSingle'),
       confirm: 'delete',
       destructive: true,
       preferenceKey: 'confirmBeforeDelete'
     });
-    if (confirmed) {
-      // Een vervanging (#508) gaat in haar geheel, met één ongedaan-stap.
-      deleteAnnotationsWithUndo(doc, [ann]);
-      if (doc) { doc.selectedAnnotation = null; doc.selectedAnnotations = []; }
-      import('../../../../annotations/rendering.js').then(({ redrawAnnotations }) => redrawAnnotations());
-      import('../../../../ui/panels/annotations-list.js').then(m => m.updateAnnotationsList());
-    }
+    if (confirmed && stillEditable(doc, targets) && deleteAnnotationsWithUndo(doc, targets).length) afterRemoval(doc);
   };
 
   // Document ▸ Flatten… on the selected markups (docs/reference/editor/markup-tools.md).
-  const flattenSelected = () => {
-    import('../../../commands/index.js').then(m => m.runCommand('document.flatten', { selection: true }))
-      .catch(() => {});
+  const flattenSelected = async () => {
+    const doc = getActiveDocument();
+    const targets = editableMarkups(doc);
+    if (!targets) return;
+    const { runCommand } = await import('../../../commands/index.js');
+    if (stillEditable(doc, targets)) return runCommand('document.flatten', { selection: true });
+  };
+  const menuActionKey = (event, action, enabled) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.stopPropagation();
+    event.preventDefault();
+    if (enabled) closeAndRun(action);
   };
 
   const deselectAll = () => {
@@ -1595,13 +1663,26 @@ export default function AnnotationsPanel() {
       if (!markupAnchorKey) markupAnchorKey = key;
     } else if (!multiSelect) markupAnchorKey = key;
     const activation = ++markupActivation;
+    const doc = getActiveDocument();
+    const editComment = !item.locked && !shiftSelect && !multiSelect && event.type === 'click'
+      && !!event.target?.closest('.annotation-cell-comment');
     const operation = selectionQueue.then(async () => {
       const list = await import('../../../../ui/panels/annotations-list.js');
+      if (getActiveDocument() !== doc) return;
       if (shiftSelect) {
         await list.selectMarkupRange(anchorAtClick, key, item.page);
         return;
       }
       await list.selectAnnotationItem(item.id, item.page, multiSelect);
+      // Selection replaces the preview with an input. Route the original
+      // click to that field, unless the user has already moved elsewhere.
+      if (!editComment || activation !== markupActivation || getActiveDocument() !== doc) return;
+      const active = document.activeElement;
+      if (active !== document.body && active?.dataset.annotationId !== String(item.id)) return;
+      const row = listElement?.querySelector(`.annotation-list-item[data-annotation-id="${CSS.escape(String(item.id))}"]`);
+      const field = row?.querySelector('.annotation-cell-comment input');
+      field?.focus({ preventScroll: true });
+      field?.select();
     });
     selectionQueue = operation.catch(() => {});
     return { activation, operation };
@@ -1679,12 +1760,21 @@ export default function AnnotationsPanel() {
     }).catch(() => {});
   };
   const startReply = (id) => import('../../../../ui/panels/annotations-list.js').then(m => m.startMarkupReply(id));
+  // A note on the sheet can be outside the search results or under a
+  // collapsed header. Keep the filters, counts and exported rows intact.
+  const unlistedReply = createMemo(() => {
+    const id = replyTarget();
+    if (id == null || visibleRows().some(row => row.isReplyInput && row.parentId === id)) return null;
+    return getActiveDocument()?.annotations?.find(annotation => annotation.id === id);
+  });
   const ReplyInput = (props) => {
+    const doc = getActiveDocument();
     let input;
     const [error, setError] = createSignal('');
     const post = async (event) => {
       event.preventDefault();
       const list = await import('../../../../ui/panels/annotations-list.js');
+      if (getActiveDocument() !== doc || replyTarget() !== props.item.parentId) return;
       if (!list.addMarkupReply(props.item.parentId, input?.value || '')) setError(t('markupsList.replyEmpty'));
     };
     const cancel = () => import('../../../../ui/panels/annotations-list.js').then(m => m.cancelMarkupReply());
@@ -1796,16 +1886,14 @@ export default function AnnotationsPanel() {
             onClick={() => {
               if (!menuOpen() && menuBtnRef) {
                 const rect = menuBtnRef.getBoundingClientRect();
-                const isRtl = document.documentElement.dir === 'rtl';
                 // In the bottom dock the menu opens upwards, so it stays on screen.
                 const vertical = rect.top > window.innerHeight / 2
                   ? { bottom: window.innerHeight - rect.top } : { top: rect.bottom };
-                if (isRtl) {
-                  setMenuPos({ ...vertical, right: window.innerWidth - rect.right });
-                } else {
-                  // The » sits at the right end: keep the menu inside the window.
-                  setMenuPos({ ...vertical, left: Math.max(4, Math.min(rect.left, window.innerWidth - 260)) });
-                }
+                // Anchor the near edge. The translated commands and shortcuts
+                // can be wider than a fixed estimate.
+                setMenuPos(rect.right > window.innerWidth / 2
+                  ? { ...vertical, right: Math.max(4, window.innerWidth - rect.right) }
+                  : { ...vertical, left: Math.max(4, rect.left) });
               }
               setMenuOpen(!menuOpen());
             }}
@@ -1813,7 +1901,9 @@ export default function AnnotationsPanel() {
           >
           </button>
           <Show when={menuOpen()}>
-            <div class={`annotations-menu${menuPos().bottom !== undefined ? ' opens-up' : ''}`} ref={menuRef} style={{
+            <div class={`annotations-menu${menuPos().bottom !== undefined ? ' opens-up' : ''}`} ref={menuRef}
+              on:mousedown={(event) => event.stopPropagation()}
+              style={{
               ...(menuPos().bottom !== undefined ? { bottom: `${menuPos().bottom}px` } : { top: `${menuPos().top}px` }),
               ...(menuPos().right !== undefined ? { right: `${menuPos().right}px` } : { left: `${menuPos().left}px` })
             }}>
@@ -1836,8 +1926,10 @@ export default function AnnotationsPanel() {
               <div class="annotations-menu-separator"></div>
               {/* Cut / Copy / Delete / Flatten */}
               <div
-                class={`annotations-menu-item${!hasSelection() ? ' disabled' : ''}`}
-                onClick={() => hasSelection() && closeAndRun(cutSelected)}
+                class={`annotations-menu-item${!canChangeSelection() ? ' disabled' : ''}`}
+                role="button" aria-disabled={!canChangeSelection()} tabIndex={canChangeSelection() ? 0 : -1}
+                on:keydown={(event) => menuActionKey(event, cutSelected, canChangeSelection())}
+                onClick={() => canChangeSelection() && closeAndRun(cutSelected)}
               >
                 <span class="annotations-menu-icon" innerHTML={cutIcon}></span>
                 <span class="annotations-menu-label">{tCommon('cut')}</span>
@@ -1845,6 +1937,8 @@ export default function AnnotationsPanel() {
               </div>
               <div
                 class={`annotations-menu-item${!hasSelection() ? ' disabled' : ''}`}
+                role="button" aria-disabled={!hasSelection()} tabIndex={hasSelection() ? 0 : -1}
+                on:keydown={(event) => menuActionKey(event, copySelected, hasSelection())}
                 onClick={() => hasSelection() && closeAndRun(copySelected)}
               >
                 <span class="annotations-menu-icon" innerHTML={copyIcon}></span>
@@ -1852,16 +1946,20 @@ export default function AnnotationsPanel() {
                 <span class="annotations-menu-shortcut">Ctrl+C</span>
               </div>
               <div
-                class={`annotations-menu-item${!hasSelection() ? ' disabled' : ''}`}
-                onClick={() => hasSelection() && closeAndRun(deleteSelected)}
+                class={`annotations-menu-item${!canChangeSelection() ? ' disabled' : ''}`}
+                role="button" aria-disabled={!canChangeSelection()} tabIndex={canChangeSelection() ? 0 : -1}
+                on:keydown={(event) => menuActionKey(event, deleteSelected, canChangeSelection())}
+                onClick={() => canChangeSelection() && closeAndRun(deleteSelected)}
               >
                 <span class="annotations-menu-icon" innerHTML={deleteIcon}></span>
                 <span class="annotations-menu-label">{tCommon('delete')}</span>
                 <span class="annotations-menu-shortcut">Delete</span>
               </div>
               <div
-                class={`annotations-menu-item${!hasSelection() ? ' disabled' : ''}`}
-                onClick={() => hasSelection() && closeAndRun(flattenSelected)}
+                class={`annotations-menu-item${!canChangeSelection() ? ' disabled' : ''}`}
+                role="button" aria-disabled={!canChangeSelection()} tabIndex={canChangeSelection() ? 0 : -1}
+                on:keydown={(event) => menuActionKey(event, flattenSelected, canChangeSelection())}
+                onClick={() => canChangeSelection() && closeAndRun(flattenSelected)}
               >
                 <span class="annotations-menu-icon" innerHTML={flattenIcon}></span>
                 <span class="annotations-menu-label">{tCommon('flatten')}</span>
@@ -2213,8 +2311,8 @@ export default function AnnotationsPanel() {
           <label for="annotations-custom-value">{customName()} · selected markup</label>
           <input id="annotations-custom-value" type="text" maxLength={CUSTOM_TEXT_VALUE_MAX}
             value={customValueInput()} onInput={event => setCustomValueInput(event.currentTarget.value)}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly} />
-          <button type="submit">Apply</button>
+            disabled={selectedCustomMarkup()?.locked} />
+          <button type="submit" disabled={selectedCustomMarkup()?.locked}>Apply</button>
         </form>
       </Show>
       <Show when={secondTextName() && selectedCustomMarkup()}>
@@ -2222,8 +2320,8 @@ export default function AnnotationsPanel() {
           <label for="annotations-second-text-value">{secondTextName()} · selected markup</label>
           <input id="annotations-second-text-value" type="text" maxLength={CUSTOM_TEXT_VALUE_MAX}
             value={secondTextValueInput()} onInput={event => setSecondTextValueInput(event.currentTarget.value)}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly} />
-          <button type="submit">Apply</button>
+            disabled={selectedCustomMarkup()?.locked} />
+          <button type="submit" disabled={selectedCustomMarkup()?.locked}>Apply</button>
         </form>
       </Show>
       <Show when={choiceDefinition() && selectedCustomMarkup()}>
@@ -2232,7 +2330,7 @@ export default function AnnotationsPanel() {
           <select id="annotations-choice-value"
             value={choiceValue(selectedCustomMarkup()?.customChoiceValue, choiceDefinition().options)}
             onChange={saveChoiceValue}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly}>
+            disabled={selectedCustomMarkup()?.locked}>
             <option value="">No choice</option>
             <For each={choiceDefinition().options}>{option => <option value={option}>{option}</option>}</For>
           </select>
@@ -2244,7 +2342,7 @@ export default function AnnotationsPanel() {
           <select id="annotations-second-choice-value"
             value={choiceValue(selectedCustomMarkup()?.customChoiceValue2, secondChoiceDefinition().options)}
             onChange={saveSecondChoiceValue}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly}>
+            disabled={selectedCustomMarkup()?.locked}>
             <option value="">No choice</option>
             <For each={secondChoiceDefinition().options}>{option => <option value={option}>{option}</option>}</For>
           </select>
@@ -2255,8 +2353,8 @@ export default function AnnotationsPanel() {
           <label for="annotations-number-value">{numberDefinition().name} · selected markup</label>
           <input id="annotations-number-value" type="text" inputMode="decimal" maxLength={NUMBER_TEXT_MAX}
             value={numberValueInput()} onInput={event => setNumberValueInput(event.currentTarget.value)}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly} />
-          <button type="submit">Apply</button>
+            disabled={selectedCustomMarkup()?.locked} />
+          <button type="submit" disabled={selectedCustomMarkup()?.locked}>Apply</button>
           <Show when={numberValueError()}><span role="alert">{numberValueError()}</span></Show>
         </form>
       </Show>
@@ -2265,8 +2363,8 @@ export default function AnnotationsPanel() {
           <label for="annotations-second-number-value">{secondNumberDefinition().name} · selected markup</label>
           <input id="annotations-second-number-value" type="text" inputMode="decimal" maxLength={NUMBER_TEXT_MAX}
             value={secondNumberValueInput()} onInput={event => setSecondNumberValueInput(event.currentTarget.value)}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly} />
-          <button type="submit">Apply</button>
+            disabled={selectedCustomMarkup()?.locked} />
+          <button type="submit" disabled={selectedCustomMarkup()?.locked}>Apply</button>
           <Show when={secondNumberValueError()}><span role="alert">{secondNumberValueError()}</span></Show>
         </form>
       </Show>
@@ -2276,7 +2374,7 @@ export default function AnnotationsPanel() {
           <select id="annotations-checkmark-value"
             value={checkmarkValue(selectedCustomAnnotation()?.markupCheckmarkValue) || ''}
             onChange={saveCheckmarkValue}
-            disabled={!!selectedCustomAnnotation()?.locked || !!selectedCustomAnnotation()?.readOnly}>
+            disabled={selectedCustomMarkup()?.locked}>
             <option value="">No decision</option>
             <option value="unchecked">Unchecked</option>
             <option value="checked">Checked</option>
@@ -2314,6 +2412,16 @@ export default function AnnotationsPanel() {
           </div>
         </div>
       </Show>
+      <Show when={unlistedReply()} keyed>
+        {annotation => <>
+          <div class="annotation-reply-row">
+            <span class="annotation-reply-author">{annotation.author}</span>
+            <span class="annotation-reply-text">{annotation.text || annotation.subject}</span>
+          </div>
+          <ReplyInput item={{ parentId: annotation.id,
+            locked: !!annotation.locked || markupReadOnly(getActiveDocument(), annotation) }} />
+        </>}
+      </Show>
       <div class="annotations-list-content" ref={listElement}
         onScroll={event => setListScrollTop(event.currentTarget.scrollTop)}
         style={{ '--markup-grid-columns': columnGrid() }}>
@@ -2350,7 +2458,7 @@ export default function AnnotationsPanel() {
                     data-annotation-id={item.id}
                     draggable={!item.locked}
                     on:dragstart={(event) => onRowDragStart(item, event)}
-                    aria-label={`${item.typeLabel}, page ${item.page}${item.text ? `, ${item.text}` : ''}${item.valueChanged ? `, ${valueChangeRowLabel(tCommon)}` : ''}`}
+                    aria-label={`${item.typeLabel}, page ${item.page}${item.text ? `, ${item.text}` : ''}${item.note ? `, ${item.note}` : ''}${item.valueChanged ? `, ${valueChangeRowLabel(tCommon)}` : ''}`}
                     on:click={(event) => activateMarkup(item, event)}
                     on:keydown={(event) => onMarkupKeyDown(item, event)}
                     on:contextmenu={(event) => onMarkupContextMenu(item, event)}

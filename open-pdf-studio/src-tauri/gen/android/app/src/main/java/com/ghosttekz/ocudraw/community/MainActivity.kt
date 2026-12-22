@@ -145,7 +145,7 @@ class MainActivity : TauriActivity() {
     val store = pkg?.packageName ?: "com.google.android.webview"
     val notice = AlertDialog.Builder(this)
       .setTitle("Update Android System WebView")
-      .setMessage("This tablet's Android System WebView is version $version. Oculith Draw needs version $MIN_WEBVIEW_MAJOR or later to show drawings correctly. Update Android System WebView in the Play Store or through the tablet's system updates, then open the app again.")
+      .setMessage("This tablet's Android System WebView is version $version. ${getString(R.string.app_name)} needs version $MIN_WEBVIEW_MAJOR or later to show drawings correctly. Update Android System WebView in the Play Store or through the tablet's system updates, then open the app again.")
       .setPositiveButton("Open Play Store", null)
       .setNegativeButton("Close") { _, _ -> finishAffinity() }
       // Back closes the app like Close; a touch beside the notice does nothing.

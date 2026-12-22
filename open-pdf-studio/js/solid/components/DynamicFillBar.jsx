@@ -60,7 +60,7 @@ export default function DynamicFillBar() {
   );
   const info = () => {
     if (s().busy) return t('dynamicFill.busy');
-    if (s().message) return t(`dynamicFill.messages.${s().message}`);
+    if (s().message) return t(`dynamicFill.messages.${s().message}`, s().messageParams || {});
     const parts = [];
     if (s().fills) parts.push(t('dynamicFill.fills', { count: s().fills }));
     if (s().boundaries) parts.push(t('dynamicFill.boundaries', { count: s().boundaries }));

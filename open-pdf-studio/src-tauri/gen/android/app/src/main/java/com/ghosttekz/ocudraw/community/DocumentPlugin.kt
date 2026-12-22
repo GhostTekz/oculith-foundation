@@ -69,6 +69,7 @@ class LinkArgs {
 @InvokeArg
 class DocumentUriArgs {
   lateinit var uri: String
+  var progressId: String? = null
 }
 
 @InvokeArg
@@ -164,6 +165,11 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
   // Reads and writes run off the UI thread, one at a time (and run to their
   // end before the process ends for a restart: NativeWork).
   private val io = NativeWork.register(Executors.newSingleThreadExecutor())
+  // Small answers that ask the system or a document's provider (the picker's
+  // answer, the shell's preferences): off the UI thread too, and never queued
+  // behind a long read or save on `io`. The UI thread answers taps; a
+  // provider asleep or a disk under load must not hold it.
+  private val quick = Executors.newSingleThreadExecutor()
 
   private val grantFlags =
     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
@@ -180,13 +186,16 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
    */
   @Command
   fun takeRendererGone(invoke: Invoke) {
-    val prefs = activity.getSharedPreferences(MainActivity.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
-    val at = prefs.getLong(MainActivity.RENDERER_GONE_AT, 0L)
-    if (at != 0L) prefs.edit().remove(MainActivity.RENDERER_GONE_AT).commit()
-    val res = JSObject()
-    // Only a recent one counts (the restart follows within seconds).
-    res.put("gone", at != 0L && System.currentTimeMillis() - at < 5 * 60_000L)
-    invoke.resolve(res)
+    // The preferences file is read (and the mark removed, to disk) off the UI thread.
+    quick.execute {
+      val prefs = activity.getSharedPreferences(MainActivity.SHELL_PREFS, android.content.Context.MODE_PRIVATE)
+      val at = prefs.getLong(MainActivity.RENDERER_GONE_AT, 0L)
+      if (at != 0L) prefs.edit().remove(MainActivity.RENDERER_GONE_AT).commit()
+      val res = JSObject()
+      // Only a recent one counts (the restart follows within seconds).
+      res.put("gone", at != 0L && System.currentTimeMillis() - at < 5 * 60_000L)
+      invoke.resolve(res)
+    }
   }
 
   // The on-screen keyboard for the field the page put the focus in. A field
@@ -246,7 +255,7 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     val raw = try { invoke.parseArgs(LinkArgs::class.java).url } catch (_: Exception) { null }
     val target = LinkTarget.of(raw)
     if (target == null) {
-      invoke.reject("This address cannot be opened from Oculith Draw.")
+      invoke.reject("This address cannot be opened from ${activity.getString(R.string.app_name)}.")
       return
     }
     val intent = when (target.kind) {
@@ -330,24 +339,32 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
   @Volatile private var lastPick: JSObject? = null
   @Volatile private var lastPickId = 0
 
+  // The grant is kept and the document described (the system and the
+  // document's provider asked, by binder: a provider that is asleep or busy
+  // can take seconds) off the UI thread, which is on its way back to the
+  // page and its first tap. lastPicked answers {pending} until this is done.
   @ActivityCallback
   fun pickResult(invoke: Invoke, result: ActivityResult) {
-    val res = JSObject()
     val uri = result.data?.data
+    val flags = result.data?.flags ?: 0
     // Kept in release builds too (Logger is debug-only): a lost pick shows
     // here whether the picker's answer reached the plugin at all.
     android.util.Log.i("OcuDocument", "pick: result ${result.resultCode}, ${if (uri != null) "a document" else "no document"}")
-    if (result.resultCode != Activity.RESULT_OK || uri == null) {
-      res.put("document", null)
-    } else {
-      keepGrant(uri, result.data?.flags ?: 0)
-      res.put("document", describe(uri))
+    val ok = result.resultCode == Activity.RESULT_OK && uri != null
+    quick.execute {
+      val res = JSObject()
+      if (!ok || uri == null) {
+        res.put("document", null)
+      } else {
+        keepGrant(uri, flags)
+        res.put("document", describe(uri))
+      }
+      lastPickId += 1
+      res.put("pickId", lastPickId)
+      lastPick = res
+      invoke.resolve(res)
+      android.util.Log.i("OcuDocument", "pick: answered the page (pick ${lastPickId})")
     }
-    lastPickId += 1
-    res.put("pickId", lastPickId)
-    lastPick = res
-    invoke.resolve(res)
-    android.util.Log.i("OcuDocument", "pick: answered the page (pick ${lastPickId})")
   }
 
   // The last picker answer, once (then forgotten); {pending: true} while the
@@ -447,6 +464,7 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
 
   // ── Reading in chunks ─────────────────────────────────────────────────────
   private val reads = ConcurrentHashMap<String, File>()
+  private val opening = ConcurrentHashMap<String, Pair<File, Long>>()
   private val writes = ConcurrentHashMap<String, Pair<String, File>>()
   // A save by range under way: its write token -> the staged read it appends
   // to, and the CRC-32 of the new file so far (taken as it is written, so the
@@ -569,6 +587,22 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // The copy owns the serial I/O queue. On the short work queue only
+  // inspect the length of our private file, without touching the provider.
+  @Command
+  fun readProgress(invoke: Invoke) {
+    val key = invoke.parseArgs(DocumentTokenArgs::class.java).token
+    quick.execute {
+      val copy = opening[key]
+      val res = JSObject()
+      if (copy != null) {
+        res.put("loaded", copy.first.length())
+        res.put("total", copy.second)
+      }
+      invoke.resolve(res)
+    }
+  }
+
   @Command
   fun readBegin(invoke: Invoke) {
     val since = asked("readBegin")
@@ -583,6 +617,8 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         val free = readStaging().usableSpace
         if (setBytes > 0 && !SpaceCheck.enoughToOpen(free, setBytes)) throw IllegalStateException(SpaceCheck.openRefusal(free, setBytes))
         staged = File.createTempFile("read-", ".pdf", readStaging())
+        val destination = staged
+        args.progressId?.let { opening[it] = destination to setBytes }
         activity.contentResolver.openInputStream(uri)?.use { input ->
           FileOutputStream(staged).use { out -> input.copyTo(out, 256 * 1024) }
         } ?: throw IllegalStateException("the document could not be opened")
@@ -601,6 +637,8 @@ class DocumentPlugin(private val activity: Activity) : Plugin(activity) {
         // same plain refusal, with the room left after the partial copy went.
         val message = if (SpaceCheck.isNoSpace(e)) SpaceCheck.openRefusal(readStaging().usableSpace, setBytes) else e.message
         invoke.failed("readBegin", since, message ?: "the document could not be read")
+      } finally {
+        args.progressId?.let { opening.remove(it) }
       }
     }
   }

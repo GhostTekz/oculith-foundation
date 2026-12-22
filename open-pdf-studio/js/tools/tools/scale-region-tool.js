@@ -6,6 +6,7 @@
  * Afterwards the "Apply Scale to Viewport" dialog (scale-region) asks for
  * the name, scale and precision.
  */
+import { pickedSheet, onPickedSheet } from '../measure-sheet.js';
 import { state, getActiveDocument } from '../../core/state.js';
 import { createScaleRegion, invalidateScaleRegionCache } from '../../annotations/scale-region.js';
 import { redrawAnnotations, redrawContinuous } from '../../annotations/rendering.js';
@@ -21,11 +22,12 @@ function redraw() {
 }
 
 // Module-level placement state — survives across pointer events.
-const _placement = { firstX: null, firstY: null, dragging: false };
+const _placement = { firstX: null, firstY: null, dragging: false, sheet: null };
 
 function _reset() {
   _placement.firstX = _placement.firstY = null;
   _placement.dragging = false;
+  _placement.sheet = null;
 }
 
 /**
@@ -110,7 +112,8 @@ export const scaleRegionTool = {
     }
     if (e.button !== 0) return;
 
-    if (_placement.firstX === null) {
+    if (_placement.firstX === null || !onPickedSheet(_placement.sheet, ctx)) {
+      _placement.sheet = pickedSheet(ctx);
       _placement.firstX = ctx.x;
       _placement.firstY = ctx.y;
       _placement.dragging = true;
@@ -127,6 +130,7 @@ export const scaleRegionTool = {
   onPointerUp(ctx, e) {
     if (_placement.firstX === null || !_placement.dragging) return false;
     _placement.dragging = false;
+    if (!onPickedSheet(_placement.sheet, ctx)) { _reset(); ctx.redraw(); return true; }
     const minPt = schermPxNaarPt(MIN_GEBIED_PX, ctx.scale);
     if (Math.abs(ctx.x - _placement.firstX) < minPt && Math.abs(ctx.y - _placement.firstY) < minPt) return true;
     _finish(ctx, e);
@@ -134,7 +138,7 @@ export const scaleRegionTool = {
   },
 
   onPointerMove(ctx, e) {
-    if (_placement.firstX === null) return;
+    if (_placement.firstX === null || !onPickedSheet(_placement.sheet, ctx)) return;
     _drawPreview(ctx.x, ctx.y, !!e?.shiftKey);
   },
 

@@ -239,3 +239,45 @@ test("een gewiste paginaschaal valt niet terug op de documentschaal", () => {
   assert.equal(schaalOpPunt(doc, 2, 10, 10).pixelsPerUnit, 18, "pagina 2 houdt zijn eigen schaal");
   assert.equal(schaalOpPunt(doc, 3, 10, 10).method, "document", "pagina zonder sleutel volgt de documentschaal");
 });
+
+// A CAD plot often writes its viewports' /Measure with a blank unit label:
+// the number is in the drawing's own units (inches on US sets, millimetres
+// on metric ones) and the file does not say which. The reader takes such a
+// unit as millimetres (pdf-viewports.js) and marks it `unitAssumed`. Where
+// the user set the page's scale (Set Scale, Calibrate, a confirmed note),
+// that scale is the one measured at: an unlabelled viewport inside the page
+// no longer measures 3/16" = 1'-0" in inches as 1:64 in millimetres
+// (a 10'-0" dimension read as 90 mm) after the user calibrated the sheet.
+const naamloos = { x: 30, y: 50, width: 2200, height: 1450, pixelsPerUnit: 1 / 0.88889, unit: "mm", unitAssumed: true, ratio: "" };
+const gebruiker = { pixelsPerUnit: 72 * 3 / 16, unit: "ft", method: "reference" };
+
+test("a scale the user set on the page wins over a PDF viewport that names no unit", () => {
+  const doc = { annotations: [], pageScales: { 1: gebruiker }, pdfViewports: { 1: [naamloos] } };
+  assert.deepEqual(schaalOpPunt(doc, 1, 800, 600), { pixelsPerUnit: gebruiker.pixelsPerUnit, unit: "ft", method: "page" });
+  assert.deepEqual(schaalOpPunt(doc, 1, 2300, 1550), { pixelsPerUnit: gebruiker.pixelsPerUnit, unit: "ft", method: "page" }, "outside it too");
+});
+
+test("the page scale this app saved in the PDF also wins over a viewport that names no unit", () => {
+  const eigen = { x: 0, y: 0, width: 2448, height: 1584, pixelsPerUnit: gebruiker.pixelsPerUnit, unit: "ft", paginaSchaal: true, eigen: true, method: "reference" };
+  const doc = { annotations: [], pdfViewports: { 1: [eigen, naamloos] } };
+  const s = schaalOpPunt(doc, 1, 800, 600);
+  assert.equal(s.pixelsPerUnit, gebruiker.pixelsPerUnit);
+  assert.equal(s.unit, "ft");
+});
+
+test("with no scale set on the page an unlabelled PDF viewport still measures as before", () => {
+  const doc = { annotations: [], pdfViewports: { 1: [naamloos] } };
+  assert.deepEqual(schaalOpPunt(doc, 1, 800, 600), { pixelsPerUnit: naamloos.pixelsPerUnit, unit: "mm", method: "pdfViewport" });
+  const gewist = { annotations: [], pageScales: { 1: null }, pdfViewports: { 1: [naamloos] } };
+  assert.equal(schaalOpPunt(gewist, 1, 800, 600).method, "pdfViewport", "a cleared page scale is no scale set");
+});
+
+test("a PDF viewport that names its unit keeps its own scale inside a page with a scale set", () => {
+  const doc = { annotations: [], pageScales: { 1: gebruiker }, pdfViewports: { 1: [detail] } };
+  assert.equal(schaalOpPunt(doc, 1, 600, 200).pixelsPerUnit, PPU(20), "a 1:20 detail stays 1:20");
+  assert.equal(schaalOpPunt(doc, 1, 600, 200).method, "pdfViewport");
+  // A named detail inside an unlabelled frame: the frame gives way, the detail stays.
+  const both = { annotations: [], pageScales: { 1: gebruiker }, pdfViewports: { 1: [naamloos, detail] } };
+  assert.equal(schaalOpPunt(both, 1, 600, 200).pixelsPerUnit, PPU(20));
+  assert.equal(schaalOpPunt(both, 1, 100, 500).pixelsPerUnit, gebruiker.pixelsPerUnit);
+});

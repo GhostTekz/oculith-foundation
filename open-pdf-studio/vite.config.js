@@ -8,12 +8,23 @@ import { readFileSync } from 'fs';
 
 const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
 const edition = 'community';
+// The installed Android title is also used by the WebView, including
+// the splash shown before the first module is ready after an upgrade.
+const mobileName = process.env.OCUDRAW_MOBILE === '1'
+  ? JSON.parse(readFileSync('./src-tauri/tauri.android.conf.json', 'utf-8')).productName
+  : null;
 
 export default defineConfig({
   cacheDir: process.env.OCUDRAW_VITE_CACHE_DIR || undefined,
   // webviewFloor: the build fails when the bundle uses a feature newer than
   // the oldest Android System WebView the app starts on and nothing defines it.
-  plugins: [solidPlugin(), pdfjsAssets(), preloadMain(), webviewFloor()],
+  plugins: [solidPlugin(), pdfjsAssets(), preloadMain(), webviewFloor(), mobileName && {
+    name: 'mobile-launch-title',
+    transformIndexHtml(html) {
+      return html.replace('<title>Oculith Draw</title>', `<title>${mobileName}</title>`)
+        .replace('class="ls-eyebrow">Oculith Draw<', 'class="ls-eyebrow">Oculith<');
+    },
+  }],
   resolve: {
     alias: [
       // Add-ons load through the public plug-in host at startup.
@@ -28,6 +39,7 @@ export default defineConfig({
     // (the release sets OCUDRAW_RELEASE_VERSION), else package.json's.
     '__APP_VERSION__': JSON.stringify(buildVersion(pkg.version, process.env.OCUDRAW_RELEASE_VERSION)),
     '__OCUDRAW_EDITION__': JSON.stringify(edition),
+    'import.meta.env.OCUDRAW_MOBILE_NAME': JSON.stringify(mobileName),
   },
   server: {
     port: 3041,

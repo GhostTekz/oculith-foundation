@@ -307,7 +307,8 @@ export function leesViewportsVanPagina(pagina) {
       if (!(x instanceof PDFArray) || x.size() < 1) continue;
       const opmaak = x.lookup(0);
       if (!(opmaak instanceof PDFDict)) continue;
-      const schaal = schaalUitMeasure(getal(opmaak.lookup(PDFName.of('C'))), tekst(opmaak.lookup(PDFName.of('U'))));
+      const label = tekst(opmaak.lookup(PDFName.of('U')));
+      const schaal = schaalUitMeasure(getal(opmaak.lookup(PDFName.of('C'))), label);
       if (!schaal) continue;
       schaal.pixelsPerUnit *= userUnit;
       // The exact scale the app wrote beside /X /C (10 significant digits),
@@ -323,6 +324,11 @@ export function leesViewportsVanPagina(pagina) {
         ratio: tekst(measure.lookup(PDFName.of('R'))).trim(),
         name: tekst(d.lookup(PDFName.of('Name'))).trim(),
       };
+      // A blank unit label: the file does not say its unit (a CAD plot writes
+      // its drawing units, inches on many US sets); millimetres is this
+      // reader's assumption. A scale the user sets on the page wins over it
+      // (schaal-op-punt.js).
+      if (!label.trim()) viewport.unitAssumed = true;
       const veelhoek = veelhoekUit(d.lookup(PDFName.of('OPS_Clip')), view, rot, userUnit);
       if (veelhoek) viewport.veelhoek = veelhoek;
       // Alleen een viewport met een modelmatrix draagt een terugweg naar CAD;

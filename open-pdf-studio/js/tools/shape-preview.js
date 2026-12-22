@@ -1,6 +1,6 @@
 import { state, getActiveDocument } from '../core/state.js';
-import { annotationCtx } from '../ui/dom-elements.js';
-import { redrawAnnotations, drawAnnotation } from '../annotations/rendering.js';
+import { annotationCtx as singlePageCtx } from '../ui/dom-elements.js';
+import { redrawAnnotations, redrawContinuous, drawAnnotation } from '../annotations/rendering.js';
 import { drawSnapIndicator } from './snap-engine.js';
 import { buildAnnotationProps } from './annotation-creators.js';
 import { getAnnotationType } from '../plugins/annotation-type-registry.js';
@@ -28,8 +28,12 @@ export function drawShapePreview(currentX, currentY, e) {
   }
   if (tempAnn && tempAnn.type === 'betonbalk') state._previewJoinAnn = tempAnn;
   try {
-  redrawAnnotations(true);
   const doc = getActiveDocument();
+  const continuous = doc?.viewMode === 'continuous';
+  const annotationCtx = continuous ? state.activeContinuousCanvas?.getContext?.('2d') : singlePageCtx;
+  if (!annotationCtx) return;
+  if (continuous) redrawContinuous(true);
+  else redrawAnnotations(true);
   const vp = window.__pdfViewport;
   // Blank docs (no filePath) bypass the viewport singleton — see
   // tool-context.js for the full rationale.

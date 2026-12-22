@@ -1,11 +1,12 @@
 import { Show, For, createMemo } from 'solid-js';
-import { panelMode, annotProps, sectionVis, updateAnnotProp, cycleSelectNext, selectionRev, getCurrentAnnotation, storeShowProperties } from '../../stores/propertiesStore.js';
+import { panelMode, canShowMeasurementUnits, annotProps, sectionVis, updateAnnotProp, cycleSelectNext, selectionRev, getCurrentAnnotation, storeShowProperties } from '../../stores/propertiesStore.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import MeasureExtrasFields from './MeasureExtrasFields.jsx';
 import RacewayFields from './RacewayFields.jsx';
 import PrefComboBox from '../preferences/PrefComboBox.jsx';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { getMeasureScale, measurementScaleOf, chooseMeasurementScale, showsFiledValue } from '../../../annotations/measurement.js';
+import { measurementScaleOf, measurementScaleSourceOf, chooseMeasurementScale, showsFiledValue } from '../../../annotations/measurement.js';
+import { scaleSourceWord } from '../../../annotations/scale-source.js';
 import { DISPLAY_UNIT_LABELS } from '../../../annotations/measure-display-setting.js';
 import { crossingWarning, scaleOptionLabel } from '../../../annotations/scale-crossing.js';
 
@@ -28,15 +29,16 @@ function papierMm(waarde) {
 export default function MeasurementSection() {
   const { t } = useTranslation('properties');
   const { t: tRibbon } = useTranslation('ribbon');
+  const { t: tCommon } = useTranslation('common');
   const multi = () => panelMode() === 'multi' && annotProps.allMeasurements;
   const isLocked = () => annotProps.locked === true || annotProps.locked === 'mixed';
-  const hasPhysicalScale = () => {
-    if (annotProps.extScaleLabel) return true;
-    if (Number(annotProps.measureScale) > 0 && annotProps.measureUnit !== 'pt') return true;
-    const x = (Number(annotProps.startX) + Number(annotProps.endX)) / 2;
-    const y = (Number(annotProps.startY) + Number(annotProps.endY)) / 2;
-    return getMeasureScale(annotProps.page, x, y).calibrated;
-  };
+  const hasPhysicalScale = createMemo(canShowMeasurementUnits);
+  const reading = createMemo(() => {
+    selectionRev();
+    if (multi() || annotProps.id === '__tool-defaults__') return '';
+    void [annotProps.measureDisplayUnit, annotProps.measureScale, annotProps.measurePrecision];
+    return getCurrentAnnotation()?.measureText || '';
+  });
   // A distance, area or perimeter whose points lie under different scales
   // (scale-crossing.js): the warning names them, and the user picks the one
   // that applies. A per-markup scale override has no crossing.
@@ -50,6 +52,16 @@ export default function MeasurementSection() {
     // A value kept from the file (not today's rule): the sentence says so.
     return resolved?.crossing ? { ...resolved, filed: showsFiledValue(ann) } : null;
   });
+  // Which scale this measurement was taken at, in a word: region,
+  // viewport, bar, page, legacy, uncalibrated (scale-source.js).
+  const scaleSource = createMemo(() => {
+    selectionRev();
+    if (multi() || annotProps.id === '__tool-defaults__') return '';
+    void [annotProps.startX, annotProps.endX, annotProps.startY, annotProps.endY, annotProps.page,
+      annotProps.measureScale, annotProps.extScaleLabel];
+    const ann = getCurrentAnnotation();
+    return ann ? scaleSourceWord(measurementScaleSourceOf(ann), tCommon) : '';
+  });
   const tr = (key, fallback, vars = {}) => t(key, { defaultValue: fallback, ...vars });
   const choose = (id) => {
     const ann = getCurrentAnnotation();
@@ -59,19 +71,28 @@ export default function MeasurementSection() {
   return (
     <Show when={sectionVis.measurement || multi()}>
       <CollapsibleSection title={t('measurement.title')} name="measurement" id="prop-measurement-section">
-        <Show when={annotProps.id !== '__tool-defaults__' || multi()}>
+        <Show when={reading()}>
           <div class="property-group">
-            <label for="prop-measure-display">{t('measurement.displayUnit', { defaultValue: 'Show in' })}</label>
-            <select id="prop-measure-display" value={annotProps.measureDisplayUnit} disabled={isLocked()}
-              onChange={(e) => updateAnnotProp('measureDisplayUnit', e.currentTarget.value)}>
-              <Show when={annotProps.measureDisplayUnit === 'mixed'}>
-                <option value="mixed" disabled>{t('measurement.mixedUnits', { defaultValue: 'Mixed' })}</option>
-              </Show>
-              <option value="auto">{t('measurement.followDisplay', { defaultValue: 'Follow status bar' })}</option>
-              <For each={Object.entries(DISPLAY_UNIT_LABELS).filter(([unit]) => unit !== 'auto')}>
-                {([unit, key]) => <option value={unit}>{tRibbon('measure.' + key)}</option>}
-              </For>
-            </select>
+            <label for="prop-measure-value">{tr('measurement.value', 'Value')}</label>
+            <output id="prop-measure-value" style={{ 'white-space': 'pre-line', 'overflow-wrap': 'anywhere' }}>{reading()}</output>
+          </div>
+        </Show>
+        <div class="property-group">
+          <label for="prop-measure-display">{t('measurement.displayUnit', { defaultValue: 'Show in' })}</label>
+          <select id="prop-measure-display" value={annotProps.measureDisplayUnit} disabled={isLocked() || !hasPhysicalScale()}
+            onChange={(e) => updateAnnotProp('measureDisplayUnit', e.currentTarget.value)}>
+            <Show when={annotProps.measureDisplayUnit === 'mixed'}>
+              <option value="mixed" disabled>{t('measurement.mixedUnits', { defaultValue: 'Mixed' })}</option>
+            </Show>
+            <option value="auto">{t('measurement.followDisplay', { defaultValue: 'Follow status bar' })}</option>
+            <For each={Object.entries(DISPLAY_UNIT_LABELS).filter(([unit]) => unit !== 'auto')}>
+              {([unit, key]) => <option value={unit}>{tRibbon('measure.' + key)}</option>}
+            </For>
+          </select>
+        </div>
+        <Show when={!hasPhysicalScale()}>
+          <div class="property-group" role="status" id="prop-measure-needs-scale">
+            {tr('measurement.displayNeedsScale', 'Set the scale for each measurement to show it in another unit.')}
           </div>
         </Show>
         <Show when={!multi()}>
@@ -79,6 +100,11 @@ export default function MeasurementSection() {
           <Show when={annotProps.extScaleLabel}>
             <div class="property-group" role="status" id="prop-ext-scale">
               {t('measurement.extScale', { defaultValue: 'Scale: {{label}}', label: annotProps.extScaleLabel })}
+            </div>
+          </Show>
+          <Show when={scaleSource()}>
+            <div class="property-group" role="status" id="prop-scale-source" data-scale-source={scaleSource()}>
+              {t('measurement.scaleSource', { defaultValue: 'Scale from: {{source}}', source: scaleSource() })}
             </div>
           </Show>
           <Show when={crossing()}>
@@ -102,11 +128,6 @@ export default function MeasurementSection() {
               </div>
             )}
           </Show>
-          <Show when={annotProps.type === 'measureDistance' && !hasPhysicalScale()}>
-            <div class="property-group" role="status">
-              {t('measurement.scaleNotSet', { defaultValue: 'Scale not set — page distance only' })}
-            </div>
-          </Show>
           <Show when={annotProps.type === 'measureArea'}>
             <div class="property-group">
               <label>{t('measurement.name')}</label>
@@ -121,7 +142,7 @@ export default function MeasurementSection() {
             <Show when={annotProps.isRuimte}>
               <div class="property-group">
                 <label>{t('measurement.roomNumber')}</label>
-                <input type="text" value={annotProps.opsRuimteNummer || ''}
+                <input type="text" autocorrect="off" autocomplete="off" autocapitalize="off" value={annotProps.opsRuimteNummer || ''}
                   disabled={isLocked()}
                   onInput={(e) => updateAnnotProp('opsRuimteNummer', e.target.value)}
                 />
@@ -189,33 +210,19 @@ export default function MeasurementSection() {
             <RacewayFields />
           </Show>
 
-          <div class="property-group">
-            <label>{t('measurement.scale')}</label>
-            <input type="number" step="0.001" min="0"
+          <div class="property-group measure-pair">
+            <label for="prop-measure-scale">{t('measurement.scale')}</label>
+            <input id="prop-measure-scale" type="number" step="0.001" min="0"
               value={annotProps.measureScale || ''}
               placeholder={t('measurement.scaleAuto')}
               title={t('measurement.scaleTooltip')}
               disabled={isLocked()}
               onChange={(e) => updateAnnotProp('measureScale', e.target.value)}
             />
+            <Show when={Number(annotProps.measureScale) > 0 && !annotProps.extScaleLabel}>
+              <span id="prop-measure-scale-unit" title={t('measurement.scaleTooltip')}>{annotProps.measureUnit || 'mm'}/pt</span>
+            </Show>
           </div>
-
-          <Show when={Number(annotProps.measureScale) > 0 && !annotProps.extScaleLabel}>
-            <div class="property-group">
-              <label>{t('measurement.scaleUnit', { defaultValue: 'Scale unit' })}</label>
-              <select value={annotProps.measureUnit} disabled={isLocked()}
-                onDblClick={cycleSelectNext}
-                onChange={(e) => updateAnnotProp('measureUnit', e.target.value)}>
-                <option value="mm">mm</option>
-                <option value="cm">cm</option>
-                <option value="m">m</option>
-                <option value="in">in</option>
-                <option value="ft">ft</option>
-                <option value="pt">pt</option>
-                <option value="px">px</option>
-              </select>
-            </div>
-          </Show>
 
           <div class="property-group">
             <label>{t('measurement.precision')}</label>

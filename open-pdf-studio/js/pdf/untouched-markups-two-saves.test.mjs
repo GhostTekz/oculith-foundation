@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef, PDFStream, PDFString } from 'pdf-lib';
+import { decodePDFRawStream, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef, PDFStream, PDFString } from 'pdf-lib';
 
 register('../core/app-test-hooks.mjs', import.meta.url);
 register('./saver-test-hooks.mjs', import.meta.url, { data: { real: ['js/pdf/loader.js'] } });
@@ -408,4 +408,55 @@ for (const name of Object.keys(ROUTES)) {
       }
     });
   }
+}
+
+// Two kinds of imported fill: the file may declare /IC, or paint the
+// interior only in the appearance. An untouched neighbour shares the
+// original stream, which must not be changed in place.
+for (const [name, { open, route, how }] of Object.entries(ROUTES)) {
+  test(`No fill replaces an imported rectangle appearance (${name})`, async (t) => {
+    t.after(() => { delete globalThis.Worker; globalThis.__loaderTest = null; staged.clear(); });
+    const pdf = await PDFDocument.load(await sheet({ large: route === 'range' }), { updateMetadata: false });
+    const ctx = pdf.context;
+    const red = '1 0 0 rg 0 0 120 60 re B\n';
+    const appearance = ctx.register(ctx.stream(red, {
+      Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 120, 60], Resources: {},
+    }));
+    const names = ['A', 'B', 'C'];
+    const boxes = names.map((k, i) => ctx.register(ctx.obj({
+      Type: 'Annot', Subtype: 'Square', Rect: [40 + 150 * i, 40, 160 + 150 * i, 100],
+      C: [0, 0, 1], BS: { W: 2 }, NM: S(nm(k)), AP: { N: appearance },
+      ...(k === 'A' ? { IC: [1, 0, 0] } : {}),
+    })));
+    pdf.getPage(0).node.set(N('Annots'), ctx.obj(boxes));
+    const source = new Uint8Array(await pdf.save({ useObjectStreams: false }));
+    const doc = await open(source, 1);
+    const [a, b, c] = names.map((k) => byName(doc, k));
+    assert.deepEqual([a, b, c].map((m) => m.fillColor), ['#ff0000', null, null]);
+    assert.ok([a, b, c].every((m) => doc._extBron.get(m.id)?.eigenAp));
+    a.fillColor = 'none';
+    b.fillColor = 'none'; // Explicitly clear a fill the model could not read.
+    const saved = await save(doc, route, source, 1);
+    await close(doc);
+    assert.equal(saved.how, how);
+
+    const result = await PDFDocument.load(saved.bytes);
+    const refs = result.getPage(0).node.lookup(N('Annots')).asArray();
+    assert.deepEqual(refs.map((ref) => result.context.lookup(ref).lookup(N('NM')).decodeText()).sort(), names.map(nm));
+    for (const ref of refs) {
+      const dict = result.context.lookup(ref);
+      const stream = dict.lookup(N('AP')).lookup(N('N'));
+      const content = new TextDecoder().decode(decodePDFRawStream(stream).decode());
+      if (dict.lookup(N('NM')).decodeText() === nm('C')) {
+        assert.equal(content, red, 'untouched shared appearance');
+      } else {
+        assert.equal(dict.has(N('IC')), false);
+        assert.match(content, /\bre\s+S\b/, 'rectangle outline');
+        assert.doesNotMatch(content, /(?:^|\s)[fFbB]\*?(?:$|\s)/, 'no fill operator');
+      }
+    }
+    const reopened = await open(saved.bytes, 2);
+    assert.deepEqual(reopened.annotations.map((m) => m.fillColor), [null, null, null]);
+    await close(reopened);
+  });
 }
