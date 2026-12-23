@@ -7,7 +7,7 @@ import { invoke, isMobile } from '../../core/platform.js';
 import { hasCapability } from '../../core/capabilities.js';
 import { revealInFileManager } from '../../core/file-manager-reveal.js';
 import { showDocTabMenu, showDocListMenu } from '../stores/contextMenuStore.js';
-import { tabsToClose, cycleTabIndex } from './document-tab-menu.js';
+import { tabsToClose, closeDocumentTabs, cycleTabIndex } from './document-tab-menu.js';
 import { shouldHandleGlobalKey } from '../../ui/chrome/global-key-guard.js';
 import { lucide } from '../data/lucideIcons.js';
 import { trackPointerDrag } from '../pointer-drag.js';
@@ -55,7 +55,7 @@ async function detachTabToNewWindow(index) {
     console.log('[detach] spawn_window_with_pdf returned label:', label);
     // Close the source tab AFTER the new window is spawned so the user
     // visually sees the tab leave the parent.
-    await closeTabAndMaybeCloseWindow(index);
+    await closeTabAndMaybeCloseWindow(doc);
   } catch (e) {
     console.error('[detach] spawn_window_with_pdf failed:', e);
     alert(i18next.t('tabs.detachFailed', { error: e?.message || e }));
@@ -65,9 +65,9 @@ async function detachTabToNewWindow(index) {
 // Close a tab in the current window. If this empties out a NON-main window
 // (i.e. a previously detached one) destroy the window too — the detached
 // window has no reason to keep hanging around as an empty shell.
-async function closeTabAndMaybeCloseWindow(index) {
+async function closeTabAndMaybeCloseWindow(doc) {
   const { closeTab } = await import('../../ui/chrome/tabs.js');
-  closeTab(index);
+  if (!await closeTab(state.documents.indexOf(doc))) return false;
   const label = await getCurrentWindowLabel();
   if (label && label !== 'main' && state.documents.length === 0) {
     try {
@@ -76,6 +76,7 @@ async function closeTabAndMaybeCloseWindow(index) {
       console.warn('close_window_by_label failed:', e);
     }
   }
+  return true;
 }
 
 const [editingIndex, setEditingIndex] = createSignal(-1);
@@ -93,8 +94,9 @@ function handleTabClick(index) {
 
 function handleCloseTab(e, index) {
   e.stopPropagation();
+  const doc = state.documents[index];
   import('../../ui/chrome/tabs.js').then(async m => {
-    if (await m.closeTab(index)) {
+    if (await m.closeTab(state.documents.indexOf(doc))) {
       requestAnimationFrame(() => document.querySelector('.document-tab-select[aria-current="page"]')?.focus());
     }
   });
@@ -124,7 +126,8 @@ function handleTabKeyDown(e) {
 function handleMiddleClick(e, index) {
   if (e.button === 1) {
     e.preventDefault();
-    import('../../ui/chrome/tabs.js').then(m => m.closeTab(index));
+    const doc = state.documents[index];
+    import('../../ui/chrome/tabs.js').then(m => m.closeTab(state.documents.indexOf(doc)));
   }
 }
 
@@ -444,7 +447,7 @@ async function startNativeTabDrag(index) {
           try {
             if (result === 'Dropped' && !wasSelf) {
               // Accepted by another instance/app → the tab moved; remove it here.
-              closeTabAndMaybeCloseWindow(index);
+              closeTabAndMaybeCloseWindow(doc);
             } else if (result === 'Cancelled') {
               // Dropped on empty space → classic detach into its own new window.
               detachTabToNewWindow(index);
@@ -485,17 +488,6 @@ export function switchToDocument(index) {
   handleTabClick(index);
 }
 
-// Close the given tabs, highest index first; stop when the user cancels an
-// unsaved-changes prompt.
-async function closeTabs(indices) {
-  for (const index of indices) {
-    if (index >= state.documents.length) continue;
-    const before = state.documents.length;
-    await closeTabAndMaybeCloseWindow(index);
-    if (state.documents.length === before) break;
-  }
-}
-
 /**
  * Run a document tab menu action (ids from document-tab-menu.js) on the tab
  * at `index`.
@@ -506,7 +498,7 @@ export async function runDocTabAction(id, index) {
     case 'close':
     case 'closeAll':
     case 'closeOthers':
-      return closeTabs(tabsToClose(id, index, state.documents.length));
+      return closeDocumentTabs(state.documents, tabsToClose(id, index, state.documents.length), closeTabAndMaybeCloseWindow);
     case 'detach':
       return detachTabToNewWindow(index);
     case 'showInFolder':

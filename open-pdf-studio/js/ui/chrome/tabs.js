@@ -3,16 +3,17 @@ import { state, createDocument, getActiveDocument, findDocumentByPath, clearSele
 import { appVersion } from '../../core/app-version.js';
 import { edition } from '../../editions/active.js';
 import { undoStackOf } from '../../core/undo-stacks.js';
+import { flushPropertyChange } from '../../core/undo-manager.js';
 import { renderPage, renderContinuous, clearPdfView, releasePageDetails } from '../../pdf/renderer.js';
 import { hideFormFieldsBar } from '../../pdf/form-layer.js';
 import { redrawAnnotations, redrawContinuous, updateQuickAccessButtons } from '../../annotations/rendering.js';
 import { updateAllStatus } from './status-bar.js';
 import { clearDocumentPanels, generateThumbnails, clearThumbnails, clearThumbnailCache, refreshActiveTab, refreshAllTabs, saveThumbnailScrollPosition } from '../panels/left-panel.js';
 import { cancelAnnotationLoading, hidePdfABar } from '../../pdf/loader.js';
-import { savePDF, unlockIfUnused } from '../../pdf/saver.js';
+import { savePDF, savePDFAs, unlockIfUnused } from '../../pdf/saver.js';
 import { unlockFile, lockFile, fileExists, setWindowTitle, renameBeside } from '../../core/platform.js';
 import { cancelPendingZoom } from '../setup/navigation-events.js';
-import { closeAllPopups } from '../../bridge.js';
+import { closeAllPopups, commitPopupText, getOpenPopups } from '../../solid/stores/stickyNotePopupStore.js';
 import { persistReaderPosition, restoreReaderPosition } from '../../pdf/reader-mode-view.js';
 import { hasPendingRestore } from '../../core/reader-mode-tracking.js';
 import { actiefNaSluiten } from '../../pdf/handtekeningen/opslaan.js';
@@ -227,18 +228,47 @@ export function switchToTab(index) {
   }
 }
 
+// A tablet note can stay open after losing focus. A Properties edit can
+// still be waiting for the undo timer. Record both before testing modified
+// or taking the saved position in the undo history.
+export function commitTabEdits(doc = getActiveDocument()) {
+  if (doc && doc === getActiveDocument()) {
+    commitFocusedPropertyField();
+    if (state.isEditingText) document.querySelector('.inline-text-editor')?.blur();
+    for (const popup of getOpenPopups()) commitPopupText(popup);
+  }
+  flushPropertyChange();
+}
+
+export async function saveTab(doc, saveAs = false) {
+  if (!doc || !state.documents.includes(doc)) return false;
+  commitTabEdits(doc);
+  return saveAs ? savePDFAs(doc) : savePDF(null, {}, doc);
+}
+
+// A second tap while Save is being answered belongs to the same drawing.
+// A reload chosen in the save dialog must still be able to close it.
+const closingTabs = new WeakSet();
+
 /**
  * Close a tab
  * @param {number} index - Index of the tab to close
  * @param {boolean} force - Force close without checking for unsaved changes
- * @returns {boolean} True if tab was closed, false if cancelled
+ * @returns {Promise<boolean>} True when this call closed the tab
  */
 export async function closeTab(index, force = false, dialogAction = null) {
-  if (index < 0 || index >= state.documents.length) return false;
-
+  if (!Number.isInteger(index) || index < 0 || index >= state.documents.length) return false;
   const doc = state.documents[index];
+  if (!doc || (!force && closingTabs.has(doc))) return false;
+  if (force) return closeDrawing(doc, true, dialogAction);
+  closingTabs.add(doc);
+  try { return await closeDrawing(doc, false, dialogAction); }
+  finally { closingTabs.delete(doc); }
+}
 
-  if (index === state.activeDocumentIndex) beforeLeavingSheet(doc);
+async function closeDrawing(doc, force, dialogAction) {
+  if (doc === getActiveDocument()) beforeLeavingSheet(doc);
+  if (!force) commitTabEdits(doc);
 
   // Check for unsaved changes - show Save / Don't Save / Cancel dialog.
   // `dialogAction` ('save'|'dontsave') slaat de native dialoog over — voor de
@@ -249,6 +279,8 @@ export async function closeTab(index, force = false, dialogAction = null) {
     const action = dialogAction || await showUnsavedChangesDialog(doc.fileName);
     if (action === 'cancel') return false;
     if (action === 'save') {
+      const index = state.documents.indexOf(doc);
+      if (index < 0) return false;
       // Opslaan (en de vraag over handtekeningen) werkt op het actieve
       // document. Sluiten vanaf een achtergrondtabblad wisselt daarom eerst
       // naar dat tabblad; na het sluiten komt het vorige tabblad terug.
@@ -263,8 +295,10 @@ export async function closeTab(index, force = false, dialogAction = null) {
       const saved = dialogAction
         ? await savePDF(null, { zonderHandtekeningVraag: true, changedOnDisk: 'refuse' }, doc).catch(() => false)
         : await savePDF(null, {}, doc);
-      if (!saved) {
-        // Save failed or was cancelled: terug naar het tabblad van de gebruiker.
+      // A successful write covers only the edits it started with.
+      if (saved) commitTabEdits(doc);
+      if (!saved || doc.modified) {
+        // The document is still open. Return to the previous tab.
         if (vorigActief) {
           const terug = state.documents.indexOf(vorigActief);
           if (terug !== -1) switchToTab(terug);
@@ -274,6 +308,12 @@ export async function closeTab(index, force = false, dialogAction = null) {
     }
     // action === 'dontsave' → proceed to close without saving
   }
+
+  // The question or Save could outlast a tab move or a reload. From here
+  // through removing this exact drawing, do not yield to another edit.
+  const index = state.documents.indexOf(doc);
+  if (index < 0) return false;
+  const refresh = index === state.activeDocumentIndex;
 
   // Reader Mode: remember where we were in this file, before anything below
   // tears down its rendered state. Only for a document whose tracking is on;
@@ -291,33 +331,11 @@ export async function closeTab(index, force = false, dialogAction = null) {
   // annotaties.
   cancelAnnotationLoading(doc);
 
-  // Close all open sticky note popups
-  closeAllPopups();
-
-  // Clear selection and hide contextual ribbon tabs
-  clearSelection();
-  import('../../solid/stores/ribbonStore.js').then(m => m.setContextualTabsVisible(false));
-
-  // Release file lock so other apps can write to it again, unless another
-  // open document still uses the path (one lock per path, not per tab).
-  // Na een save met text-edits rendert het document uit een tijdelijke
-  // werkkopie (reloadFromBytes) terwijl de lock op het ECHTE bestand staat
-  // (saveTargetPath). Die lock ook loslaten, en de werkkopie opruimen —
-  // anders blijft het bestand vergrendeld tot de app afsluit. (#345)
-  for (const pad of new Set([doc.filePath, doc.saveTargetPath])) {
-    if (pad) await unlockIfUnused(pad, doc);
-  }
-  if (doc._renderTemp && doc.filePath && !doc.isUntitled) {
-    try {
-      if (window.__TAURI__?.fs?.remove) await window.__TAURI__.fs.remove(doc.filePath);
-    } catch (e) { console.warn('[tabs] werkkopie opruimen mislukt:', e); }
-  }
-
-  // Delete the temp backing file of an untitled (never-saved) blank doc.
-  if (doc.isUntitled && doc.filePath) {
-    try {
-      if (window.__TAURI__?.fs?.remove) await window.__TAURI__.fs.remove(doc.filePath);
-    } catch (e) { console.warn('[blank-pdf] temp cleanup on close failed:', e); }
+  // The editor and selection belong to the foreground drawing.
+  if (refresh) {
+    closeAllPopups();
+    clearSelection();
+    import('../../solid/stores/ribbonStore.js').then(m => m.setContextualTabsVisible(false));
   }
 
   // Clear thumbnail cache for this document
@@ -325,12 +343,11 @@ export async function closeTab(index, force = false, dialogAction = null) {
 
   // Splice and index form one change. Observers must never see the
   // neighbour that briefly occupies the old index.
-  const refresh = !!vorigActief || index <= state.activeDocumentIndex;
   batch(() => {
     state.documents.splice(index, 1);
     if (!state.documents.length) state.activeDocumentIndex = -1;
-    else if (vorigActief) state.activeDocumentIndex = actiefNaSluiten(state.documents, index, vorigActief);
-    else if (refresh) state.activeDocumentIndex = Math.max(0, state.activeDocumentIndex - 1);
+    else if (refresh && vorigActief) state.activeDocumentIndex = actiefNaSluiten(state.documents, index, vorigActief);
+    else if (index <= state.activeDocumentIndex) state.activeDocumentIndex = Math.max(0, state.activeDocumentIndex - 1);
   });
   // Listeners drop what they kept for this document (core/document-lifecycle.js).
   documentClosed(doc, state.documents);
@@ -343,7 +360,8 @@ export async function closeTab(index, force = false, dialogAction = null) {
   // Het vrijgeven start hier en wordt aan het eind van het sluiten afgewacht:
   // het ruimt ook de tijdelijke werkbestanden van het document op, en wie het
   // laatste tabblad sluit en meteen afsluit, liet die anders staan (#400).
-  const vrijgave = import('../../pdf/document-release.js')
+  const vrijgave = releaseTabFiles(doc)
+    .then(() => import('../../pdf/document-release.js'))
     .then(({ geefDocumentVrij }) => geefDocumentVrij(doc, state.documents))
     .catch((e) => console.warn('[tabs] vrijgeven van document mislukt:', e));
 
@@ -378,6 +396,28 @@ export async function closeTab(index, force = false, dialogAction = null) {
   await vrijgave;
 
   return true;
+}
+
+async function releaseTabFiles(doc) {
+  // Release file lock so other apps can write to it again, unless another
+  // open document still uses the path (one lock per path, not per tab).
+  // After PDF text edits the renderer uses a working copy. The lock can
+  // still be on the original (saveTargetPath), so release both paths.
+  for (const pad of new Set([doc.filePath, doc.saveTargetPath])) {
+    if (pad) await unlockIfUnused(pad, doc);
+  }
+  if (doc._renderTemp && doc.filePath && !doc.isUntitled) {
+    try {
+      if (window.__TAURI__?.fs?.remove) await window.__TAURI__.fs.remove(doc.filePath);
+    } catch (e) { console.warn('[tabs] werkkopie opruimen mislukt:', e); }
+  }
+
+  // Delete the temp backing file of an untitled (never-saved) blank doc.
+  if (doc.isUntitled && doc.filePath) {
+    try {
+      if (window.__TAURI__?.fs?.remove) await window.__TAURI__.fs.remove(doc.filePath);
+    } catch (e) { console.warn('[blank-pdf] temp cleanup on close failed:', e); }
+  }
 }
 
 /**
@@ -445,8 +485,7 @@ export async function renameDocument(index, newName) {
 
   // Untitled docs — trigger Save As instead
   if (!doc.filePath) {
-    const { savePDFAs } = await import('../../pdf/saver.js');
-    return await savePDFAs(doc);
+    return await saveTab(doc, true);
   }
 
   // Validate: no invalid characters

@@ -175,8 +175,16 @@ export async function adoptSavedGeneration(doc, previous, generation) {
     openPdfjs: (source) => getRangeDocument(source),
     forgetReads: (d) => forgetPdfLibReads(d),
     register: (d, source) => {
-      if (rangeSources.get(d.filePath) === previous || !rangeSources.has(d.filePath)) rangeSources.set(d.filePath, source);
-      for (const [path, s] of rangeSources) if (s === previous) rangeSources.set(path, source);
+      // A simultaneous export can have cached the previous file while
+      // the native writer was replacing it. New readers must start fresh.
+      const replace = (path) => {
+        rangeSources.set(path, source);
+        originalBytesCache.delete(path);
+        wholeReads.delete(path);
+        forgetDiskIdentity(path);
+      };
+      if (!rangeSources.has(d.filePath)) replace(d.filePath);
+      for (const [path, s] of rangeSources) if (s === previous) replace(path);
     },
     closePdfium: (source) => {
       import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(source)).catch(() => {});
@@ -203,7 +211,9 @@ export async function getPdfBytes(filePath) {
         await source.adopt(bytes);
       }
       return originalBytesCache.get(filePath) || bytes;
-    }).finally(() => { wholeReads.delete(filePath); });
+    }).finally(() => {
+      if (wholeReads.get(filePath) === pending) wholeReads.delete(filePath);
+    });
     wholeReads.set(filePath, pending);
   }
   return pending;
@@ -220,6 +230,7 @@ function forgetRangeSource(filePath) {
   const source = rangeSources.get(filePath);
   if (!source) return;
   rangeSources.delete(filePath);
+  wholeReads.delete(filePath);
   // The PDFium worker's document reads from it: close that first.
   if (typeof source.url === 'string') {
     import('./pdfium-web/pdfium-web-rasterizer.js').then((m) => m.closePdfiumWeb(source)).catch(() => {});
@@ -663,6 +674,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     let typedArray;
     let fileBytes = 0;
     forgetPdfRangeSource(doc);
+    doc._rangeSaveStale = false;
     journal = { asked: [], unsettled: [] };
 
     if (preloadedData) {

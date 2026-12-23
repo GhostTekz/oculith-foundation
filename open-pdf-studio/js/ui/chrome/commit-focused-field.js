@@ -14,7 +14,8 @@ const PANEL_SELECTOR = '#properties-panel';
 export function commitFocusedPropertyField(doc = typeof document === 'undefined' ? null : document) {
   const el = doc?.activeElement;
   if (!el || !/^(INPUT|TEXTAREA|SELECT)$/u.test(el.tagName || '')) return false;
-  if (typeof el.closest !== 'function' || !el.closest(PANEL_SELECTOR)) return false;
+  // Box Size and Measured Points sit beside the shared panel on tablets.
+  if (typeof el.closest !== 'function' || !(el.closest(PANEL_SELECTOR) || el.closest('#tablet-properties'))) return false;
   if (typeof el.blur !== 'function') return false;
   el.blur();
   return true;
