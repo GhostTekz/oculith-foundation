@@ -6,6 +6,7 @@ package com.ghosttekz.ocudraw.community
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -30,6 +31,56 @@ class ReplaceJournalTest {
   private fun stateFor(targetBytes: ByteArray?, candidateDigest: Pair<Long, Long>? = digest): ReplaceJournal.State {
     val (length, read) = target(targetBytes)
     return ReplaceJournal.state(entry, candidateDigest, length, read)
+  }
+
+  @Test
+  fun losingAccessAfterTruncationKeepsBothVersionsEvenWhenTheTabCloses() {
+    val target = File(dir, "provider.pdf").apply { writeBytes(original.readBytes()) }
+    val old = journal.keep(original)
+    val next = journal.keep(candidate)
+    val record = entry.copy(original = old.file.path, candidate = next.file.path)
+    assertThrows(IllegalStateException::class.java) {
+      journal.replaceOver(record, { target.outputStream() }) { out ->
+        out.use { it.write(saved, 0, 100) }
+        throw SecurityException("no read access")
+      }
+    }
+    assertEquals(100L, target.length())
+    assertEquals(record, journal.find(record.id))
+    assertTrue(journal.pending(record))
+    assertEquals(old.file, journal.release(old, dir))
+    journal.discardRead(old.file)
+    journal.discardRead(next.file)
+    assertEquals(250_000L, old.file.length())
+    assertEquals(digest, ReplaceJournal.digest(next.file.inputStream()))
+    journal.remove(record.id)
+    journal.discardRead(old.file)
+    assertFalse(old.file.exists())
+  }
+
+  @Test
+  fun deniedBeforeOpeningForWriteLeavesNoInterruptedSave() {
+    assertThrows(SecurityException::class.java) {
+      journal.replaceOver<Unit>(entry, { throw SecurityException("no write access") }) { error("no write") }
+    }
+    assertFalse(journal.anyFiles())
+  }
+
+  @Test
+  fun theJournalIsPresentThroughReadbackAndRemovedOnlyOnSuccess() {
+    journal.replaceOver(entry, { assertEquals(entry, journal.find(entry.id)) }) {
+      assertEquals(entry, journal.find(entry.id))
+    }
+    assertFalse(journal.anyFiles())
+  }
+
+  @Test
+  fun aBrokenJournalAlongsideAReadableOneAlsoProtectsOpenFiles() {
+    journal.write(entry)
+    val other = File(dir, "read-3.pdf").apply { writeBytes(saved) }
+    File(dir, "save-staging/commit-broken.properties").writeText("uri=content://test")
+    journal.discardRead(other)
+    assertTrue(other.isFile)
   }
 
   @Test
@@ -74,7 +125,7 @@ class ReplaceJournalTest {
     assertEquals(listOf(entry), journal.forUri(entry.uri))
     assertEquals(listOf(other), journal.forUri(other.uri))
     assertTrue(journal.forUri("content://p/document/unrelated.pdf").isEmpty())
-    assertEquals(setOf(original.path, candidate.path, other.candidate), journal.keptPaths())
+    assertEquals(setOf(original.path, candidate.path, other.candidate), journal.protectedPaths())
     journal.remove("a1")
     assertNull(journal.find("a1"))
     assertEquals(other, journal.find("b2"))

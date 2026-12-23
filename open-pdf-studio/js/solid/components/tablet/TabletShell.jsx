@@ -20,6 +20,7 @@ import { orientationOf, shouldRefit, swipeClosesDrawer } from '../../../core/tab
 import { applyTabletPreferences } from '../../stores/tabletStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { lucide } from '../../data/lucideIcons.js';
+import { shouldCommitMeasurementOnLeave } from '../../../tools/measure-axis.js';
 import { pinchActief } from '../../../pdf/zoom-rek.js';
 import SelectionBar from './SelectionBar.jsx';
 import SheetNamingBar from './SheetNamingBar.jsx';
@@ -117,7 +118,18 @@ function DrawingDoneBar() {
     || (state.isDrawingSpline && state.splinePoints?.length)
     || (state.isDrawingSplineArrow && state.splineArrowPoints?.length));
   const placing = () => shape() || !!(state.isDrawingDimension && state.dimPoints?.length);
-  const hint = () => (state.currentTool === 'measureArea' ? t('tablet.hintArea')
+  // Finishing an incomplete measurement cancels it. Leave Undo available
+  // and wait for the missing corners, including taps still waiting to snap.
+  const area = () => state.currentTool === 'measureArea' || state.currentTool === 'measureVolume';
+  const needsPoint = () => {
+    const n = state.measurePoints?.length || 0;
+    if (area()) return state.measurePhase !== 'holes' && !shouldCommitMeasurementOnLeave('measureArea', n);
+    if (state.currentTool === 'measurePerimeter' || state.currentTool === 'measurePolylength') {
+      return !shouldCommitMeasurementOnLeave('measurePerimeter', n);
+    }
+    return false;
+  };
+  const hint = () => (needsPoint() ? t('tablet.hintNextPoint') : area() ? t('tablet.hintArea')
     : shape() ? t('tablet.hintPoints') : t('tablet.hintNextPoint'));
   const keys = () => import('../../../tools/keyboard-handlers.js');
   return (
@@ -131,7 +143,8 @@ function DrawingDoneBar() {
         </button>
         <Show when={shape()}>
           <button type="button" class="tablet-done" id="tablet-drawing-done"
-            aria-label={t('tablet.doneDrawing')} onClick={() => keys().then((m) => m.finishDrawingInProgress())}>
+            disabled={needsPoint()} aria-label={needsPoint() ? hint() : t('tablet.doneDrawing')}
+            onClick={() => keys().then((m) => { if (!needsPoint()) m.finishDrawingInProgress(); })}>
             <span class="tablet-done-icon" innerHTML={lucide('circle-check')} />
             <span>{t('tablet.done')}</span>
           </button>

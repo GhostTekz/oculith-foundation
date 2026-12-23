@@ -40,6 +40,16 @@ export function tabsToClose(action, index, count) {
   return [];
 }
 
+// Snapshot the targets before asking any questions. Tabs can move while
+// a save runs. A cancelled or failed close stops the batch immediately.
+export async function closeDocumentTabs(documents, indices, close) {
+  const targets = indices.map(index => documents[index]);
+  for (const doc of targets) {
+    if (doc && documents.includes(doc) && !await close(doc)) return false;
+  }
+  return true;
+}
+
 /** Ctrl+Tab (+1) / Ctrl+Shift+Tab (-1): the next tab, wrapping around. */
 export function cycleTabIndex(active, count, direction) {
   if (!(count > 0)) return -1;

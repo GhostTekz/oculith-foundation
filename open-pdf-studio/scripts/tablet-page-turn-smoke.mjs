@@ -81,8 +81,74 @@ try {
   await retry.waitFor();
   await page.tap('#nav-next');
   await visible(8);
+  // Ignore taps while the new sheet is still hidden. Once it is shown,
+  // Done must not erase the corners that did land.
+  await page.evaluate(async () => {
+    const { state, getActiveDocument } = await import('/js/core/state.ts');
+    const { runCommand } = await import('/js/solid/commands/registry.js');
+    Object.assign(state.preferences, { fingerDraw: 'always', snapToPdfContent: false });
+    window.pickTool = name => runCommand('tools.measure.' + name);
+    window.measurements = () => getActiveDocument().annotations.map(a => ({
+      page: a.page, type: a.type, points: a.points?.length,
+    }));
+    window.pointCount = () => state.measurePoints?.length || 0;
+    await pickTool('area');
+    startSave();
+    void turn(9);
+  });
+  await page.waitForFunction(() => pending());
+  const tapPoint = async (x, y) => {
+    const box = await page.locator('#annotation-canvas').boundingBox();
+    await page.touchscreen.tap(box.x + x * box.width, box.y + y * box.height);
+  };
+  await tapPoint(0.25, 0.25);
+  await page.evaluate(() => endSave());
+  await visible(9);
+  assert.equal(await page.evaluate(() => pointCount()), 0);
+  const done = page.locator('#tablet-drawing-done');
+  const addPoint = async (x, y, count) => {
+    await tapPoint(x, y);
+    await page.waitForFunction(n => pointCount() === n, count, { timeout: 3000 });
+  };
+  const earlyDone = async n => {
+    await done.waitFor();
+    const box = await done.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(150);
+    assert.equal(await page.evaluate(() => pointCount()), n, 'Done must keep an incomplete outline');
+    assert.ok(await done.isDisabled());
+  };
+  await addPoint(0.3, 0.3, 1);
+  await earlyDone(1);
+  await addPoint(0.6, 0.3, 2);
+  await earlyDone(2);
+  await addPoint(0.6, 0.6, 3);
+  assert.ok(await done.isEnabled());
+  await page.tap('#tablet-undo-point');
+  await page.waitForFunction(() => pointCount() === 2);
+  await earlyDone(2);
+  await addPoint(0.6, 0.6, 3);
+  await done.tap();
+  await page.waitForFunction(() => measurements().length === 1);
+  assert.deepEqual(await page.evaluate(() => measurements()), [{ page: 9, type: 'measureArea', points: 3 }]);
+  await page.evaluate(() => pickTool('perimeter'));
+  await addPoint(0.25, 0.7, 1);
+  await earlyDone(1);
+  await addPoint(0.55, 0.7, 2);
+  await done.tap();
+  await page.waitForFunction(() => measurements().length === 2);
+  assert.deepEqual(await page.evaluate(() => measurements()[1]), { page: 9, type: 'measurePerimeter', points: 2 });
+
+  for (const name of ['volume', 'polylength']) {
+    await page.evaluate(tool => pickTool(tool), name);
+    await addPoint(0.4, 0.5, 1);
+    await earlyDone(1);
+    await page.tap('#tablet-undo-point');
+    await done.waitFor({ state: 'hidden' });
+  }
+  assert.equal(await page.evaluate(() => measurements().length), 2);
   assert.deepEqual(errors, []);
-  console.log('Tablet page turns passed with delayed reads, failed reads, Retry and concurrent save.');
+  console.log('Tablet page turns passed with delayed reads, failed reads, Retry, concurrent save and incomplete measurements.');
 } finally {
   await browser?.close();
   await server.close();
