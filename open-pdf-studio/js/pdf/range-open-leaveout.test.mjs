@@ -159,7 +159,7 @@ async function openOnTablet(bytes, uri, file) {
 }
 
 /** Save on the tablet: by range, the update appended to the staged copy and staged as `nextFile`. */
-async function saveOnTablet(doc, bytes, nextFile) {
+async function saveOnTablet(doc, bytes, nextFile, duringWrite = null) {
   let result = null;
   const whole = () => { throw new Error('a save by range read or wrote the whole file'); };
   globalThis.__saverTest = { impl: {
@@ -171,6 +171,7 @@ async function saveOnTablet(doc, bytes, nextFile) {
     mobileDocumentAppend: async (_uri, token, increment, check) => {
       result = { bytes: H.concatBytes(bytes, increment), increment, check, token };
       staged.set(nextFile, result.bytes);
+      await duringWrite?.();
       return { file: nextFile, size: result.bytes.length, token: 'read-2', end: async () => {} };
     },
   } };
@@ -399,4 +400,52 @@ test('a set under 192 MB with a 96 MiB attached scan: read whole as before, noth
   assert.ok(workers.some((w) => w.bytes === bytes.length), 'the worker got the whole file, as before');
   assert.equal(informed.some((l) => l.includes('left out unread')), false, 'nothing left out');
   assert.deepEqual(doc.annotations.map((a) => a.page), [1], 'the File Attachment on sheet 1 is read');
+});
+
+test('a staged drawing below the whole-file limit saves twice without reading the page image', async (t) => {
+  closeAll(t);
+  const uri = 'content://provider/document/staged-scan.pdf';
+  const { bytes } = B.bigObjectSet({ bigBytes: 50 * MiB, where: 'page' });
+  const doc = await openOnTablet(bytes, uri, 'scan-1.pdf');
+  const previous = state.preferences.incrementalSave;
+  t.after(() => { state.preferences.incrementalSave = previous; L.clearCachedPdfBytes(uri); });
+  state.preferences.incrementalSave = true;
+  assert.equal(L.getCachedPdfBytes(uri), undefined);
+  const before = served.bytes;
+  let base = bytes;
+  for (const page of [2, 3]) {
+    doc.annotations.push(box(page, 100, 200, 'Check clearance'));
+    doc.modified = true;
+    const out = await saveOnTablet(doc, base, `scan-${page}.pdf`);
+    assert.equal(out.ok, true, out.errors.join(' | '));
+    assert.equal(out.token, `read-${page - 1}`);
+    assert.equal(out.check.base, base.length);
+    assert.equal(L.getPdfByteLength(uri), out.bytes.length);
+    assert.equal(L.getCachedPdfBytes(uri), undefined);
+    assert.equal(doc._rangeSource.memory, null);
+    base = out.bytes;
+  }
+  assert.ok(served.bytes - before < 4 * MiB, 'only the catalog, page tree and markups were needed');
+  assert.deepEqual(await subtypesBySheet(base), [[], ['/Square'], ['/Square']]);
+  if (H.tool('qpdf')) assert.equal(H.qpdfCheck(base).status, 0);
+});
+
+test('a whole read during a tablet write cannot hide the saved version on the next save', async (t) => {
+  closeAll(t);
+  const uri = 'content://provider/document/export-overlap.pdf';
+  const { bytes } = B.bigObjectSet({ bigBytes: 48 * MiB, where: 'page' });
+  const doc = await openOnTablet(bytes, uri, 'before.pdf');
+  const previous = state.preferences.incrementalSave;
+  t.after(() => { state.preferences.incrementalSave = previous; L.clearCachedPdfBytes(uri); });
+  state.preferences.incrementalSave = true;
+  doc.annotations.push(box(3, 100, 200, 'Check opening'));
+  doc.modified = true;
+  let read;
+  const out = await saveOnTablet(doc, bytes, 'after.pdf', async () => {
+    read = await L.getPdfBytes(uri);
+  });
+  assert.equal(out.ok, true, out.errors.join(' | '));
+  assert.equal(read.length, bytes.length);
+  assert.equal(L.getPdfByteLength(uri), out.bytes.length);
+  assert.equal(sha(await L.getPdfBytes(uri)), sha(out.bytes));
 });

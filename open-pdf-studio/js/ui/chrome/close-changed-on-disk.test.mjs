@@ -16,8 +16,12 @@ register('../../pdf/saver-test-hooks.mjs', import.meta.url, { data: {
 const { installeerBrowserStubs } = await import('../../core/app-test-hooks.mjs');
 installeerBrowserStubs();
 const { state } = await import('../../core/state.js');
-const { closeTab, closeActiveTab } = await import('./tabs.js');
+const { closeTab, closeActiveTab, markDocumentSaved } = await import('./tabs.js');
 const { ChangedOnDiskError } = await import('../../pdf/disk-identity.js');
+
+const { recordPropertyChange, flushPropertyChange } = await import('../../core/undo-manager.js');
+const { openStickyPopup, updatePopupText, closeAllPopups } = await import('../../solid/stores/stickyNotePopupStore.js');
+const { runCommand } = await import('../../solid/commands/registry.js');
 
 console.warn = () => {};
 console.info = () => {};
@@ -92,4 +96,148 @@ test('closing a tab and choosing Don\'t Save writes nothing, whatever the file o
   assert.equal(await closeTab(0), true);
   assert.equal(calls.some((c) => c[0] === 'save'), false);
   assert.equal(state.documents.length, 0);
+});
+
+function cleanDrawing() {
+  const { doc, calls } = open(() => false, { answer: 'Cancel' });
+  doc.pdfDoc = { numPages: 1 };
+  Object.assign(doc.annotations[0], { type: 'box', page: 1, width: 100, height: 80 });
+  markDocumentSaved(doc);
+  return { doc, calls };
+}
+
+test('an immediate close asks about an edit before the Properties timer runs', async () => {
+  const { doc, calls } = cleanDrawing();
+  recordPropertyChange(doc.annotations[0]);
+  doc.annotations[0].width = 120;
+  try {
+    assert.equal(await closeTab(0), false);
+    assert.deepEqual(calls, [['asked to save']]);
+    assert.equal(doc.modified, true);
+    assert.equal(doc.annotations[0].width, 120);
+  } finally { flushPropertyChange(); }
+});
+
+test('closing with a tablet note still open asks before losing its typed text', async () => {
+  const { doc, calls } = cleanDrawing();
+  const note = doc.annotations[0];
+  Object.assign(note, { type: 'comment', text: 'Existing' });
+  openStickyPopup(note);
+  updatePopupText(note.id, 'Revised');
+  try {
+    assert.equal(await closeTab(0), false);
+    assert.deepEqual(calls, [['asked to save']]);
+    assert.equal(doc.modified, true);
+    assert.equal(note.text, 'Revised');
+  } finally { closeAllPopups(); }
+});
+
+for (const id of ['file.save', 'file.saveAs']) {
+  test(id + ' commits the current tablet field and takes its clean point after the edit', async () => {
+    const { doc } = cleanDrawing();
+    const seen = [];
+    const save = target => {
+      seen.push([target === doc, target.modified, target.annotations[0].width]);
+      markDocumentSaved(target);
+      return true;
+    };
+    globalThis.__saverTest.impl.savePDF = (path, options, target) => save(target);
+    globalThis.__saverTest.impl.savePDFAs = save;
+    document.activeElement = {
+      tagName: 'INPUT', closest: s => s === '#tablet-properties',
+      blur() {
+        recordPropertyChange(doc.annotations[0]);
+        doc.annotations[0].width = 122.75;
+        document.activeElement = null;
+      },
+    };
+    try { assert.equal(await runCommand(id), true); }
+    finally { document.activeElement = null; flushPropertyChange(); }
+    assert.deepEqual(seen, [[true, true, 122.75]]);
+    assert.equal(doc.modified, false, 'the property timer cannot dirty the saved drawing again');
+  });
+}
+
+test('a newer edit after the write keeps the tab open, even when the save reported success', async () => {
+  const { doc, calls } = open(target => {
+    markDocumentSaved(target);
+    recordPropertyChange(target.annotations[0]);
+    target.annotations[0].width = 90;
+    return true;
+  });
+  try {
+    assert.equal(await closeTab(0), false);
+    assert.equal(state.documents[0], doc);
+    assert.equal(doc.modified, true);
+    assert.equal(calls.some(([name]) => name === 'unlock'), false);
+  } finally { flushPropertyChange(); }
+});
+
+test('Exit asks before throwing away an edit still waiting for the Properties timer', async () => {
+  await import('../../solid/commands/oculith.js');
+  const { doc, calls } = cleanDrawing();
+  window.__TAURI__.dialog.ask = async () => { calls.push(['asked to exit']); return false; };
+  globalThis.__saverTest.impl.closeWindow = () => calls.push(['closed']);
+  recordPropertyChange(doc.annotations[0]);
+  doc.annotations[0].width = 110;
+  try {
+    await runCommand('oculith.exit');
+    assert.deepEqual(calls, [['asked to exit']]);
+    assert.equal(doc.modified, true);
+  } finally { flushPropertyChange(); }
+});
+
+test('two close taps during a save question cannot discard the unsaved tab next to it', async () => {
+  let answer;
+  const prompt = new Promise(resolve => { answer = resolve; });
+  const { calls } = open(() => false, { answer: prompt });
+  state.documents.unshift({ id: 'active' });
+  state.documents.push({ id: 'keep', modified: true });
+  const first = closeTab(1);
+  const again = closeTab(1);
+  answer("Don't Save");
+  await Promise.all([first, again]);
+  assert.deepEqual(state.documents.map(d => d.id), ['active', 'keep']);
+  assert.deepEqual(calls, [['asked to save'], ['unlock', PATH]]);
+});
+
+test('a close stays with the chosen drawing when tabs move while the question is open', async () => {
+  let answer;
+  const prompt = new Promise(resolve => { answer = resolve; });
+  open(() => false, { answer: prompt });
+  state.documents.unshift({ id: 'active' });
+  const closing = closeTab(1);
+  state.documents.splice(1, 0, { id: 'keep', modified: true });
+  answer("Don't Save");
+  assert.equal(await closing, true);
+  assert.deepEqual(state.documents.map(d => d.id), ['active', 'keep']);
+});
+
+test('Reload from disk may force-close during Save without closing the replacement tab', async () => {
+  const { doc, calls } = open(async target => {
+    assert.equal(await closeTab(state.documents.indexOf(target), true), true);
+    state.documents.push({ id: 'replacement', filePath: PATH });
+    state.activeDocumentIndex = 0;
+    return false; // Reload did not save.
+  });
+  assert.equal(await closeTab(0), false);
+  assert.notEqual(state.documents[0], doc);
+  assert.deepEqual(state.documents.map(d => d.id), ['replacement']);
+  assert.deepEqual(calls, [['asked to save'], ['save', null, {}, true], ['unlock', PATH]]);
+});
+
+test('closing a background tab leaves the current selection and note editor intact', async () => {
+  const { doc } = cleanDrawing();
+  const note = doc.annotations[0];
+  Object.assign(note, { type: 'comment', text: 'Note' });
+  doc.selectedAnnotation = note;
+  doc.selectedAnnotations = [note];
+  openStickyPopup(note);
+  state.documents.push({ id: 'other', filePath: '/sets/E-102.pdf' });
+  try {
+    assert.equal(await closeTab(1), true);
+    assert.equal(doc.selectedAnnotation, note);
+    assert.equal(note.popupOpen, true);
+    assert.equal(state.documents[state.activeDocumentIndex], doc);
+  } finally { closeAllPopups(); }
 });

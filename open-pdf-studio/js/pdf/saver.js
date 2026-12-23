@@ -30,6 +30,8 @@ import { rangeSaveBlocker, openRangeSave, trackMisses, rangeCleanupGuard, spaceS
 import { correctDerivedMeasures } from './saver/measure-userunit.js';
 import { saveFailureMessage, isEncryptedRefusal } from './saver/save-failure.js';
 import { openProtectedForSave, saveProtectedBytes } from './saver/protected-save.js';
+import { isContentUri } from '../core/document-name.js';
+import { LARGE_FILE_BYTES } from './large-open.js';
 import { stagedCopyGone } from './staged-range.js';
 import { writeExactValues } from './exact-values.js';
 import { writeValueChange, writeAreaRule, writeOutlineNote } from './value-change-pdf.js';
@@ -586,6 +588,10 @@ async function readOnlySaveDeps(doc) {
   };
 }
 
+// An optional fast save can still need page resources from the whole file.
+// Only preparation can return this result, never a failed or uncertain write.
+const NEED_WHOLE_FILE = Symbol('whole-file save required');
+
 async function savePDFNow(saveAsPath = null, opties = {}, activeDoc = getActiveDocument()) {
   if (!activeDoc?.pdfDoc || !state.documents.includes(activeDoc)) return false;
   const currentPath = activeDoc?.filePath;
@@ -632,10 +638,12 @@ async function savePDFNow(saveAsPath = null, opties = {}, activeDoc = getActiveD
   }
   if (!state.documents.includes(activeDoc)) return false;
   const doel = saveAsPath || activeDoc?.saveTargetPath || currentPath;
-  _saveBezig = _savePDFNu(saveAsPath, activeDoc, null, {
+  const options = {
     nativeOcgDefault: opties.nativeOcgDefault, becomesFile: !!opties.becomesFile, rangeSave: !!opties.rangeSave,
     overwriteChanged: opties.changedOnDisk === 'overwrite',
-  })
+  };
+  _saveBezig = _savePDFNu(saveAsPath, activeDoc, null, { ...options, tryRange: !options.rangeSave })
+    .then(result => result === NEED_WHOLE_FILE ? _savePDFNu(saveAsPath, activeDoc, null, options) : result)
     .finally(() => { _saveBezig = null; });
   const gelukt = await _saveBezig;
   // The file was changed by another program or person since it was opened:
@@ -715,9 +723,11 @@ function renderRevisieVan(pad) {
 // save (Save As), so the next save starts from the bytes written here.
 // `rangeSave`: a markup save of a set read by range, appended without the
 // whole file in memory (saver/range-save.js).
+// `tryRange`: use the same path when Fast save is on and a whole rewrite
+// is still available if the index or a required object is unsupported.
 // `overwriteChanged`: the user was told that the file changed on disk and
 // chose to write over it; the file is then replaced whatever it holds.
-async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false, overwriteChanged = false } = {}) {
+async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcgDefault = null, becomesFile = false, rangeSave = false, tryRange = false, overwriteChanged = false } = {}) {
   const currentPath = activeDoc?.filePath;
   const extract = alleenBytes?.extract;
   // A save by range moves the open document to the file it wrote.
@@ -757,24 +767,39 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     // A save by range: the small document of what the saver reads, the
     // source's cross-reference, and the record of what it left out.
     let range = null;
-    if (rangeSave) {
-      const reason = rangeSaveBlocker(activeDoc, { saveAsPath, formValues: hasFormValues(activeDoc) });
-      if (reason) throw new Error(rangeSaveMessage(reason));
-      const rangeSource = activeDoc._rangeSource;
+    const rangeSource = activeDoc._rangeSource;
+    // Below the whole-file ceiling, prefer the staged copy for large drawings.
+    // A previous full save or an in-memory edit can supersede that copy.
+    if (!saveAsPath && !alleenBytes && isMobilePlatform() && activeDoc._rangeSaveStale) {
+      throw new Error(setOpenAgainMessage());
+    }
+    const preferRange = tryRange && !saveAsPath && state.preferences?.incrementalSave
+      && isMobilePlatform() && isContentUri(currentPath) && rangeSource?.path === currentPath
+      && rangeSource.length >= LARGE_FILE_BYTES && !rangeSource.memory && !getCachedPdfBytes(currentPath)
+      && !rangeSaveBlocker(activeDoc, { formValues: hasFormValues(activeDoc) });
+    if (rangeSave || preferRange) {
+      if (rangeSave) {
+        const reason = rangeSaveBlocker(activeDoc, { saveAsPath, formValues: hasFormValues(activeDoc) });
+        if (reason) throw new Error(rangeSaveMessage(reason));
+        // A full rewrite can cross the limit while the old staged file
+        // remains open for rendering. Never append to that older file.
+        if (rangeSource.memory && rangeSource.memory !== getCachedPdfBytes(currentPath)) throw new Error(setOpenAgainMessage());
+      }
       const _svRange = performance.now();
       range = await openRangeSave(rangeSource);
       perfRecord('save.rangeOpen', performance.now() - _svRange);
+      if (!stillCurrent() || activeDoc._rangeSource !== rangeSource) throw changedDuringSave();
       if (range.reason) {
         console.warn(`[saver] save by range not possible: ${range.reason}`);
         // The staged copy is gone and could not be made again: nothing a
         // computer would do better. Open the set again.
         if (stagedCopyGone(range.reason)) throw new Error(setOpenAgainMessage());
+        if (preferRange) return NEED_WHOLE_FILE;
         throw new Error(i18next.t('tabletLargeSaveUnreadable', {
           defaultValue: 'This set cannot be saved on a tablet ({{reason}}). Save it on a computer. Your markups are kept in recovery.',
           reason: range.reason,
         }));
       }
-      if (!stillCurrent() || activeDoc._rangeSource !== rangeSource) throw changedDuringSave();
       range.rangeSource = rangeSource;
       pdfDocLib = range.pdfDoc;
       console.info(`[saver] save by range: ${range.stats.objects} objects (${(range.stats.bytes / 1048576).toFixed(1)} MB) read in ${range.stats.reads} reads of a ${(range.length / 1048576).toFixed(0)} MB file`);
@@ -4079,7 +4104,12 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       || (activeDoc?.annotations || []).some(a => a.type === 'vectorSnippet')
       || !!pdfDocLib.catalog.get(PDFName.of(KNIPSEL_CATALOGUS));
     // Their cleanup walks page content, which a save by range does not read.
-    if (range && heeftKnipsels) throw new Error(rangeSaveMessage('snippets'));
+    const unsupported = (reason) => {
+      if (!stillCurrent() || !editsUnchanged() || activeDoc._rangeSource !== rangeSource) throw changedDuringSave();
+      if (preferRange) return NEED_WHOLE_FILE;
+      throw new Error(rangeSaveMessage(reason));
+    };
+    if (range && heeftKnipsels) return unsupported('snippets');
     if (heeftKnipsels) {
       try {
         await pdfDocLib.flush();
@@ -4126,19 +4156,17 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
     if (range) {
       // The whole-file save would have seen an object this one did not read:
       // it cannot promise the same result.
-      const gaps = () => {
-        if (!range.tracker.missed.size) return;
-        console.warn(`[saver] save by range read past the small document (objects ${[...range.tracker.missed].slice(0, 12).join(', ')})`);
-        throw new Error(rangeSaveMessage(missReason(range.tracker.missed, range.leftOut)));
-      };
-      gaps();
-      if (!await prepareForWrite(pdfDocLib)) throw new Error(rangeSaveMessage('structure'));
+      const missed = range.tracker.missed;
+      if (missed.size) return unsupported(missReason(missed, range.leftOut));
+      if (!await prepareForWrite(pdfDocLib)) return unsupported('structure');
       const r = buildIncrement(pdfDocLib, { length: range.length, lastByte: range.lastByte }, incr.source, incr.snap, { free: true });
-      gaps();
+      if (missed.size) return unsupported(missReason(missed, range.leftOut));
       if (r.reason) {
         console.warn(`[saver] save by range not possible: ${r.reason}`);
-        throw new Error(rangeSaveMessage(r.reason === 'pages' ? 'structure' : 'source'));
+        return unsupported(r.reason === 'pages' ? 'structure' : 'source');
       }
+      if (preferRange && (incr.source.revisions + 1 >= MAX_REVISIONS
+          || compactionDue(range.length + r.bytes.length, incr.source.base))) return unsupported('structure');
       increment = r.bytes;
       appended = r;
       console.info(`[saver] save by range: ${r.objects} objects written, ${r.freed.length} freed, ${increment.length} bytes appended`);
@@ -4202,6 +4230,9 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
         if (!stillCurrent() || !editsUnchanged()) throw changedDuringSave();
         const _svWrite = performance.now();
         if (range) {
+          if (activeDoc._rangeSource !== rangeSource || (preferRange && getCachedPdfBytes(currentPath))) {
+            throw changedDuringSave();
+          }
           // Staged source + appended bytes into a new file, checked, then the
           // document replaced with it (DocumentPlugin.appendCommit); the open
           // document then reads the new file.

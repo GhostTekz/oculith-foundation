@@ -46,10 +46,11 @@ registerCommand({
   id: 'oculith.exit', label: 'common:commands.exit', icon: lucide('log-out'), shortcut: 'Alt+F4', category: 'oculith',
   keywords: ['quit', 'close'],
   run: async () => {
-    const [{ hasUnsavedChanges, getUnsavedDocumentNames }, { closeWindow }, { default: i18next }, { persistAllReaderPositions }] = await Promise.all([
+    const [{ commitTabEdits, hasUnsavedChanges, getUnsavedDocumentNames }, { closeWindow }, { default: i18next }, { persistAllReaderPositions }] = await Promise.all([
       import('../../ui/chrome/tabs.js'), import('../../core/platform.js'),
       import('../../i18n/config.js'), import('../../pdf/reader-mode-view.js'),
     ]);
+    commitTabEdits();
     if (hasUnsavedChanges()) {
       const message = i18next.t('dialogs:unsavedChanges.message', { names: getUnsavedDocumentNames().join(', ') });
       const title = i18next.t('dialogs:unsavedChanges.title');
