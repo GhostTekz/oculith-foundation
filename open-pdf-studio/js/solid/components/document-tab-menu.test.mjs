@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { docTabMenuItems, tabsToClose, cycleTabIndex, tabLabel } from './document-tab-menu.js';
+import { docTabMenuItems, tabsToClose, closeDocumentTabs, cycleTabIndex, tabLabel } from './document-tab-menu.js';
 
 const lees = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const ids = (items) => items.map((i) => (i ? i.id : '|'));
@@ -62,6 +62,8 @@ test('tab strip: no "+", a ▾ list, the shared context menu, Ctrl+Tab, and ever
   assert.match(tabs, /class="document-tabs-list"/);
   assert.match(tabs, /showDocListMenu\(/);
   assert.match(tabs, /showDocTabMenu\(/);
+  assert.match(tabs, /return closeDocumentTabs\(state\.documents, tabsToClose\(.*\), closeTabAndMaybeCloseWindow\)/);
+  assert.match(tabs, /if \(!await closeTab\(state\.documents\.indexOf\(doc\)\)\) return false;/);
   assert.match(tabs, /e\.key !== 'Tab' \|\| !e\.ctrlKey/);
   assert.match(tabs, /cycleTabIndex\(state\.activeDocumentIndex, count, e\.shiftKey \? -1 : 1\)/);
   const all = docTabMenuItems({ index: 0, count: 2, desktop: true, canReveal: true, multiView: true }).filter(Boolean);
@@ -84,4 +86,24 @@ test('tab strip: no "+", a ▾ list, the shared context menu, Ctrl+Tab, and ever
       assert.ok(ctx.docTab?.[k], `${lang} docTab.${k}`);
     }
   }
+});
+
+test('Close Others waits for each result, follows its original tabs and stops on cancel', async () => {
+  const docs = ['first', 'keep', 'cancel', 'last'].map(id => ({ id }));
+  const visited = [];
+  let finish;
+  const saving = new Promise(resolve => { finish = resolve; });
+  const closing = closeDocumentTabs(docs, tabsToClose('closeOthers', 1, docs.length), async doc => {
+    visited.push(doc.id);
+    if (doc.id === 'cancel') return false;
+    await saving;
+    docs.splice(docs.indexOf(doc), 1);
+    return true;
+  });
+  assert.deepEqual(visited, ['last']);
+  docs.splice(2, 0, { id: 'new' });
+  finish();
+  assert.equal(await closing, false);
+  assert.deepEqual(visited, ['last', 'cancel']);
+  assert.deepEqual(docs.map(d => d.id), ['first', 'keep', 'new', 'cancel']);
 });

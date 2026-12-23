@@ -446,3 +446,69 @@ test('too little free space to open a set: the native refusal is read and said p
   const unknown = openSpaceMessage(openSpaceShortfall('not-enough-space-to-open 0 5242880: the tablet needs more'), t);
   assert.match(unknown, /5 MB/u);
 });
+
+test('optional tablet append only falls back before writing and never overwrites from a stale source', async t => {
+  const { bigObjectSet } = await import('./range-big-object.testhulp.mjs');
+  const { bytes } = bigObjectSet({ bigBytes: 48 * 1024 * 1024, where: 'page' });
+  const original = state.preferences.incrementalSave;
+  t.after(() => { state.preferences.incrementalSave = original; });
+  const staged = H.bytesSource(bytes);
+  const doc = openDocument([], { _rangeSource: staged, modified: true });
+  staged.path = doc.filePath;
+  const calls = [];
+  let failWrite = true;
+  globalThis.__saverTest = { impl: {
+    isMobile: () => true,
+    getPdfBytes: () => { calls.push('read'); return bytes; },
+    writeBinaryFileAtomic: () => { calls.push('rewrite'); },
+    mobileDocumentAppend: () => {
+      calls.push('append');
+      if (failWrite) throw new Error('not-enough-space 200000000 10000');
+      return { token: 'read-2' };
+    },
+    adoptSavedGeneration: () => { throw new Error('could not open replacement'); },
+  } };
+  const save = () => savePDF(null, { zonderHandtekeningVraag: true }, doc);
+  const quiet = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = quiet; });
+  state.preferences.incrementalSave = true;
+  assert.equal(await save(), false);
+  assert.deepEqual(calls.splice(0), ['append'], 'a failed write never triggers a second write');
+  assert.equal(doc.modified, true);
+  failWrite = false;
+  assert.equal(await save(), true);
+  assert.ok(doc._rangeSaveStale);
+  assert.deepEqual(calls.splice(0), ['append']);
+  doc.modified = true;
+  assert.equal(await save(), false);
+  assert.deepEqual(calls, [], 'do not save over the replacement using the previous PDF');
+  assert.equal(doc.modified, true);
+});
+
+test('a tablet can still rewrite a drawing with Fast save off, a newer cache or an unsupported index', async t => {
+  const { bigObjectSet } = await import('./range-big-object.testhulp.mjs');
+  const { bytes } = bigObjectSet({ bigBytes: 48 * 1024 * 1024, where: 'page' });
+  const original = state.preferences.incrementalSave;
+  t.after(() => { state.preferences.incrementalSave = original; });
+  const newer = await H.drawingSet({ pages: 4 });
+  for (const mode of ['off', 'cached', 'index']) {
+    const staged = H.bytesSource(bytes);
+    const doc = openDocument([], { _rangeSource: staged });
+    staged.path = doc.filePath;
+    state.preferences.incrementalSave = mode !== 'off';
+    let attempts = 0;
+    staged.read = async () => { attempts++; throw new Error('unsupported index'); };
+    const counts = [];
+    globalThis.__saverTest = { impl: {
+      isMobile: () => true,
+      getCachedPdfBytes: () => mode === 'cached' ? newer : undefined,
+      getPdfBytes: () => bytes,
+      writeBinaryFileAtomic: async (_path, data) => counts.push((await PDFDocument.load(data)).getPageCount()),
+      mobileDocumentAppend: () => assert.fail('whole save expected'),
+    } };
+    assert.equal(await savePDF(null, { zonderHandtekeningVraag: true }, doc), true, mode);
+    assert.equal(attempts > 0, mode === 'index', mode);
+    assert.deepEqual(counts, [mode === 'cached' ? 4 : 3], mode);
+  }
+});

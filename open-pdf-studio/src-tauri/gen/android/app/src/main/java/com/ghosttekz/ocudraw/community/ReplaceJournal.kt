@@ -118,6 +118,34 @@ class ReplaceJournal(private val dir: File) {
     return f
   }
 
+  /**
+   * Opening a provider for write may truncate the drawing immediately. Only
+   * a denial at open is a plain read-only refusal. If access is lost later,
+   * keep the recovery files through the next start, including on readback.
+   * A restore uses its existing entry and a whole-file write has no entry.
+   */
+  fun <T> replaceOver(entry: Entry?, open: () -> T, writeAndVerify: (T) -> Unit) {
+    if (entry != null) {
+      try {
+        write(entry)
+      } catch (e: Exception) {
+        throw IllegalStateException("the save journal could not be written (${e.message}); the document was left as it was", e)
+      }
+    }
+    val target = try {
+      open()
+    } catch (e: SecurityException) {
+      if (entry != null) remove(entry.id)
+      throw e
+    }
+    try {
+      writeAndVerify(target)
+    } catch (e: SecurityException) {
+      throw IllegalStateException("Access was lost before the save could be verified. A copy was kept.", e)
+    }
+    if (entry != null) remove(entry.id)
+  }
+
   /** A version kept here: where it is now, and whether it was moved (else copied). */
   data class Kept(val file: File, val moved: Boolean)
 
@@ -153,6 +181,8 @@ class ReplaceJournal(private val dir: File) {
 
   /** A version kept here moved back to `to` (the cache) after its replace verified; a copy is just removed. */
   fun release(kept: Kept, to: File): File? {
+    // A retry may reuse the original kept by an earlier interrupted save.
+    if (protectedPaths()?.contains(kept.file.path) != false) return if (kept.moved) kept.file else null
     if (!kept.moved) { kept.file.delete(); return null }
     val back = File(to, kept.file.name)
     return try {
@@ -174,9 +204,7 @@ class ReplaceJournal(private val dir: File) {
    * removed while a journal file cannot be read (it may name them).
    */
   fun removeOrphans(now: Long, maxAgeMs: Long = ORPHAN_AGE_MS): List<File> {
-    val journals = dir.listFiles { f -> f.name.startsWith("commit-") }.orEmpty()
-    if (journals.size != entries().size) return emptyList()
-    val named = keptPaths()
+    val named = protectedPaths() ?: return emptyList()
     return dir.listFiles { f -> f.isFile && !f.name.startsWith("commit-") }.orEmpty()
       .filter { it.path !in named && now - it.lastModified() > maxAgeMs }
       .filter { it.delete() }
@@ -235,8 +263,23 @@ class ReplaceJournal(private val dir: File) {
     fileOf(id).delete()
   }
 
-  /** The files the journals keep (never removed at start). */
-  fun keptPaths(): Set<String> = entries().flatMap { listOf(it.original, it.candidate) }.filter { it.isNotEmpty() }.toSet()
+  /** A journal still on disk must protect its files even if it cannot be parsed. */
+  fun pending(entry: Entry): Boolean = fileOf(entry.id).exists()
+
+  /** Null means at least one entry could not be read. In that case keep all versions. */
+  fun protectedPaths(): Set<String>? {
+    if (!dir.exists()) return emptySet()
+    val files = dir.listFiles { f -> f.name.startsWith("commit-") } ?: return null
+    if (files.isEmpty()) return emptySet()
+    val records = entries()
+    if (records.size != files.size) return null
+    return records.flatMap { listOf(it.original, it.candidate) }.filter { it.isNotEmpty() }.toSet()
+  }
+
+  /** A tab may close with its working copy still needed for recovery. */
+  fun discardRead(file: File) {
+    if (protectedPaths()?.contains(file.path) == false) file.delete()
+  }
 
   /** Whether any journal file exists, readable or not (an unreadable one keeps everything). */
   fun anyFiles(): Boolean = dir.listFiles { f -> f.name.startsWith("commit-") }.orEmpty().isNotEmpty()

@@ -909,6 +909,10 @@ html.tablet-ui .tablet-done {
   color: var(--ox-on-accent, #111);
 }
 
+html.tablet-ui .tablet-done:disabled {
+  opacity: 0.4;
+}
+
 html.tablet-ui .tablet-done-undo {
   background: transparent;
   color: var(--theme-text);

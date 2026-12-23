@@ -230,12 +230,12 @@ registerCommand({
 registerCommand({
   id: 'file.save', label: 'common:save', icon: lucide('save'), shortcut: 'Ctrl+S',
   category: 'file', enabled: hasPdf, keywords: ['write'],
-  run: () => { const d = activeDoc(); return import('../../pdf/saver.js').then((m) => m.savePDF(null, {}, d)); },
+  run: () => { const d = activeDoc(); return import('../../ui/chrome/tabs.js').then((m) => m.saveTab(d)); },
 });
 registerCommand({
   id: 'file.saveAs', label: 'common:saveAs', icon: lucide('save-all'), shortcut: 'Ctrl+Shift+S',
   category: 'file', enabled: hasPdf, keywords: ['copy', 'export'],
-  run: () => { const d = activeDoc(); return import('../../pdf/saver.js').then((m) => m.savePDFAs(d)); },
+  run: () => { const d = activeDoc(); return import('../../ui/chrome/tabs.js').then((m) => m.saveTab(d, true)); },
 });
 registerCommand({
   id: 'file.print', label: 'common:print', icon: lucide('printer'), shortcut: 'Ctrl+P',
