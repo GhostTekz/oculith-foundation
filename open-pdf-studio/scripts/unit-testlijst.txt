@@ -111,6 +111,7 @@ js/solid/components/tool-chest/tool-chest-view.test.mjs
 js/pdf/tool-sequences-roundtrip.test.mjs
 js/tools/tool-names.test.mjs
 js/annotations/schaal-bronnen.test.mjs
+js/solid/stores/code-tables-store.test.mjs
 js/solid/stores/quantitiesStore.test.mjs
 js/solid/stores/module-computations-root.test.mjs
 js/solid/stores/quantities-calibration.test.mjs
@@ -434,6 +435,7 @@ js/pdf/markup-number-column.test.mjs
 js/pdf/markup-second-number-column.test.mjs
 js/pdf/markup-formula-column.test.mjs
 js/pdf/markup-checkmark-column.test.mjs
+js/compare/auto-align.test.mjs
 js/compare/batch-compare.test.mjs
 js/compare/compare-plan.test.mjs
 js/compare/compare-snapshots.test.mjs
@@ -531,6 +533,7 @@ js/quantities/raceway-schedule.test.mjs
 js/annotations/markup-csv-raceway.test.mjs
 js/annotations/markup-csv-optional-columns.test.mjs
 js/pdf/raceway-schedule-roundtrip.test.mjs
+js/annotations/code-tables.test.mjs
 js/annotations/conduit-fill.test.mjs
 js/pdf/conduit-fill-roundtrip.test.mjs
 js/annotations/raceway-branch.test.mjs
@@ -815,3 +818,8 @@ js/tools/tools/eraser-tool.test.mjs
 js/tools/tools/geometry-points.test.mjs
 js/annotations/capture-editing.test.mjs
 js/annotations/arrange-editing.test.mjs
+js/symbols/safe-svg.test.mjs
+js/quantities/schedule-hostile-values.test.mjs
+js/bcf/bcf-roundtrip.test.mjs
+js/bcf/zip-and-workbook-read.test.mjs
+js/core/page-script-policy.test.mjs

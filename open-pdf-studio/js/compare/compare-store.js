@@ -2,7 +2,7 @@
 // Tracks which two PDFs are being compared, the mode, current page-pair and offset.
 // Reactive via solid-js signals so UI re-renders when fields change.
 
-import { createSignal } from 'solid-js';
+import { batch, createSignal } from 'solid-js';
 import { state } from '../core/state.js';
 import { adjacentConfirmedPair, canConfirmSuggestedPair, confirmPagePair, currentConfirmedPair } from './page-pairs.js';
 import { validateComparePlan } from './compare-plan.js';
@@ -23,6 +23,12 @@ const [newPageCount, setNewPageCount] = createSignal(1);
 const [confirmedPairs, setConfirmedPairs] = createSignal([]);
 const [sessionId, setSessionId] = createSignal(0);
 const [offset, setOffset] = createSignal({ dx: 0, dy: 0, rotation: 0 });
+// With automatic alignment every page pair gets its own shift, so `offset` then
+// belongs to the pair on screen. A shift set by hand applies to all pairs.
+const [autoAlign, setAutoAlign] = createSignal(true);
+// What automatic alignment found for the pair on screen; null until it ran.
+const [pairMove, setPairMove] = createSignal(null);
+const AUTO_OFFSET = Object.freeze({ dx: 0, dy: 0, rotation: 0, auto: true });
 const [zoom, setZoom] = createSignal(1);
 const [changes, setChangesSignal] = createSignal([]);
 const [focusedChange, setFocusedChangeSignal] = createSignal(null);
@@ -63,6 +69,8 @@ export {
   confirmedPairs as compareConfirmedPairs,
   sessionId as compareSessionId,
   offset as compareOffset,
+  autoAlign as compareAutoAlign,
+  pairMove as comparePairMove,
   zoom as compareZoom,
   changes as compareChanges,
   focusedChange as compareFocusedChange,
@@ -151,7 +159,13 @@ export function applyComparePlan(plan) {
     oldPageCount: oldPageCount(), newPageCount: newPageCount(),
   });
   setConfirmedPairs(verified.pairs);
-  setOffset(verified.alignment);
+  // A plan without a shift keeps automatic alignment as it is now.
+  const { dx, dy, rotation } = verified.alignment;
+  if (dx || dy || rotation) {
+    setAutoAlign(false);
+    setOffset(verified.alignment);
+  } else if (!autoAlign()) setOffset(verified.alignment);
+  setPairMove(null);
   _resetPairDiff();
   return verified.pairs.length;
 }
@@ -206,6 +220,14 @@ function _resetPairDiff() {
   setChangesSignal([]);
   setFocusedChangeSignal(null);
   setDetectingSignal(true);
+  if (autoAlign()) _clearAutoOffset();
+}
+
+// The shift of the previous pair says nothing about this one.
+function _clearAutoOffset() {
+  setPairMove(null);
+  const { dx, dy, rotation } = offset();
+  if (dx || dy || rotation) setOffset({ dx: 0, dy: 0, rotation: 0 });
 }
 
 export function startCompare({ oldFilePath, newFilePath, mode: m, oldPage: op = 1, newPage: np = 1 }) {
@@ -224,6 +246,7 @@ export function startCompare({ oldFilePath, newFilePath, mode: m, oldPage: op = 
   _pairIndex = 0;
   _applyPairIndex();
   setOffset({ dx: 0, dy: 0, rotation: 0 });
+  setAutoAlign(true);
   setZoom(1);
   _resetPairDiff(); // clean slate — geen selectie en geen lijst van een vorige sessie
   setTextChangesSignal(null); // tekst-diff hoort bij een documentpaar — opnieuw bij nieuwe sessie
@@ -291,6 +314,40 @@ export function setCompareZoom(z) {
   setZoom(Math.max(0.1, Math.min(8, z)));
 }
 
+// Set by hand: automatic alignment steps back until it is turned on again.
 export function setCompareOffset(o) {
-  setOffset({ ...offset(), ...o });
+  batch(() => {
+    setAutoAlign(false);
+    setPairMove(null);
+    setOffset({ ...offset(), ...o });
+  });
+}
+
+// Turning it off shows the pages as they lie on their sheets.
+export function setCompareAutoAlign(on) {
+  if (!!on === autoAlign()) return;
+  batch(() => {
+    setAutoAlign(!!on);
+    setPairMove(null);
+    setOffset({ dx: 0, dy: 0, rotation: 0 });
+  });
+}
+
+// Result of automatic alignment for the pair on screen, `offset` in display
+// pixels. Returns true when the shift changed, so the pages are drawn again.
+export function applyPairMove(move) {
+  if (!autoAlign()) return false;
+  const { dx, dy } = offset();
+  const changed = dx !== move.offset.dx || dy !== move.offset.dy;
+  batch(() => {
+    setPairMove(move);
+    if (changed) setOffset({ ...move.offset });
+  });
+  return changed;
+}
+
+// The alignment that belongs to the whole comparison rather than to one pair:
+// the shift set by hand, or a fixed marker while pairs are aligned one by one.
+export function compareSessionOffset() {
+  return autoAlign() ? AUTO_OFFSET : offset();
 }

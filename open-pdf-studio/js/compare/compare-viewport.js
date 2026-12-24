@@ -14,8 +14,10 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { getCachedPdfBytes, getPdfBytes } from '../pdf/loader.js';
 import { drawHighlights } from './overlay-renderer.js';
 import { detectChanges } from './change-detector.js';
+import { findPageMove } from './auto-align.js';
 import {
   compareOldPath, compareNewPath, compareOldPage, compareNewPage, compareOffset,
+  compareAutoAlign, comparePairMove, applyPairMove,
   setChanges, setCompareDetecting,
 } from './compare-store.js';
 
@@ -56,6 +58,8 @@ const _IMG_CACHE_MAX = 6;
 // irrelevant (zoom-only renders slaan detectie sowieso over).
 const _changesCache = new Map();
 const _CHANGES_CACHE_MAX = 24;
+// Automatic alignment per page pair; small records, one per pair looked at.
+const _moveCache = new Map();
 
 function _changesCacheKey(opts) {
   const { oldPath, newPath, oldPage, newPage, offset = {}, scale } = opts;
@@ -130,6 +134,7 @@ export function clearCompareDocCache() {
   _docSource.clear();
   _imageDataCache.clear();
   _changesCache.clear();
+  _moveCache.clear();
 }
 
 export async function getDocPageCount(filePath) {
@@ -239,6 +244,24 @@ export function scheduleChangeDetection(opts) {
       && (current.dy || 0) === (scheduled.dy || 0)
       && (current.rotation || 0) === (scheduled.rotation || 0);
   };
+  if (compareAutoAlign() && !comparePairMove()) {
+    setCompareDetecting(true);
+    _detectTimer = setTimeout(async () => {
+      _detectTimer = null;
+      let move;
+      try {
+        move = await findComparePairMove(opts);
+      } catch (err) {
+        // eslint-disable-next-line no-console
+        console.warn('[compare] automatic alignment failed', err);
+        move = _pairMove({ status: 'unsure', dx: 0, dy: 0, agreement: 0 }, 1);
+      }
+      if (seq !== _detectSeq || !isCurrentPair() || !compareAutoAlign()) return;
+      // A new shift draws the pages again, which comes back here with it set.
+      if (!applyPairMove(move)) scheduleChangeDetection(opts);
+    }, 50);
+    return;
+  }
   const cached = _changesCache.get(key);
   if (cached && isCurrentPair()) {
     // LRU-bump en direct toepassen — geen debounce nodig voor een cache-hit,
@@ -299,17 +322,43 @@ async function _rasterizeForDetection(filePath, pageNum, detectScale) {
   return entry;
 }
 
+// Pick a modest scale capped by DETECTION_MAX_DIM so CPU stays bounded.
+// Use NEW page's natural size at scale=1 to set the target dimensions.
+async function _detectionScale(newPath, newPage) {
+  const newDoc = await _getDoc(newPath);
+  const np = await newDoc.getPage(Math.max(1, Math.min(newDoc.numPages, newPage)));
+  const baseVp = np.getViewport({ scale: 1 });
+  return Math.min(1.5, DETECTION_MAX_DIM / Math.max(baseVp.width, baseVp.height));
+}
+
+// The shift is kept in the same display pixels as one typed by hand.
+function _pairMove(found, detectScale) {
+  const display = value => Math.round(value * (COMPARE_BASE_SCALE / detectScale) * 100) / 100 || 0;
+  return {
+    status: found.status, agreement: found.agreement,
+    offset: { dx: display(found.dx), dy: display(found.dy), rotation: 0 },
+  };
+}
+
+/** How far the old page of a pair has to move to lie on the new one. */
+export async function findComparePairMove({ oldPath, newPath, oldPage, newPage }) {
+  const key = `${oldPath}|${oldPage}|${newPath}|${newPage}`;
+  if (_moveCache.has(key)) return _moveCache.get(key);
+  const detectScale = await _detectionScale(newPath, newPage);
+  const [oldEntry, newEntry] = await Promise.all([
+    _rasterizeForDetection(oldPath, oldPage, detectScale),
+    _rasterizeForDetection(newPath, newPage, detectScale),
+  ]);
+  const move = _pairMove(findPageMove(oldEntry, newEntry), detectScale);
+  _moveCache.set(key, move);
+  return move;
+}
+
 async function runChangeDetection(opts) {
   const { oldPath, newPath, oldPage, newPage, offset = { dx: 0, dy: 0, rotation: 0 } } = opts;
   if (!oldPath || !newPath) return [];
 
-  // Pick a modest scale capped by DETECTION_MAX_DIM so CPU stays bounded.
-  // Use NEW page's natural size at scale=1 to set the target dimensions.
-  const newDoc = await _getDoc(newPath);
-  const np = await newDoc.getPage(Math.max(1, Math.min(newDoc.numPages, newPage)));
-  const baseVp = np.getViewport({ scale: 1 });
-  const longest = Math.max(baseVp.width, baseVp.height);
-  const detectScale = Math.min(1.5, DETECTION_MAX_DIM / longest);
+  const detectScale = await _detectionScale(newPath, newPage);
 
   // Rasterize both at detectScale, reusing cached ImageData when available.
   // This is the hot path on offset/page changes — detection scale is fixed
@@ -351,7 +400,7 @@ async function runChangeDetection(opts) {
   const oldData = aCtx.getImageData(0, 0, cOldAligned.width, cOldAligned.height);
   const newData = newEntry.data;
 
-  const changes = detectChanges(oldData, newData);
+  const changes = detectChanges(oldData, newData, undefined, { moved: !!(off.dx || off.dy || off.rotation) });
   // Tag the detection scale so the UI can map bbox px back to display px.
   return changes.map(c => ({ ...c, detectScale }));
 }

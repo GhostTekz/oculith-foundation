@@ -31,6 +31,7 @@ import { state } from './core/state.js';
 import { edition } from './editions/active.js';
 import { assertEditionContract } from './editions/contract.js';
 import { registerTemplate } from './symbols/registry.js';
+import { restoreCodeTables } from './solid/stores/codeTablesStore.js';
 import { loadPreferences, savePreferences } from './core/preferences.js';
 import { refreshDefaultAuthor } from './core/default-author.js';
 import { initDomElements } from './ui/dom-elements.js';
@@ -98,7 +99,7 @@ import { addRecentFile } from './mobile/recent-files.js';
 // Tauri API
 import { setWindowTitle, isTauri, isMobile, isDevMode, getOpenedFiles, loadSession, saveSession, fileExists, authorizePaths, isDefaultPdfApp, openDefaultAppsSettings, extractFileName, adoptOpenedDocuments } from './core/platform.js';
 import { sessieHerstelBeleid } from './core/sessie-herstel.js';
-import { clearCrashRecovery, offerCrashRecovery, startCrashRecoveryAutosave, takeWebviewTermination } from './core/crash-recovery-runtime.js';
+import { endCrashRecovery, offerCrashRecovery, startCrashRecoveryAutosave, takeWebviewTermination } from './core/crash-recovery-runtime.js';
 import { markStartRestored } from './core/start-restored.js';
 import { rendererWasGone } from './core/unclean-end.js';
 
@@ -240,6 +241,7 @@ async function init() {
 
   // Load user preferences (before render so theme is applied)
   await loadPreferences();
+  restoreCodeTables();
   await refreshDefaultAuthor();
   // Panel hosts, toolbars and profile (workspaceLayout.js), before the first
   // render so the hosts mount in their saved layout.
@@ -521,7 +523,7 @@ function setupSessionSaveOnClose() {
           }
           await saveSessionData();
           // Every drawing was closed (saved or discarded on purpose).
-          await clearCrashRecovery();
+          await endCrashRecovery();
         });
       }
     } catch (e) {

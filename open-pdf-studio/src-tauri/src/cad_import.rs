@@ -606,6 +606,24 @@ pub async fn locate_cad_externals(
     result?
 }
 
+/// Zoekt de plotstijltabel die een layout noemt, in de map van de tekening en
+/// in de gekozen zoekpaden. De naam komt uit de tekening: buiten die mappen
+/// wordt niet gezocht. `None` als ze er niet staat.
+#[tauri::command]
+pub async fn locate_cad_plot_style(
+    path: String,
+    name: String,
+    search_paths: Option<Vec<String>>,
+) -> Result<Option<String>, String> {
+    let search_paths = clean_search_paths(&bounded_search_paths(search_paths)?);
+    tauri::async_runtime::spawn_blocking(move || {
+        open_pdf_cad::import::locate_plot_style(Path::new(&path), &name, &search_paths)
+            .and_then(|found| found.to_str().map(str::to_owned))
+    })
+    .await
+    .map_err(|e| format!("CAD plot style task panicked: {e}"))
+}
+
 /// Zegt per zoekpad of de omzetter het zou gebruiken (een absoluut pad naar
 /// een bestaande map, binnen het hoogste aantal). Het venster wijst zo een map
 /// aan die niet (meer) bestaat.

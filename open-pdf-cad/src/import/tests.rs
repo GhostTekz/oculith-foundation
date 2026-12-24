@@ -391,7 +391,7 @@ fn a_viewport_in_the_model_space_is_ignored() {
     // De omhullende van de modelruimte groeit er ook niet door.
     let options = ImportOptions::default();
     let budget = walk::VisitBudget::new(options.max_visits);
-    let (sink, _) = space_bounds(&drawing, "model", &options, Externals::default(), &AtomicBool::new(false), &budget).unwrap();
+    let (sink, _) = space_bounds(&drawing, "model", &options, None, Externals::default(), &AtomicBool::new(false), &budget).unwrap();
     let bounds = sink.bounds.expect("de lijn heeft een omhullende");
     assert!(bounds[0].abs() < 1.0 && (bounds[2] - 1000.0).abs() < 1.0, "{bounds:?}");
     assert!(bounds[1].abs() < 1.0 && bounds[3].abs() < 1.0, "{bounds:?}");
@@ -494,7 +494,7 @@ fn scan_and_bounds_can_be_cancelled_and_limited() {
     assert_eq!(scan_drawing(&drawing, &AtomicBool::new(true)).unwrap_err(), ImportError::Cancelled);
     let small = ImportOptions { max_visits: 100, ..Default::default() };
     assert!(matches!(
-        space_bounds(&drawing, "model", &small, Externals::default(), &AtomicBool::new(false), &walk::VisitBudget::new(small.max_visits)),
+        space_bounds(&drawing, "model", &small, None, Externals::default(), &AtomicBool::new(false), &walk::VisitBudget::new(small.max_visits)),
         Err(ImportError::TooComplex)
     ));
     let dir = work_dir("grens");
@@ -2144,7 +2144,7 @@ fn an_external_reference_is_drawn_when_it_is_next_to_the_drawing() {
     assert!(raw.contains("(Gevel)"), "de laag van de verwijzing staat in de PDF");
     let xrefs = load_xrefs(&drawing, &[]);
     let budget = walk::VisitBudget::new(options.max_visits);
-    let (bounds, _) = space_bounds(&drawing, "model", &options, Externals { xrefs: Some(&xrefs), images: None }, &AtomicBool::new(false), &budget).unwrap();
+    let (bounds, _) = space_bounds(&drawing, "model", &options, None, Externals { xrefs: Some(&xrefs), images: None }, &AtomicBool::new(false), &budget).unwrap();
     assert_eq!(bounds.bounds, Some([0.0, 0.0, 1000.0, 0.0]), "de verwijzing telt mee in de grenzen");
 
     // Uit: alleen geteld, niet geladen.
@@ -3827,4 +3827,189 @@ fn a_long_run_of_placed_forms_keeps_asking_whether_to_stop() {
     walker.model_space(Xform3::from_matrix(&Matrix::scale(0.1, 0.1)), &mut builder);
     assert!(walker.stats.visits > 30_000, "{}", walker.stats.visits);
     assert!(asked.get() >= 10, "{} keer gevraagd bij {} bezoeken", asked.get(), walker.stats.visits);
+}
+
+// ── Plotstijltabellen (.ctb en .stb) ────────────────────────────────────
+
+use super::plot_style::{fixtures, PlotStyleError, PlotStyleTable};
+
+const RED_BLACK_035: &str = "  color=-16777216\n  mode_color=-16777216\n  screen=100\n  lineweight=2\n  end_style=0";
+
+fn with_table(data: Vec<u8>) -> WalkSettings {
+    WalkSettings { plot_styles: Some(Arc::new(PlotStyleTable::parse(&data).unwrap())), ..Default::default() }
+}
+
+fn widths_mm(recorder: &Recorder) -> Vec<f64> {
+    recorder.widths.iter().map(|w| (w / PT_PER_MM * 100.0).round() / 100.0).collect()
+}
+
+#[test]
+fn a_colour_table_sets_colour_and_weight_by_the_objects_own_index() {
+    let mut test = TestDoc::new();
+    test.layer("WALL", 1, |l| l.line_weight = acadrust::types::LineWeight::Value(100));
+    let block = test.block("B");
+    test.line(None, "WALL", Color::ByLayer, (0.0, 0.0), (10.0, 0.0));
+    test.line(None, "WALL", Color::Index(3), (0.0, 1.0), (10.0, 1.0));
+    // Dezelfde kleur als index 1, maar als eigen kleur: buiten de tabel om.
+    test.line(None, "WALL", Color::Rgb { r: 255, g: 0, b: 0 }, (0.0, 2.0), (10.0, 2.0));
+    test.line(Some(block), "0", Color::ByBlock, (0.0, 3.0), (10.0, 3.0));
+    test.insert(None, "B", "WALL", Color::Index(1), (0.0, 0.0));
+    let drawing = test.drawing();
+    let data = fixtures::table(true, &[(0, "Color_1", RED_BLACK_035), (2, "Color_3", "  color=-1\n  screen=50\n  lineweight=0")]);
+    let (recorder, _) = walk_model(&drawing, with_table(data));
+    let colors: Vec<style::Rgb> = recorder.strokes.iter().map(|s| s.1).collect();
+    let got: Vec<(style::Rgb, f64)> = colors.into_iter().zip(widths_mm(&recorder)).collect();
+    assert_eq!(got, vec![((0, 0, 0), 0.35), ((128, 255, 128), 1.0), ((255, 0, 0), 1.0), ((0, 0, 0), 0.35)]);
+}
+
+#[test]
+fn a_named_table_follows_the_object_its_layer_and_its_block() {
+    let mut test = TestDoc::new();
+    test.doc.header.plotstyle_mode = false;
+    let (heavy, light, dictionary) = (test.doc.allocate_handle(), test.doc.allocate_handle(), test.doc.header.acad_plotstylename_dict_handle);
+    let Some(acadrust::objects::ObjectType::DictionaryWithDefault(names)) = test.doc.objects.get_mut(&dictionary) else {
+        panic!("a new document has the plot style name dictionary")
+    };
+    names.entries.push(("Heavy".into(), heavy));
+    names.entries.push(("Light".into(), light));
+    test.layer("WALL", 1, |l| l.plotstyle_handle = heavy);
+    let block = test.block("B");
+    let styled = |test: &mut TestDoc, owner, layer: &str, y: f64, flags: u8, handle| {
+        let mut line = Line::from_points(Vector3::new(0.0, y, 0.0), Vector3::new(10.0, y, 0.0));
+        line.common.layer = layer.into();
+        line.common.plotstyle_flags = flags;
+        line.common.plotstyle_handle = handle;
+        test.add(owner, EntityType::Line(line));
+    };
+    styled(&mut test, None, "WALL", 0.0, 0, None);
+    styled(&mut test, None, "WALL", 1.0, 3, Some(light));
+    styled(&mut test, None, "0", 2.0, 0, None);
+    // ByBlock: twee invoegingen van hetzelfde blok met een andere stijl mogen
+    // geen formulier delen.
+    styled(&mut test, Some(block), "0", 3.0, 1, None);
+    for (x, handle) in [(0.0, light), (20.0, heavy)] {
+        let mut insert = Insert::new("B", Vector3::new(x, 0.0, 0.0));
+        insert.common.plotstyle_flags = 3;
+        insert.common.plotstyle_handle = Some(handle);
+        test.add(None, EntityType::Insert(insert));
+    }
+    let drawing = test.drawing();
+    let data = fixtures::table(false, &[(0, "Normal", fixtures::OBJECT), (1, "HEAVY", "  color=-1\n  lineweight=3"), (2, "light", "  color=-1\n  lineweight=1")]);
+    let (recorder, _) = walk_model(&drawing, with_table(data));
+    assert_eq!(widths_mm(&recorder), vec![0.7, 0.05, 0.25, 0.05, 0.7]);
+}
+
+#[test]
+fn block_reuse_keeps_index_and_own_colours_apart_under_a_table() {
+    // Index 1 en eigen kleur rood zien er in het bestand gelijk uit, maar de
+    // tabel geldt alleen voor de index.
+    let dir = work_dir("plot_style_forms");
+    let mut test = TestDoc::new();
+    let block = test.block("B");
+    for y in 0..40 {
+        test.line(Some(block), "0", Color::ByBlock, (0.0, y as f64), (10.0, y as f64));
+    }
+    for (i, color) in [Color::Index(1), Color::Rgb { r: 255, g: 0, b: 0 }].into_iter().cycle().take(60).enumerate() {
+        test.insert(None, "B", "0", color, (i as f64 * 20.0, 0.0));
+    }
+    let drawing = test.drawing();
+    let table = dir.join("mono.ctb");
+    std::fs::write(&table, fixtures::table(true, &[(0, "Color_1", RED_BLACK_035)])).unwrap();
+    let convert_with = |reuse_blocks: bool, name: &str| {
+        let options = ImportOptions { plot_style: Some(table.clone()), reuse_blocks, ..Default::default() };
+        convert(&drawing, &options, &dir.join(name), &AtomicBool::new(false), |_| {}).unwrap()
+    };
+    let (forms, plain) = (convert_with(true, "forms.pdf"), convert_with(false, "plain.pdf"));
+    assert_eq!((forms.stats.forms_written, plain.stats.forms_written), (2, 0));
+    assert!(forms.warnings.iter().all(|w| !w.starts_with("plotStyle")), "{:?}", forms.warnings);
+}
+
+#[test]
+fn a_table_takes_over_from_the_windows_colours_and_weights() {
+    let dir = work_dir("plot_style_modes");
+    let mut test = TestDoc::new();
+    test.line(None, "0", Color::Index(1), (0.0, 0.0), (100.0, 100.0));
+    let drawing = test.drawing();
+    let table = dir.join("t.ctb");
+    std::fs::write(&table, fixtures::table(true, &[(0, "Color_1", "  color=-1040154573\n  mode_color=-1040154573\n  screen=100\n  lineweight=3")])).unwrap();
+    let options = ImportOptions {
+        plot_style: Some(table),
+        color_mode: ColorMode::Black,
+        lineweight: LineweightMode::Fixed(0.1),
+        ..Default::default()
+    };
+    let output = dir.join("out.pdf");
+    convert(&drawing, &options, &output, &AtomicBool::new(false), |_| {}).unwrap();
+    let (_, content) = content_of(&output);
+    assert!(content.contains("0 0.502 0.2 RG"), "{content}");
+    assert!(content.contains("1.984 w"), "0,7 mm: {content}");
+}
+
+#[test]
+fn an_unusable_table_stops_the_import_and_leaves_no_file() {
+    let dir = work_dir("plot_style_bad");
+    let mut test = TestDoc::new();
+    test.line(None, "0", Color::Index(1), (0.0, 0.0), (100.0, 100.0));
+    let drawing = test.drawing();
+    let output = dir.join("out.pdf");
+    std::fs::write(dir.join("bad.ctb"), b"not a table").unwrap();
+    for (name, error) in [("bad.ctb", PlotStyleError::Invalid), ("missing.ctb", PlotStyleError::Unreadable)] {
+        let options = ImportOptions { plot_style: Some(dir.join(name)), ..Default::default() };
+        let result = convert(&drawing, &options, &output, &AtomicBool::new(false), |_| {});
+        assert_eq!(result, Err(ImportError::PlotStyle(error)));
+        assert!(!output.exists());
+    }
+    assert_eq!(ImportError::PlotStyle(PlotStyleError::Invalid).to_string(), "IMPORT_PLOT_STYLE:invalid");
+}
+
+#[test]
+fn a_table_of_the_other_kind_is_reported() {
+    let dir = work_dir("plot_style_kind");
+    let named = dir.join("n.stb");
+    std::fs::write(&named, fixtures::table(false, &[(0, "Normal", fixtures::OBJECT)])).unwrap();
+    for (color_dependent, warning) in [(true, "plotStyleMismatch"), (false, "plotStyleNamedDxf")] {
+        let mut test = TestDoc::new();
+        test.doc.header.plotstyle_mode = color_dependent;
+        test.line(None, "0", Color::Index(1), (0.0, 0.0), (100.0, 100.0));
+        let options = ImportOptions { plot_style: Some(named.clone()), ..Default::default() };
+        let output = dir.join(format!("{warning}.pdf"));
+        let result = convert(&test.drawing(), &options, &output, &AtomicBool::new(false), |_| {}).unwrap();
+        assert!(result.warnings.iter().any(|w| w == warning), "{:?}", result.warnings);
+    }
+}
+
+#[test]
+fn the_table_a_layout_names_is_found_only_in_allowed_folders() {
+    let dir = work_dir("plot_style_find");
+    let (own, other, outside) = (dir.join("own"), dir.join("other"), dir.join("outside"));
+    for folder in [&own, &other, &outside] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
+    let drawing = own.join("a.dwg");
+    for file in [drawing.clone(), own.join("mono.ctb"), other.join("office.stb"), outside.join("x.ctb"), own.join("notes.txt")] {
+        std::fs::write(file, b"x").unwrap();
+    }
+    let find = |name: &str, paths: &[PathBuf]| locate_plot_style(&drawing, name, paths).map(|p| p.file_name().unwrap().to_owned());
+    assert_eq!(find("mono.ctb", &[]), Some("mono.ctb".into()));
+    assert_eq!(find("C:\\Plot Styles\\mono.ctb", &[]), Some("mono.ctb".into()));
+    assert_eq!(find("office.stb", &[]), None);
+    assert_eq!(find("office.stb", &[other]), Some("office.stb".into()));
+    for refused in ["../outside/x.ctb", "notes.txt", ""] {
+        assert_eq!(find(refused, &[]), None, "{refused}");
+    }
+}
+
+#[test]
+fn the_scan_names_the_table_of_each_space() {
+    let mut drawing = layout_doc();
+    for object in drawing.document.objects.values_mut() {
+        if let acadrust::objects::ObjectType::Layout(layout) = object {
+            layout.plot_style_sheet =
+                if layout.name.eq_ignore_ascii_case("Model") { "none".into() } else { "\\\\server\\plot\\monochrome.ctb".into() };
+        }
+    }
+    let scan = scan::scan(&drawing, &AtomicBool::new(false)).unwrap();
+    for space in &scan.spaces {
+        assert_eq!(space.plot_style, if space.kind == "model" { "" } else { "monochrome.ctb" }, "{}", space.id);
+    }
 }

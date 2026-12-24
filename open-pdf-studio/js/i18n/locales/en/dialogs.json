@@ -870,6 +870,13 @@
     "largeCoordinates": "Large coordinates: the shift keeps the drawing accurate.",
     "measure": "Write the measuring scale (measurements are correct straight away)",
     "modelMatrix": "Keep the link to the drawing coordinates",
+    "plotStyle": "Plot style table:",
+    "plotStyleHint": "A .ctb or .stb file sets the colours, screening and line weights the drawing is plotted with. Line types and fill patterns set in the table are not applied.",
+    "plotStyleNamed": "The drawing uses {{file}}.",
+    "plotStyleUse": "Use this table",
+    "plotStyleFailed": "The plot style table could not be read. Choose a .ctb or .stb file.",
+    "warn_plotStyleMismatch": "The plot style table is of a different kind (.ctb or .stb) than the drawing expects: colours and line weights may differ.",
+    "warn_plotStyleNamedDxf": "Style names are not read from a DXF file, so the .stb table had little or no effect. Import the DWG instead.",
     "colors": "Colours:",
     "colorsFile": "As in the file",
     "colorsBlack": "All black",
@@ -1323,7 +1330,8 @@
     "afterRestart": "The app did not close normally last time. Unsaved markups of {{count}} drawing(s) were kept. Restore them?",
     "restore": "Restore",
     "discard": "Discard",
-    "later": "Keep for later"
+    "later": "Keep for later",
+    "notRestored": "The unsaved markups of these drawings could not be put back. They are kept and offered again at the next start:"
   },
   "calibration": {
     "summary": "Calibrated on two points: {{known}}.",
@@ -1354,5 +1362,23 @@
     "discardAndReload": "Discard and reload",
     "back": "Back",
     "copyWord": "copy"
+  },
+  "codeTables": {
+    "title": "Code tables",
+    "intro": "The app comes with no electrical code tables. Your company fills in the blank file from its own licensed code book and loads it here. The tables stay on this computer. The same file works in the field calculators.",
+    "none": "No tables loaded. Conduit fill is an estimate from manufacturers' dimensions.",
+    "inUse": "In use, loaded {{date}}",
+    "preparedBy": "Prepared by {{name}}",
+    "section": "{{title}}: {{count}} rows",
+    "saveBlank": "Save blank file…",
+    "choose": "Choose file…",
+    "use": "Use these tables",
+    "close": "Close",
+    "remove": "Remove",
+    "keep": "Keep",
+    "removeAsk": "Remove these tables from this computer? Checks that need them stop until tables are loaded again.",
+    "notUsable": "This file cannot be used. Problems found: {{count}}",
+    "confirm": "My company owns or licenses the code edition these values come from. We entered them ourselves, for our own use, and will not share or sell them.",
+    "failed": "That did not work: {{error}}"
   }
 }

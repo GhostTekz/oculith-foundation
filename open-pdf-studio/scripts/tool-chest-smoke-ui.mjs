@@ -90,6 +90,7 @@ export function toolChest(page) {
     saveSelected, tile, preset,
     name: form.getByRole('textbox', { name: 'Name', exact: true }),
     save: () => form.getByRole('button', { name: 'Save', exact: true }).click(),
+    headerAction,
     importSet: () => headerAction('Import Tool Set…'),
     exportSet: set => setAction(set, 'Export…'),
     error: panel.getByRole('alert'),

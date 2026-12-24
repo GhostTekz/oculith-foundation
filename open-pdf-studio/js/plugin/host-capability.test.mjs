@@ -29,9 +29,16 @@ test('the drawing revision modules (Compare, slip sheet alignment and carry) are
 test('the conduit fill tables are part of the interface, so a plug-in computes fill as the Properties panel does', async () => {
   const { provides, loadHostModules, hostModule } = await import('./host.js');
   assert.equal(provides('js/annotations/conduit-fill.js'), true);
-  await loadHostModules(['js/annotations/conduit-fill.js']);
+  assert.equal(provides('js/annotations/code-tables.js'), true);
+  assert.equal(provides('js/solid/stores/codeTablesStore.js'), true);
+  await loadHostModules(['js/annotations/conduit-fill.js', 'js/annotations/code-tables.js']);
   const fill = hostModule('js/annotations/conduit-fill.js');
-  assert.equal(fill.smallestConduitFor('EMT', [{ count: 9, size: '10', insulation: 'THHN' }]), '3/4');
+  const rows = [{ count: 9, size: '10', insulation: 'THHN' }];
+  assert.equal(fill.smallestConduitFor('EMT', rows), null, 'no code tables, no size');
+  const { TEST_PACK } = await import('../annotations/code-tables.testhulp.mjs');
+  hostModule('js/annotations/code-tables.js').setCodeTables({ pack: TEST_PACK, loadedAt: '2000-01-01T00:00:00.000Z' });
+  assert.equal(fill.smallestConduitFor('EMT', rows), '3/4');
+  hostModule('js/annotations/code-tables.js').setCodeTables(null);
 });
 
 test('incoming revision PDFs can be read and matched through the interface', async () => {

@@ -7,6 +7,7 @@
 // stays out of its total and increments scaleNotSet once per number. Mixed
 // units suppress that physical total. Prices are formula-column results only.
 
+import { csvCell } from '../core/csv-cell.js';
 import { collectSpaces, markupsInSpace, spacePathText, spaceTree } from './model.js';
 import {
   expressionColumns, expressionColumnTotals, measurementQuantities,
@@ -30,11 +31,6 @@ function round6(value) {
   const factor = 1e6;
   const rounded = Math.sign(value) * Math.round(Math.abs(value) * factor + 1e-9) / factor;
   return rounded === 0 ? 0 : rounded;
-}
-
-function csvCell(value) {
-  const s = String(value ?? '');
-  return /[",\n\r]/u.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** Cell text for one physical total. Mixed units are not converted. */

@@ -16,6 +16,7 @@ pub mod image;
 pub mod paper;
 pub mod pdf_out;
 pub mod pdf_writer;
+pub mod plot_style;
 pub mod scan;
 pub mod style;
 pub mod text;
@@ -30,12 +31,14 @@ use crate::geom::{Matrix, Point};
 use crate::page_space::DrawingUnit;
 use curves::{PagePath, Xform3};
 use paper::{ModelLayoutRequest, Orientation, PagePlan, PaperChoice, PlanError, Placement, PT_PER_MM};
+use plot_style::{PlotStyleKind, PlotStyleTable};
 use pdf_out::{LayerRegistry, OutputPage, PageBuilder, PageMeasure};
 use scan::{space_paper, DrawingScan};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 use style::{ColorMode, LineweightMode, PenTable};
 use walk::{HatchMode, Sink, VisitBudget, WalkSettings, WalkStats, Walker};
@@ -63,6 +66,9 @@ pub enum ImportError {
     /// Het gekozen venster heeft geen positieve breedte en hoogte (of bevat
     /// geen eindige getallen).
     InvalidWindow,
+    /// De gekozen plotstijltabel is niet te gebruiken. Zonder tabel verder
+    /// gaan zou een ander blad geven dan gevraagd.
+    PlotStyle(plot_style::PlotStyleError),
 }
 
 impl std::fmt::Display for ImportError {
@@ -80,6 +86,7 @@ impl std::fmt::Display for ImportError {
             ImportError::TooComplex => write!(f, "IMPORT_TOO_COMPLEX"),
             ImportError::Exists(path) => write!(f, "IMPORT_EXISTS:{path}"),
             ImportError::InvalidWindow => write!(f, "IMPORT_WINDOW_INVALID"),
+            ImportError::PlotStyle(e) => write!(f, "IMPORT_PLOT_STYLE:{}", e.code()),
         }
     }
 }
@@ -233,6 +240,9 @@ pub struct ImportOptions {
     pub lineweight_min_mm: f64,
     /// Kleurentabel kleur naar lijndikte (alleen bij `LineweightMode::Pens`).
     pub pens: PenTable,
+    /// Plotstijltabel (.ctb of .stb) die de gebruiker koos. Zij bepaalt kleur
+    /// en lijndikte; `color_mode` en `lineweight` doen dan niet mee.
+    pub plot_style: Option<PathBuf>,
     pub linetypes: bool,
     pub text: bool,
     /// Vervangingstabel voor lettertypen.
@@ -303,6 +313,7 @@ impl Default for ImportOptions {
             lineweight_factor: 1.0,
             lineweight_min_mm: 0.0,
             pens: PenTable::default(),
+            plot_style: None,
             linetypes: true,
             text: true,
             fonts: text::FontMap::default(),
@@ -434,6 +445,8 @@ pub struct ImportArgs {
     /// Kleurentabel: kleur naar lijndikte. Hooguit [`style::MAX_PENS`] regels.
     #[serde(deserialize_with = "bounded_pens")]
     pub pens: Vec<PenArg>,
+    /// Pad van een plotstijltabel (.ctb of .stb).
+    pub plot_style: Option<String>,
     pub linetypes: Option<bool>,
     pub text: Option<bool>,
     /// Lettertypevervanging. Hooguit [`text::MAX_FONT_RULES`] regels.
@@ -535,6 +548,7 @@ impl ImportArgs {
             lineweight_factor: self.lineweight_factor.filter(|v| *v > 0.0).unwrap_or(1.0),
             lineweight_min_mm: self.lineweight_min_mm.filter(|v| *v >= 0.0).unwrap_or(0.0),
             pens,
+            plot_style: self.plot_style.as_deref().filter(|p| !p.trim().is_empty()).map(PathBuf::from),
             linetypes: self.linetypes.unwrap_or(true),
             text: self.text.unwrap_or(true),
             fonts,
@@ -596,8 +610,9 @@ pub struct PageResult {
     pub simplified: bool,
 }
 
-fn walk_settings(options: &ImportOptions) -> WalkSettings {
+fn walk_settings(options: &ImportOptions, plot_styles: Option<&Arc<PlotStyleTable>>) -> WalkSettings {
     WalkSettings {
+        plot_styles: plot_styles.cloned(),
         excluded_layers: options.excluded_layers.iter().map(|l| l.to_uppercase()).collect::<HashSet<String>>(),
         color_mode: options.color_mode,
         lineweight: options.lineweight,
@@ -747,6 +762,7 @@ pub fn space_bounds(
     drawing: &Drawing,
     space: &str,
     options: &ImportOptions,
+    plot_styles: Option<&Arc<PlotStyleTable>>,
     externals: Externals<'_>,
     cancel: &AtomicBool,
     budget: &VisitBudget,
@@ -754,7 +770,7 @@ pub fn space_bounds(
     let document = &drawing.document;
     // Oneindige lijnen tellen niet mee voor de grenzen. De grenzen komen uit
     // elke omhullende afzonderlijk: formulieren spelen hier niet mee.
-    let settings = WalkSettings { infinite_lines: false, reuse_blocks: false, ..walk_settings(options) };
+    let settings = WalkSettings { infinite_lines: false, reuse_blocks: false, ..walk_settings(options, plot_styles) };
     let mut walker = Walker::new(document, settings, drawing.is_dxf);
     externals.give(&mut walker);
     walker.share_budget(budget);
@@ -852,6 +868,16 @@ pub fn convert(
         let hidden = std::mem::take(&mut effective.hidden_layers);
         effective.excluded_layers.extend(hidden);
     }
+    // De tabel vervangt de kleurstand en de diktestand van het venster.
+    let plot_styles = match &effective.plot_style {
+        Some(path) => Some(Arc::new(PlotStyleTable::load(path).map_err(ImportError::PlotStyle)?)),
+        None => None,
+    };
+    if plot_styles.is_some() {
+        effective.color_mode = ColorMode::File;
+        effective.lineweight = LineweightMode::File;
+    }
+    let plot_styles = plot_styles.as_ref();
     let options = &effective;
     let unit = options.units.unwrap_or_else(|| DrawingUnit::from_insunits(document.header.insertion_units).unwrap_or(DrawingUnit::Mm));
     let mm_per_unit = unit.mm_per_unit();
@@ -896,7 +922,7 @@ pub fn convert(
             return Err(ImportError::Empty(space.clone()));
         };
         report(ImportPhase::Scan, index as u64, spaces.len() as u64);
-        let (bounds_sink, bounds_stats) = space_bounds(drawing, space, options, externals, cancel, &budget)?;
+        let (bounds_sink, bounds_stats) = space_bounds(drawing, space, options, plot_styles, externals, cancel, &budget)?;
         let content_bounds = bounds_sink.bounds;
         // Voorbeeldstand van een zware ruimte: zonder arceerpatronen, tekst en
         // maatvoering is ze snel klaar en laat ze toch de opbouw zien. Effen
@@ -1016,7 +1042,7 @@ pub fn convert(
         let draw_total = bounds_stats.visits.max(1);
         report(ImportPhase::Draw, 0, draw_total);
         let (walker_stats, viewports, page_styles, walker_cancelled, too_complex) = {
-            let mut walker = Walker::new(document, walk_settings(options), drawing.is_dxf);
+            let mut walker = Walker::new(document, walk_settings(options, plot_styles), drawing.is_dxf);
             externals.give(&mut walker);
             walker.share_budget(&budget);
             walker.on_cancel(move || cancel.load(Ordering::Relaxed));
@@ -1167,6 +1193,15 @@ pub fn convert(
     }
     let file_size = std::fs::metadata(output).map(|m| m.len()).unwrap_or(0);
     let mut warnings = warnings_from(&stats);
+    if let Some(table) = plot_styles {
+        let by_color = table.kind == PlotStyleKind::Color;
+        if by_color != document.header.plotstyle_mode {
+            warnings.push("plotStyleMismatch".into());
+        } else if !by_color && drawing.is_dxf {
+            // De lezer haalt de stijlnamen per object en laag niet uit een DXF.
+            warnings.push("plotStyleNamedDxf".into());
+        }
+    }
     if simplified {
         warnings.push(format!("previewSimplified:{}", PREVIEW_SIMPLE_ABOVE));
     }
@@ -1180,6 +1215,13 @@ pub fn convert(
         externals_truncated,
         simplified,
     })
+}
+
+/// Zoekt de plotstijltabel die een layout noemt, in de map van de tekening en
+/// in de zoekpaden van de gebruiker. De naam komt uit het bestand en wordt
+/// beoordeeld zoals elke verwijzing naar buiten.
+pub fn locate_plot_style(drawing: &Path, name: &str, search_paths: &[PathBuf]) -> Option<PathBuf> {
+    xref::SearchPaths::for_drawing(drawing, search_paths).resolve(name, plot_style::EXTENSIONS)
 }
 
 fn plan_error(error: PlanError) -> ImportError {

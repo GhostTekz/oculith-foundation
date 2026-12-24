@@ -116,7 +116,7 @@ export async function readXlsx(bytes) {
   const bookRels = relsOf(files, bookPart);
   const sstPart = [...bookRels.values()].find((r) => r.type.endsWith('/sharedStrings'))?.target;
   const strings = sstPart && parts.has(sstPart)
-    ? [...parts.get(sstPart).matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => textOf(m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g, ''))) : [];
+    ? [...parts.get(sstPart).matchAll(/<si\s*\/>|<si\b[^>]*>([\s\S]*?)<\/si>/g)].map((m) => textOf((m[1] || '').replace(/<rPh\b[\s\S]*?<\/rPh>/g, ''))) : [];
   const names = new Map([...book.matchAll(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g)]
     .map((m) => [attr(`<x${m[1]}>`, 'name'), decodeXml(m[2])]));
   const sheets = [];
@@ -132,7 +132,7 @@ export async function readXlsx(bytes) {
       const t = attr(head, 't') || 'n';
       const body = c[2] || '';
       const f = /<f\b[^>]*>([\s\S]*?)<\/f>/.exec(body);
-      const rawV = /<v>([\s\S]*?)<\/v>/.exec(body);
+      const rawV = /<v(?:\s[^>]*)?>([\s\S]*?)<\/v>/.exec(body);
       let v = null;
       if (t === 's' && rawV) v = strings[Number(rawV[1])] ?? null;
       else if (t === 'inlineStr') v = textOf(body);

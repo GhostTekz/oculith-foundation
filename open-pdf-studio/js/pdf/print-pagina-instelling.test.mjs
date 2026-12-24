@@ -118,6 +118,19 @@ test('lijst: elk vel staat staand en de keuzelijst toont naam en maten', () => {
   assert.equal(formaatTekst('letter'), 'Letter (216 x 279 mm)');
   assert.equal(formaatTekst('tabloid'), 'Tabloid (279 x 432 mm)');
   assert.equal(formaatTekst('printer'), null);
+  assert.equal(formaatTekst('archd'), 'ARCH D (24 x 36 in)');
+  assert.equal(formaatTekst('ansie'), 'ANSI E (34 x 44 in)');
+});
+
+test('lijst: de ARCH- en ANSI-vellen zijn exact en een blad van die maat wordt herkend', () => {
+  const inch = { archc: [18, 24], archd: [24, 36], arche1: [30, 42], arche: [36, 48], ansic: [17, 22], ansid: [22, 34], ansie: [34, 44] };
+  for (const [sleutel, [b, h]] of Object.entries(inch)) {
+    const f = PAPIERFORMATEN[sleutel];
+    assert.ok(Math.abs(f.breedte - b * 25.4) < 1e-9 && Math.abs(f.hoogte - h * 25.4) < 1e-9, sleutel);
+    assert.equal(f.inch, `${b} x ${h}`);
+    assert.equal(paginaFormaat(b * 72, h * 72), sleutel);
+    assert.equal(paginaFormaat(h * 72, b * 72), sleutel);
+  }
 });
 
 test('lijst: dezelfde maten als de formulierentabel van de printer (Rust)', async () => {

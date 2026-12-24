@@ -254,6 +254,13 @@ export default function RacewayFields() {
           placeholder={`${supportSpacingFt(normalizeRaceway(rw()))} ft`} disabled={locked()}
           onChange={(e) => set({ hangerFt: e.target.value === '' ? null : Number(e.target.value) })} />
       </div>
+      <Show when={rw().kind === 'pipe' || rw().kind === 'duct'}>
+        <div class="property-group">
+          <label title={t('raceway.verticalTitle')}>{t('raceway.vertical')}</label>
+          <input data-rw-prop="vertFt" type="number" min="0" step="0.5" value={rw().vertFt ?? ''} placeholder={t('raceway.none')} disabled={locked()}
+            onChange={(e) => set({ vertFt: e.target.value === '' ? null : Number(e.target.value) })} />
+        </div>
+      </Show>
       <Show when={marks().length}>
         <div class="property-group">
           <label>{t('raceway.marks')}</label>

@@ -12,6 +12,7 @@
 use super::curves::{add_elliptic_arc, bulge_arc, catmull_rom, ccw_sweep, sample_bspline, sane_angle, PagePath, Xform3};
 use super::hatch;
 use super::image::{ImageStore, Lookup, Raster};
+use super::plot_style::{PlotStyle, PlotStyleKind, PlotStyleTable};
 use super::style::{paper_color, pdf_dash, ColorMode, Dash, LineweightMode, Rgb, DEFAULT_LINEWEIGHT_MM};
 use super::text::{self, FontChoice, FontMap, HAlign, MTextRun, VAlign};
 use super::xref::{XrefDoc, XrefDocs, MAX_XREF_DEPTH};
@@ -174,6 +175,9 @@ pub struct WalkSettings {
     pub lineweight: LineweightMode,
     /// Kleurentabel; alleen gebruikt bij `LineweightMode::Pens`.
     pub pens: super::style::PenTable,
+    /// Plotstijltabel (.ctb of .stb): bepaalt kleur en dikte in plaats van
+    /// `color_mode` en `lineweight`, die de aanroeper dan op `File` zet.
+    pub plot_styles: Option<std::sync::Arc<PlotStyleTable>>,
     pub lineweight_factor: f64,
     pub lineweight_min_mm: f64,
     pub linetypes: bool,
@@ -212,6 +216,7 @@ impl Default for WalkSettings {
             color_mode: ColorMode::File,
             lineweight: LineweightMode::File,
             pens: super::style::PenTable::default(),
+            plot_styles: None,
             lineweight_factor: 1.0,
             lineweight_min_mm: 0.0,
             linetypes: true,
@@ -457,12 +462,16 @@ pub struct LayerInfo<'a> {
     pub frozen: bool,
     pub off: bool,
     pub plottable: bool,
+    /// Plaats van de plotstijl van de laag in een tabel op naam.
+    plot_style: Option<u16>,
 }
 
 #[derive(Clone, Copy)]
 struct Col {
     rgb: Rgb,
     aci7: bool,
+    /// Indexkleur; `None` bij een eigen kleur (die kent een .ctb niet).
+    aci: Option<u8>,
 }
 
 struct BlockInfo<'a> {
@@ -493,6 +502,9 @@ struct Ctx<'a> {
     /// viewports met dezelfde bevroren lagen delen een nummer, en daarmee hun
     /// formulieren.
     frozen_id: u32,
+    /// Plotstijl op naam van de entiteit die nu getekend wordt. De inhoud van
+    /// een blok erft deze waarde als ze "ByBlock" zegt.
+    plot_style: Option<u16>,
 }
 
 pub struct Walker<'a> {
@@ -504,6 +516,9 @@ pub struct Walker<'a> {
     layers: HashMap<String, LayerInfo<'a>>,
     layer_by_handle: HashMap<u64, &'a str>,
     linetypes: HashMap<String, Option<Rc<Vec<f64>>>>,
+    /// Plotstijl op naam, per handle uit het woordenboek van het bestand. Leeg
+    /// zonder tabel op naam.
+    plot_style_by_handle: HashMap<u64, u16>,
     /// Gekozen letter per tekststijl (in hoofdletters).
     fonts: HashMap<String, FontChoice>,
     /// Tekststijlen (in hoofdletters) die werkelijk tekst tekenden en waarvan
@@ -558,6 +573,18 @@ pub struct Walker<'a> {
     frozen_ids: HashMap<String, u32>,
 }
 
+/// De plotstijlen op naam die zowel het bestand als de tabel kent, per handle.
+/// Leeg zonder tabel op naam.
+fn plot_style_handles(doc: &CadDocument, settings: &WalkSettings) -> HashMap<u64, u16> {
+    let Some(table) = settings.plot_styles.as_deref().filter(|t| t.kind == PlotStyleKind::Named) else {
+        return HashMap::new();
+    };
+    let Some(ObjectType::DictionaryWithDefault(names)) = doc.objects.get(&doc.header.acad_plotstylename_dict_handle) else {
+        return HashMap::new();
+    };
+    names.entries.iter().filter_map(|(name, handle)| Some((handle.value(), table.named(name)?))).collect()
+}
+
 /// Om de zoveel bezoeken kijkt de wandelaar of er is afgebroken.
 const POLL_EVERY: u64 = 2048;
 
@@ -574,6 +601,7 @@ const POLL_INSIDE: usize = 4096;
 
 impl<'a> Walker<'a> {
     pub fn new(doc: &'a CadDocument, settings: WalkSettings, source_is_dxf: bool) -> Self {
+        let plot_style_by_handle = plot_style_handles(doc, &settings);
         let mut layers = HashMap::new();
         let mut layer_by_handle = HashMap::new();
         for layer in doc.layers.iter() {
@@ -586,6 +614,7 @@ impl<'a> Walker<'a> {
                 frozen: layer.flags.frozen,
                 off: layer.flags.off,
                 plottable: layer.is_plottable,
+                plot_style: plot_style_by_handle.get(&layer.plotstyle_handle.value()).copied(),
             };
             layers.insert(layer.name.to_uppercase(), info);
             layer_by_handle.insert(layer.handle.value(), layer.name.as_str());
@@ -605,6 +634,7 @@ impl<'a> Walker<'a> {
             layers,
             layer_by_handle,
             linetypes: HashMap::new(),
+            plot_style_by_handle,
             fonts: HashMap::new(),
             replaced_styles: HashSet::new(),
             blocks: HashMap::new(),
@@ -744,6 +774,7 @@ impl<'a> Walker<'a> {
             frozen: false,
             off: false,
             plottable: true,
+            plot_style: None,
         }
     }
 
@@ -767,10 +798,10 @@ impl<'a> Walker<'a> {
     fn base_color(c: Color) -> Col {
         match c {
             Color::Index(7) | Color::Index(0) | Color::ByLayer | Color::ByBlock | Color::None => {
-                Col { rgb: (255, 255, 255), aci7: true }
+                Col { rgb: (255, 255, 255), aci7: true, aci: Some(7) }
             }
-            Color::Index(i) => Col { rgb: Color::Index(i).rgb().unwrap_or((255, 255, 255)), aci7: false },
-            Color::Rgb { r, g, b } => Col { rgb: (r, g, b), aci7: false },
+            Color::Index(i) => Col { rgb: Color::Index(i).rgb().unwrap_or((255, 255, 255)), aci7: false, aci: Some(i) },
+            Color::Rgb { r, g, b } => Col { rgb: (r, g, b), aci7: false, aci: None },
         }
     }
 
@@ -783,8 +814,44 @@ impl<'a> Walker<'a> {
     }
 
     fn rgb(&self, color: Color, layer: &LayerInfo<'a>, ctx: &Ctx<'a>) -> Rgb {
-        let c = self.color_of(color, layer, ctx);
-        paper_color(c.rgb, c.aci7, self.settings.color_mode)
+        self.paint(self.color_of(color, layer, ctx), ctx)
+    }
+
+    /// Een kleur uit het bestand zoals ze op papier komt.
+    fn paint(&self, col: Col, ctx: &Ctx<'a>) -> Rgb {
+        let own = paper_color(col.rgb, col.aci7, self.settings.color_mode);
+        self.plot_style_for(col, ctx).map_or(own, |style| style.paint(own))
+    }
+
+    // ── Plotstijl ────────────────────────────────────────────────────────
+    /// De plotstijl voor een kleur (.ctb) of voor de huidige entiteit (.stb).
+    fn plot_style_for(&self, col: Col, ctx: &Ctx<'a>) -> Option<&PlotStyle> {
+        let table = self.settings.plot_styles.as_deref()?;
+        match table.kind {
+            PlotStyleKind::Color => table.for_aci(col.aci?),
+            PlotStyleKind::Named => table.style(ctx.plot_style?),
+        }
+    }
+
+    /// De plotstijl op naam van een entiteit: van haarzelf, van haar laag of
+    /// (ByBlock) van de invoeging waar ze in staat.
+    fn named_plot_style(&self, common: &EntityCommon, layer: &LayerInfo<'a>, ctx: &Ctx<'a>) -> Option<u16> {
+        match common.plotstyle_flags {
+            0 => layer.plot_style,
+            1 => ctx.plot_style,
+            _ => common.plotstyle_handle.and_then(|h| self.plot_style_by_handle.get(&h.value()).copied()),
+        }
+    }
+
+    /// De dikte die de inhoud van een blok erft als ze "ByBlock" zegt. Met een
+    /// plotstijltabel is dat de dikte uit het bestand: elke entiteit krijgt
+    /// daarna de dikte van haar eigen stijl.
+    fn inherited_weight_mm(&self, common: &EntityCommon, layer: &LayerInfo<'a>, ctx: &Ctx<'a>) -> f64 {
+        if self.settings.plot_styles.is_some() {
+            Self::file_weight_mm(common.line_weight, layer, ctx)
+        } else {
+            self.weight_mm(common.line_weight, common.color, layer, ctx)
+        }
     }
 
     /// Dekking van een entiteit op papier: 1 = ondoorzichtig. "Zuiver
@@ -824,7 +891,16 @@ impl<'a> Walker<'a> {
                 return (mm * self.settings.lineweight_factor).max(self.settings.lineweight_min_mm);
             }
         }
-        let raw = match weight {
+        let styled = match self.settings.plot_styles {
+            Some(_) => self.plot_style_for(self.color_of(color, layer, ctx), ctx).and_then(|style| style.lineweight_mm),
+            None => None,
+        };
+        let raw = styled.unwrap_or_else(|| Self::file_weight_mm(weight, layer, ctx));
+        (raw * self.settings.lineweight_factor).max(self.settings.lineweight_min_mm)
+    }
+
+    fn file_weight_mm(weight: LineWeight, layer: &LayerInfo<'a>, ctx: &Ctx<'a>) -> f64 {
+        match weight {
             LineWeight::Value(v) if v >= 0 => v as f64 / 100.0,
             LineWeight::ByBlock => ctx.byblock_weight,
             LineWeight::ByLayer | LineWeight::Value(_) => match layer.lineweight {
@@ -832,8 +908,7 @@ impl<'a> Walker<'a> {
                 _ => DEFAULT_LINEWEIGHT_MM,
             },
             LineWeight::Default => DEFAULT_LINEWEIGHT_MM,
-        };
-        (raw * self.settings.lineweight_factor).max(self.settings.lineweight_min_mm)
+        }
     }
 
     fn linetype_pattern(&mut self, name: &str) -> Option<Rc<Vec<f64>>> {
@@ -853,6 +928,10 @@ impl<'a> Walker<'a> {
         let color = self.rgb(common.color, layer, ctx);
         let width = self.weight_mm(common.line_weight, common.color, layer, ctx) * PT_PER_MM;
         let mut style = Stroke::new(color, width);
+        if let Some(plot_style) = self.plot_style_for(self.color_of(common.color, layer, ctx), ctx) {
+            style.cap = plot_style.cap.unwrap_or(style.cap);
+            style.join = plot_style.join.unwrap_or(style.join);
+        }
         style.alpha = self.alpha_of(common.transparency, layer, ctx);
         if self.settings.linetypes {
             let name = if common.linetype.is_empty() || common.linetype.eq_ignore_ascii_case("bylayer") {
@@ -916,7 +995,7 @@ impl<'a> Walker<'a> {
         Ctx {
             xf,
             inherit: None,
-            byblock_color: Col { rgb: (255, 255, 255), aci7: true },
+            byblock_color: Self::base_color(Color::Index(7)),
             byblock_weight: DEFAULT_LINEWEIGHT_MM,
             byblock_alpha: 1.0,
             byblock_linetype: None,
@@ -925,6 +1004,7 @@ impl<'a> Walker<'a> {
             lt_factor: 1.0,
             vp_frozen: None,
             frozen_id: 0,
+            plot_style: None,
         }
     }
 
@@ -978,6 +1058,13 @@ impl<'a> Walker<'a> {
         }
         let layer = self.layer_info(common.layer.as_str(), ctx);
         let (visible, frozen) = self.layer_state(&layer, ctx);
+        let styled;
+        let ctx = if self.plot_style_by_handle.is_empty() {
+            ctx
+        } else {
+            styled = Ctx { plot_style: self.named_plot_style(common, &layer, ctx), ..ctx.clone() };
+            &styled
+        };
         // `entities` telt wat er ná de laagkeuze overblijft (de bezoeken tellen
         // alles): een tekening waarvan bijna alles is weggelaten, is geen zware
         // tekening, en het voorbeeld hoeft haar dan niet te vereenvoudigen.
@@ -1311,7 +1398,7 @@ impl<'a> Walker<'a> {
                         child.depth += 1;
                         child.inherit = Some(layer);
                         child.byblock_color = self.color_of(common.color, &layer, ctx);
-                        child.byblock_weight = self.weight_mm(common.line_weight, common.color, &layer, ctx);
+                        child.byblock_weight = self.inherited_weight_mm(common, &layer, ctx);
                         self.draw_block(&block, &child, sink);
                     }
                 }
@@ -1639,7 +1726,7 @@ impl<'a> Walker<'a> {
         child.depth = ctx.depth + 1;
         child.inherit = Some(*layer);
         child.byblock_color = self.color_of(common.color, layer, ctx);
-        child.byblock_weight = self.weight_mm(common.line_weight, common.color, layer, ctx);
+        child.byblock_weight = self.inherited_weight_mm(common, layer, ctx);
         child.byblock_alpha = self.file_alpha(common.transparency, layer, ctx);
         child.byblock_linetype = if common.linetype.eq_ignore_ascii_case("byblock") || common.linetype.is_empty() {
             ctx.byblock_linetype
@@ -1749,6 +1836,7 @@ impl<'a> Walker<'a> {
                 attribute_ctx.inherit = Some(*layer);
                 attribute_ctx.byblock_color = child.byblock_color;
                 attribute_ctx.byblock_weight = child.byblock_weight;
+                attribute_ctx.plot_style = self.named_plot_style(&attribute.common, &attribute_layer, ctx);
                 self.attribute(attribute, &attribute_layer, &attribute_ctx, sink);
             }
         }
@@ -1777,10 +1865,12 @@ impl<'a> Walker<'a> {
         }
         let _ = write!(
             key,
-            "|{}|{}|{:?}|{}|{:x}|{:x}|{:x}|{:?}|{}|{}",
+            "|{}|{}|{:?}|{:?}|{:?}|{}|{:x}|{:x}|{:x}|{:?}|{}|{}",
             ctx.inherit.map(|l| l.name).unwrap_or(""),
             visible,
             ctx.byblock_color.rgb,
+            ctx.byblock_color.aci,
+            ctx.plot_style,
             ctx.byblock_color.aci7,
             ctx.byblock_weight.to_bits(),
             ctx.byblock_alpha.to_bits(),
@@ -1938,7 +2028,7 @@ impl<'a> Walker<'a> {
                 None
             }
             .unwrap_or_else(|| self.color_of(entity.common.color, layer, ctx));
-            let fill = paper_color(source.rgb, source.aci7, self.settings.color_mode);
+            let fill = self.paint(source, ctx);
             let source_alpha = self.file_alpha(entity.common.transparency, layer, ctx);
             self.emit_area_fill(layer.name, (source, source_alpha), fill, alpha, &boundary, true, sink);
             return;
@@ -2285,11 +2375,8 @@ impl<'a> Walker<'a> {
                 let local = Matrix::new(size * run.width_factor, 0.0, 0.0, size, start_x + dx, baseline);
                 let tm = local.then(&Matrix::new(cos, sin, -sin, cos, 0.0, 0.0)).then(&Matrix::translate(origin.x, origin.y)).then(&m);
                 let rgb = match (run.color, run.aci) {
-                    (Some(rgb), _) => paper_color(rgb, false, self.settings.color_mode),
-                    (None, Some(aci)) => {
-                        let col = Self::base_color(Color::from_index(aci));
-                        paper_color(col.rgb, col.aci7, self.settings.color_mode)
-                    }
+                    (Some(rgb), _) => self.paint(Col { rgb, aci7: false, aci: None }, ctx),
+                    (None, Some(aci)) => self.paint(Self::base_color(Color::from_index(aci)), ctx),
                     _ => base_rgb,
                 };
                 // Alle vier de hoekpunten van het regelvak, net als bij een

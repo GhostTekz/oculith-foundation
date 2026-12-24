@@ -315,3 +315,19 @@ test("the command gives up before the bridge does, so nothing is placed after a 
   assert.match(f.error, /nothing was placed/);
   assert.equal(f.file_path, PAD);
 });
+
+test("a plot style table: absolute .ctb or .stb only, and never together with its own colours or weights", () => {
+  const tabel = "/tekeningen/kantoor.ctb";
+  const onthouden = { plotStyle: tabel };
+  assert.equal(leesImportOpdracht({ path: PAD, plotStyle: tabel }).inst.plotStyle, tabel);
+  for (const plotStyle of ["kantoor.ctb", "/a/b.txt", "/a/.ctb", "/a/b.ctb\n", 5, null]) {
+    assert.match(leesImportOpdracht({ path: PAD, plotStyle }).error, /params\.plotStyle/);
+  }
+  for (const eigen of [{ colors: "black" }, { lineweight: "fixed" }, { pens: [] }]) {
+    assert.match(leesImportOpdracht({ path: PAD, plotStyle: tabel, ...eigen }).error, /exclude each other/);
+    // Een onthouden tabel wint niet stil van een gevraagde kleur of dikte.
+    assert.equal(leesImportOpdracht({ path: PAD, ...eigen }, onthouden).inst.plotStyle, "");
+  }
+  assert.equal(leesImportOpdracht({ path: PAD }, onthouden).inst.plotStyle, tabel);
+  assert.equal(leesImportOpdracht({ path: PAD, plotStyle: "" }, onthouden).inst.plotStyle, "");
+});

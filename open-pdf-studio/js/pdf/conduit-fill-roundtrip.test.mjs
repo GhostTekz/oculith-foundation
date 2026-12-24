@@ -2,6 +2,7 @@
 // real saver and reopened by PDF.js + the annotation converter, keeps its
 // conductors, its fill values and the fill in the label.
 
+import { loadTestTables } from '../annotations/code-tables.testhulp.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { register } from 'node:module';
@@ -65,6 +66,7 @@ async function reopen(bytes) {
   }
 }
 
+loadTestTables();
 const PTS = [{ x: 60, y: 60 }, { x: 420, y: 60 }, { x: 420, y: 240 }];
 const THHN = (count, size) => ({ count, size, insulation: 'THHN' });
 
@@ -79,7 +81,7 @@ test('a conduit run with conductors saves and reopens with its fill', async () =
     conductors: [THHN(9, '12'), THHN(1, '12')] }, 1);
   const ok = createRacewayAnnotation(PTS.map((p) => ({ x: p.x, y: p.y + 300 })), { kind: 'conduit',
     conduitType: 'EMT', tradeSize: '3/4', conductors: [THHN(3, '10'), { count: 1, size: '10', insulation: 'XHHW' }] }, 1);
-  assert.match(over.measureText, / · ⚠ fill 44% > 40%$/u);
+  assert.match(over.measureText, / · ⚠ fill 48% > 40%$/u);
   assert.equal(over.measureFillOver, true);
   const saved = await save(bytes, [over, ok], QUARTER_INCH);
   const doc = await PDFDocument.load(saved);
@@ -92,16 +94,16 @@ test('a conduit run with conductors saves and reopens with its fill', async () =
   const b = runs.find((r) => r.raceway.tradeSize === '3/4');
   assert.deepEqual(a.raceway.conductors, [THHN(9, '12'), THHN(1, '12')]);
   assert.equal(a.measureFillOver, true);
-  near(a.measureFillPercent, 0.133 / 0.304 * 100, 1e-9);
+  near(a.measureFillPercent, 0.14 / 0.292 * 100, 1e-9);
   assert.equal(a.measureFillLimit, 40);
-  assert.match(a.measureText, /1\/2" EMT · 1 × 90° · Bends 90° · ⚠ fill 44% > 40%$/u);
+  assert.match(a.measureText, /1\/2" EMT · 1 × 90° · Bends 90° · ⚠ fill 48% > 40%$/u);
   assert.deepEqual(b.raceway.conductors, [THHN(3, '10'), { count: 1, size: '10', insulation: 'XHHW' }]);
-  near(b.measureFillPercent, (3 * 0.0211 + 0.0243) / 0.533 * 100, 1e-9);
+  near(b.measureFillPercent, (3 * 0.02 + 0.026) / 0.581 * 100, 1e-9);
   assert.equal(b.measureFillOver, undefined);
-  assert.match(b.measureText, /Fill 16% \(≤40%\)$/u);
+  assert.match(b.measureText, /Fill 15% \(≤40%\)$/u);
   // Recalculating after reopening gives the same fill.
   openDocument(QUARTER_INCH, runs);
   recalculateAllMeasurements();
-  near(a.measureFillPercent, 0.133 / 0.304 * 100, 1e-9);
-  assert.match(a.measureText, /⚠ fill 44% > 40%$/u);
+  near(a.measureFillPercent, 0.14 / 0.292 * 100, 1e-9);
+  assert.match(a.measureText, /⚠ fill 48% > 40%$/u);
 });
