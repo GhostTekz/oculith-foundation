@@ -37,6 +37,10 @@ import {
   setCompareZoom,
   setCompareMode,
   setCompareOffset,
+  setCompareAutoAlign,
+  compareAutoAlign,
+  comparePairMove,
+  compareSessionOffset,
   requestCompareFit,
   requestCompareReset,
   comparePanelTab,
@@ -60,6 +64,7 @@ import {
   clearCompareDocCache,
   getCompareDocSourceBytes,
   detectComparePair,
+  findComparePairMove,
   getCompareDoc,
   COMPARE_BASE_SCALE,
   scaledCompareOffset,
@@ -163,6 +168,12 @@ export default function CompareView() {
   const visibleAlignment = () => scaledCompareOffset(compareOffset(),
     COMPARE_BASE_SCALE * compareZoom() / cssScale());
   let highlightTimer = null;
+  const pairMoveText = move => {
+    if (!move) return t('compare.autoAlignWorking', 'Lining up…');
+    if (move.status === 'unsure') return t('compare.autoAlignUnsure', "Couldn't line up these pages. Set the shift by hand.");
+    if (move.status === 'in-place') return t('compare.autoAlignInPlace', 'Already lined up');
+    return t('compare.autoAlignMoved', { percent: Math.floor(move.agreement * 100), defaultValue: 'Lined up automatically, {{percent}}% of the linework agrees' });
+  };
   const [reportExporting, setReportExporting] = createSignal(false);
   const [reportError, setReportError] = createSignal('');
   const [markupNotice, setMarkupNotice] = createSignal('');
@@ -216,7 +227,7 @@ export default function CompareView() {
     const seq = ++planOperationSeq;
     const session = compareSessionId();
     const pairs = compareConfirmedPairs();
-    const alignment = compareOffset();
+    const alignment = compareSessionOffset();
     const selected = selectedPlanDocuments();
     setPlanError('');
     setPlanBusy(true);
@@ -227,14 +238,14 @@ export default function CompareView() {
         [{ name: 'OcuDraw compare plan', extensions: ['json'] }]);
       if (!path) return;
       if (seq !== planOperationSeq || session !== compareSessionId()
-          || pairs !== compareConfirmedPairs() || alignment !== compareOffset()) {
+          || pairs !== compareConfirmedPairs() || alignment !== compareSessionOffset()) {
         throw new Error('Comparison changed while saving. Save the plan again.');
       }
       if (!compareSnapshotIdentityMatches(identity, await selectedPdfIdentity(selected))) {
         throw new Error('Selected PDF contents changed while saving. Save the plan again.');
       }
       if (seq !== planOperationSeq || session !== compareSessionId() || !compareActive()
-          || pairs !== compareConfirmedPairs() || alignment !== compareOffset()) {
+          || pairs !== compareConfirmedPairs() || alignment !== compareSessionOffset()) {
         throw new Error('Comparison changed while saving. Save the plan again.');
       }
       await writeBinaryFile(path, new TextEncoder().encode(serializeComparePlan(plan)));
@@ -286,13 +297,13 @@ export default function CompareView() {
     const seq = ++planOperationSeq;
     const session = compareSessionId();
     const pairs = compareConfirmedPairs();
-    const alignment = compareOffset();
+    const alignment = compareSessionOffset();
     setPlanBusy(true);
     try {
       if (identity) {
         const current = await selectedPdfIdentity(selectedPlanDocuments());
         if (seq !== planOperationSeq || session !== compareSessionId() || plan !== planPreview()
-            || pairs !== compareConfirmedPairs() || alignment !== compareOffset()) {
+            || pairs !== compareConfirmedPairs() || alignment !== compareSessionOffset()) {
           throw new Error('Comparison changed while checking the saved session. Review it again.');
         }
         if (!compareSnapshotIdentityMatches(identity, current)) {
@@ -312,7 +323,7 @@ export default function CompareView() {
     const seq = ++planOperationSeq;
     const session = compareSessionId();
     const pairs = compareConfirmedPairs();
-    const alignment = compareOffset();
+    const alignment = compareSessionOffset();
     const selected = selectedPlanDocuments();
     setPlanError('');
     setSnapshotNotice('');
@@ -321,7 +332,7 @@ export default function CompareView() {
       const plan = buildComparePlan({ ...selected, offset: alignment, pairs });
       const identity = await selectedPdfIdentity(selected);
       if (seq !== planOperationSeq || session !== compareSessionId()
-          || pairs !== compareConfirmedPairs() || alignment !== compareOffset()) {
+          || pairs !== compareConfirmedPairs() || alignment !== compareSessionOffset()) {
         throw new Error('Comparison changed while saving. Save the session again.');
       }
       setRecentPlans(saveCompareSnapshot(plan, identity));
@@ -412,7 +423,7 @@ export default function CompareView() {
     const oldPath = compareOldPath();
     const newPath = compareNewPath();
     const matches = compareConfirmedPairs();
-    const alignment = compareOffset();
+    const alignment = compareSessionOffset();
     if (batchController && (!active || batchController.oldPath !== oldPath || batchController.newPath !== newPath
         || batchController.matches !== matches || batchController.alignment !== alignment)) {
       batchController.abort();
@@ -420,6 +431,7 @@ export default function CompareView() {
     const isStale = result => result && (result.oldPath !== oldPath || result.newPath !== newPath
         || result.offset.dx !== (alignment.dx || 0) || result.offset.dy !== (alignment.dy || 0)
         || result.offset.rotation !== (alignment.rotation || 0)
+        || !!result.offset.auto !== !!alignment.auto
         || result.pairs.length !== matches.length || result.pairs.some((pair, index) =>
           pair.oldPage !== matches[index].oldPage || pair.newPage !== matches[index].newPage
           || pair.confirmedAt !== matches[index].confirmedAt));
@@ -441,7 +453,7 @@ export default function CompareView() {
     controller.oldPath = compareOldPath();
     controller.newPath = compareNewPath();
     controller.matches = compareConfirmedPairs();
-    controller.alignment = compareOffset();
+    controller.alignment = compareSessionOffset();
     batchController = controller;
     setBatchSummary({
       oldPath: controller.oldPath, newPath: controller.newPath,
@@ -451,12 +463,12 @@ export default function CompareView() {
     setBatchRunning(true);
     const stillCurrent = () => compareActive() && compareOldPath() === controller.oldPath
       && compareNewPath() === controller.newPath && compareConfirmedPairs() === controller.matches
-      && compareOffset() === controller.alignment;
+      && compareSessionOffset() === controller.alignment;
     try {
       const result = await runConfirmedPairBatch({
         oldPath: controller.oldPath, newPath: controller.newPath,
         pairs: controller.matches, offset: controller.alignment,
-        detectPair: detectComparePair, annotationChanges: diffAnnotationsForPair,
+        detectPair: detectComparePair, alignPair: findComparePairMove, annotationChanges: diffAnnotationsForPair,
         signal: controller.signal,
         onProgress: progress => {
           if (!stillCurrent()) return;
@@ -1222,7 +1234,7 @@ export default function CompareView() {
         return;
       }
       const report = {
-        oldPath, newPath, oldPage, newPage, offset: alignment, pairing, changes: allChanges(),
+        oldPath, newPath, oldPage, newPage, offset: alignment, move: comparePairMove(), pairing, changes: allChanges(),
       };
       let bytes;
       if (pdf) {
@@ -1298,7 +1310,7 @@ export default function CompareView() {
       });
       if (!stillCurrent()) throw new Error('Comparison changed while verifying the source PDFs.');
       const report = createCompareChangeReportModel({
-        oldPath, newPath, oldPage, newPage, offset: alignment, pairing,
+        oldPath, newPath, oldPage, newPage, offset: alignment, move: comparePairMove(), pairing,
         changes: allChanges(),
       });
       const result = await module.buildRevisionMarkupsPdf({
@@ -1373,6 +1385,8 @@ export default function CompareView() {
             {t('compare.reviewTools', { count: compareConfirmedPairs().length, defaultValue: 'Review tools · {{count}} confirmed matches' })}
             {' · '}{compareCurrentConfirmedPair() ? t('compare.pairConfirmed', 'Current pair confirmed') : t('compare.pairUnconfirmed', 'Current pair unconfirmed')}
             <Show when={batchRunning()}> · {t('compare.batchProgress', { completed: batchProgress()?.completed || 0, total: batchProgress()?.total || 0, defaultValue: 'Batch {{completed}}/{{total}}' })}</Show>
+            {/* Always in view: a shift nobody typed must not go unnoticed. */}
+            <Show when={compareAutoAlign()}> · <span role="status" class={comparePairMove()?.status === 'unsure' ? 'compare-align-note compare-align-note--unsure' : 'compare-align-note'}>{pairMoveText(comparePairMove())}</span></Show>
           </summary>
           <div class="compare-review-tools-content">
           <div class="compare-toolbar compare-display-options">
@@ -1420,6 +1434,11 @@ export default function CompareView() {
               onInput={(e) => setCompareOffset({ rotation: parseFloat(e.target.value) || 0 })}
             />
           </Show>
+          <Sep />
+          <label class="compare-auto-align" title={t('compare.autoAlignHint', 'Shift each earlier page onto the current one. A typed shift turns this off.')}>
+            <input type="checkbox" checked={compareAutoAlign()} onChange={e => setCompareAutoAlign(e.currentTarget.checked)} />
+            {t('compare.autoAlign', 'Line up pages automatically')}
+          </label>
 
         </div>
         <div class="compare-page-pairs" style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; padding:5px 10px; background:var(--theme-panel-bg); border-bottom:1px solid var(--theme-panel-border); color:var(--theme-text); font-size:calc(12px * var(--ui-text-scale, 1));">
@@ -1563,7 +1582,7 @@ export default function CompareView() {
                       <td style="padding:3px 10px;">{row.pair.oldPage}</td>
                       <td style="padding:3px 10px;">{row.pair.newPage}</td>
                       <td style="padding:3px 10px; overflow-wrap:anywhere;">
-                        {row.status === 'completed' ? `${row.changeCount} ${row.changeCount === 1 ? 'change' : 'changes'}`
+                        {row.status === 'completed' ? `${row.changeCount} ${row.changeCount === 1 ? 'change' : 'changes'}${row.move?.status === 'moved' ? ' · lined up automatically' : row.move?.status === 'unsure' ? ' · could not be lined up, compared unshifted' : ''}`
                           : row.status === 'failed' ? `Failed: ${row.error}`
                             : row.status === 'running' ? 'Comparing…' : 'Not processed'}
                       </td>

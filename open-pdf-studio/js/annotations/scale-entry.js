@@ -67,13 +67,16 @@ const UNIT_ALIASES = {
  * when the current unit is ft or in the result is in that unit, otherwise in
  * feet (or inches when only inches were typed).
  * Only the five supported measurement units are ever returned.
+ * A thousands group (1,250 where the region writes a decimal point) is
+ * refused, as in the other length fields: it was read as 1.25.
  * @param {string} input
  * @param {string} fallbackUnit
+ * @param {{decimal?: string}} [options] core/typed-number.js entryDecimalMark
  * @returns {{value:number, unit:string} | null}
  */
-export function parseLengthInput(input, fallbackUnit = 'mm') {
+export function parseLengthInput(input, fallbackUnit = 'mm', { decimal = entryDecimalMark() } = {}) {
   const text = String(input ?? '').trim();
-  if (!text) return null;
+  if (!text || hasThousandsGroup(text, { decimal })) return null;
   const fallback = SCALE_UNITS.includes(fallbackUnit) ? fallbackUnit : 'mm';
 
   let value;
@@ -91,6 +94,11 @@ export function parseLengthInput(input, fallbackUnit = 'mm') {
   }
   if (!Number.isFinite(value) || value <= 0) return null;
   return { value, unit };
+}
+
+/** Does a typed length hold a number the region reads as a thousands group? */
+export function hasThousandsGroup(text, { decimal = entryDecimalMark() } = {}) {
+  return decimal !== 'either' && (String(text ?? '').match(NUMBER_TOKEN) || []).some((token) => isThousandsGroup(token, decimal));
 }
 
 // Each unit in tenths of a millimetre: whole numbers, so a conversion is one

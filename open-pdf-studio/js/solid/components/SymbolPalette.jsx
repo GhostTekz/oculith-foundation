@@ -82,6 +82,7 @@ import { lucide } from '../data/lucideIcons.js';
 import SymbolCountPresetForm, { CountSymbolPreview } from './tool-chest/SymbolCountPresetForm.jsx';
 import { countPresetSource } from '../stores/countStore.js';
 import { trackPointerDrag } from '../pointer-drag.js';
+import { safeSvgCached } from '../../symbols/safe-svg.js';
 
 const sizedIcon = (svg, size) => svg.replace('<svg ', `<svg width="${size}" height="${size}" `);
 
@@ -355,7 +356,7 @@ function findPaletteSymbol(symbolId) {
 function presetIcon(preset) {
   if (preset.tool === 'symbol') {
     const hit = findPaletteSymbol(preset.style?.symbolId);
-    return hit && typeof hit.symbol.svg === 'string' ? colorizeSvg(hit.symbol.svg, hit.color) : lucide('stamp');
+    return hit && typeof hit.symbol.svg === 'string' ? safeSvgCached(colorizeSvg(hit.symbol.svg, hit.color)) : lucide('stamp');
   }
   return (PRESET_ICONS[preset.tool] || (() => lucide('square-pen')))();
 }
@@ -520,7 +521,7 @@ function SymbolContent(props) {
   };
   const isSymbolCountPreset = (tool) => tool.kind !== 'symbol'
     && tool.preset?.tool === 'count' && tool.preset.style?.markerStyle === 'symbol';
-  const iconFor = (tool) => tool.kind === 'symbol' ? colorizeSvg(tool.symbol.svg, tool.color) : presetIcon(tool.preset);
+  const iconFor = (tool) => tool.kind === 'symbol' ? safeSvgCached(colorizeSvg(tool.symbol.svg, tool.color)) : presetIcon(tool.preset);
 
   // --- Adding the selected markup to a set ---
   const canAddSelected = createMemo(() => canSaveToolPreset(countPresetSource(selectedMarkup()))
@@ -1328,7 +1329,7 @@ export function SymbolSettingsDialog() {
                     <For each={cat.symbols}>
                       {(sym) => (
                         <div class="sp-settings-symbol" title={sym.name}
-                          innerHTML={colorizeSvg(sym.svg, cat.color)} />
+                          innerHTML={safeSvgCached(colorizeSvg(sym.svg, cat.color))} />
                       )}
                     </For>
                     <Show when={cat.symbols.length === 0}>

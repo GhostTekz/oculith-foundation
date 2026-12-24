@@ -314,6 +314,7 @@ export interface Preferences {
   cadExportSettings: Record<string, unknown> | null;
   cadImportSettings: Record<string, unknown> | null;
   cadImportPresets: Array<{ name: string; settings: Record<string, unknown> }> | null;
+  codeTables: { pack: Record<string, unknown>; loadedAt: string; confirmedAt: string } | null;
   // User stamps from the stamp editor (annotations/user-stamps.js)
   userStamps?: Array<Record<string, unknown>>;
 }

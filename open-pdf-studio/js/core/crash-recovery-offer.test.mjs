@@ -27,6 +27,7 @@ const kept = JSON.stringify({
 /** The fake app: native commands answered here, the message box answered by `next`. */
 function fakeApp(next) {
   const calls = [];
+  const saved = [];
   const boxes = [];
   const box = (message, buttons) => {
     // The plugin's labels for the box (its mobile payload): positive, neutral, negative.
@@ -40,10 +41,11 @@ function fakeApp(next) {
   };
   globalThis.window.__TAURI__ = {
     core: {
-      invoke: async (cmd) => {
+      invoke: async (cmd, args) => {
         calls.push(cmd);
-        if (cmd === 'crash_recovery_load') return kept;
-        if (cmd === 'file_exists') return true;
+        if (cmd === 'crash_recovery_load') return next.file ?? kept;
+        if (cmd === 'crash_recovery_save') saved.push(JSON.parse(args.data));
+        if (cmd === 'file_exists') return next.exists ?? true;
         return null;
       },
     },
@@ -56,10 +58,10 @@ function fakeApp(next) {
     },
   };
   const opened = [];
-  return { calls, boxes, opened, openFiles: async (paths) => { opened.push(...paths); } };
+  return { calls, boxes, saved, opened, openFiles: async (paths) => { opened.push(...paths); } };
 }
 
-const { offerCrashRecovery, recoveryChoice } = await import('./crash-recovery-runtime.js');
+const { endCrashRecovery, offerCrashRecovery, recoveryChoice, startCrashRecoveryAutosave } = await import('./crash-recovery-runtime.js');
 
 test('a recovery question closed without a button keeps the markups for the next start', async () => {
   const app = fakeApp({ close: true });
@@ -107,6 +109,61 @@ test('the answers: the Restore and Discard buttons (or a box\'s standard Yes and
   assert.equal(recoveryChoice('Discard', labels), 'discard');
   assert.equal(recoveryChoice('No', labels), 'discard');
   for (const other of ['Keep for later', 'Cancel', '', undefined, null]) assert.equal(recoveryChoice(other, labels), 'later');
+});
+
+test('markups kept for later survive a normal close of the app', async () => {
+  const app = fakeApp({ press: 'Keep for later' });
+  // Closed while the question still stood: the file stays as it is.
+  await endCrashRecovery();
+  assert.ok(!app.calls.includes('crash_recovery_clear') && app.saved.length === 0);
+  const offer = await offerCrashRecovery({ openFiles: app.openFiles });
+  const targets = [window, document].map((t) => [t, t.addEventListener, t.removeEventListener]);
+  for (const [target] of targets) { target.addEventListener = () => {}; target.removeEventListener = () => {}; }
+  try {
+    startCrashRecoveryAutosave({ keepExisting: true, carried: offer.carried })();
+    await endCrashRecovery();
+    assert.ok(!app.calls.includes('crash_recovery_clear'), 'the recovery file is not removed');
+    assert.deepEqual(app.saved.at(-1).documents.map((e) => e.annotations.length), [1]);
+    startCrashRecoveryAutosave({ carried: [] })();
+    await endCrashRecovery();
+    assert.equal(app.calls.at(-1), 'crash_recovery_clear', 'nothing kept: the file goes');
+  } finally {
+    for (const [target, add, remove] of targets) Object.assign(target, { addEventListener: add, removeEventListener: remove });
+  }
+});
+
+test('a drawing that could not be opened again keeps its unsaved markups, and the user is told', async () => {
+  const app = fakeApp({ press: 'Restore' });
+  const offer = await offerCrashRecovery({ openFiles: app.openFiles });
+  assert.deepEqual(app.opened, [PATH]);
+  assert.equal(offer.restored, 0);
+  assert.equal(offer.kept, true);
+  assert.deepEqual(offer.carried.map((e) => e.filePath), [PATH]);
+  assert.equal(app.boxes.length, 2);
+  assert.match(app.boxes[1].message, /set\.pdf/);
+  assert.ok(!app.calls.includes('crash_recovery_clear'));
+});
+
+test('a drawing on a drive that is not connected keeps its markups, for a month', async () => {
+  const app = fakeApp({ exists: false });
+  const offer = await offerCrashRecovery({ openFiles: app.openFiles });
+  assert.equal(app.boxes.length, 0, 'nothing to restore yet');
+  assert.equal(offer.kept, true);
+  assert.equal(offer.carried[0].annotations.length, 1);
+  assert.ok(!app.calls.includes('crash_recovery_clear'));
+  // Next start, still missing: the count goes on from the first time.
+  const aged = (days) => JSON.stringify({ version: 1, savedAt: 1,
+    documents: [{ ...offer.carried[0], missingSince: Date.now() - days * 24 * 3600 * 1000 }] });
+  const again = await offerCrashRecovery({ openFiles: fakeApp({ exists: false, file: aged(29) }).openFiles });
+  assert.equal(again.carried.length, 1);
+  const late = fakeApp({ exists: false, file: aged(31) });
+  assert.ok(!(await offerCrashRecovery({ openFiles: late.openFiles })).kept);
+  assert.ok(late.calls.includes('crash_recovery_clear'));
+  // Connected again: it is offered.
+  const back = fakeApp({ press: 'Keep for later', file: aged(5) });
+  const offered = await offerCrashRecovery({ openFiles: back.openFiles });
+  assert.equal(offered.offered, 1);
+  assert.equal(offered.carried[0].missingSince, undefined);
 });
 
 test('periodic recovery gives drawing a short head start, keeps its deadline and retries failed writes', async (t) => {

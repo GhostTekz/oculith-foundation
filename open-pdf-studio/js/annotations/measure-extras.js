@@ -384,7 +384,10 @@ function computeRaceway(ann, scale, fmt) {
   const lengthText = calibrated
     ? fmt.formatMeasurement({ value, unit, calibrated: true, ...(scale?.precision != null ? { precision: scale.precision } : {}) })
     : `${Number(value.toFixed(2))} ${unit}`;
-  const parts = [lengthText, racewayLabel(rw)];
+  // The height of the risers and drops goes with the drawn length once there is a scale.
+  const vertical = calibrated && rw.vertFt ? convertLength(rw.vertFt, 'ft', unit) : 0;
+  const verticalText = vertical ? ` + ${fmt.formatMeasurement({ value: vertical, unit, calibrated: true, ...(scale?.precision != null ? { precision: scale.precision } : {}) })} vertical` : '';
+  const parts = [lengthText + verticalText, racewayLabel(rw)];
   if (rw.tag) parts.unshift(rw.tag);
   if (geom.fittings.length) parts.push(fittingsText(geom.fittings));
   if (rw.kind === 'conduit' && geom.bendTotal > 0) {
@@ -403,8 +406,8 @@ function computeRaceway(ann, scale, fmt) {
   let ductArea = null, wrapArea = null;
   const perimUnit = rw.kind === 'duct' && calibrated ? convertLength(1, 'in', unit) : null;
   if (perimUnit) {
-    ductArea = ductPerimeterIn(rw) * perimUnit * value;
-    if (Number(rw.insulationIn) > 0) wrapArea = ductPerimeterIn(rw, rw.insulationIn) * perimUnit * value;
+    ductArea = ductPerimeterIn(rw) * perimUnit * (value + vertical);
+    if (Number(rw.insulationIn) > 0) wrapArea = ductPerimeterIn(rw, rw.insulationIn) * perimUnit * (value + vertical);
     parts.push(`Area ${fmt.formatMeasurement({ value: ductArea, unit: `${unit}²`, calibrated: true })}`);
   }
   const fill = racewayFill(rw);

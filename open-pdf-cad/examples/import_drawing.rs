@@ -6,7 +6,8 @@
 //!   --space <naam>        model (standaard) of de naam van een layout; meermaals toegestaan
 //!   --all-layouts         elke layout met inhoud wordt een pagina
 //!   --scale <N>           1:N (zonder: passend op papier)
-//!   --paper <naam>        A4 … A0, A3L, A2L, A1L, Letter, Tabloid, auto, custom
+//!   --paper <naam>        A4 … A0, A3L, A2L, A1L, Letter, Tabloid, "ARCH C" … "ARCH E",
+//!                         "ANSI C" … "ANSI E", auto, custom
 //!   --size <b>x<h>        eigen papiermaat in mm (met --paper custom)
 //!   --orientation <k>     auto | portrait | landscape
 //!   --margin <mm>         rand rondom (standaard 10)
@@ -28,6 +29,7 @@
 //!   --no-text/--no-dimensions/--no-attributes/--points
 //!   --lineweight <mm>     vaste lijndikte
 //!   --pens <lijst>        kleurentabel, bijvoorbeeld "#FF0000=0.35,#0000FF=0.13"
+//!   --plot-style <pad>    plotstijltabel (.ctb of .stb); bepaalt kleur en lijndikte
 //!   --font <van=naar>     lettervervanging, bijvoorbeeld "romans.shx=mono" (meermaals)
 //!   --no-measure          geen meetschaal schrijven
 //!   --no-xrefs            externe verwijzingen niet laden
@@ -260,6 +262,7 @@ fn main() {
                 options.pens = open_pdf_cad::import::style::PenTable::from_pairs(&pairs);
                 options.lineweight = LineweightMode::Pens;
             }
+            "--plot-style" => options.plot_style = Some(std::path::PathBuf::from(next(&mut i))),
             "--font" => {
                 // --font "romans.shx=mono" of "arial.ttf=sans,bold"
                 let raw = next(&mut i);

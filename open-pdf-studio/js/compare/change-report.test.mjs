@@ -33,15 +33,15 @@ test('report records a page pair, alignment, visual bounds, and annotation label
     ],
   });
   const [header, visual, annotation] = rows(csv);
-  assert.equal(header.length, 27);
+  assert.equal(header.length, 28);
   assert.equal(header[5], 'Page pairing status');
   assert.equal(visual.length, header.length);
   assert.equal(annotation.length, header.length);
   assert.deepEqual(visual.slice(0, 10), [
     '2026-10-13T20:00:00.000Z', '/plans/old, issued.pdf', '2', '/plans/new.pdf', '4', 'confirmed manually', '2026-10-13T19:00:00.000Z', '-12', '5', '2',
   ]);
-  assert.deepEqual(visual.slice(10), ['1', 'added', 'visual', 'unreviewed', '', '50', '20', '10', '6', 'detection pixels', '0.8', '46', '62.5', '25', '12.5', '7.5', 'aligned new page']);
-  assert.deepEqual(annotation.slice(10), ['2', 'modified', 'annotation', 'unreviewed', 'Panel "A", revised', '7', '8', '9', '10', 'page-view units', '', '', '7', '8', '9', '10', 'new page']);
+  assert.deepEqual(visual.slice(10), ['1', 'added', 'visual', 'unreviewed', '', '50', '20', '10', '6', 'detection pixels', '0.8', '46', '62.5', '25', '12.5', '7.5', 'aligned new page', 'set by hand']);
+  assert.deepEqual(annotation.slice(10), ['2', 'modified', 'annotation', 'unreviewed', 'Panel "A", revised', '7', '8', '9', '10', 'page-view units', '', '', '7', '8', '9', '10', 'new page', 'set by hand']);
 });
 
 test('unconfirmed pair still identifies both documents and pages without claiming sequential provenance', () => {
@@ -97,6 +97,6 @@ test('review entry names its page frame and never invents page bounds without a 
   const [header, ...entries] = rows(buildCompareChangeReport({
     oldPath: 'old.pdf', newPath: 'new.pdf', oldPage: 3, newPage: 7, changes: model.changes,
   }));
-  assert.equal(header.length, 27);
+  assert.equal(header.length, 28);
   assert.ok(entries.every(entry => entry.length === header.length));
 });

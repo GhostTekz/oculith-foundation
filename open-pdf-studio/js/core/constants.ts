@@ -395,5 +395,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // CAD export/import (#400) — last used settings (null = dialog defaults)
   cadExportSettings: null,
   cadImportSettings: null,
-  cadImportPresets: null
+  cadImportPresets: null,
+  // The company's own code tables (solid/stores/codeTablesStore.js); null: none loaded.
+  codeTables: null
 };

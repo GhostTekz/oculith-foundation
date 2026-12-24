@@ -1,0 +1,241 @@
+// A company's own code tables (docs/reference/editor/code-tables.md). The app
+// ships none of the tables listed here. A company enters the values it needs
+// from its own licensed code book in a JSON file, the same file the field
+// calculators read, and loads it here; until then a conduit fill is an
+// estimate from manufacturers' published dimensions (conduit-fill.js).
+//
+// Format `oculith-table-pack` version 1: a header (format, version, edition,
+// title, prepared_by, notes) and optional sections, each { table, rows }. A
+// row whose values are all null is not filled in and is skipped; a section
+// without a filled row counts as absent. An error names the section, the row
+// and the field.
+//
+// The loaded tables are module state: solid/stores/codeTablesStore.js keeps
+// them in the preferences and tells the panels when they change. Pure and
+// without imports, so node tests it.
+
+export const PACK_FORMAT = 'oculith-table-pack';
+export const PACK_VERSION = 1;
+/** The largest file read as code tables. */
+export const MAX_PACK_BYTES = 2 * 1024 * 1024;
+
+const SIZES = ['18', '16', '14', '12', '10', '8', '6', '4', '3', '2', '1', '1/0', '2/0', '3/0', '4/0',
+  '250', '300', '350', '400', '500', '600', '700', '750', '800', '900', '1000'];
+const TRADE = ['3/8', '1/2', '3/4', '1', '1-1/4', '1-1/2', '2', '2-1/2', '3', '3-1/2', '4', '5', '6'];
+const RACEWAYS = ['emt', 'imc', 'rmc', 'pvc40', 'pvc80', 'fmc', 'lfmc', 'ent', 'lfnc_a', 'lfnc_b', 'type_a', 'eb'];
+// rhh_rhw: with outer covering; rhh_rhw_nocover: without; bare: a bare stranded conductor.
+const INSULATIONS = ['thhn', 'xhhw', 'rhh_rhw', 'rhh_rhw_nocover', 'thw', 'tw', 'bare'];
+const COMPACT = ['rhh', 'thw', 'thhn', 'xhhw'];
+const METALS = ['cu', 'al'];
+const BOX_SIZES = ['18', '16', '14', '12', '10', '8', '6'];
+const SMALL_SIZES = ['18', '16', '14', '12', '10'];
+const MOTOR_HP = ['1/6', '1/4', '1/3', '1/2', '3/4', '1', '1-1/2', '2', '3', '5', '7-1/2', '10', '15', '20', '25',
+  '30', '40', '50', '60', '75', '100', '125', '150', '200', '250', '300', '350', '400', '450', '500'];
+const MOTOR_VOLTS = [110, 115, 120, 200, 208, 220, 230, 240, 440, 460, 480, 550, 575, 600, 2300, 4000, 4160];
+const DEMAND_LOADS = ['dwelling', 'hospital', 'hotel', 'warehouse', 'receptacle'];
+
+const key = (allowed, dflt) => ({ kind: 'key', allowed, dflt });
+const value = (unit, max) => ({ kind: 'value', unit, max });
+const bound = (unit, min, max, integer = false) => ({ kind: 'bound', unit, min, max, integer });
+const optional = (unit, min, max) => ({ kind: 'optional', unit, min, max, integer: true });
+const section = (title, fields, keys, values) => Object.freeze({ title, fields, keys, values });
+
+/** The sections a file may hold: title, fields, the fields that identify a row and those that hold its values. */
+export const SECTIONS = Object.freeze({
+  raceway_areas: section('Raceway areas (Chapter 9, Table 4)',
+    { raceway: key(RACEWAYS), trade_size: key(TRADE), area_in2: value('in²', 50) }, ['raceway', 'trade_size'], ['area_in2']),
+  conductor_areas: section('Conductor areas (Chapter 9, Table 5)',
+    { insulation: key(INSULATIONS), size: key(SIZES), area_in2: value('in²', 5) }, ['insulation', 'size'], ['area_in2']),
+  compact_conductor_areas: section('Compact conductor areas (Chapter 9, Table 5A)',
+    { insulation: key(COMPACT), size: key(SIZES), area_in2: value('in²', 5) }, ['insulation', 'size'], ['area_in2']),
+  conductor_resistance: section('Conductor resistance (Chapter 9, Table 8)',
+    { metal: key(METALS), size: key(SIZES), stranding: key(['stranded', 'solid'], 'stranded'), coating: key(['uncoated', 'coated'], 'uncoated'),
+      ohms_per_kft: value('Ω per 1000 ft', 20) }, ['metal', 'size', 'stranding', 'coating'], ['ohms_per_kft']),
+  conductor_impedance: section('AC resistance and reactance (Chapter 9, Table 9)',
+    { metal: key(METALS), size: key(SIZES), conduit: key(['pvc', 'aluminum', 'steel']), ac_ohms_per_kft: value('Ω per 1000 ft', 20),
+      xl_ohms_per_kft: value('Ω per 1000 ft', 1) }, ['metal', 'size', 'conduit'], ['ac_ohms_per_kft', 'xl_ohms_per_kft']),
+  box_allowances: section('Box fill allowances (Table 314.16(B))',
+    { size: key(BOX_SIZES), volume_in3: value('in³', 20) }, ['size'], ['volume_in3']),
+  box_volumes: section('Box volumes (Table 314.16(A))',
+    { box: { kind: 'name' }, volume_in3: value('in³', 1000), ...Object.fromEntries(BOX_SIZES.map((s) => [`max_${s}`, optional('conductors', 0, 200)])) },
+    ['box'], ['volume_in3']),
+  ampacity: section('Ampacity (Table 310.16)',
+    { metal: key(METALS), size: key(SIZES), temp_c: key([60, 75, 90]), amps: value('A', 2000) }, ['metal', 'size', 'temp_c'], ['amps']),
+  ampacity_temp_correction: section('Ambient temperature correction (Table 310.15(B)(1))',
+    { ambient_max_c: bound('°C', -50, 150), factor_60: value('×', 2), factor_75: value('×', 2), factor_90: value('×', 2) },
+    ['ambient_max_c'], ['factor_60', 'factor_75', 'factor_90']),
+  ampacity_adjustment: section('More than three conductors (Table 310.15(C)(1))',
+    { conductors_min: bound('conductors', 1, 1000, true), conductors_max: optional('conductors', 1, 1000), percent: value('%', 100) },
+    ['conductors_min'], ['percent']),
+  motor_fla: section('Motor full-load current (Tables 430.248 and 430.250)',
+    { phase: key([1, 3]), hp: key(MOTOR_HP), volts: key(MOTOR_VOLTS), amps: value('A', 5000) }, ['phase', 'hp', 'volts'], ['amps']),
+  small_conductor_ocpd: section('Small conductor overcurrent protection (240.4(D))',
+    { metal: key(METALS), size: key(SMALL_SIZES), amps: value('A', 100) }, ['metal', 'size'], ['amps']),
+  demand_steps: section('Lighting and receptacle demand (Tables 220.42 and 220.44)',
+    { load: key(DEMAND_LOADS), from_va: bound('VA', 0, 1e9), percent: value('%', 100) }, ['load', 'from_va'], ['percent']),
+  kitchen_demand: section('Kitchen equipment demand (Table 220.56)',
+    { units_min: bound('units', 1, 1000, true), percent: value('%', 100) }, ['units_min'], ['percent']),
+});
+export const SECTION_IDS = Object.freeze(Object.keys(SECTIONS));
+const HEADER = ['format', 'version', 'edition', 'title', 'prepared_by', 'notes'];
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const list = (a) => a.map((x) => (typeof x === 'string' ? `"${x}"` : String(x))).join(', ');
+const quoted = (v) => (typeof v === 'string' ? ' (write it without quotes)' : '');
+const numberIn = (v, f) => typeof v === 'number' && Number.isFinite(v) && (!f.integer || Number.isInteger(v)) && v >= f.min && v <= f.max;
+
+/** One field of a row: { value } or { error }. */
+function readField(name, f, v, filled) {
+  if (f.kind === 'key') {
+    if (v === undefined && f.dflt !== undefined) return { value: f.dflt };
+    return f.allowed.includes(v) ? { value: v } : { error: `${name} ${JSON.stringify(v ?? null)} is not one of ${list(f.allowed)}.` };
+  }
+  if (f.kind === 'name') return typeof v === 'string' && v.trim() ? { value: v.trim() } : { error: `${name} must be a non-empty name.` };
+  if (f.kind === 'value') {
+    if (v === null) return { value: null };
+    if (v === undefined) return { error: `missing ${name} (use null for a value not filled in).` };
+    if (typeof v !== 'number' || !Number.isFinite(v)) return { error: `${name} must be a number in ${f.unit}${quoted(v)}.` };
+    return v > 0 && v <= f.max ? { value: v } : { error: `${name} ${v} is out of range (more than 0, at most ${f.max} ${f.unit}).` };
+  }
+  if (v === null || v === undefined) {
+    if (f.kind === 'optional') return { value: v };
+    return filled ? { error: `${name} is needed when the row has values (a number in ${f.unit}).` } : { value: null };
+  }
+  return numberIn(v, f) ? { value: v }
+    : { error: `${name} must be a ${f.integer ? 'whole number' : 'number'} from ${f.min} to ${f.max} ${f.unit}${quoted(v)}.` };
+}
+
+function readSection(id, raw, errors) {
+  const spec = SECTIONS[id];
+  if (!isObj(raw) || !Array.isArray(raw.rows)) { errors.push(`${id}: must be an object with "table" and a list of "rows".`); return null; }
+  for (const k of Object.keys(raw)) if (k !== 'table' && k !== 'rows') errors.push(`${id}: unknown field "${k}" (only "table" and "rows").`);
+  if (raw.table != null && typeof raw.table !== 'string') errors.push(`${id}: "table" must be text.`);
+  const seen = new Set();
+  const rows = [];
+  raw.rows.forEach((row, i) => {
+    const at = `${id} row ${i + 1}`;
+    if (!isObj(row)) { errors.push(`${at}: must be an object.`); return; }
+    const before = errors.length;
+    const filled = spec.values.some((f) => row[f] != null);
+    for (const k of Object.keys(row)) if (!Object.hasOwn(spec.fields, k)) errors.push(`${at}: unknown field "${k}" (expected ${list(Object.keys(spec.fields))}).`);
+    const out = {};
+    for (const [name, f] of Object.entries(spec.fields)) {
+      const r = readField(name, f, row[name], filled);
+      if (r.error) errors.push(`${at}: ${r.error}`); else if (r.value !== undefined) out[name] = r.value;
+    }
+    if (errors.length > before || (!filled && spec.keys.some((k) => out[k] === null))) return;
+    const k = spec.keys.map((f) => String(out[f]).toLowerCase()).join(' / ');
+    if (seen.has(k)) { errors.push(`${at}: duplicate ${spec.keys.join(' + ')} ${k}.`); return; }
+    seen.add(k);
+    if (filled) rows.push(out);
+  });
+  if (!rows.length) return null;
+  if (id === 'ampacity_adjustment') checkRanges(rows, errors);
+  if (id === 'demand_steps') {
+    for (const load of new Set(rows.map((r) => r.load))) {
+      if (!rows.some((r) => r.load === load && r.from_va === 0)) errors.push(`demand_steps: "${load}" needs a row from 0 VA.`);
+    }
+  }
+  if (id === 'kitchen_demand' && !rows.some((r) => r.units_min === 1)) errors.push('kitchen_demand: needs a row from 1 unit.');
+  return { table: typeof raw.table === 'string' ? raw.table : spec.title, rows };
+}
+
+/** The adjustment rows as ranges: none overlapping, only the last one open-ended. */
+function checkRanges(rows, errors) {
+  const sorted = [...rows].sort((a, b) => a.conductors_min - b.conductors_min);
+  sorted.forEach((r, i) => {
+    const next = sorted[i + 1];
+    const at = `ampacity_adjustment row from ${r.conductors_min}`;
+    if (typeof r.conductors_max === 'number') {
+      if (r.conductors_max < r.conductors_min) errors.push(`${at}: conductors_max ${r.conductors_max} is below conductors_min.`);
+      else if (next && r.conductors_max >= next.conductors_min) errors.push(`${at}: conductors_max ${r.conductors_max} overlaps the row from ${next.conductors_min}.`);
+    } else if (r.conductors_max === null && next) errors.push(`${at}: conductors_max is null ("and above"), but a row from ${next.conductors_min} follows.`);
+  });
+}
+
+/** Check a parsed file: { ok: true, pack } or { ok: false, errors }, every problem at once. */
+export function validatePack(raw) {
+  if (!isObj(raw)) return { ok: false, errors: ['The file does not hold code tables (expected a JSON object).'] };
+  if (raw.format !== PACK_FORMAT) return { ok: false, errors: [`"format" must be "${PACK_FORMAT}" (found ${JSON.stringify(raw.format ?? null)}).`] };
+  const errors = [];
+  if (raw.version !== PACK_VERSION) errors.push(`"version" ${JSON.stringify(raw.version ?? null)} is not supported: this app reads version ${PACK_VERSION}.`);
+  for (const k of Object.keys(raw)) if (!HEADER.includes(k) && !SECTION_IDS.includes(k)) errors.push(`Unknown section "${k}" (expected ${list(SECTION_IDS)}).`);
+  const edition = typeof raw.edition === 'string' ? raw.edition.trim() : '';
+  if (!edition) errors.push('"edition" is required: the code edition the values were read from.');
+  const pack = { format: PACK_FORMAT, version: PACK_VERSION, edition };
+  for (const k of ['title', 'prepared_by', 'notes']) {
+    if (raw[k] != null && typeof raw[k] !== 'string') errors.push(`"${k}" must be text or null.`);
+    pack[k] = typeof raw[k] === 'string' ? raw[k].trim() || null : null;
+  }
+  for (const id of SECTION_IDS) {
+    if (raw[id] == null) continue;
+    const s = readSection(id, raw[id], errors);
+    if (s) pack[id] = s;
+  }
+  if (!errors.length && !SECTION_IDS.some((id) => pack[id])) errors.push('The file has no values: fill in at least one row of one section.');
+  return errors.length ? { ok: false, errors } : { ok: true, pack };
+}
+
+/** Check the text of a file. */
+export function parsePack(text) {
+  let raw;
+  try { raw = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { return { ok: false, errors: [`The file is not valid JSON: ${e.message}`] }; }
+  return validatePack(raw);
+}
+
+/** Every combination of a section's keys, its values null; one unfilled row for a section whose keys are typed. */
+function blankRows(spec) {
+  let rows = [{}];
+  for (const [name, f] of Object.entries(spec.fields)) {
+    rows = f.kind === 'key' ? rows.flatMap((r) => f.allowed.map((v) => ({ ...r, [name]: v })))
+      : rows.map((r) => ({ ...r, [name]: f.kind === 'name' ? 'name of the box' : null }));
+  }
+  return rows;
+}
+
+/** A blank file to fill in from the code book: every section, no value. */
+export function blankPack() {
+  return {
+    format: PACK_FORMAT, version: PACK_VERSION, edition: '', title: null, prepared_by: null,
+    notes: 'Fill in each value from your own licensed copy of the code book, or leave it null. No code table comes with the app.',
+    ...Object.fromEntries(SECTION_IDS.map((id) => [id, { table: SECTIONS[id].title, rows: blankRows(SECTIONS[id]) }])),
+  };
+}
+
+/** The filled sections of a file: [{ id, title, rows }]. */
+export function packSummary(pack) {
+  return SECTION_IDS.filter((id) => pack?.[id]).map((id) => ({ id, title: SECTIONS[id].title, rows: pack[id].rows.length }));
+}
+
+// ── The loaded tables ───────────────────────────────────────────────────────
+
+let loaded = null;
+let index = new Map();
+
+/** A stored entry ({ pack, loadedAt }) checked again, or null. */
+export function readStored(entry) {
+  if (!isObj(entry)) return null;
+  const r = validatePack(entry.pack);
+  return r.ok && typeof entry.loadedAt === 'string' ? { pack: r.pack, loadedAt: entry.loadedAt } : null;
+}
+
+/** Use `entry` ({ pack, loadedAt }, checked) from now on; null for none. */
+export function setCodeTables(entry) {
+  loaded = entry || null;
+  index = new Map();
+  for (const id of SECTION_IDS) {
+    const rows = loaded?.pack[id]?.rows;
+    if (rows) index.set(id, new Map(rows.map((r) => [SECTIONS[id].keys.map((k) => r[k]).join('|'), r])));
+  }
+}
+
+/** The loaded tables, { pack, loadedAt }, or null. */
+export const codeTables = () => loaded;
+/** The code edition of the loaded tables, or ''. */
+export const codeEdition = () => loaded?.pack.edition || '';
+/** Whether the loaded tables have section `id`. */
+export const hasTable = (id) => index.has(id);
+/** The rows of section `id` ([] when it is not loaded). */
+export const tableRows = (id) => loaded?.pack[id]?.rows || [];
+/** The row of section `id` with these keys (in the section's key order), or null. */
+export const tableRow = (id, ...keys) => index.get(id)?.get(keys.join('|')) ?? null;

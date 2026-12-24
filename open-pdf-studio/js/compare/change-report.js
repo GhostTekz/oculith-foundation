@@ -10,7 +10,14 @@ const HEADERS = [
   'Change number', 'Change type', 'Source', 'Review state', 'Description',
   'X', 'Y', 'Width', 'Height', 'Coordinate unit', 'Detection scale', 'Changed pixels',
   'Page-view X', 'Page-view Y', 'Page-view width', 'Page-view height', 'Page-view frame',
+  'Alignment method',
 ];
+
+export function alignmentMethod(move, { dx, dy, rotation } = {}) {
+  if (!move) return dx || dy || rotation ? 'set by hand' : 'none';
+  if (move.status === 'unsure') return 'automatic, no fit found: pages compared unshifted';
+  return `automatic, ${Math.floor(move.agreement * 100)}% of linework agrees`;
+}
 
 function safeText(value) {
   const text = String(value ?? '');
@@ -57,7 +64,7 @@ export function suggestedComparePdfReportName(oldPath, newPath, oldPage, newPage
 }
 
 export function createCompareChangeReportModel({
-  oldPath, newPath, oldPage, newPage, offset, pairing, changes, generatedAt,
+  oldPath, newPath, oldPage, newPage, offset, move, pairing, changes, generatedAt,
 }) {
   if (!oldPath || !newPath || !Number.isInteger(oldPage) || !Number.isInteger(newPage)) {
     throw new Error('A document and page are required for each side of the comparison.');
@@ -71,6 +78,7 @@ export function createCompareChangeReportModel({
     pairingStatus, confirmedAt,
     alignment: {
       dx: number(alignment.dx), dy: number(alignment.dy), rotation: number(alignment.rotation),
+      method: offset ? alignmentMethod(move, offset) : '',
     },
     changes: (changes || []).flatMap((change, index) => {
       if (!change || !['added', 'removed', 'modified'].includes(change.type)) return [];
@@ -89,6 +97,13 @@ export function createCompareChangeReportModel({
   };
 }
 
+// The alignment a batch pair was compared with. A pair that was to be aligned
+// on its own and has no result has none.
+function batchPairAlignment(batch, result) {
+  if (result?.move) return { offset: result.move.offset, move: result.move };
+  return { offset: batch.offset?.auto ? null : batch.offset };
+}
+
 function compareChangeRows(options) {
   const report = createCompareChangeReportModel(options);
   const rows = [HEADERS];
@@ -102,13 +117,14 @@ function compareChangeRows(options) {
       change.x, change.y, change.width, change.height,
       change.coordinateUnit, change.detectScale, change.pixelCount,
       change.pageView.x, change.pageView.y, change.pageView.width, change.pageView.height, change.pageView.frame,
+      report.alignment.method,
     ]);
   }
   // Keep the document pair in the report even when no differences are found.
   if (rows.length === 1) {
     rows.push([report.generatedAt, safeText(report.oldPath), report.oldPage, safeText(report.newPath), report.newPage, report.pairingStatus, report.confirmedAt,
       report.alignment.dx, report.alignment.dy, report.alignment.rotation,
-      '', 'none', '', 'unreviewed', '', '', '', '', '', '', '', '', '', '', '', '', '']);
+      '', 'none', '', 'unreviewed', '', '', '', '', '', '', '', '', '', '', '', '', '', report.alignment.method]);
   }
   return rows;
 }
@@ -148,7 +164,7 @@ export function createBatchCompareReportModel(batch, generatedAt = new Date(batc
         report: createCompareChangeReportModel({
           oldPath: batch.oldPath, newPath: batch.newPath,
           oldPage: pair.oldPage, newPage: pair.newPage,
-          offset: batch.offset, pairing: pair,
+          ...batchPairAlignment(batch, result), pairing: pair,
           changes: status === 'completed' ? result.changes : [], generatedAt,
         }),
       };
@@ -169,7 +185,7 @@ export function buildBatchCompareChangeReport(batch, generatedAt = new Date(batc
     const pairRows = compareChangeRows({
       oldPath: batch.oldPath, newPath: batch.newPath,
       oldPage: pair.oldPage, newPage: pair.newPage,
-      offset: batch.offset, pairing: pair, changes: result?.changes || [], generatedAt,
+      ...batchPairAlignment(batch, result), pairing: pair, changes: result?.changes || [], generatedAt,
     });
     if (result) rows.push(...pairRows.slice(1).map(row => [...row, 'completed', '']));
     else {

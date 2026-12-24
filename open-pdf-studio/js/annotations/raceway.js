@@ -22,8 +22,8 @@
 // connection on the parent's end point, plus a reducer when the sizes differ.
 //
 // Every corner is an elbow: a circular arc tangent to both segments at the
-// fitting's standard radius (conduit: centre-line radius from NEC Chapter 9
-// Table 2 for one-shot/full-shoe bends; tray: inside radius of the fitting).
+// fitting's standard radius (conduit: centre-line radius of the standard
+// factory elbow; tray: inside radius of the fitting).
 // Physical sizes are in inches here, but nothing below assumes imperial: the
 // caller passes `pxPerIn` (page points per inch at the run, from the page
 // scale), and a metric catalog can be added the same way. Without a
@@ -158,6 +158,9 @@ const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : nu
 // A size in inches from a file or a field: positive and at most 100 ft.
 const size = (v) => { const n = pos(v); return n != null && n <= 1200 ? n : null; };
 
+/** The most height, in feet, a run's risers and drops can add. */
+export const MAX_VERT_FT = 2000;
+
 /** A clean raceway object (defaults for anything missing or invalid). */
 export function normalizeRaceway(raw = {}) {
   const kind = RACEWAY_KINDS.includes(raw?.kind) ? raw.kind : 'conduit';
@@ -189,6 +192,9 @@ export function normalizeRaceway(raw = {}) {
       heightIn: size(raw.heightIn) ?? size(raw.widthIn) ?? DEFAULT_WIREWAY.heightIn };
   }
   if (pos(raw.radiusIn)) out.radiusIn = pos(raw.radiusIn);
+  // The height of a pipe's or duct's risers and drops, which a plan does not show.
+  const vert = kind === 'pipe' || kind === 'duct' ? pos(raw.vertFt) : null;
+  if (vert && vert <= MAX_VERT_FT) out.vertFt = vert;
   return withBranch(withExtras(out, raw), raw);
 }
 
@@ -228,6 +234,9 @@ function normalizeDuct(raw) {
   if (ins && ins <= 12) out.insulationIn = ins;
   return out;
 }
+
+/** Whether a run turns up or down at one of its points (a riser or drop mark). */
+export const hasVerticalMark = (rw) => Object.values(rw?.marks || {}).some((m) => !!verticalOf(m));
 
 /** Fall per unit of run of a slope ({ value, unit }): 1/4"/ft → 0.0208. */
 export function slopeRatio(slope) {

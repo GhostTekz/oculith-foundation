@@ -12,19 +12,19 @@ import {
 } from '../../stores/cad-import-instellingen.js';
 import {
   MM_PER_EENHEID, PAPIERFORMATEN, STANDAARDSCHALEN, GROTE_COORDINAAT, LAYOUT_PAPIER_STANDAARD, buitenBestanden, decimaalTeken,
-  eenheidMelding, effectiefDoel, effectiefGebied, filterLagen, gebiedMaatMm, gebiedUitLagen, getalTekst, grootteTekst, importArgumenten, lagenKeuze,
+  eenheidMelding, effectiefDoel, effectiefGebied, filterLagen, gebiedMaatMm, gebiedUitLagen, getalTekst, grootteTekst, importArgumenten, lagenKeuze, mapVan,
   lagenVoorRuimte, layoutPagina, faseWeergave, leesImportFout, leesWaarschuwingen, limitsOmvatten, modelInhoudOpPapier,
   oorsprongVerschuiving, papierInstellingen, papierSamenvatting, papierTeKlein, papierVoorstel, ruimteVan, schaalTekst,
   schoonZoekpaden, sorteerLagen, standaardUitgesloten, vensterGeldig, weggelatenLagen, zetNietPlotbaar, MAX_PAGINA_MM, papiermaatMm,
 } from '../../../pdf/cad-import-logica.js';
 import {
-  aantalInWachtrij, annuleerImport, controleerZoekpaden, importeerTekening, importGrenzen, kiesTekening, kiesZoekpad,
+  aantalInWachtrij, annuleerImport, controleerZoekpaden, importeerTekening, importGrenzen, kiesPlotstijl, kiesTekening, kiesZoekpad,
   laatTekeningLos, legTekeningOpPagina, luisterImportVoortgang, luisterWachtrij, meetschaalHuidigePagina, nieuwJobId,
   openImportAlsNieuwDocument, ruimOp, ruimOudeImportsOp, tijdelijkPdfPad, verkenTekening, voegImportToeAanDocument,
-  volgendeTekening, zoekBuitenBestanden,
+  volgendeTekening, zoekBuitenBestanden, zoekPlotstijl,
 } from '../../../pdf/cad-import.js';
 import CadImportPreview from './CadImportPreview.jsx';
-import { CadBuitenBestanden, CadGeavanceerd, CadKleurentabel, CadKleurstand, CadLettertabel } from './CadImportWeergave.jsx';
+import { CadBuitenBestanden, CadGeavanceerd, CadKleurentabel, CadKleurstand, CadLettertabel, CadPlotstijl } from './CadImportWeergave.jsx';
 
 const TABS = ['layers', 'coordinates', 'view'];
 const VASTE_DRAAIINGEN = [0, 90, 180, 270];
@@ -830,9 +830,11 @@ export default function CadImportDialog(props) {
 
         {/* Weergave */}
         <div id="cad-panel-view" role="tabpanel" aria-labelledby="cad-tab-view" aria-hidden={tab() !== 'view'} class="cad-tab-content cad-tab-scroll" classList={{ active: tab() === 'view' }}>
-          <div class="cad-row">
+          <CadPlotstijl inst={inst} setInst={setInst} bezig={bezig} pad={pad} naam={() => ruimte()?.plotStyle || ''}
+            kies={() => kiesPlotstijl(mapVan(pad()))} zoek={(naam) => zoekPlotstijl(pad(), naam, schoonZoekpaden(inst.searchPaths, grenzen()?.maxSearchPaths))} />
+          <div class="cad-row" classList={{ 'cad-disabled': !!inst.plotStyle }}>
             <label class="cad-label" for={veld('colors')}>{t('cadImport.colors')}</label>
-            <select id={veld('colors')} class="cad-select" value={inst.colors} onChange={(e) => setInst('colors', e.target.value)}>
+            <select id={veld('colors')} class="cad-select" value={inst.colors} disabled={!!inst.plotStyle} onChange={(e) => setInst('colors', e.target.value)}>
               <option value="file">{t('cadImport.colorsFile')}</option>
               <option value="black">{t('cadImport.colorsBlack')}</option>
               <option value="gray">{t('cadImport.colorsGray')}</option>
@@ -840,10 +842,12 @@ export default function CadImportDialog(props) {
               <option value="single">{t('cadImport.colorsSingle')}</option>
             </select>
           </div>
-          <CadKleurstand inst={inst} setInst={setInst} />
-          <div class="cad-row">
+          <Show when={!inst.plotStyle}>
+            <CadKleurstand inst={inst} setInst={setInst} />
+          </Show>
+          <div class="cad-row" classList={{ 'cad-disabled': !!inst.plotStyle }}>
             <label class="cad-label" for={veld('lineweight')}>{t('cadImport.lineweight')}</label>
-            <select id={veld('lineweight')} class="cad-select cad-select-short" value={inst.lineweight}
+            <select id={veld('lineweight')} class="cad-select cad-select-short" value={inst.lineweight} disabled={!!inst.plotStyle}
               title={keuzeTekst(inst.lineweight, { file: 'lineweightFile', fixed: 'lineweightFixed', pens: 'lineweightPens' })}
               onChange={(e) => setInst('lineweight', e.target.value)}>
               <option value="file">{t('cadImport.lineweightFile')}</option>
@@ -851,10 +855,10 @@ export default function CadImportDialog(props) {
               <option value="pens">{t('cadImport.lineweightPens')}</option>
             </select>
             <input type="number" class="cad-input cad-input-short" step="0.05" min="0" max="5" value={inst.lineweightMm}
-              disabled={inst.lineweight !== 'fixed'} onChange={(e) => setInst('lineweightMm', Math.min(5, Math.max(0, Number(e.target.value) || 0.25)))} />
+              disabled={!!inst.plotStyle || inst.lineweight !== 'fixed'} onChange={(e) => setInst('lineweightMm', Math.min(5, Math.max(0, Number(e.target.value) || 0.25)))} />
             <span class="cad-note">mm</span>
           </div>
-          <Show when={inst.lineweight === 'pens'}>
+          <Show when={!inst.plotStyle && inst.lineweight === 'pens'}>
             <CadKleurentabel inst={inst} setInst={setInst} lagen={() => scan()?.layers} maxPennen={grenzen()?.maxPens} />
           </Show>
           <div class="cad-row">

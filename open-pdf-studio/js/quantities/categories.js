@@ -6,6 +6,7 @@ import { totalBarLengthM } from '../annotations/stavenreeks.js';
 import { documentName } from '../core/document-name.js';
 import { engineTotal, nettoVlakOppervlak, vlakRegion } from '../annotations/vlak-ringen.js';
 import { areaState } from '../annotations/area-rule.js';
+import { sampleSplineArrow } from '../annotations/spline-arrow-geometry.js';
 import { veelhoekGrondvorm } from '../pdf/saver/veelhoek-grondvorm.js';
 
 // --- Vertaalhaak -----------------------------------------------------------
@@ -232,6 +233,43 @@ function areaUnit(el) {
   return m ? m.unit : null;
 }
 
+const isArc = (el) => el.type === 'arc' && el.radius > 0
+  && [el.centerX, el.centerY, el.startAngle, el.endAngle].every(Number.isFinite);
+
+// The angle an arc markup turns through, as it is drawn (clockwise on the page, from its start to its end).
+function arcSweep(el) {
+  const turn = 2 * Math.PI;
+  const sweep = el.endAngle - el.startAngle;
+  return sweep >= turn ? turn : ((sweep % turn) + turn) % turn;
+}
+
+/**
+ * A point on the drawn shape, to look up the page scale there (scale regions
+ * and viewports depend on the place): the middle of a line or a box, the
+ * mean of its points, the middle of an arc.
+ */
+export function scaleAnchor(a) {
+  if (typeof a.startX === 'number' && typeof a.endX === 'number') {
+    return { x: (a.startX + a.endX) / 2, y: (a.startY + a.endY) / 2 };
+  }
+  if (typeof a.x === 'number' && typeof a.y === 'number'
+      && typeof a.width === 'number' && typeof a.height === 'number') {
+    return { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+  }
+  const pts = [a.points, a.path, a.controlPoints].find((list) => Array.isArray(list) && list.length);
+  if (pts) {
+    const cx = pts.reduce((s, p) => s + (p.x ?? 0), 0) / pts.length;
+    const cy = pts.reduce((s, p) => s + (p.y ?? 0), 0) / pts.length;
+    return { x: cx, y: cy };
+  }
+  if (isArc(a)) {
+    // The middle of the drawn arc: its centre can lie far outside the detail it is in.
+    const mid = a.startAngle + arcSweep(a) / 2;
+    return { x: a.centerX + a.radius * Math.cos(mid), y: a.centerY + a.radius * Math.sin(mid) };
+  }
+  return { x: 0, y: 0 };
+}
+
 // Som van de pixel-lengtes van de segmenten van een element. Ondersteunt zowel
 // start/eind-geometrie (line/arrow) als een points-array (polyline/wand/spline/
 // arc/pen). Retourneert null als er geen bruikbare geometrie is.
@@ -240,8 +278,11 @@ function pixelLength(el) {
       && typeof el.startY === 'number' && typeof el.endY === 'number') {
     return Math.hypot(el.endX - el.startX, el.endY - el.startY);
   }
+  if (isArc(el)) return el.radius * arcSweep(el);
+  // A spline keeps the clicked points; its length is that of the curve drawn through them.
   const pts = Array.isArray(el.points) ? el.points
-    : (Array.isArray(el.path) ? el.path : null);
+    : Array.isArray(el.path) ? el.path
+      : Array.isArray(el.controlPoints) && el.controlPoints.length >= 3 ? sampleSplineArrow(el.controlPoints) : null;
   if (pts && pts.length >= 2) {
     let total = 0;
     for (let i = 0; i < pts.length - 1; i++) {

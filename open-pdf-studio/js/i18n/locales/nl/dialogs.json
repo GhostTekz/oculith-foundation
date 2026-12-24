@@ -850,6 +850,13 @@
     "largeCoordinates": "Grote coördinaten: de verschuiving houdt de tekening nauwkeurig.",
     "measure": "Meetschaal schrijven (de maatvoering klopt meteen)",
     "modelMatrix": "Koppeling met de tekeningcoördinaten bewaren",
+    "plotStyle": "Plotstijltabel:",
+    "plotStyleHint": "Een .ctb- of .stb-bestand bepaalt de kleuren, rastering en lijndiktes waarmee de tekening geplot wordt. Lijntypes en vulpatronen uit de tabel worden niet toegepast.",
+    "plotStyleNamed": "De tekening gebruikt {{file}}.",
+    "plotStyleUse": "Deze tabel gebruiken",
+    "plotStyleFailed": "De plotstijltabel kon niet gelezen worden. Kies een .ctb- of .stb-bestand.",
+    "warn_plotStyleMismatch": "De plotstijltabel is van een andere soort (.ctb of .stb) dan de tekening verwacht: kleuren en lijndiktes kunnen afwijken.",
+    "warn_plotStyleNamedDxf": "Stijlnamen worden niet uit een DXF-bestand gelezen, dus de .stb-tabel had weinig of geen effect. Importeer de DWG.",
     "colors": "Kleuren:",
     "colorsFile": "Volgens het bestand",
     "colorsBlack": "Alles zwart",
@@ -1322,5 +1329,23 @@
     "discardAndReload": "Verwerpen en opnieuw laden",
     "back": "Terug",
     "copyWord": "kopie"
+  },
+  "codeTables": {
+    "title": "Normtabellen",
+    "intro": "De app bevat geen tabellen uit de elektrotechnische norm. Uw bedrijf vult het lege bestand in uit het eigen gelicentieerde normboek en laadt het hier. De tabellen blijven op deze computer. Hetzelfde bestand werkt in de rekenhulpen voor het werk.",
+    "none": "Geen tabellen geladen. De buisvulling is een schatting op basis van fabrikantmaten.",
+    "inUse": "In gebruik, geladen op {{date}}",
+    "preparedBy": "Opgesteld door {{name}}",
+    "section": "{{title}}: {{count}} rijen",
+    "saveBlank": "Leeg bestand opslaan…",
+    "choose": "Bestand kiezen…",
+    "use": "Deze tabellen gebruiken",
+    "close": "Sluiten",
+    "remove": "Verwijderen",
+    "keep": "Behouden",
+    "removeAsk": "Deze tabellen van deze computer verwijderen? Controles die ze nodig hebben, stoppen tot er weer tabellen zijn geladen.",
+    "notUsable": "Dit bestand kan niet worden gebruikt. Gevonden problemen: {{count}}",
+    "confirm": "Mijn bedrijf bezit de normuitgave waaruit deze waarden komen of heeft er een licentie op. We hebben ze zelf ingevoerd, voor eigen gebruik, en delen of verkopen ze niet.",
+    "failed": "Dat is niet gelukt: {{error}}"
   }
 }

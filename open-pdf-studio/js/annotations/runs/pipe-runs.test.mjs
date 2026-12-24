@@ -193,3 +193,21 @@ test('a pipe in its service colour follows a service change; the schedule groups
   assert.deepEqual(rows[1].fittings, [{ angle: 'v-ball', count: 1 }]);
   assert.equal(rows[1].hangers, 8, '2 × 20 ft of 1" copper at 6 ft');
 });
+
+test('height of risers and drops: shown apart, the drawn length and the hangers stay, only on a scaled sheet', () => {
+  const pts = [{ x: 0, y: 0 }, { x: 720, y: 0 }];
+  const flat = run({ kind: 'pipe', size: '1' }, pts);
+  const up = run({ kind: 'pipe', size: '1', vertFt: 12 }, pts);
+  near(up.measureValue, flat.measureValue);
+  assert.equal(up.measureHangers, flat.measureHangers);
+  assert.match(up.measureText, / \+ .*12.* vertical · /u);
+  assert.doesNotMatch(flat.measureText, /vertical/u);
+  const uncal = { type: 'measurePerimeter', measureKind: 'raceway', points: pts, raceway: { kind: 'pipe', vertFt: 12 } };
+  Object.assign(uncal, computeMeasureExtras(uncal, { pixelsPerUnit: 1, unit: 'pt', calibrated: false }, fmt));
+  assert.doesNotMatch(uncal.measureText, /vertical/u);
+  // It survives a save and a reopen.
+  assert.equal(measureExtrasFromJson('measurePerimeter', measureExtrasToJson(up)).raceway.vertFt, 12);
+  // Pipe and duct only, and never a negative or absurd height.
+  assert.equal(normalizeRaceway({ kind: 'conduit', vertFt: 12 }).vertFt, undefined);
+  for (const vertFt of [0, -4, 'x', Infinity, 5000]) assert.equal(normalizeRaceway({ kind: 'duct', vertFt }).vertFt, undefined);
+});

@@ -5692,6 +5692,7 @@ pub fn run(opts: StartupOpts) {
             cad_import::release_cad_import,
             cad_import::locate_cad_externals,
             cad_import::check_cad_search_paths,
+            cad_import::locate_cad_plot_style,
             cad_import::preview_cad_import,
             cad_import::discard_cad_preview,
             cad_import::cad_import_limits,

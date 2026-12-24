@@ -8,7 +8,7 @@
 use super::walk::{VisitBudget, WalkSettings, Walker, DEFAULT_MAX_VISITS};
 use super::xref::{ExternalFile, ExternalKind, ExternalList, ExternalStatus, Located, SearchPaths, MAX_LISTED_EXTERNALS};
 use super::{space_bounds, Drawing, ImportError, ImportOptions, ImportPhase, ImportProgress};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use crate::page_space::DrawingUnit;
 use acadrust::entities::EntityType;
@@ -103,6 +103,8 @@ pub struct SpaceScan {
     /// Viewports die alleen door het vangnet als blad zijn aangemerkt; het
     /// venster meldt ze vóór de import (`sheetByCoverage`).
     pub sheets_by_coverage: u64,
+    /// Bestandsnaam van de plotstijltabel die de layout noemt; leeg = geen.
+    pub plot_style: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -157,6 +159,24 @@ pub struct SpaceRecord {
     pub record: String,
     pub is_model: bool,
     pub order: i16,
+}
+
+/// De layout "Model": daar staan de plotinstellingen van de modelruimte.
+fn model_layout(document: &CadDocument) -> Option<&acadrust::objects::Layout> {
+    document.objects.values().find_map(|object| match object {
+        ObjectType::Layout(layout) if layout.name.eq_ignore_ascii_case("Model") => Some(layout),
+        _ => None,
+    })
+}
+
+/// De naam zonder map, of leeg als het geen plotstijltabel is.
+fn plot_style_name(layout: Option<&acadrust::objects::Layout>) -> String {
+    let name = layout.map(|l| super::xref::display_name(&l.plot_style_sheet)).unwrap_or_default();
+    let known = Path::new(&name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| super::plot_style::EXTENSIONS.iter().any(|known| e.eq_ignore_ascii_case(known)));
+    if known { name } else { String::new() }
 }
 
 fn layout_records(document: &CadDocument) -> Vec<(SpaceRecord, Option<&acadrust::objects::Layout>)> {
@@ -383,7 +403,7 @@ pub fn scan_with_paths(
     let mm_per_unit = unit.map(|u| u.mm_per_unit()).unwrap_or(1.0);
 
     // Modelruimte: omhullende en aantallen per laag.
-    let (model_bounds, model_stats) = space_bounds(drawing, "model", &options, super::Externals::default(), cancel, &budget)?;
+    let (model_bounds, model_stats) = space_bounds(drawing, "model", &options, None, super::Externals::default(), cancel, &budget)?;
     let mut spaces = Vec::new();
     let model_layers: Vec<SpaceLayerScan> = model_bounds
         .per_layer
@@ -407,6 +427,7 @@ pub fn scan_with_paths(
         viewports: Vec::new(),
         viewports_3d: 0,
         sheets_by_coverage: 0,
+        plot_style: plot_style_name(model_layout(document)),
     });
     step(&mut spaces_done, true);
 
@@ -502,6 +523,7 @@ pub fn scan_with_paths(
             viewports,
             viewports_3d,
             sheets_by_coverage,
+            plot_style: plot_style_name(layout),
         });
         step(&mut spaces_done, true);
     }

@@ -11,6 +11,7 @@ import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { updateAnnotProp } from '../../stores/propertiesStore.js';
 import { systeemSymbolList } from '../../../annotations/rendering/systeem-symbol-cache.js';
+import { safeSvgCached } from '../../../symbols/safe-svg.js';
 
 export default function SysteemPaneelComponentDialog() {
   const alle = systeemSymbolList();
@@ -55,7 +56,7 @@ export default function SysteemPaneelComponentDialog() {
                 style="display:flex;align-items:center;gap:8px;padding:3px 6px;cursor:pointer;border-bottom:1px solid #eee"
                 onClick={() => kies(sym)}
               >
-                <span style="width:28px;height:28px;flex:none;display:inline-flex" innerHTML={sym.svg} />
+                <span style="width:28px;height:28px;flex:none;display:inline-flex" innerHTML={safeSvgCached(sym.svg)} />
                 <span style="flex:1">{sym.name}</span>
                 <span style="opacity:.6">{sym.categorie}</span>
               </div>

@@ -1597,7 +1597,7 @@
   },
   "racewayFill": {
     "conductors": "Conductors",
-    "conductorsTitle": "Conductors in the conduit (NEC Chapter 9 Table 5 areas); include the equipment grounding conductor as a row",
+    "conductorsTitle": "Conductors in the conduit; include the equipment grounding conductor as a row",
     "count": "Count",
     "size": "Size",
     "insulation": "Insulation",
@@ -1605,13 +1605,17 @@
     "addTitle": "Add a conductor row",
     "remove": "Remove this row",
     "fill": "Fill",
-    "fillTitle": "Conductor area as a percentage of the conduit's internal area (NEC Chapter 9 Tables 1 and 4): 1 conductor 53%, 2 conductors 31%, over 2 conductors 40%",
+    "fillTitle": "Conductor area as a percentage of the conduit's inside area. Limits: 1 conductor 53%, 2 conductors 31%, over 2 conductors 40% (NEC Chapter 9 Table 1)",
     "over": "over the limit",
-    "noArea": "No Table 4 area for this size",
+    "noArea": "No area for this size",
     "sizeConduit": "Size conduit",
     "sizeConduitTitle": "Set the trade size to the smallest size of this conduit type the conductors fit in",
     "noFit": "No size of this type fits",
-    "tables": "Conductor areas: {{edition}}, Chapter 9 Table 5. Conduit areas (Table 4) and limits (Table 1): code edition not recorded."
+    "tables": "Areas: {{edition}}, from your code tables.",
+    "tablesEstimate": "Estimate from manufacturers' dimensions. Load your code tables for a code check.",
+    "estimate": "est.",
+    "codeTables": "Open code tables",
+    "sizeConduitNeedsTables": "Needs your company's code tables"
   },
   "raceway": {
     "title": "Run",
@@ -1665,6 +1669,8 @@
     "loadDepth": "Load depth",
     "loadDepthTitle": "Usable loading depth of the tray (NEMA VE 1); empty = the rail height less 1\" (basket and channel: the rail height)",
     "std": "standard",
+    "vertical": "Height (ft)",
+    "verticalTitle": "Feet of riser and drop on this run, which the plan does not show. Added to its length in the schedules",
     "support": "Supports every",
     "supportTitle": "Support (strap, hanger) spacing in feet. Empty = the default for this kind and size (NEC support rules, typical tray span)",
     "verticalTitle": "Angle of the next Up / Down mark (a 90° riser or drop, or a 30°, 45° or 60° vertical elbow)",

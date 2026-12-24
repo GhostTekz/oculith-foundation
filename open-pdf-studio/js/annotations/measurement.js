@@ -717,6 +717,11 @@ export function recalculateAllMeasurements() {
   if (doc) recalculateFor(doc, doc.annotations);
 }
 
+/** The same for one open drawing, active or not. */
+export function recalculateMeasurementsOf(doc) {
+  if (doc) recalculateFor(doc, doc.annotations);
+}
+
 function recalculateFor(doc, annotations) {
   // One pass: the scale sources are collected once instead of once per
   // annotation, and the measurement updates reach the reactive views as one

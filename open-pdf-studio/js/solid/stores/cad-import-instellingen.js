@@ -8,7 +8,7 @@
 // Wat uit het bestand komt (ruimte, lagen, venster) wordt niet onthouden: een
 // laag of layout van een andere tekening zegt niets over deze.
 
-import { kleurTekst, schoonLetters, schoonPennen, schoonZoekpaden } from '../../pdf/cad-import-logica.js';
+import { kleurTekst, plotstijlPad, schoonLetters, schoonPennen, schoonZoekpaden } from '../../pdf/cad-import-logica.js';
 import { ONDERLEGGER_DPI } from '../../pdf/cad-import-plaatsing.js';
 
 /** Standaardwaarden van het importvenster. */
@@ -47,6 +47,8 @@ export const CAD_IMPORT_STANDAARD = Object.freeze({
   monoThreshold: 50,
   singleColor: '#000000',
   pens: Object.freeze([]),
+  // Pad van een plotstijltabel (.ctb of .stb); leeg = geen.
+  plotStyle: '',
   fonts: Object.freeze([]),
   xrefs: true,
   images: true,
@@ -69,7 +71,8 @@ const KEUZES = Object.freeze({
   target: ['new', 'append', 'underlay'],
   units: ['file', 'mm', 'cm', 'm', 'in', 'ft'],
   area: ['extents', 'limits', 'window'],
-  paper: ['auto', 'A4', 'A3', 'A3L', 'A2', 'A2L', 'A1', 'A1L', 'A0', 'Letter', 'Tabloid', 'custom'],
+  paper: ['auto', 'A4', 'A3', 'A3L', 'A2', 'A2L', 'A1', 'A1L', 'A0', 'Letter', 'Tabloid',
+    'ARCH C', 'ARCH D', 'ARCH E1', 'ARCH E', 'ANSI C', 'ANSI D', 'ANSI E', 'custom'],
   orientation: ['auto', 'portrait', 'landscape'],
   placement: ['center', 'lower_left', 'origin'],
   colors: ['file', 'black', 'gray', 'mono', 'single'],
@@ -133,6 +136,7 @@ export function herstelCadImportInstellingen(opgeslagen) {
   // voorkeurenbestand het venster nooit kan breken. Altijd verse lijsten, nooit
   // die van de (bevroren) standaard of van de opgeslagen voorkeuren zelf.
   s.pens = schoonPennen(o.pens);
+  s.plotStyle = plotstijlPad(o.plotStyle);
   s.fonts = schoonLetters(o.fonts);
   s.searchPaths = schoonZoekpaden(o.searchPaths);
   return s;

@@ -110,3 +110,9 @@ test('the catalog key round-trips and an empty model is removed', async () => {
   saveAssemblies(pdf, { v: 1, recipes: [] });
   assert.equal(readAssemblies(pdf), null);
 });
+
+test('a part named like a formula is text in the CSV', () => {
+  const recipe = normalizeRecipe({ id: 'asm_x', name: '=1+1', lines: [{ name: '@SUM(A1)', qty: 1, unit: 'each', unitPrice: 2 }] });
+  const csv = assembliesCsv({ assemblies: { v: 1, recipes: [recipe] }, annotations: [{ id: 'c1', type: 'count', count: 3, assemblyId: 'asm_x' }] });
+  assert.match(csv, /^'=1\+1,'@SUM\(A1\),3,/m);
+});

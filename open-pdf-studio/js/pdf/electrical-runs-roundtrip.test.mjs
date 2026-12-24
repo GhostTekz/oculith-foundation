@@ -100,12 +100,13 @@ test('migration: runs saved before the MEP runs open, recompute and save back un
   openDocument(QUARTER_INCH, runs);
   recalculateAllMeasurements();
   for (const r of runs) {
-    assert.equal(r.measureText, texts.get(r), 'the label is unchanged');
+    // The fill was saved with code tables; without any it is the same figure, marked an estimate.
+    assert.equal(r.measureText.replace('Fill est. ', 'Fill '), texts.get(r), 'the label is unchanged');
     assert.ok(Math.abs(r.measureValue - values.get(r)) < 1e-6, 'the length is unchanged');
     assert.equal(JSON.stringify(r.measureFittings), fits.get(r), 'the fittings are unchanged');
   }
   const emt = runs.find((r) => r.raceway.tag === 'F-3');
-  assert.match(emt.measureText, /^F-3 · .* · 3\/4" EMT · 2 × 90°, 1 × 90° up, 1 × pull box · Bends 90° \| 180° · Fill 7% \(≤40%\)$/u);
+  assert.match(emt.measureText, /^F-3 · .* · 3\/4" EMT · 2 × 90°, 1 × 90° up, 1 × pull box · Bends 90° \| 180° · Fill est\. 7% \(≤40%\)$/u);
   assert.equal(emt.measureHangers, 5, 'supports are new: 49.7 ft of EMT at 10 ft');
   // Saved again: the stored run objects are byte for byte the same.
   const resaved = await save(old, runs, QUARTER_INCH);

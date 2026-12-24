@@ -120,7 +120,7 @@ export async function buildCompareChangeReportPdf(options, fontBytes) {
   line(`New source - page ${report.newPage}`, { size: 10, color: muted });
   line(report.newPath, { size: 10, gap: 11 });
   line(`Page pairing: ${report.pairingStatus}${report.confirmedAt ? ` at ${report.confirmedAt}` : ''}`, { size: 10 });
-  line(`Alignment: dx ${displayNumber(report.alignment.dx)} display px; dy ${displayNumber(report.alignment.dy)} display px; rotation ${displayNumber(report.alignment.rotation)} deg`, { size: 10, gap: 11 });
+  line(`Alignment: dx ${displayNumber(report.alignment.dx)} display px; dy ${displayNumber(report.alignment.dy)} display px; rotation ${displayNumber(report.alignment.rotation)} deg (${report.alignment.method})`, { size: 10, gap: 11 });
   line('Page-view bounds use the top-left of the displayed PDF page at scale 1. Visual regions include compare alignment; these are not raw PDF user-space coordinates.', { size: 9, color: muted, gap: 9 });
   separator();
   line(`Detected changes: ${report.changes.length}`, { size: 13, gap: 9 });
@@ -167,7 +167,12 @@ export async function buildBatchCompareChangeReportPdf(batch, fontBytes, generat
   line(report.oldPath, { size: 10, gap: 9 });
   line('New source document', { size: 10, color: muted });
   line(report.newPath, { size: 10, gap: 11 });
-  line(`Alignment: dx ${displayNumber(report.pairs[0]?.report.alignment.dx ?? '')} display px; dy ${displayNumber(report.pairs[0]?.report.alignment.dy ?? '')} display px; rotation ${displayNumber(report.pairs[0]?.report.alignment.rotation ?? '')} deg`, { size: 10, gap: 10 });
+  // Every pair had the same shift, or each its own: then it is listed below.
+  if (batch.offset?.auto) line('Alignment: automatic, found for each pair and listed with it.', { size: 10, gap: 10 });
+  else {
+    const { dx, dy, rotation, method } = report.pairs[0]?.report.alignment || {};
+    line(`Alignment: dx ${displayNumber(dx ?? '')} display px; dy ${displayNumber(dy ?? '')} display px; rotation ${displayNumber(rotation ?? '')} deg${method ? ` (${method})` : ''}`, { size: 10, gap: 10 });
+  }
   line('Page-view bounds use the top-left of the displayed PDF page at scale 1. Visual regions include compare alignment; these are not raw PDF user-space coordinates.', { size: 9, color: muted, gap: 9 });
   line(`Pairs: ${report.pairs.length} total; ${completed.length} completed; ${failed.length} failed; ${unprocessed.length} not processed`, { size: 10 });
   line(`Detected changes in completed pairs: ${changeCount}`, { size: 10, gap: 10 });
@@ -186,6 +191,7 @@ export async function buildBatchCompareChangeReportPdf(batch, fontBytes, generat
     } else if (pair.status === 'unprocessed') {
       line('NOT PROCESSED - No detection result. Review state: UNREVIEWED.', { size: 10, color: muted, gap: 8, indent: 12 });
     } else {
+      if (batch.offset?.auto) line(`Alignment: dx ${displayNumber(item.alignment.dx)} display px; dy ${displayNumber(item.alignment.dy)} display px (${item.alignment.method})`, { size: 9, color: muted, gap: 6, indent: 12 });
       const count = item.changes.length;
       line(`COMPLETED DETECTION - ${count} ${count === 1 ? 'change' : 'changes'} found. Review state: UNREVIEWED.`, { size: 10, color: accent, gap: 7, indent: 12 });
       if (!count) line('No changes detected for this pair.', { size: 9, color: muted, gap: 7, indent: 12 });
