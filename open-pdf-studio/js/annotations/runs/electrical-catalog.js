@@ -31,8 +31,8 @@ const OD_FMC = table(TRADE_SIZES, [0.635, 0.865, 1.090, 1.345, 1.710, 1.980, 2.4
 const OD_LFMC = table(TRADE_SIZES, [0.700, 0.840, 1.050, 1.315, 1.660, 1.900, 2.375, 2.875, 3.500, 4.000, 4.500]);
 const OD_LFNC = OD_LFMC;
 
-// Minimum bend radius to the centre line (in), NEC Chapter 9 Table 2 (one-shot
-// and full-shoe benders); 3/8" (flexible only) is a nominal 3".
+// Radius (in) of the standard factory elbow, as elbow makers publish it for
+// rigid steel (UL 6) and for PVC; 3/8" (flexible only) is a nominal 3".
 export const BEND_RADIUS_IN = Object.freeze({ '3/8': 3, '1/2': 4, '3/4': 4.5, '1': 5.75, '1-1/4': 7.25, '1-1/2': 8.25, '2': 9.5,
   '2-1/2': 10.5, '3': 13, '3-1/2': 15, '4': 16, '5': 24, '6': 30 });
 

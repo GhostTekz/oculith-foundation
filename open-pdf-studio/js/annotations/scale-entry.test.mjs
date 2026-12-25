@@ -340,3 +340,9 @@ test('a fraction is read as written: 11/16" is eleven sixteenths, not 1 and 1/16
   assert.equal(parseRatioInput('3/16" = 1\'-0"'), 64);
   assert.equal(parseRatioInput('11/16" = 1\'-0"'), 12 / 0.6875);
 });
+
+test('a typed 1,250 is refused where the comma groups thousands, never read as 1.25', () => {
+  for (const text of ['1,250', '1,250 mm', "1,250'", '12,345,678']) assert.equal(parseLengthInput(text, 'mm', { decimal: '.' }), null, text);
+  assert.deepEqual(parseLengthInput('1,250', 'm', { decimal: 'either' }), { value: 1.25, unit: 'm' });
+  for (const [text, value] of [['1250', 1250], ['12,5', 12.5], ['0,125', 0.125]]) assert.equal(parseLengthInput(text, 'mm', { decimal: '.' }).value, value, text);
+});

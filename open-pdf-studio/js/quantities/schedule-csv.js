@@ -3,11 +3,7 @@
 // exporteren geen (enorme) data-URL maar een korte placeholder.
 import { approximateNote, formatCell, fmtTotal, isImageCell, overlapNote } from './schedule-templates.js';
 import { qLabel } from './categories.js';
-
-function csvCell(s) {
-  s = String(s ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
+import { csvCell } from '../core/csv-cell.js';
 
 // Cel-tekst voor CSV: beeld-data-URL's worden vervangen door een placeholder
 // zodat het bestand leesbaar/klein blijft. A number is written without the

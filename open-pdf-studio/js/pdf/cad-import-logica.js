@@ -25,6 +25,13 @@ export const PAPIERFORMATEN = Object.freeze([
   { id: 'A0', breedte: 841, hoogte: 1189 },
   { id: 'Letter', breedte: 215.9, hoogte: 279.4 },
   { id: 'Tabloid', breedte: 279.4, hoogte: 431.8 },
+  { id: 'ARCH C', breedte: 457.2, hoogte: 609.6 },
+  { id: 'ARCH D', breedte: 609.6, hoogte: 914.4 },
+  { id: 'ARCH E1', breedte: 762, hoogte: 1066.8 },
+  { id: 'ARCH E', breedte: 914.4, hoogte: 1219.2 },
+  { id: 'ANSI C', breedte: 431.8, hoogte: 558.8 },
+  { id: 'ANSI D', breedte: 558.8, hoogte: 863.6 },
+  { id: 'ANSI E', breedte: 863.6, hoogte: 1117.6 },
 ]);
 
 /** Standaardschalen als noemer N van 1:N (kleiner dan 1 is een vergroting). */
@@ -375,7 +382,8 @@ export function papierVoorstel(maat, inst) {
       }
     }
     for (const p of PAPIERFORMATEN) {
-      if (p.id === 'Letter' || p.id === 'Tabloid') continue;
+      // "Automatisch" kiest alleen uit de A-reeks, net als de omzetter.
+      if (!/^A\d/.test(p.id)) continue;
       const orientaties = inst?.orientation === 'landscape' ? [true]
         : inst?.orientation === 'portrait' ? [false]
           : cw > ch ? [true, false] : [false, true];
@@ -541,6 +549,22 @@ export function kleurTekst(waarde) {
   const tekst = typeof waarde === 'string' ? waarde.trim() : '';
   const hex = tekst.startsWith('#') ? tekst.slice(1) : tekst;
   return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null;
+}
+
+/** Extensies van een plotstijltabel. */
+export const PLOTSTIJL_EXTENSIES = Object.freeze(['ctb', 'stb']);
+
+/** Het pad van een plotstijltabel als het bruikbaar is, anders leeg. */
+export function plotstijlPad(waarde) {
+  if (typeof waarde !== 'string' || waarde.length > 4096) return '';
+  // Absoluut, met een naam vóór de extensie en zonder stuurtekens.
+  const goed = /^([a-z]:[\\/]|[\\/]).*[^\\/]\.(ctb|stb)$/i.test(waarde) && !/[\u0000-\u001f\u007f]/.test(waarde);
+  return goed ? waarde : '';
+}
+
+/** Alleen de bestandsnaam van een pad, met welke schuine streep ook. */
+export function naamVan(pad) {
+  return String(pad || '').split(/[\\/]/).pop();
 }
 
 /** Een lijndikte in mm uit een getal of getypte tekst, of null. */
@@ -839,6 +863,8 @@ export function importArgumenten(inst, o) {
     searchPaths: schoonZoekpaden(inst.searchPaths, o.limits?.maxSearchPaths),
     reuseBlocks: inst.reuseBlocks !== false,
   };
+  const plotstijl = plotstijlPad(inst.plotStyle);
+  if (plotstijl) args.plotStyle = plotstijl;
   if (inst.colors === 'mono') args.monoThreshold = drempelProcent(inst.monoThreshold);
   if (inst.colors === 'single') args.singleColor = kleurTekst(inst.singleColor) || '#000000';
   const beeldpunten = beeldpuntenGrens(inst.maxImageMegapixels, o.limits?.maxImagePixels);
@@ -955,6 +981,7 @@ export function leesImportFout(fout) {
     case 'IMPORT_READ': return { sleutel: 'readFailed', error: waarde };
     case 'IMPORT_IO': return { sleutel: 'failed', error: waarde };
     case 'IMPORT_EXISTS': return { sleutel: 'exists', path: waarde };
+    case 'IMPORT_PLOT_STYLE': return { sleutel: 'plotStyleFailed' };
     case 'IMPORT_WINDOW_INVALID': return { sleutel: 'windowInvalid' };
     default: return { sleutel: 'failed', error: tekst };
   }

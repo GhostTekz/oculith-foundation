@@ -4,6 +4,7 @@ import { state, getActiveDocument } from '../../core/state.js';
 import { goToPage } from '../../pdf/renderer.js';
 import { isTauri, saveFileDialog, writeBinaryFile } from '../../core/platform.js';
 import { followWebLink } from '../../pdf/link-open.js';
+import { csvCell } from '../../core/csv-cell.js';
 import {
   setLinkGroups as setGroups, setLinkCountText as setCountText,
   setLinkEmptyMessage as setEmptyMessage, setLinkSelectedIndex as setSelectedIndex,
@@ -321,15 +322,7 @@ export async function exportLinksToCSV() {
     ]);
   }
 
-  const csv = rows.map(row =>
-    row.map(cell => {
-      const str = String(cell);
-      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    }).join(',')
-  ).join('\n');
+  const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
 
   if (isTauri()) {
     try {

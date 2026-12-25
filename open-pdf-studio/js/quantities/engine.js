@@ -1,13 +1,26 @@
 // Hoeveelheden — schedule-engine (puur). filter → sorteer → groepeer → totaliseer.
 import { categoryOf, fieldsForCategories, qLabel } from './categories.js';
+import { decimalMark } from '../core/typed-number.js';
+
+// An element without the value (no length, no area) is not "less than" anything.
+const known = (v) => v != null && v !== '';
+
+// The number typed in a filter: 1,250 is a thousand two hundred fifty where
+// the region writes a decimal point; otherwise a comma is the decimal mark.
+function typed(v) {
+  if (typeof v !== 'string') return Number(v);
+  const s = v.trim();
+  if (decimalMark() === '.' && /^[+-]?[1-9]\d{0,2}(?:,\d{3})+(?:\.\d*)?$/.test(s)) return Number(s.replace(/,/g, ''));
+  return Number(s.replace(',', '.'));
+}
 
 const OPS = {
   '=':   (a, b) => String(a ?? '') === String(b ?? ''),
   '!=':  (a, b) => String(a ?? '') !== String(b ?? ''),
-  '>':   (a, b) => Number(a) > Number(b),
-  '>=':  (a, b) => Number(a) >= Number(b),
-  '<':   (a, b) => Number(a) < Number(b),
-  '<=':  (a, b) => Number(a) <= Number(b),
+  '>':   (a, b) => known(a) && Number(a) > typed(b),
+  '>=':  (a, b) => known(a) && Number(a) >= typed(b),
+  '<':   (a, b) => known(a) && Number(a) < typed(b),
+  '<=':  (a, b) => known(a) && Number(a) <= typed(b),
   'has': (a) => a != null && a !== '',
   'none': (a) => a == null || a === '',
 };

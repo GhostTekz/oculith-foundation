@@ -1406,6 +1406,13 @@
             "A0",
             "Letter",
             "Tabloid",
+            "ARCH C",
+            "ARCH D",
+            "ARCH E1",
+            "ARCH E",
+            "ANSI C",
+            "ANSI D",
+            "ANSI E",
             "custom"
           ],
           "type": "string"
@@ -1435,6 +1442,10 @@
             "lower_left",
             "origin"
           ],
+          "type": "string"
+        },
+        "plotStyle": {
+          "description": "Absolute path of a plot style table (.ctb or .stb). It sets colours, screening and line weights, so it excludes colors, lineweight and pens. \"\" uses no table.",
           "type": "string"
         },
         "reuseBlocks": {
@@ -1667,7 +1678,14 @@
             "A3L",
             "Letter",
             "Legal",
-            "Tabloid"
+            "Tabloid",
+            "ARCH C",
+            "ARCH D",
+            "ARCH E1",
+            "ARCH E",
+            "ANSI C",
+            "ANSI D",
+            "ANSI E"
           ],
           "type": "string"
         },
@@ -1757,7 +1775,14 @@
             "A3L",
             "Letter",
             "Legal",
-            "Tabloid"
+            "Tabloid",
+            "ARCH C",
+            "ARCH D",
+            "ARCH E1",
+            "ARCH E",
+            "ANSI C",
+            "ANSI D",
+            "ANSI E"
           ],
           "type": "string"
         },

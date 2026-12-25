@@ -86,6 +86,7 @@ const IssuesDialog = lazy(() => import('./field/IssuesDialog.jsx'));
 const SymbolLibraryDialog = lazy(() => import('./field/SymbolLibraryDialog.jsx'));
 const CadExportDialog = lazy(() => import('./dialogs/CadExportDialog.jsx'));
 const CadImportDialog = lazy(() => import('./dialogs/CadImportDialog.jsx'));
+const CodeTablesDialog = lazy(() => import('./dialogs/CodeTablesDialog.jsx'));
 const TitleBlockTemplateDialog = lazy(() => import('./dialogs/TitleBlockTemplateDialog.jsx'));
 const BatchOpsDialog = lazy(() => import('./dialogs/BatchOpsDialog.jsx'));
 const AiConnectionsDialog = lazy(() => import('./dialogs/AiConnectionsDialog.jsx'));
@@ -150,6 +151,7 @@ const DIALOG_MAP = {
   'capture-viewer': CaptureViewerDialog,
   'page-labels': PageLabelsDialog,
   'sheet-names': SheetNamesDialog,
+  'code-tables': CodeTablesDialog,
   'title-block-template': TitleBlockTemplateDialog,
   'batch-link': BatchLinkDialog,
   'multiply': MultiplyDialog,

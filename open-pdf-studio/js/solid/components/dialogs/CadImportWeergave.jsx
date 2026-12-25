@@ -6,11 +6,11 @@
 // staan in cad-import-logica.js en zijn daar getest; hier staat alleen wat de
 // gebruiker ziet. `inst` en `setInst` zijn de instellingen van het venster.
 
-import { createMemo, For, Index, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show } from 'solid-js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import {
   MAX_LETTERS, MAX_MEGAPIXELS, MAX_PENDIKTE_MM, MAX_PENNEN, MAX_ZOEKPADEN, drempelProcent, kleurTekst,
-  lettersVoorTekening, metLetterRegel, metNieuwePen, metPenKleur, pendikte, pennenUitLagen, schoonZoekpaden,
+  lettersVoorTekening, metLetterRegel, metNieuwePen, metPenKleur, naamVan, pendikte, pennenUitLagen, plotstijlPad, schoonZoekpaden,
 } from '../../../pdf/cad-import-logica.js';
 
 const kleinste = (grens, eigen) => (Number.isFinite(Number(grens)) && Number(grens) >= 0 ? Math.min(Number(grens), eigen) : eigen);
@@ -33,6 +33,61 @@ function KleurVeld(props) {
       <input type="text" class="cad-input cad-input-short cad-input-code" aria-label={props.label} maxLength={7}
         spellcheck={false} disabled={props.uit} value={props.waarde} onChange={(e) => kies(e.target)} />
     </>
+  );
+}
+
+/**
+ * De plotstijltabel (.ctb of .stb). `naam` is de tabel die de gekozen ruimte in
+ * de tekening noemt. Ze wordt alleen voorgesteld en nooit vanzelf gebruikt.
+ * `zoek(naam)` zoekt haar bij de tekening en in de zoekpaden, `kies()` opent
+ * het bestandsvenster.
+ */
+export function CadPlotstijl(props) {
+  const { t } = useTranslation('dialogs');
+  const inst = props.inst;
+  const [gevonden, setGevonden] = createSignal('');
+  let ronde = 0;
+  onCleanup(() => { ronde += 1; });
+  createEffect(on([() => props.naam(), () => props.pad(), () => JSON.stringify(inst.searchPaths)], async ([naam]) => {
+    const deze = ++ronde;
+    setGevonden('');
+    if (!naam) return;
+    const pad = plotstijlPad(await props.zoek(naam));
+    if (deze === ronde) setGevonden(pad);
+  }));
+  const kies = async () => {
+    const pad = plotstijlPad(await props.kies());
+    if (pad) props.setInst('plotStyle', pad);
+  };
+  return (
+    <div class="cad-row cad-row-top">
+      <label class="cad-label">{t('cadImport.plotStyle')}</label>
+      <div class="cad-subtable">
+        <div class="cad-subrow">
+          <Show when={inst.plotStyle}>
+            <span class="cad-path" title={inst.plotStyle}><bdi>{naamVan(inst.plotStyle)}</bdi></span>
+          </Show>
+          <button type="button" class="pref-btn cad-small-btn" disabled={props.bezig()}
+            aria-label={`${t('cadImport.plotStyle')} ${t('cadImport.browse')}`} onClick={kies}>{t('cadImport.browse')}</button>
+          <Show when={inst.plotStyle}>
+            <button type="button" class="pref-btn cad-small-btn" disabled={props.bezig()}
+              aria-label={`${t('cadImport.remove')}: ${naamVan(inst.plotStyle)}`} onClick={() => props.setInst('plotStyle', '')}>
+              {t('cadImport.remove')}
+            </button>
+          </Show>
+        </div>
+        <Show when={props.naam()}>
+          <div class="cad-subrow">
+            <span class="cad-note">{t('cadImport.plotStyleNamed', { file: props.naam() })}</span>
+            <Show when={gevonden() && gevonden() !== inst.plotStyle}>
+              <button type="button" class="pref-btn cad-small-btn" disabled={props.bezig()} title={gevonden()}
+                onClick={() => props.setInst('plotStyle', gevonden())}>{t('cadImport.plotStyleUse')}</button>
+            </Show>
+          </div>
+        </Show>
+        <div class="cad-note">{t('cadImport.plotStyleHint')}</div>
+      </div>
+    </div>
   );
 }
 

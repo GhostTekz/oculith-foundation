@@ -687,7 +687,9 @@ The bottom section of the Layers panel lists the PDF's own layers (optional cont
 
 - Choose the **Old** and **New** document and page, then **Overlay** (both on top of each other) or **Side-by-side** (two synchronised views). **Swap** exchanges old and new.
 - In Overlay, the **Earlier page** slider controls how strongly the old PDF appears over the new PDF; 0% shows only the new PDF. The change highlights remain separate from the page images.
-- **Align** shifts or rotates the earlier page onto the current page. Its position stays fixed to the drawing while zooming.
+- **Line up pages automatically** is on when a comparison starts. For every page pair it finds how far the drawing moved on its sheet and shifts the earlier page onto the current one, so a drawing that only moved is not listed as changed. The note beside it says how much of the linework agrees, or that the pages could not be lined up; those are compared as they lie on their sheets. It shifts only: a page that was turned or drawn at another scale is not lined up.
+- **Align** (in Overlay) shifts or rotates the earlier page by hand. A typed shift turns automatic alignment off and applies to every page pair. Turning the automatic alignment off or on again clears it. The position stays fixed to the drawing while zooming.
+- On a page that was shifted, a line that moved less than about a pixel of the comparison image, or that only became lighter or darker, is not listed as a change.
 - **Marking** shows changes as a filled **Box** or a **Contour**. The **Changes** list shows Added, Removed and Modified regions. The **Text** tab lists text differences.
 - **Page pairs**: match pages manually, or **Suggest matches** from embedded page labels. Each pair must be confirmed before its report is trusted.
 - **Compare confirmed pairs** runs all confirmed pairs in batch. **Export batch CSV** and **Export batch PDF** write the reports. A failed pair is reported apart from a pair with no changes.
@@ -738,6 +740,7 @@ duct (air). Every run kind works the same way and saves in the PDF.
 ### Marks, tags and branches
 
 - Marks on the last point: **Pull box** and **J-box** (no elbow, the bend count restarts; the label shows each section, for example `Bends 270° | 270°`), **Up** and **Down** (a riser or drop at 90°, or 30°, 45° or 60° from the angle list), **End cap**, and on pipe **Valve** (gate, ball, check, PRV, backflow preventer, butterfly) and **Cleanout**, on duct **Damper** (volume, fire, fire/smoke). Valves and dampers are counted run marks. Properties lists every mark with a remove button.
+- **Height (ft)** on a pipe or duct run holds the feet of its risers and drops, which the plan does not show. On a scaled sheet it is added to the length in the run schedules and to the duct surface area.
 - **Tag** gives the run an ID such as a feeder number (`F-3`).
 - Start a run on another run of the same kind to branch from it. The app derives the fitting from the geometry: a tee, cross or reducer; on a drain line a wye or combo wye; on duct a takeoff, tee or transition. Two short opposite duct bends count as one offset.
 - Over 360° of conduit bends in one pull section, the label shows a red warning.
@@ -746,7 +749,8 @@ duct (air). Every run kind works the same way and saves in the PDF.
 ### Run schedule and fill
 
 - The Measurements panel shows a **Run schedule** section for the page or document, with tabs for the **Run schedule** (all runs) and the **Raceway**, **Piping** and **Duct schedule** (the tabs show when the document has more than one family; with conduit, tray and wireway alone the section is the **Raceway schedule**): totals by system, material and size (or by tag, material or system), with runs, length, fittings and marks by kind, the worst pull section, supports and duct area. Lengths add up only on scaled sheets; otherwise the row says "Scale not set" in page points. **Place on page** adds it as a table; **Export CSV** saves it.
-- **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits. Under the fill the panel names the code edition of its tables: the conductor areas are those of NEC 2017, Chapter 9 Table 5; no edition is recorded for the conduit areas (Table 4) and the limits (Table 1).
+- **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits. The app comes without the electrical code's conduit and wire area tables: until you load your own, the fill is an estimate from manufacturers' dimensions (`Fill est. 13%`), never shown as over the limit, and **Size conduit** is off.
+- **Code tables**: **Open code tables** under the fill. **Save blank file…** gives a file to fill in from your company's own licensed code book; **Choose file…** checks it and lists every problem with its row; confirm that your company holds the edition and choose **Use these tables**. They stay on this computer and are never put in a drawing.
 
 The bend total, fill, hanger counts and areas are aids. Check them against the project specification, the applicable codes and the manufacturer's data.
 
@@ -915,6 +919,8 @@ OCR runs on the desktop only.
 - **Coordinates**: model space or a layout; drawing units (from the file, or millimetres when the file states none); area (extents, limits or a window); scale (fit to paper or a custom scale); paper size, margin, rotation and placement. Large coordinates are shifted to keep accuracy.
 - **Write the measuring scale** sets the page scale so measurements are correct straight away. **Keep the link to the drawing coordinates** lets an export put geometry back at its model coordinates.
 - **Appearance**: colours (as in the file, all black or greyscale), line weights, hatches, line types, text, dimensions, block attributes and points.
+- **Plot style table** (on Appearance): choose a `.ctb` or `.stb` file to give the page the colours, greyscale, screening, line weights and line ends the drawing is plotted with. The window names the table the drawing uses and offers it when the file is next to the drawing or in a search folder; it is never applied by itself. With a table set, the colour and line weight choices are off. Objects with a true colour (not one of the 255 index colours) keep it under a `.ctb`. Line types, fill patterns, dithering and pen numbers from the table are not applied. Style names are read from DWG only, so a `.stb` table has little effect on a DXF.
+- **Paper sizes** include A4 to A0, Letter, Tabloid, ARCH C, D, E1 and E, and ANSI C, D and E.
 - **Import into** a new document, or a new page after the current one. Settings can be saved as presets.
 - Drawings older than R13 cannot be read.
 
@@ -949,6 +955,7 @@ Unsaved changes are not included; save first.
 **File ▸ Print** (Ctrl+P) opens the print dialog.
 
 - **Printer**: name, status, Properties and Page Setup.
+- **Paper** (in Page Setup): A4 to A0 and the extended A sheets, Letter, Legal, Tabloid, ARCH C, D, E1 and E, and ANSI C, D and E. On Linux the ARCH and ANSI sheets go to CUPS by size, for example `Custom.24x36in`, so they do not depend on the names a plotter driver knows.
 - **Copies** and **Collate**.
 - **Page Range**: all, current, or custom pages such as `1-3, 5, 8-10`; odd or even subset; reverse order.
 - **Page Placement and Scaling**: Fit, Actual Size, Shrink to Printable Area, or a custom scale; Auto-Rotate and Auto-Center.

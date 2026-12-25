@@ -46,6 +46,13 @@
   font: inherit;
 }
 .compare-toolbar input[type='range'] { width: 84px; }
+.compare-auto-align {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.compare-align-note { color: var(--theme-text-secondary); }
+.compare-align-note--unsure { color: var(--compare-error-text); }
 .compare-exit {
   padding: 4px 14px;
   border: 1px solid var(--theme-border);

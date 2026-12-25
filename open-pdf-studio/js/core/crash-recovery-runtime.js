@@ -10,11 +10,11 @@
 //   unsaved the file is removed.
 
 import i18next from '../i18n/config.js';
-import { isTauri, invoke, mobileDocumentExists, authorizePath } from './platform.js';
+import { isTauri, invoke, mobileDocumentExists, authorizePath, extractFileName } from './platform.js';
 import { isContentUri } from './document-name.js';
 import { state, findDocumentByPath } from './state.js';
 import { rawOf, undoStackOf } from './undo-stacks.js';
-import { applyRecoveredMarkups, parseRecovery, recoverySignature, recoverySnapshot, withCarried } from './crash-recovery.js';
+import { applyRecoveredMarkups, missingEntry, parseRecovery, recoverySignature, recoverySnapshot, withCarried } from './crash-recovery.js';
 
 export const AUTOSAVE_INTERVAL_MS = 5000;
 // With unsaved changes, write at least this often even when the fingerprint
@@ -35,6 +35,23 @@ export async function takeWebviewTermination() {
 export async function clearCrashRecovery() {
   if (!isTauri()) return;
   try { await invoke('crash_recovery_clear'); } catch (e) { console.warn('[crash-recovery] clear failed', e); }
+}
+
+// The entries the running autosave keeps in every write; null until it runs
+// (the kept markups of the previous run are then not answered yet).
+let keptEntries = null;
+
+/**
+ * The app closes and every drawing was closed (saved or given up). The file
+ * goes, except for what is still to be offered: markups kept for later, and
+ * those of drawings that were not there or could not be put back.
+ */
+export async function endCrashRecovery() {
+  if (!isTauri() || keptEntries === null) return;
+  if (keptEntries.length === 0) { await clearCrashRecovery(); return; }
+  try {
+    await invoke('crash_recovery_save', { data: JSON.stringify(withCarried(recoverySnapshot([]), keptEntries)) });
+  } catch (e) { console.warn('[crash-recovery] keeping markups for later failed', e); }
 }
 
 /**
@@ -76,6 +93,15 @@ async function ask(message, title) {
     return recoveryChoice(answer, labels);
   }
   return window.confirm(message) ? 'restore' : 'discard';
+}
+
+/** Say which drawings kept their unsaved markups in the file because they could not be put back. */
+async function tellNotRestored(entries, title) {
+  const files = [...new Set(entries.map((entry) => entry.fileName || extractFileName(entry.filePath)))].join('\n');
+  const message = `${i18next.t('dialogs:crashRecovery.notRestored', {
+    defaultValue: 'The unsaved markups of these drawings could not be put back. They are kept and offered again at the next start:',
+  })}\n\n${files}`;
+  try { await window.__TAURI__?.dialog?.message?.(message, { title, kind: 'warning' }); } catch { /* the markups stay kept */ }
 }
 
 async function redraw() {
@@ -144,23 +170,32 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
   if (!snapshot) return { offered: 0, restored: 0 };
 
   const present = [];
-  // Drawings whose presence could not be checked: not offered now, and
-  // carried into every later write of the file (`carried`), never dropped.
+  // Drawings that are not there now, or whose presence could not be checked:
+  // not offered, and carried into every later write of the file (`carried`).
+  // One that stays missing is dropped after a month (missingEntry).
   const unchecked = [];
   for (const entry of snapshot.documents) {
     const there = await documentPresence(entry.filePath);
-    if (there === 'present') present.push(entry);
-    else if (there === 'unknown') unchecked.push(entry);
+    if (there === 'present') {
+      const { missingSince, ...found } = entry;
+      present.push(found);
+    } else if (there === 'unknown') unchecked.push(entry);
+    else {
+      const missing = missingEntry(entry);
+      if (missing) unchecked.push(missing);
+    }
   }
   if (present.length === 0) {
-    // Only when every drawing is known to be gone does the file go.
+    // Only when every drawing has been missing for a month does the file go.
     if (unchecked.length) return { offered: 0, restored: 0, kept: true, carried: unchecked };
     await clearCrashRecovery();
     return { offered: 0, restored: 0 };
   }
 
   diagnostic('crash-recovery-offered');
-  const count = present.length;
+  // A drawing can have two entries (withCarried).
+  const paths = [...new Set(present.map((entry) => entry.filePath))];
+  const count = paths.length;
   const title = i18next.t('dialogs:crashRecovery.title', { defaultValue: 'Recover unsaved markups' });
   const message = notice
     ? i18next.t('dialogs:crashRecovery.afterReload', {
@@ -186,29 +221,40 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
     return { offered: count, restored: 0, carried: unchecked };
   }
 
-  await openFiles(present.map((entry) => entry.filePath), { activate: true });
-  const { ensureAnnotationsForPage } = await import('../pdf/loader.js');
+  await openFiles(paths, { activate: true });
   let restored = 0;
+  // Drawings that did not open (in use, a password not given, no longer
+  // readable) or no longer fit their markups: these stay in the file too.
+  const left = [];
+  const done = new Set();
   for (const entry of present) {
     const index = findDocumentByPath(entry.filePath);
     const doc = index === -1 ? null : state.documents[index];
-    if (!doc?.pdfDoc) continue;
+    if (!doc?.pdfDoc) { left.push(entry); continue; }
     try {
       const result = await applyRecoveredMarkups(doc, entry, {
-        ensurePage: (page, d) => ensureAnnotationsForPage(page, d),
+        ensurePage: async (page, d) => (await import('../pdf/loader.js')).ensureAnnotationsForPage(page, d),
         // What the load reads after the first sheet (loader.js expectFileReads).
         wholeFile: (d) => d._catalogApplied,
         identityNow: fileIdentityNow,
+        newerInDocument: done.has(entry.filePath),
       });
-      if (result.skipped) console.warn(`[crash-recovery] markups of a drawing not restored (${result.skipped})`);
+      if (!result.skipped) done.add(entry.filePath);
+      if (result.rescaled) (await import('../annotations/measurement.js')).recalculateMeasurementsOf(doc);
+      if (result.skipped) {
+        console.warn(`[crash-recovery] markups of a drawing not restored (${result.skipped})`);
+        left.push(entry);
+      }
       restored += result.restored;
     } catch (e) {
       console.warn('[crash-recovery] restoring markups failed', e);
+      left.push(entry);
     }
   }
   await redraw();
   diagnostic('crash-recovery-restored');
-  return { offered: count, restored, carried: unchecked };
+  if (left.length) await tellNotRestored(left, title);
+  return { offered: count, restored, ...(left.length ? { kept: true } : {}), carried: [...left, ...unchecked] };
 }
 
 /**
@@ -217,6 +263,7 @@ export async function offerCrashRecovery({ openFiles, notice = null }) {
  */
 export function startCrashRecoveryAutosave({ intervalMs = AUTOSAVE_INTERVAL_MS, keepExisting = false, carried = [] } = {}) {
   if (!isTauri()) return () => {};
+  keptEntries = carried;
   let lastSignature = null;
   let lastWrite = 0;
   // A file from before is removed on the first tick with nothing unsaved,

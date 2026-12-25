@@ -53,6 +53,13 @@ pub enum Papier {
     Letter,
     Legal,
     Tabloid,
+    ArchC,
+    ArchD,
+    ArchE1,
+    ArchE,
+    AnsiC,
+    AnsiD,
+    AnsiE,
 }
 
 impl Papier {
@@ -72,6 +79,13 @@ impl Papier {
             Some("letter") => Papier::Letter,
             Some("legal") => Papier::Legal,
             Some("tabloid") => Papier::Tabloid,
+            Some("archc") => Papier::ArchC,
+            Some("archd") => Papier::ArchD,
+            Some("arche1") => Papier::ArchE1,
+            Some("arche") => Papier::ArchE,
+            Some("ansic") => Papier::AnsiC,
+            Some("ansid") => Papier::AnsiD,
+            Some("ansie") => Papier::AnsiE,
             _ => Papier::Printer,
         }
     }
@@ -101,6 +115,10 @@ pub fn dmpaper(papier: Papier) -> Option<i16> {
         Papier::Letter => Some(1),
         Papier::Legal => Some(5),
         Papier::Tabloid => Some(3),
+        Papier::AnsiC => Some(24),
+        Papier::AnsiD => Some(25),
+        Papier::AnsiE => Some(26),
+        Papier::ArchC | Papier::ArchD | Papier::ArchE1 | Papier::ArchE => None,
     }
 }
 
@@ -122,6 +140,13 @@ impl Papier {
             Papier::Letter => "letter",
             Papier::Legal => "legal",
             Papier::Tabloid => "tabloid",
+            Papier::ArchC => "archc",
+            Papier::ArchD => "archd",
+            Papier::ArchE1 => "arche1",
+            Papier::ArchE => "arche",
+            Papier::AnsiC => "ansic",
+            Papier::AnsiD => "ansid",
+            Papier::AnsiE => "ansie",
         }
     }
 
@@ -139,10 +164,30 @@ impl Papier {
     /// De maat die als eigen maat in de DEVMODE gaat (`dmPaperWidth`,
     /// `dmPaperLength`, in 0,1 mm, staand) voor een vel zonder vaste code.
     pub fn eigen_maat_tiende_mm(self) -> Option<(i16, i16)> {
-        self.formulier().map(|f| {
+        if let Some(f) = self.formulier() {
             let (b, l) = f.maat_tiende_mm();
-            (b as i16, l as i16)
-        })
+            return Some((b as i16, l as i16));
+        }
+        // Een ARCH-vel heeft geen vaste code en ook geen eigen formulier.
+        if dmpaper(self).is_some() {
+            return None;
+        }
+        self.maat_inch().map(|(b, l)| ((b * 254.0).round() as i16, (l * 254.0).round() as i16))
+    }
+
+    /// De maat in inch (staand) van een Amerikaans tekeningvel; `None` voor de
+    /// andere vellen.
+    pub fn maat_inch(self) -> Option<(f64, f64)> {
+        match self {
+            Papier::ArchC => Some((18.0, 24.0)),
+            Papier::ArchD => Some((24.0, 36.0)),
+            Papier::ArchE1 => Some((30.0, 42.0)),
+            Papier::ArchE => Some((36.0, 48.0)),
+            Papier::AnsiC => Some((17.0, 22.0)),
+            Papier::AnsiD => Some((22.0, 34.0)),
+            Papier::AnsiE => Some((34.0, 44.0)),
+            _ => None,
+        }
     }
 
     /// Het vel staand in mm: (korte zijde, lange zijde). `None` bij `Printer`.
@@ -160,12 +205,15 @@ impl Papier {
             Papier::Letter => Some((215.9, 279.4)),
             Papier::Legal => Some((215.9, 355.6)),
             Papier::Tabloid => Some((279.4, 431.8)),
+            Papier::ArchC | Papier::ArchD | Papier::ArchE1 | Papier::ArchE | Papier::AnsiC | Papier::AnsiD | Papier::AnsiE => {
+                self.maat_inch().map(|(b, l)| (b * 25.4, l * 25.4))
+            }
         }
     }
 }
 
 /// Alle bekende vellen, voor het terugzoeken op maat.
-const BEKENDE_VELLEN: [Papier; 13] = [
+const BEKENDE_VELLEN: [Papier; 20] = [
     Papier::A0,
     Papier::A1,
     Papier::A0L,
@@ -179,6 +227,13 @@ const BEKENDE_VELLEN: [Papier; 13] = [
     Papier::Letter,
     Papier::Legal,
     Papier::Tabloid,
+    Papier::ArchC,
+    Papier::ArchD,
+    Papier::ArchE1,
+    Papier::ArchE,
+    Papier::AnsiC,
+    Papier::AnsiD,
+    Papier::AnsiE,
 ];
 
 /// Welk bekend vel hoort bij een DEVMODE-papiercode (`dmPaperSize`)?
@@ -198,6 +253,9 @@ pub fn papier_uit_dmpaper(code: i16) -> Option<Papier> {
         1 | 2 | 54 | 75 => Some(Papier::Letter), // LETTER, LETTERSMALL, _TRANSVERSE, _ROTATED
         5 => Some(Papier::Legal),
         3 | 4 => Some(Papier::Tabloid),          // TABLOID, LEDGER
+        24 => Some(Papier::AnsiC),               // CSHEET, DSHEET, ESHEET
+        25 => Some(Papier::AnsiD),
+        26 => Some(Papier::AnsiE),
         _ => None,
     }
 }
@@ -584,6 +642,13 @@ pub fn lp_opties(orientatie: Orientatie, papier: Papier, plaatsing: Plaatsing) -
 /// De `media`-waarde voor `lp`. Standaardvellen bij hun CUPS-naam; de
 /// verlengde vellen kent CUPS niet bij naam, die gaan als eigen maat
 /// (`Custom.BREEDTExLENGTEmm`, staand). `None` bij `Printer`.
+///
+/// Ook de Amerikaanse tekeningvellen gaan op maat, in inch. Hun namen zijn
+/// niet overal bekend, en CUPS neemt bij een onbekende naam zonder melding het
+/// standaardvel. Gemeten met CUPS 2.4: `ARCHE1` en `ANSID` worden Letter, en
+/// `na_arch-e1_30x42in` komt op een wachtrij zonder stuurprogramma ook als
+/// Letter aan. De eigen maat klopte op alle geteste wachtrijen, en wordt het
+/// benoemde vel van het stuurprogramma waar dat bestaat.
 pub fn lp_media(papier: Papier) -> Option<String> {
     let naam = match papier {
         Papier::Printer => return None,
@@ -599,6 +664,10 @@ pub fn lp_media(papier: Papier) -> Option<String> {
         Papier::A0L | Papier::A1L | Papier::A2L | Papier::A3L => {
             let f = papier.formulier()?;
             return Some(format!("Custom.{}x{}mm", f.breedte_mm, f.hoogte_mm));
+        }
+        Papier::ArchC | Papier::ArchD | Papier::ArchE1 | Papier::ArchE | Papier::AnsiC | Papier::AnsiD | Papier::AnsiE => {
+            let (b, l) = papier.maat_inch()?;
+            return Some(format!("Custom.{b}x{l}in"));
         }
     };
     Some(naam.to_string())
@@ -659,6 +728,29 @@ mod tests {
         assert_eq!(Papier::A4.eigen_maat_tiende_mm(), None);
         assert_eq!(Papier::Printer.eigen_maat_tiende_mm(), None);
         assert_eq!(Papier::A2.formulier(), None);
+    }
+
+    #[test]
+    fn amerikaanse_tekeningvellen_gaan_met_code_of_op_maat() {
+        let verwacht = [
+            (Papier::ArchC, "archc", None, Some((4572, 6096)), "Custom.18x24in"),
+            (Papier::ArchD, "archd", None, Some((6096, 9144)), "Custom.24x36in"),
+            (Papier::ArchE1, "arche1", None, Some((7620, 10668)), "Custom.30x42in"),
+            (Papier::ArchE, "arche", None, Some((9144, 12192)), "Custom.36x48in"),
+            (Papier::AnsiC, "ansic", Some(24), None, "Custom.17x22in"),
+            (Papier::AnsiD, "ansid", Some(25), None, "Custom.22x34in"),
+            (Papier::AnsiE, "ansie", Some(26), None, "Custom.34x44in"),
+        ];
+        for (p, sleutel, code, maat, media) in verwacht {
+            assert_eq!(Papier::uit_keuze(Some(sleutel)), p);
+            assert_eq!((dmpaper(p), p.eigen_maat_tiende_mm()), (code, maat), "{p:?}");
+            assert_eq!(lp_media(p).as_deref(), Some(media));
+            let (b, l) = p.staande_maat_mm().unwrap();
+            assert_eq!(papier_uit_maat_mm(l, b), Some(p), "liggend gemeten {p:?}");
+            if let Some(code) = code {
+                assert_eq!(papier_uit_dmpaper(code), Some(p));
+            }
+        }
     }
 
     #[test]

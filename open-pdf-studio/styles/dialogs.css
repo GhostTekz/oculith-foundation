@@ -4845,3 +4845,14 @@ html.tablet-ui .changed-on-disk-dialog .modal-footer .pref-btn { min-height: var
   .changed-on-disk-dialog .modal-footer [data-dialog-action="primary"] { order: -1 !important; }
   .changed-on-disk-dialog .modal-footer [data-dialog-action="cancel"] { order: 1 !important; }
 }
+
+/* The company's own code tables (CodeTablesDialog.jsx). */
+.code-tables-dialog { width: 520px; max-width: calc(100vw - 24px); }
+.code-tables-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; font-size: 12px; max-height: 60vh; overflow: auto; }
+.code-tables-body p, .code-tables-body h4 { margin: 0 0 6px; }
+.code-tables-body section { border-top: 1px solid var(--theme-border); padding-top: 10px; }
+.code-tables-body ul { margin: 6px 0; padding-inline-start: 18px; }
+.code-tables-errors { max-height: 160px; overflow: auto; }
+.code-tables-problem { color: var(--ox-danger-ink); }
+.code-tables-confirm { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }
+.code-tables-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; width: 100%; }

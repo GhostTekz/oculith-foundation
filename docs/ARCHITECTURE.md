@@ -68,6 +68,8 @@ A Foundation release build checks the public release channel for a newer version
 
 - While a drawing has unsaved changes, the page writes its unsaved markups to a crash-recovery file beside the session file every few seconds when they changed (`js/core/crash-recovery-runtime.js`, model in `js/core/crash-recovery.js`). With nothing unsaved the file is removed.
 - After a start that followed a run which did not close normally, the app asks whether to restore them. The drawings open again with their markups put back and marked as unsaved; nothing is written to a PDF until you save.
+- Markups that were not put back stay in the file and are offered again at the next start, also after a normal close: the ones you keep for later, and those of a drawing that did not open or no longer has the same number of pages. A drawing that is not found (a network drive or stick that is not connected) keeps its markups for a month.
+- When the drawing was saved again after the markups were kept, a restore adds them to the ones on the page instead of replacing those. Of a markup both hold, the one changed last stays, and measurements follow the page's scale.
 - On Linux the shell also watches the WebView's web process (`src-tauri/src/webview_recovery.rs`). When it ends under the window, the shell logs why, reloads the page (at most three times in five minutes), and the reloaded page reopens the drawings and offers the recovered markups.
 
 ## Interface: SolidJS

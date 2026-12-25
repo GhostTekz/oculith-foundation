@@ -157,8 +157,13 @@ export function topicToAnnotation(topic, pageCount = Infinity) {
       if (ann.replies.length === 0) delete ann.replies;
     }
     if (ann.page) ann.page = Math.min(Math.max(1, ann.page), pageCount === Infinity ? ann.page : pageCount);
-    ann.subject = topic.title || ann.subject || '';
-    ann.status = bcfToStatus(topic.topicStatus) ?? ann.status;
+    // The topic's title and status say less than the markup does ("Closed" for
+    // accepted, rejected and completed; the text as title when there is no
+    // subject). They count only when another program changed them.
+    const own = annotationToTopic(topic.annotation);
+    if (topic.title && topic.title !== own.title) ann.subject = topic.title;
+    const topicStatus = String(topic.topicStatus || '').toLowerCase().trim();
+    if (topicStatus in BCF_TO_STATUS && topicStatus !== own.topicStatus.toLowerCase()) ann.status = BCF_TO_STATUS[topicStatus];
     if (topic.priority) ann.priority = topic.priority;
     return ann;
   }

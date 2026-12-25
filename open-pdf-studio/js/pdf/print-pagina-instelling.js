@@ -33,12 +33,21 @@ export const PAPIERFORMATEN = Object.freeze({
   letter: { breedte: 216, hoogte: 279, label: 'Letter' },
   legal: { breedte: 216, hoogte: 356, label: 'Legal' },
   tabloid: { breedte: 279, hoogte: 432, label: 'Tabloid' },
+  // Amerikaanse tekeningvellen: exact, want er wordt op schaal van geplot.
+  archc: { breedte: 457.2, hoogte: 609.6, label: 'ARCH C', inch: '18 x 24' },
+  archd: { breedte: 609.6, hoogte: 914.4, label: 'ARCH D', inch: '24 x 36' },
+  arche1: { breedte: 762, hoogte: 1066.8, label: 'ARCH E1', inch: '30 x 42' },
+  arche: { breedte: 914.4, hoogte: 1219.2, label: 'ARCH E', inch: '36 x 48' },
+  ansic: { breedte: 431.8, hoogte: 558.8, label: 'ANSI C', inch: '17 x 22' },
+  ansid: { breedte: 558.8, hoogte: 863.6, label: 'ANSI D', inch: '22 x 34' },
+  ansie: { breedte: 863.6, hoogte: 1117.6, label: 'ANSI E', inch: '34 x 44' },
 });
 
-/** Tekst in de keuzelijst en in de kop van de printdialoog: "A3L (297 x 630 mm)". */
+/** Tekst in de keuzelijst: "A3L (297 x 630 mm)", "ARCH D (24 x 36 in)". */
 export function formaatTekst(sleutel) {
   const f = PAPIERFORMATEN[sleutel];
-  return f ? `${f.label} (${f.breedte} x ${f.hoogte} mm)` : null;
+  if (!f) return null;
+  return f.inch ? `${f.label} (${f.inch} in)` : `${f.label} (${f.breedte} x ${f.hoogte} mm)`;
 }
 
 const TOLERANTIE_MM = 3;

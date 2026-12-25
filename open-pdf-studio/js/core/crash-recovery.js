@@ -25,7 +25,7 @@
 //
 // Pure: documents and clocks are passed in (crash-recovery.test.mjs).
 
-import { diskIdentityOf, seedDiskIdentity } from '../pdf/disk-identity.js';
+import { diskIdentityOf, isIdentity, seedDiskIdentity } from '../pdf/disk-identity.js';
 
 export const RECOVERY_VERSION = 1;
 
@@ -110,16 +110,29 @@ export function recoverySnapshot(documents, now = Date.now()) {
 }
 
 /**
- * Entries carried over from the file the app started with (drawings whose
- * presence could not be checked at start, so they were not offered): they
- * stay in every snapshot until their drawing is open again, so a later
- * write never drops them.
+ * Entries carried over from the file the app started with (kept for later,
+ * or not to be offered or put back then): they stay in every snapshot until
+ * they are answered. A drawing that is open and has new unsaved markups has
+ * two entries, the new one first; a restore puts both back.
  */
 export function withCarried(snapshot, carried = []) {
   if (!carried?.length) return snapshot;
-  const open = new Set(snapshot.documents.map((entry) => entry.filePath));
-  const kept = carried.filter((entry) => entry && !open.has(entry.filePath));
+  const kept = carried.filter(Boolean);
   return kept.length ? { ...snapshot, documents: [...snapshot.documents, ...kept] } : snapshot;
+}
+
+/** How long the markups of a drawing that cannot be found are kept. */
+export const MISSING_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * The entry of a drawing that is not where it was, or null once it has been
+ * missing for MISSING_KEPT_MS. The check cannot tell a removed drawing from
+ * one on a network drive or a stick that is not connected yet, so its
+ * markups stay in the file and are offered when the drawing is back.
+ */
+export function missingEntry(entry, now = Date.now()) {
+  const since = Number(entry?.missingSince) || now;
+  return now - since < MISSING_KEPT_MS ? { ...entry, missingSince: since } : null;
 }
 
 /**
@@ -169,10 +182,15 @@ export function parseRecovery(text) {
  * - the entry had the file's regions read: the page's regions become the
  *   recovered ones; otherwise the file's stay and the recovered ones are
  *   added.
+ * When the file was saved again after the entry was written (its identity is
+ * another one), or `newerInDocument` says the document already holds later
+ * markups, nothing is replaced: both are kept (addToNewer).
  * The document is marked as changed.
- * @returns {Promise<{restored: number, skipped?: string}>}
+ * @returns {Promise<{restored: number, skipped?: string, rescaled?: boolean}>}
+ *   `rescaled`: a page keeps another scale than the recovered markups were
+ *   measured with, so their values have to be calculated again
  */
-export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile = null, identityNow = null }) {
+export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile = null, identityNow = null, newerInDocument = false }) {
   if (!doc || !entry) return { restored: 0, skipped: 'missing' };
   const numPages = Number(doc.pdfDoc?.numPages) || 0;
   if (entry.numPages && numPages && entry.numPages !== numPages) {
@@ -182,26 +200,16 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile 
   for (const page of pages) await ensurePage(page, doc);
   if (wholeFile) { try { await wholeFile(doc); } catch { /* the reads failed: the file's stay in the file */ } }
   const recovered = entry.annotations.filter((annotation) => pages.has(pageOf(annotation)));
-  // An entry from before these fields: its pages count as read, as they
-  // always did; its regions do not (the fault this guards against cannot be
-  // told from a region the user removed).
-  const hadPage = Array.isArray(entry.readPages) ? new Set(entry.readPages) : null;
-  const hadRegions = entry.regionsRead === true;
-  const recoveredIds = new Set(recovered.map((annotation) => annotation?.id).filter((id) => id != null));
-  const stays = (annotation) => {
-    const page = pageOf(annotation);
-    if (!pages.has(page)) return true;
-    const replaced = isRegion(annotation) ? hadRegions : (!hadPage || hadPage.has(page));
-    return !replaced && !recoveredIds.has(annotation?.id);
-  };
-  doc.annotations = [...(doc.annotations || []).filter(stays), ...recovered];
-  // The scales as they were (a snapshot from before scales were kept has
-  // none). Written before the file was read whole: the scales the read put
-  // on other pages since stay.
-  if (entry.pageScales && typeof entry.pageScales === 'object') {
-    doc.pageScales = hadRegions ? entry.pageScales : { ...(doc.pageScales || {}), ...entry.pageScales };
+  // The drawing's own later entry is in place already, with what it says of the file.
+  if (newerInDocument) {
+    const rescaled = addToNewer(doc, entry, recovered, { tieToDocument: true });
+    doc.modified = true;
+    doc.savedUndoStackLength = -1;
+    return { restored: recovered.length, ...(rescaled ? { rescaled } : {}) };
   }
-  if (entry.measureScale && typeof entry.measureScale === 'object') doc.measureScale = entry.measureScale;
+  let rescaled = false;
+  if (await savedSince(doc, entry, identityNow)) rescaled = addToNewer(doc, entry, recovered, { tieToDocument: false });
+  else putInPlace(doc, entry, recovered, pages);
   if (entry.saveTargetPath && entry.saveTargetPath !== doc.filePath) {
     doc.saveTargetPath = entry.saveTargetPath;
     doc._renderTemp = true;
@@ -224,5 +232,88 @@ export async function applyRecoveredMarkups(doc, entry, { ensurePage, wholeFile 
   }
   doc.modified = true;
   doc.savedUndoStackLength = -1;
-  return { restored: recovered.length };
+  return { restored: recovered.length, ...(rescaled ? { rescaled } : {}) };
+}
+
+// The entry's markups and scales take the place of what its pages held.
+function putInPlace(doc, entry, recovered, pages) {
+  // An entry from before these fields: its pages count as read, as they
+  // always did; its regions do not (the fault this guards against cannot be
+  // told from a region the user removed).
+  const hadPage = Array.isArray(entry.readPages) ? new Set(entry.readPages) : null;
+  const hadRegions = entry.regionsRead === true;
+  const recoveredIds = new Set(recovered.map((annotation) => annotation?.id).filter((id) => id != null));
+  const stays = (annotation) => {
+    const page = pageOf(annotation);
+    if (!pages.has(page)) return true;
+    const replaced = isRegion(annotation) ? hadRegions : (!hadPage || hadPage.has(page));
+    return !replaced && !recoveredIds.has(annotation?.id);
+  };
+  doc.annotations = [...(doc.annotations || []).filter(stays), ...recovered];
+  // The scales as they were (a snapshot from before scales were kept has
+  // none). Written before the file was read whole: the scales the read put
+  // on other pages since stay.
+  if (entry.pageScales && typeof entry.pageScales === 'object') {
+    doc.pageScales = hadRegions ? entry.pageScales : { ...(doc.pageScales || {}), ...entry.pageScales };
+  }
+  if (entry.measureScale && typeof entry.measureScale === 'object') doc.measureScale = entry.measureScale;
+}
+
+// Whether the drawing's file holds something else than when the entry was
+// written: it was saved since, here or by another program. A working copy
+// (page edits) is not that file, and an entry without an identity tells nothing.
+async function savedSince(doc, entry, identityNow) {
+  if (!isIdentity(entry.diskIdentity)) return false;
+  if (entry.saveTargetPath && entry.saveTargetPath !== doc.filePath) return false;
+  let now = diskIdentityOf(doc.filePath);
+  if (!now && identityNow) { try { now = await identityNow(doc.filePath); } catch { /* not readable now */ } }
+  if (!isIdentity(now)) return false;
+  return ['length', 'head', 'tail', 'probe'].some((part) => now[part] !== entry.diskIdentity[part]);
+}
+
+const timeOf = (value) => Date.parse(value ?? '') || 0;
+const PLACE = ['type', 'x', 'y', 'width', 'height', 'startX', 'startY', 'endX', 'endY', 'points', 'path', 'text'];
+// What a markup is and where, for one the file gives no lasting id.
+const placeOf = (annotation) => JSON.stringify([pageOf(annotation), ...PLACE.map((key) => annotation?.[key] ?? null)],
+  (_, value) => (typeof value === 'number' ? Math.round(value * 100) / 100 : value));
+
+/**
+ * Add an entry's markups to a document that holds later ones: none of the
+ * document's is taken out. Of a markup both have, the one changed last stays
+ * (the recovered one when that cannot be told, or the document's with
+ * `tieToDocument`). A page's scale stays the document's, unless the entry's
+ * was calibrated later.
+ * @returns {boolean} whether a page's scale is not the recovered markups' own
+ */
+function addToNewer(doc, entry, recovered, { tieToDocument }) {
+  const mine = (doc.annotations || []);
+  const byId = new Map(mine.filter((a) => a?.id != null).map((a) => [a.id, a]));
+  const byPlace = new Map(mine.map((a) => [placeOf(a), a]));
+  const out = new Set();
+  const added = [];
+  for (const annotation of recovered) {
+    const same = byId.get(annotation?.id) || byPlace.get(placeOf(annotation));
+    if (!same) { added.push(annotation); continue; }
+    const later = timeOf(same.modifiedAt) - timeOf(annotation.modifiedAt);
+    if (later > 0 || (later === 0 && tieToDocument)) continue;
+    out.add(same);
+    added.push(annotation);
+  }
+  doc.annotations = [...mine.filter((a) => !out.has(a)), ...added];
+
+  let rescaled = false;
+  const same = (a, b) => a?.pixelsPerUnit === b?.pixelsPerUnit && a?.unit === b?.unit;
+  const scales = { ...(doc.pageScales || {}) };
+  for (const [page, scale] of Object.entries(entry.pageScales || {})) {
+    if (!(page in scales)) { scales[page] = scale; rescaled = true; continue; }
+    if (same(scales[page], scale)) continue;
+    rescaled = true;
+    if (timeOf(scale?.calibration?.at) > timeOf(scales[page]?.calibration?.at)) scales[page] = scale;
+  }
+  if (entry.pageScales) doc.pageScales = scales;
+  if (entry.measureScale && !same(doc.measureScale, entry.measureScale)) {
+    rescaled = true;
+    if (!doc.measureScale) doc.measureScale = entry.measureScale;
+  }
+  return rescaled;
 }

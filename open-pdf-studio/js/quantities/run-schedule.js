@@ -9,7 +9,8 @@
 // the CSV never shows a physical length for it. Pure, so node tests it;
 // MeasurementsPanel shows it.
 
-import { measureKindType } from '../annotations/measure-extras.js';
+import { csvCell } from '../core/csv-cell.js';
+import { convertLength, measureKindType } from '../annotations/measure-extras.js';
 import { ambiguousCount, ambiguousTotalNote } from '../annotations/ambiguous-mark.js';
 import {
   normalizeRaceway, racewayLabel, runDiscipline, CONDUIT_TYPES, TRAY_STYLE_LABELS, WIREWAY_TYPE_LABELS, NEC_MAX_BENDS,
@@ -149,7 +150,10 @@ export function runTakeoff(annotations, options = {}) {
       else {
         // Runs whose points lie under two scales with none chosen (their label ends in (?)).
         const ambiguous = ambiguousCount(measured);
-        row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0), unit, calibrated: [...calib][0],
+        const calibrated = [...calib][0];
+        // With a scale, the height of the risers and drops is length like any other.
+        const vertical = calibrated ? g.items.reduce((s, { rw }) => s + (rw.vertFt ? convertLength(rw.vertFt, 'ft', unit) || 0 : 0), 0) : 0;
+        row.total = { value: measured.reduce((s, a) => s + a.measureValue, 0) + vertical, unit, calibrated,
           ...(ambiguous ? { unclearScale: ambiguous } : {}) };
       }
     }
@@ -273,11 +277,6 @@ export function runTakeoffTable(rows, labels, format, options = {}) {
   if (options.maxWidth > 0) colW = Math.max(MIN_COL / 2, Math.min(colW, options.maxWidth / columns.length));
   colW = Math.floor(colW);
   return { title: labels.title, columns, rows: tableRows, width: columns.length * colW, height: 22 + tableRows.length * 18 };
-}
-
-function csvCell(s) {
-  s = String(s ?? '');
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /**

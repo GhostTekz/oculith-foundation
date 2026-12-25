@@ -393,7 +393,7 @@ fn import_cad_tool() -> Value {
                     "scale":              { "type": "number", "description": "Denominator N of 1:N. 0 fits the drawing on the paper." },
                     "area":               { "type": "string", "enum": ["extents", "limits"], "description": "What part of the model space is converted." },
                     "window":             { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4, "description": "Convert only this window: [x0, y0, x1, y1] in drawing units. Excludes area." },
-                    "paper":              { "type": "string", "enum": ["auto", "A4", "A3", "A3L", "A2", "A2L", "A1", "A1L", "A0", "Letter", "Tabloid", "custom"], "description": "Paper size. A layout keeps its own paper unless this is given." },
+                    "paper":              { "type": "string", "enum": ["auto", "A4", "A3", "A3L", "A2", "A2L", "A1", "A1L", "A0", "Letter", "Tabloid", "ARCH C", "ARCH D", "ARCH E1", "ARCH E", "ANSI C", "ANSI D", "ANSI E", "custom"], "description": "Paper size. A layout keeps its own paper unless this is given." },
                     "paperWidthMm":       { "type": "number", "description": "Width in mm for paper custom." },
                     "paperHeightMm":      { "type": "number", "description": "Height in mm for paper custom." },
                     "orientation":        { "type": "string", "enum": ["auto", "portrait", "landscape"] },
@@ -405,6 +405,7 @@ fn import_cad_tool() -> Value {
                     "layersOn":           { "type": "array", "items": { "type": "string" }, "description": "Layer names to include although the file switches them off." },
                     "layersAsOcg":        { "type": "boolean", "description": "Keep the layers as PDF layers." },
                     "includeOffLayers":   { "type": "boolean", "description": "Include switched-off layers as hidden PDF layers instead of leaving them out." },
+                    "plotStyle":          { "type": "string", "description": "Absolute path of a plot style table (.ctb or .stb). It sets colours, screening and line weights, so it excludes colors, lineweight and pens. \"\" uses no table." },
                     "colors":             { "type": "string", "enum": ["file", "black", "gray", "mono", "single"], "description": "Colour mode." },
                     "monoThreshold":      { "type": "number", "description": "Brightness threshold in percent for colors mono, 0 to 100." },
                     "singleColor":        { "type": "string", "description": "Colour #RRGGBB for colors single." },
@@ -462,6 +463,7 @@ fn export_cad_tool() -> Value {
 /// instelling.js, PAPIERFORMATEN) en als js/pdf/print-opdracht.js.
 const PRINT_PAPIERFORMATEN: &[&str] = &[
     "A0", "A1", "A2", "A3", "A4", "A5", "A0L", "A1L", "A2L", "A3L", "Letter", "Legal", "Tabloid",
+    "ARCH C", "ARCH D", "ARCH E1", "ARCH E", "ANSI C", "ANSI D", "ANSI E",
 ];
 
 /// De papierkeuzes van een printgereedschap: de formaten plus één keuze die

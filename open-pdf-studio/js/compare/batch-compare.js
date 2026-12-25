@@ -3,7 +3,7 @@ export const MAX_BATCH_PAIRS = 100;
 // A batch is a snapshot of manually confirmed matches. Running sequentially
 // bounds PDF raster memory and lets the browser paint progress between pages.
 export async function runConfirmedPairBatch({
-  oldPath, newPath, pairs, offset, detectPair, annotationChanges = () => [],
+  oldPath, newPath, pairs, offset, detectPair, alignPair = null, annotationChanges = () => [],
   signal, onProgress = () => {},
 }) {
   if (!oldPath || !newPath) throw new Error('Select both comparison documents.');
@@ -23,6 +23,9 @@ export async function runConfirmedPairBatch({
     return { oldPage: pair.oldPage, newPage: pair.newPage, source: 'manual', confirmedAt: pair.confirmedAt };
   });
   const alignment = { dx: offset?.dx || 0, dy: offset?.dy || 0, rotation: offset?.rotation || 0 };
+  // With automatic alignment each pair gets its own shift, kept with its result.
+  const perPair = !!offset?.auto && typeof alignPair === 'function';
+  if (perPair) alignment.auto = true;
   const results = [];
   const failures = [];
   let completed = 0;
@@ -36,9 +39,11 @@ export async function runConfirmedPairBatch({
     let result = null;
     let failure = null;
     try {
-      const visual = await detectPair({ oldPath, newPath, oldPage: pair.oldPage, newPage: pair.newPage, offset: alignment, scale: 1.5 });
+      const source = { oldPath, newPath, oldPage: pair.oldPage, newPage: pair.newPage };
+      const move = perPair ? await alignPair(source) : null;
+      const visual = await detectPair({ ...source, offset: move?.offset || alignment, scale: 1.5 });
       const annotations = annotationChanges(oldPath, pair.oldPage, newPath, pair.newPage);
-      result = { pair, changes: [...visual, ...annotations] };
+      result = { pair, changes: [...visual, ...annotations], ...(move ? { move } : {}) };
       results.push(result);
     } catch (error) {
       failure = { pair, error: error?.message || String(error) };
@@ -61,7 +66,7 @@ export function summarizeBatchPairs(batch, runningPair = null) {
     const result = results.get(key(pair));
     const failure = failures.get(key(pair));
     if (failure) return { pair, status: 'failed', changeCount: null, error: failure.error };
-    if (result) return { pair, status: 'completed', changeCount: result.changes.length, error: '' };
+    if (result) return { pair, status: 'completed', changeCount: result.changes.length, error: '', ...(result.move ? { move: result.move } : {}) };
     if (runningPair && key(pair) === key(runningPair)) return { pair, status: 'running', changeCount: null, error: '' };
     return { pair, status: 'unprocessed', changeCount: null, error: '' };
   });
