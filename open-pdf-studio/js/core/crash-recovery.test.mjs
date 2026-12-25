@@ -128,8 +128,8 @@ test('the app offers the kept markups before it starts writing the file again', 
   const autosave = start.indexOf('startCrashRecoveryAutosave(');
   assert.ok(offer > 0 && autosave > offer, 'offer first, then autosave');
   assert.match(start, /restoreLastSession\(\{ afterCrash: !!notice \}\)/);
-  // A clean close removes the file once every drawing is closed.
-  assert.match(main, /await saveSessionData\(\);\s*\/\/[^\n]*\n\s*await clearCrashRecovery\(\);/);
+  // A clean close ends it once every drawing is closed (what was kept for later stays).
+  assert.match(main, /await saveSessionData\(\);\s*\/\/[^\n]*\n\s*await endCrashRecovery\(\);/);
 });
 
 test('the scales (per page, with calibration, and the document-wide one) are kept and come back', async () => {
@@ -183,11 +183,13 @@ test('drawings that could not be checked at start stay in every later write of t
   // Something unsaved open: both.
   snap = withCarried(recoverySnapshot([openDoc()], 1), [unchecked]);
   assert.deepEqual(snap.documents.map((e) => e.filePath), ['/drawings/set.pdf', 'content://provider/document/elsewhere']);
-  // The drawing open again (and unsaved): its own entry, not the old one.
+  // The drawing open again (and unsaved): both, so a second crash does not
+  // take the markups that were kept for later.
   const reopened = openDoc({ filePath: 'content://provider/document/elsewhere', annotations: [markup('new', 1)] });
   snap = withCarried(recoverySnapshot([reopened], 1), [unchecked]);
-  assert.equal(snap.documents.length, 1);
+  assert.equal(snap.documents.length, 2);
   assert.deepEqual(snap.documents[0].annotations.map((a) => a.id), ['new']);
+  assert.equal(snap.documents[1], unchecked);
   assert.equal(withCarried(snap, []), snap);
 });
 
@@ -198,7 +200,7 @@ test('the app carries the unchecked drawings from the offer into the autosave', 
   assert.match(main, /startCrashRecoveryAutosave\(\{ keepExisting: offerFailed, carried \}\)/);
   const runtime = readFileSync(new URL('./crash-recovery-runtime.js', import.meta.url), 'utf8');
   assert.match(runtime, /withCarried\(recoverySnapshot\(documents\), carried\)/);
-  assert.equal((runtime.match(/carried: unchecked/g) || []).length, 3, 'every way out of the offer carries them');
+  assert.equal((runtime.match(/carried: (?:unchecked|\[\.\.\.(?:present|left), \.\.\.unchecked\])/g) || []).length, 4, 'every way out of the offer carries them');
 });
 
 test('a save clears the drawing from the recovery file at once, also when a write is under way', async () => {
@@ -326,4 +328,51 @@ test('page scales the file\'s read put on other pages stay when the entry was wr
   const reopened = openDoc({ modified: false, pageScales: { 1: { pixelsPerUnit: 5, unit: 'mm' } } });
   await applyRecoveredMarkups(reopened, entry, { ensurePage: async () => {} });
   assert.deepEqual(reopened.pageScales, { 1: { pixelsPerUnit: 5, unit: 'mm' }, 3: { pixelsPerUnit: 2, unit: 'mm' } });
+});
+
+// ─── The drawing holds later markups than the entry ──────────────────────
+
+const identity = (n) => ({ length: n, head: 'a'.repeat(64), tail: 'b'.repeat(64), probe: 'c'.repeat(64) });
+
+test('markups kept for later do not replace the ones made and saved on the page since', async () => {
+  const { seedDiskIdentity, forgetDiskIdentity } = await import('../pdf/disk-identity.js');
+  const entry = { ...recoveryEntry(openDoc()), diskIdentity: identity(100) };
+  entry.annotations.push(markup('edited', 1, { x: 99, modifiedAt: '2026-01-01T10:00:00Z' }));
+  const reopened = () => openDoc({ modified: false, annotations: [
+    markup('newer', 1, { x: 500 }), markup('edited', 1, { x: 77, modifiedAt: '2026-01-02T10:00:00Z' }), markup('no-lasting-id', 3),
+  ] });
+  // The file was saved since: the newer markup and the later edit stay, the kept ones are added once.
+  const doc = reopened();
+  seedDiskIdentity(doc.filePath, identity(200));
+  const result = await applyRecoveredMarkups(doc, entry, { ensurePage: async () => {} });
+  assert.deepEqual(doc.annotations.map((a) => a.id).sort(), ['a', 'b', 'c', 'edited', 'newer'].sort());
+  assert.equal(doc.annotations.find((a) => a.id === 'edited').x, 77);
+  assert.equal(result.rescaled, undefined);
+  // The file is still the one the entry knew: the entry is the truth for its pages, as before.
+  const same = reopened();
+  seedDiskIdentity(same.filePath, identity(100));
+  await applyRecoveredMarkups(same, entry, { ensurePage: async () => {} });
+  assert.ok(!same.annotations.some((a) => a.id === 'newer'));
+  assert.equal(same.annotations.find((a) => a.id === 'edited').x, 99);
+  forgetDiskIdentity(same.filePath);
+});
+
+test('a scale set since stays, and the recovered measurements are measured again with it', async () => {
+  const at = (day) => ({ calibration: { at: `2026-01-0${day}T00:00:00Z` } });
+  const entry = { ...recoveryEntry(openDoc()), pageScales: { 1: { pixelsPerUnit: 9, unit: 'ft', ...at(1) }, 3: { pixelsPerUnit: 4, unit: 'ft', ...at(5) } } };
+  const doc = openDoc({ pageScales: { 1: { pixelsPerUnit: 18, unit: 'ft', ...at(2) }, 3: { pixelsPerUnit: 5, unit: 'ft', ...at(2) } } });
+  const result = await applyRecoveredMarkups(doc, entry, { ensurePage: async () => {}, newerInDocument: true });
+  assert.equal(doc.pageScales[1].pixelsPerUnit, 18);
+  assert.equal(doc.pageScales[3].pixelsPerUnit, 4, 'calibrated later before the crash');
+  assert.equal(result.rescaled, true);
+});
+
+test('of two entries of one drawing both are put back, the later one first', async () => {
+  const doc = openDoc({ modified: false, annotations: [] });
+  const later = recoveryEntry(openDoc({ annotations: [markup('new', 1, { x: 300 }), markup('a', 1, { x: 11 })] }));
+  const older = recoveryEntry(openDoc());
+  await applyRecoveredMarkups(doc, later, { ensurePage: async () => {} });
+  await applyRecoveredMarkups(doc, older, { ensurePage: async () => {}, newerInDocument: true });
+  assert.deepEqual(doc.annotations.map((a) => a.id).sort(), ['a', 'b', 'c', 'new']);
+  assert.equal(doc.annotations.find((a) => a.id === 'a').x, 11);
 });

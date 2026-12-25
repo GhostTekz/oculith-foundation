@@ -2,6 +2,8 @@
 // or a length. No labour catalogue and no code tables. Prices are the
 // numbers on the recipe, not a formula column.
 
+import { csvCell } from '../core/csv-cell.js';
+
 export const ASSEMBLY_JSON_MAX = 65536;
 export const ASSEMBLY_ID_MAX = 64;
 const NAME_MAX = 80;
@@ -181,11 +183,6 @@ export function bidLines(doc) {
 export const ASSEMBLY_CSV_COLUMNS = Object.freeze([
   'assembly', 'part', 'quantity', 'unit', 'unitPrice', 'extended', 'markupId', 'scaleNotSet',
 ]);
-
-function csvCell(value) {
-  const text = String(value ?? '');
-  return /[",\n\r]/u.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
 
 /** CSV of bidLines. The caller adds a UTF-8 BOM when it writes a file. */
 export function assembliesCsv(doc) {

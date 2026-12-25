@@ -8,7 +8,7 @@ import { state, getNextUntitledName, getActiveDocument } from '../core/state.js'
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import { loadPDF } from './loader.js';
 import { fitPage } from './renderer.js';
-import { pdfNaamVoor, mapVan, isCadTekening, maakWachtrij } from './cad-import-logica.js';
+import { PLOTSTIJL_EXTENSIES, pdfNaamVoor, mapVan, isCadTekening, maakWachtrij } from './cad-import-logica.js';
 import { onthoudWerkbestand, ouderdomWerkbestand } from './document-release.js';
 import {
   dekkingUitProcent, onderleggerFactor, onderleggerVak, paginaNoemer, rasterPlanVoorVak, witNaarDoorzichtig,
@@ -114,6 +114,21 @@ export async function importGrenzen() {
 export async function kiesZoekpad(titel) {
   const gekozen = await openFolderDialog(titel);
   return typeof gekozen === 'string' && gekozen.trim() ? gekozen : null;
+}
+
+/** De gebruiker kiest een plotstijltabel (.ctb of .stb). */
+export function kiesPlotstijl(defaultPath) {
+  return openFileDialog([...PLOTSTIJL_EXTENSIES], defaultPath ? { defaultPath } : {});
+}
+
+/** Pad van de tabel die een layout noemt, als ze bij de tekening of in een zoekpad staat; anders ''. */
+export async function zoekPlotstijl(pad, naam, zoekpaden = []) {
+  if (!naam) return '';
+  try {
+    return (await invoke('locate_cad_plot_style', { path: pad, name: naam, searchPaths: zoekpaden })) || '';
+  } catch {
+    return '';
+  }
 }
 
 /** Zet de tekening om naar een PDF; geeft het importverslag terug. */

@@ -1532,7 +1532,7 @@
   },
   "racewayFill": {
     "conductors": "Geleiders",
-    "conductorsTitle": "Geleiders in de buis (oppervlakken uit NEC Chapter 9 Table 5); neem de beschermingsgeleider op als een regel",
+    "conductorsTitle": "Geleiders in de buis; neem de beschermingsleiding als rij op",
     "count": "Aantal",
     "size": "Doorsnede",
     "insulation": "Isolatie",
@@ -1540,13 +1540,17 @@
     "addTitle": "Een geleiderregel toevoegen",
     "remove": "Deze regel verwijderen",
     "fill": "Vulling",
-    "fillTitle": "Geleideroppervlak als percentage van het inwendige oppervlak van de buis (NEC Chapter 9 Tables 1 en 4): 1 geleider 53%, 2 geleiders 31%, meer dan 2 geleiders 40%",
+    "fillTitle": "Geleideroppervlak als percentage van het binnenoppervlak van de buis. Grenzen: 1 geleider 53%, 2 geleiders 31%, meer dan 2 geleiders 40% (NEC Chapter 9 Table 1)",
     "over": "boven de grens",
-    "noArea": "Geen Table 4-oppervlak voor deze maat",
+    "noArea": "Geen oppervlak voor deze maat",
     "sizeConduit": "Buis kiezen",
     "sizeConduitTitle": "Zet de handelsmaat op de kleinste maat van dit buistype waar de geleiders in passen",
     "noFit": "Geen maat van dit type past",
-    "tables": "Geleideroppervlakken: {{edition}}, Chapter 9 Table 5. Buisoppervlakken (Table 4) en grenzen (Table 1): uitgave van de code niet vastgelegd."
+    "tables": "Oppervlakken: {{edition}}, uit uw normtabellen.",
+    "tablesEstimate": "Schatting op basis van fabrikantmaten. Laad uw normtabellen voor een normcontrole.",
+    "estimate": "ca.",
+    "codeTables": "Normtabellen openen",
+    "sizeConduitNeedsTables": "Hiervoor zijn de normtabellen van uw bedrijf nodig"
   },
   "raceway": {
     "title": "Tracé",
@@ -1600,6 +1604,8 @@
     "loadDepth": "Vuldiepte",
     "loadDepthTitle": "Bruikbare vuldiepte van de goot (NEMA VE 1); leeg = de randhoogte min 1\" (draadgoot en kanaalgoot: de randhoogte)",
     "std": "standaard",
+    "vertical": "Hoogte (ft)",
+    "verticalTitle": "Voet stijg- en daalleiding van dit tracé, die de plattegrond niet toont. Telt mee in de lengte in de staten",
     "support": "Bevestiging om de",
     "supportTitle": "Afstand tussen bevestigingen (beugels, hangers) in voet. Leeg = de standaard voor deze soort en maat (NEC-bevestigingsregels, gebruikelijke gootoverspanning)",
     "verticalTitle": "Hoek van de volgende Op-/Neer-markering (een stijger of daler van 90°, of een verticale bocht van 30°, 45° of 60°)",

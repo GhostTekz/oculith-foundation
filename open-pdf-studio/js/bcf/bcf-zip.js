@@ -141,15 +141,34 @@ export function zipStore(entries, modDate) {
 
 // --- Reader ----------------------------------------------------------------
 
-async function inflateRaw(bytes) {
+// What an archive may unpack to. A file from elsewhere can be a few KB that
+// unpack to more than the app's memory; no workbook or issue file comes near.
+export const MAX_ENTRY_BYTES = 256 * 1024 * 1024;
+export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
+
+async function inflateRaw(bytes, limit) {
   // Native raw-deflate decompression, present in Chromium WebView and Node 18+.
   if (typeof DecompressionStream === 'undefined') {
     throw new Error('DecompressionStream unavailable — cannot read compressed ZIP entry');
   }
   const ds = new DecompressionStream('deflate-raw');
-  const stream = new Blob([bytes]).stream().pipeThrough(ds);
-  const ab = await new Response(stream).arrayBuffer();
-  return new Uint8Array(ab);
+  const reader = new Blob([bytes]).stream().pipeThrough(ds).getReader();
+  const parts = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      throw new Error('The ZIP archive unpacks to more than the size limit');
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) { out.set(part, at); at += part.byteLength; }
+  return out;
 }
 
 function findEOCD(view, len) {
@@ -164,9 +183,10 @@ function findEOCD(view, len) {
 /**
  * Parse a ZIP archive into a map of filename → Uint8Array.
  * @param {Uint8Array} bytes
+ * @param {{ maxEntryBytes?: number, maxArchiveBytes?: number }} [limits]
  * @returns {Promise<Map<string, Uint8Array>>}
  */
-export async function unzip(bytes) {
+export async function unzip(bytes, { maxEntryBytes = MAX_ENTRY_BYTES, maxArchiveBytes = MAX_ARCHIVE_BYTES } = {}) {
   const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const view = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const len = buf.length;
@@ -179,6 +199,7 @@ export async function unzip(bytes) {
   let ptr = view.getUint32(eocd + 16, true);
 
   const result = new Map();
+  let unpacked = 0;
   for (let i = 0; i < count; i++) {
     if (view.getUint32(ptr, true) !== 0x02014b50) break;
     const method = view.getUint16(ptr + 10, true);
@@ -204,10 +225,11 @@ export async function unzip(bytes) {
     if (method === 0) {
       data = raw.slice();
     } else if (method === 8) {
-      data = await inflateRaw(raw);
+      data = await inflateRaw(raw, Math.min(maxEntryBytes, maxArchiveBytes - unpacked));
     } else {
       throw new Error(`Unsupported ZIP compression method ${method} for "${name}"`);
     }
+    unpacked += data.length;
     result.set(name, data);
   }
   return result;

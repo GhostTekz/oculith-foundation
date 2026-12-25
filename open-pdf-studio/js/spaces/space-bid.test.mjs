@@ -175,3 +175,9 @@ test('CSV lists the space rows and one document total', () => {
   assert.equal(lines[2], `${SPACE_BID_DOCUMENT},,0,2 m,0,0,0,6.00 $,0`);
   assert.equal(lines.length, 3);
 });
+
+test('a space named like a formula is text in the CSV', () => {
+  const csv = spaceBidCsv({ spaces: [space('a', '=1+1', 1, 0, 0, 30, 30)], annotations: [length('len', 1, 5, 5, 2, 'm')] });
+  assert.match(csv, /^'=1\+1,/m);
+  assert.doesNotMatch(csv, /^=/m);
+});

@@ -202,3 +202,13 @@ test('pipe and duct are not raceways: the all-runs view is the Run schedule; con
   // Nothing there: the all-runs title.
   assert.equal(runScheduleTitleKey('all', []), 'all');
 });
+
+test('the height of risers and drops adds to the length and the duct area', () => {
+  const total = (raceway, points) => runTakeoff([run(raceway, points)], { schedule: 'all' })[0];
+  const feet = (row) => row.total.value * (row.total.unit === 'ft' ? 1 : NaN);
+  const pipe = { kind: 'pipe', size: '1' };
+  assert.ok(Math.abs(feet(total({ ...pipe, vertFt: 12 }, straight(100))) - feet(total(pipe, straight(100))) - 12) < 1e-6);
+  const duct = { kind: 'duct', widthIn: 24, heightIn: 12 };
+  // 6 ft around, 10 ft up: 60 square feet more.
+  assert.ok(Math.abs(total({ ...duct, vertFt: 10 }, straight(100)).area.value - total(duct, straight(100)).area.value - 60) < 1e-6);
+});

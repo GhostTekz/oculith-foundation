@@ -40,14 +40,50 @@ function _differentColor(oldBuf, newBuf, idx) {
   ) >= COLOR_CHANGE_THRESHOLD;
 }
 
+// How far ink may sit from its counterpart, in pixels, on a page that was moved.
+// Such a page is redrawn between pixels, so its lines are a little wider and
+// lighter than on the page they are compared with.
+export const MOVED_PAGE_REACH = 1;
+
+// Label for one pixel of a moved page: ink with ink of the same color beside it
+// on the other page is unchanged. A line that only turned lighter or darker
+// can't be told from one drawn between pixels; a solid area can.
+function _movedPageLabel(oldBuf, newBuf, x, y, W, H, threshold) {
+  const p = (y * W + x) * 4;
+  const oInk = _isInk(oldBuf, p, threshold);
+  const nInk = _isInk(newBuf, p, threshold);
+  if (!oInk && !nInk) return -1;
+  let oldDark = -1; let oldAt = p; let newDark = -1; let newAt = p; let solid = true;
+  for (let v = Math.max(0, y - MOVED_PAGE_REACH); v <= Math.min(H - 1, y + MOVED_PAGE_REACH); v++) {
+    for (let u = Math.max(0, x - MOVED_PAGE_REACH); u <= Math.min(W - 1, x + MOVED_PAGE_REACH); u++) {
+      const q = (v * W + u) * 4;
+      const o = _isInk(oldBuf, q, threshold);
+      const n = _isInk(newBuf, q, threshold);
+      if (!o || !n) solid = false;
+      if (o) { const d = 765 - oldBuf[q] - oldBuf[q + 1] - oldBuf[q + 2]; if (d > oldDark) { oldDark = d; oldAt = q; } }
+      if (n) { const d = 765 - newBuf[q] - newBuf[q + 1] - newBuf[q + 2]; if (d > newDark) { newDark = d; newAt = q; } }
+    }
+  }
+  if (newDark < 0) return 1;
+  if (oldDark < 0) return 2;
+  if (solid) return _differentColor(oldBuf, newBuf, p) ? 3 : -1;
+  // Lines: compare the color itself, whatever its strength.
+  for (let c = 0; c < 3; c++) {
+    const difference = (255 - oldBuf[oldAt + c]) / oldDark - (255 - newBuf[newAt + c]) / newDark;
+    if (Math.abs(difference) > 0.2) return 3;
+  }
+  return -1;
+}
+
 /**
  * Detect change clusters between two equally-sized ImageData buffers.
  * @param {ImageData} oldData
  * @param {ImageData} newData
  * @param {number} threshold ink-darkness threshold (default 45)
+ * @param {{moved?:boolean}} [options] moved: one of the pages was shifted or turned to fit the other
  * @returns {Array<{type:string, x:number, y:number, width:number, height:number, pixelCount:number}>}
  */
-export function detectChanges(oldData, newData, threshold = DEFAULT_THRESHOLD) {
+export function detectChanges(oldData, newData, threshold = DEFAULT_THRESHOLD, { moved = false } = {}) {
   if (!oldData || !newData) return [];
   if (oldData.width !== newData.width || oldData.height !== newData.height) return [];
 
@@ -61,7 +97,11 @@ export function detectChanges(oldData, newData, threshold = DEFAULT_THRESHOLD) {
   const oldBuf = oldData.data;
   const newBuf = newData.data;
 
-  for (let i = 0, p = 0; i < N; i++, p += 4) {
+  if (moved) {
+    for (let y = 0, i = 0; y < H; y++) {
+      for (let x = 0; x < W; x++, i++) labels[i] = _movedPageLabel(oldBuf, newBuf, x, y, W, H, threshold);
+    }
+  } else for (let i = 0, p = 0; i < N; i++, p += 4) {
     const oInk = _isInk(oldBuf, p, threshold);
     const nInk = _isInk(newBuf, p, threshold);
     if (oInk && !nInk) labels[i] = 1;

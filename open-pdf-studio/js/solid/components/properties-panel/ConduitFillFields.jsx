@@ -2,14 +2,17 @@ import { Show, For, createSignal } from 'solid-js';
 import { annotProps, updateAnnotProp } from '../../stores/propertiesStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import {
-  CONDUCTOR_SIZES, FILL_TABLE_EDITIONS, INSULATIONS, INSULATION_IDS, MAX_CONDUCTOR_ROWS, conduitFill, smallestConduitFor, fillPercentText,
+  CONDUCTOR_SIZES, INSULATIONS, INSULATION_IDS, MAX_CONDUCTOR_ROWS, conduitFill, fillEdition, smallestConduitFor, fillPercentText,
 } from '../../../annotations/conduit-fill.js';
+import { codeTablesRevision } from '../../stores/codeTablesStore.js';
+import { openDialog } from '../../stores/dialogStore.js';
 
 // Conduit fill of a conduit run (annotations/conduit-fill.js, NEC Chapter 9):
 // the conductor rows (count, size, insulation), the fill against the Table 1
 // limit, and "Size conduit", which sets the run's trade size to the smallest
-// size of its type the conductors fit in; under it, the code edition of the
-// tables (FILL_TABLE_EDITIONS). Rows live in raceway.conductors.
+// size of its type the conductors fit in; under it, where the areas come from
+// and the way to load the company's own code tables. Without them the fill is
+// an estimate and Size conduit is off. Rows live in raceway.conductors.
 
 const sizeLabel = (s) => (s.includes('/') || Number(s) < 100 ? `${s} AWG` : `${s} kcmil`);
 const narrow = { flex: '0 0 40px', 'min-width': '0' };
@@ -37,7 +40,7 @@ export default function ConduitFillFields() {
     const last = rows()[rows().length - 1];
     write([...rows(), { count: 1, size: last?.size || '12', insulation: last?.insulation || 'THHN' }]);
   };
-  const fill = () => conduitFill(rw(), rows());
+  const fill = () => (codeTablesRevision(), conduitFill(rw(), rows()));
   const sizeConduit = () => {
     const size = smallestConduitFor(rw().conduitType, rows());
     setNoFit(!size);
@@ -79,9 +82,9 @@ export default function ConduitFillFields() {
             }}>
               {f().fillPercent == null ? t('racewayFill.noArea')
                 : f().over ? `⚠ ${fillPercentText(f())}% > ${f().limitPercent}%`
-                  : `${fillPercentText(f())}% (≤${f().limitPercent}%)`}
+                  : `${f().estimate ? `${t('racewayFill.estimate')} ` : ''}${fillPercentText(f())}% (≤${f().limitPercent}%)`}
             </span>
-            <button data-rw-prop="sizeConduit" style={btn} title={t('racewayFill.sizeConduitTitle')} disabled={locked()}
+            <button data-rw-prop="sizeConduit" style={btn} title={t(f().estimate ? 'racewayFill.sizeConduitNeedsTables' : 'racewayFill.sizeConduitTitle')} disabled={locked() || f().estimate}
               onClick={sizeConduit}>{t('racewayFill.sizeConduit')}</button>
           </div>
         )}
@@ -90,7 +93,8 @@ export default function ConduitFillFields() {
         <div class="property-group">
           <label />
           <span data-rw-prop="tables" style={{ flex: '1', 'font-size': 'var(--ox-fs-xs)', color: 'var(--theme-text-secondary)' }}>
-            {t('racewayFill.tables', { edition: FILL_TABLE_EDITIONS.conductorAreas })}</span>
+            {(codeTablesRevision(), fillEdition()) ? t('racewayFill.tables', { edition: fillEdition() }) : t('racewayFill.tablesEstimate')}</span>
+          <button data-rw-prop="codeTables" style={btn} onClick={() => openDialog('code-tables')}>{t('racewayFill.codeTables')}</button>
         </div>
       </Show>
       <Show when={noFit()}>

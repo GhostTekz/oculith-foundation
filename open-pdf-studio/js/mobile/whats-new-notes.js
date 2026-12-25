@@ -12,17 +12,13 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Save includes the text you are still typing, even if the text box is open.',
-    'Look for Oculith Foundation and the orange eye on your Android home screen.',
-    'Pinching to zoom no longer erases ink or starts a measurement.',
-    'Large drawings open with fewer reads, and quick taps take you to the right sheet and its markups.',
-    'When naming sheets from a title block, you can scroll the list and still reach Apply and Cancel.',
+    'Conduit fill is now an estimate until you load your company\'s own code tables: select a conduit and press Open code tables.',
+    'Comparing two revisions lines up sheets that only moved, so a shifted drawing no longer shows as changed.',
+    'Recovered markups you keep for later are offered again the next time you start.',
   ]),
   nl: Object.freeze([
-    'Bij het opslaan wordt de tekst die je nog aan het typen bent meegenomen, ook als het tekstvak nog open is.',
-    'Op het Android-startscherm herken je Oculith Foundation aan het oranje oog.',
-    'Bij het zoomen met twee vingers wis je geen inkt meer en start je geen meting.',
-    'Grote tekeningen openen met minder leeswerk en ook na snel tikken zie je het juiste blad met de bijbehorende markeringen.',
-    'Bij het benoemen van bladen vanuit het titelblok blijven Toepassen en Annuleren bereikbaar terwijl je door de lijst bladert.',
+    'De buisvulling is nu een schatting totdat je de normtabellen van je eigen bedrijf laadt: selecteer een buis en druk op Normtabellen openen.',
+    'Bij het vergelijken van twee revisies worden verschoven bladen uitgelijnd, zodat ze niet meer als gewijzigd verschijnen.',
+    'Herstelde markeringen die je voor later bewaart, worden bij de volgende start opnieuw aangeboden.',
   ]),
 });

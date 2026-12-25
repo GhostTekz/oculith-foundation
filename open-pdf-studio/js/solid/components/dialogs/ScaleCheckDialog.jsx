@@ -4,7 +4,7 @@ import { closeDialog } from '../../stores/dialogStore.js';
 import { state, getActiveDocument } from '../../../core/state.js';
 import { setTool } from '../../../tools/manager.js';
 import { paginaOfDocumentSchaal } from '../../../annotations/schaal-op-punt.js';
-import { parseLengthInput, SCALE_UNITS } from '../../../annotations/scale-entry.js';
+import { hasThousandsGroup, parseLengthInput, SCALE_UNITS } from '../../../annotations/scale-entry.js';
 import { scaleCheck, SCALE_CHECK_GOOD_PCT } from '../../../annotations/scale-check.js';
 import { checkRecord, shortNumber } from '../../../annotations/calibration-record.js';
 import { recordCalibrationCheck } from '../../../annotations/measurement.js';
@@ -89,6 +89,9 @@ export default function ScaleCheckDialog(props) {
             <For each={SCALE_UNITS}>{(u) => <option value={u}>{u}</option>}</For>
           </select>
         </div>
+        <Show when={hasThousandsGroup(knownText())}>
+          <div class="set-scale-hint" id="scale-check-ambiguous" role="alert">{t('setScale.ambiguousNumber')}</div>
+        </Show>
         <div class="set-scale-row">
           <span class="set-scale-label">{t('scaleCheck.measured')}</span>
           <span id="scale-check-measured">{fmt(result()?.measured)} {measuredUnit()}</span>

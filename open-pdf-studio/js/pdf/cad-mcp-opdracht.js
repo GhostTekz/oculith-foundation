@@ -15,7 +15,7 @@
 
 import { herstelCadImportInstellingen } from '../solid/stores/cad-import-instellingen.js';
 import {
-  importArgumenten, isCadTekening, lagenKeuze, lagenVoorRuimte, papierInstellingen, ruimteVan,
+  importArgumenten, isCadTekening, lagenKeuze, lagenVoorRuimte, papierInstellingen, plotstijlPad, ruimteVan,
   standaardUitgesloten,
 } from './cad-import-logica.js';
 
@@ -52,7 +52,7 @@ export function tijdgrensFout(pad, gevolg = 'the import was cancelled and nothin
 /** Keuzelijsten van de opdracht; gelijk aan die van het importvenster. */
 const KEUZES = Object.freeze({
   area: ['extents', 'limits'],
-  paper: ['auto', 'A4', 'A3', 'A3L', 'A2', 'A2L', 'A1', 'A1L', 'A0', 'Letter', 'Tabloid', 'custom'],
+  paper: ['auto', 'A4', 'A3', 'A3L', 'A2', 'A2L', 'A1', 'A1L', 'A0', 'Letter', 'Tabloid', 'ARCH C', 'ARCH D', 'ARCH E1', 'ARCH E', 'ANSI C', 'ANSI D', 'ANSI E', 'custom'],
   orientation: ['auto', 'portrait', 'landscape'],
   placement: ['center', 'lower_left', 'origin'],
   units: ['file', 'mm', 'cm', 'm', 'in', 'ft'],
@@ -78,7 +78,7 @@ const REGELLIJSTEN = Object.freeze(['pens', 'fonts']);
 
 /** Alle argumenten die de opdracht kent. */
 export const ARGUMENTEN = Object.freeze([
-  'path', 'space', 'target', 'opacity', 'window', 'singleColor',
+  'path', 'space', 'target', 'opacity', 'window', 'singleColor', 'plotStyle',
   ...Object.keys(KEUZES), ...GETALLEN, ...SCHAKELAARS, ...TEKSTLIJSTEN, ...REGELLIJSTEN,
 ]);
 
@@ -175,6 +175,18 @@ export function leesImportOpdracht(params, onthouden) {
       return fout('params.singleColor must be a colour like #RRGGBB');
     }
     eigen.singleColor = p.singleColor.trim();
+  }
+  // Een plotstijltabel bepaalt kleur en dikte. Wie die zelf kiest, krijgt niet
+  // stil de tabel die het venster nog onthield.
+  const eigenStijl = ['colors', 'lineweight', 'pens'].find((naam) => p[naam] !== undefined);
+  if (p.plotStyle !== undefined) {
+    if (typeof p.plotStyle !== 'string' || (p.plotStyle && !plotstijlPad(p.plotStyle))) {
+      return fout('params.plotStyle must be the absolute path of a .ctb or .stb file');
+    }
+    if (p.plotStyle && eigenStijl) return fout(`params.plotStyle and params.${eigenStijl} exclude each other`);
+    eigen.plotStyle = p.plotStyle;
+  } else if (eigenStijl) {
+    eigen.plotStyle = '';
   }
 
   let venster = null;

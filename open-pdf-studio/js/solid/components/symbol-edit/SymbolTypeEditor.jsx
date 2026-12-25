@@ -5,6 +5,7 @@ import {
   saveSymbolType, cancelSymbolTypeEdit,
 } from '../../stores/symbolEditStore.js';
 import { trackPointerDrag } from '../../pointer-drag.js';
+import { safeSvg } from '../../../symbols/safe-svg.js';
 
 // On-screen size of the square editing canvas (SVG user units are 0..64).
 const CANVAS_PX = 480;
@@ -126,7 +127,7 @@ export default function SymbolTypeEditor() {
                 </For>
 
                 {/* preserved (read-only) non-line elements */}
-                <g innerHTML={staticMarkup()} opacity="0.9" />
+                <g innerHTML={safeSvg(`<svg>${staticMarkup()}</svg>`)} opacity="0.9" />
 
                 {/* editable line shapes */}
                 <For each={shapes()}>

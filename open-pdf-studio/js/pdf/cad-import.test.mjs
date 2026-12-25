@@ -13,6 +13,7 @@ import {
   kleurTekst, schoonPennen, schoonLetters, schoonZoekpaden, raadLetter, lettersVanScan, lettersVoorTekening,
   metLetterRegel, pennenUitLagen, metNieuwePen, metPenKleur, pendikte, drempelProcent, beeldpuntenGrens, MAX_PENNEN,
   MAX_LETTERS, MAX_ZOEKPADEN, MAX_PENDIKTE_MM, MAX_MEGAPIXELS, PENDIKTE_STANDAARD_MM,
+  plotstijlPad, naamVan,
 } from "./cad-import-logica.js";
 import {
   CAD_IMPORT_STANDAARD, herstelCadImportInstellingen, herstelCadImportVoorinstellingen, metVoorinstelling,
@@ -39,9 +40,9 @@ const laag = (name, extra = {}) => ({
 const paperRs = readFileSync(new URL("../../../open-pdf-cad/src/import/paper.rs", import.meta.url), "utf8");
 
 test("paper sizes are the same as in the converter", () => {
-  const rust = [...paperRs.matchAll(/PaperSize \{ id: "(\w+)", width_mm: ([\d.]+), height_mm: ([\d.]+)/g)]
+  const rust = [...paperRs.matchAll(/PaperSize \{ id: "([\w ]+)", width_mm: ([\d.]+), height_mm: ([\d.]+)/g)]
     .map((m) => ({ id: m[1], breedte: Number(m[2]), hoogte: Number(m[3]) }));
-  assert.ok(rust.length >= 10);
+  assert.equal(rust.length, 17);
   assert.deepEqual(PAPIERFORMATEN.map((p) => ({ id: p.id, breedte: p.breedte, hoogte: p.hoogte })), rust);
 });
 
@@ -430,6 +431,30 @@ test("warnings and errors from the converter", () => {
     { sleutel: "argsTooLong", field: "pens", max: "1024" },
   );
   assert.deepEqual(leesImportFout("IMPORT_ARGS_TOO_LONG:searchPaths:16"), { sleutel: "argsTooLong", field: "searchPaths", max: "16" });
+});
+
+test("a plot style table is remembered and sent only as an absolute .ctb or .stb path", () => {
+  for (const pad of ["/tekeningen/Kantoor A.ctb", "C:\\plot\\kantoor.STB", "\\\\server\\plot\\x.ctb"]) {
+    assert.equal(plotstijlPad(pad), pad);
+    const inst = herstelCadImportInstellingen({ plotStyle: pad });
+    assert.equal(inst.plotStyle, pad);
+    const args = importArgumenten(inst, { path: "a.dwg", outputPath: "a.pdf", spaces: ["model"] });
+    assert.equal(args.plotStyle, pad);
+  }
+  for (const fout of [undefined, null, 5, "", "kantoor.ctb", "../kantoor.ctb", "/a/.ctb", "/a/b.ctb.exe", "/a/b\u0000.ctb", "/a\n/b.ctb", `/${"a".repeat(5000)}.ctb`]) {
+    assert.equal(plotstijlPad(fout), "", String(fout).slice(0, 20));
+    assert.equal(herstelCadImportInstellingen({ plotStyle: fout }).plotStyle, "");
+  }
+  assert.equal("plotStyle" in importArgumenten({ ...CAD_IMPORT_STANDAARD }, { path: "a.dwg", outputPath: "a.pdf" }), false);
+  assert.equal(naamVan("C:\\plot\\kantoor.ctb"), "kantoor.ctb");
+  assert.deepEqual(leesImportFout("IMPORT_PLOT_STYLE:invalid"), { sleutel: "plotStyleFailed" });
+});
+
+test("automatic paper never picks an ARCH or ANSI sheet, as in the converter", () => {
+  for (const [b, h] of [[437, 590], [589, 894], [742, 1046], [894, 1199], [838, 1097]]) {
+    const v = papierVoorstel({ breedte: b, hoogte: h }, { ...CAD_IMPORT_STANDAARD, scale: 1, marginMm: 10 });
+    assert.doesNotMatch(String(v?.papier ?? v?.id ?? ""), /ARCH|ANSI/);
+  }
 });
 
 test("small helpers", () => {
