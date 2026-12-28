@@ -3,6 +3,7 @@
 // caps and support counts (docs/reference/editor/raceways.md).
 
 import assert from 'node:assert/strict';
+import { setCodeTables, validatePack } from '../code-tables.js';
 import test from 'node:test';
 import {
   normalizeRaceway, conduitSizes, conduitOD, racewayLabel, racewayGeometry, racewayDrawing, CONDUIT_TYPE_IDS,
@@ -35,7 +36,7 @@ test('conduit catalogue: eleven types, trade sizes 3/8–6 where they exist, out
     const ods = sizes.map((s) => conduitOD({ conduitType: id, tradeSize: s }));
     assert.deepEqual(ods, ods.slice().sort((a, b) => a - b), `${id} outside diameters grow`);
     assert.ok(ods.every((v) => v > 0.5 && v < 7.5), `${id} outside diameters are plausible`);
-    for (const s of sizes) assert.ok(CONDUIT_TYPES[id].supportFt[s] > 0, `${id} ${s} support spacing`);
+    assert.ok(CONDUIT_TYPES[id].supportFt > 0, `${id} support spacing`);
   }
   // 3/8" only for the flexible types.
   assert.deepEqual(CONDUIT_TYPE_IDS.filter((id) => conduitSizes(id).includes('3/8')), ['FMC', 'LFMC', 'LFNC']);
@@ -141,11 +142,11 @@ test('marks: a junction box splits the bend sections, an angled riser adds its a
   assert.ok(d.lines.some((l) => l.length === 2 && Math.abs(l[0].x - l[1].x) < 1e-9 && l[0].x === 100));
 });
 
-test('supports: NEC spacing by type and size, a run override, none without a scale', () => {
+test('supports: one spacing per type, a run override, none without a scale', () => {
   assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'EMT', tradeSize: '1' })), 10);
   assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'PVC40', tradeSize: '3/4' })), 3);
-  assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'PVC40', tradeSize: '2' })), 5);
-  assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'PVC80', tradeSize: '6' })), 8);
+  assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'PVC40', tradeSize: '2' })), 3);
+  assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'PVC80', tradeSize: '6' })), 3);
   assert.equal(supportSpacingFt(normalizeRaceway({ conduitType: 'FMC', tradeSize: '1/2' })), 4.5);
   assert.equal(supportSpacingFt(normalizeRaceway({ kind: 'wireway' })), 5);
   assert.equal(supportSpacingFt(normalizeRaceway({ kind: 'tray', hangerFt: 8 })), 8);
@@ -204,4 +205,21 @@ test('schedule: wireway rows after conduit and tray, supports summed, new fittin
   const table = racewayScheduleTable(rows, { title: 'T', tag: 'Tag', size: 'Raceway', runs: 'Runs', length: 'Length', bends: 'Max bends' },
     (m) => `${m.value} ${m.unit}`);
   assert.ok(table.columns.includes('Junction box') && table.columns.includes('End cap'), table.columns.join(', '));
+});
+
+test('supports: a company\'s own spacing by size is used, and only where it has a row', () => {
+  const at = (raceway) => supportSpacingFt(normalizeRaceway(raceway));
+  const rows = [{ raceway: 'pvc40', trade_size: '4', spacing_ft: 6.25 }, { raceway: 'rmc', trade_size: '2', spacing_ft: 11.5 }];
+  const { ok, pack, errors } = validatePack({ format: 'oculith-table-pack', version: 1, edition: 'TEST 2000', support_spacing: { table: null, rows } });
+  assert.equal(ok, true, errors?.join('\n'));
+  setCodeTables({ pack, loadedAt: 'x' });
+  try {
+    assert.equal(at({ conduitType: 'PVC40', tradeSize: '4' }), 6.25);
+    assert.equal(at({ conduitType: 'PVC40', tradeSize: '4', hangerFt: 5 }), 5, 'the run\'s own comes first');
+    assert.equal(at({ conduitType: 'PVC40', tradeSize: '3' }), 3);
+    assert.equal(at({ conduitType: 'PVC80', tradeSize: '4' }), 3);
+    assert.equal(at({ conduitType: 'ARMC', tradeSize: '2' }), 11.5, 'aluminum RMC is the same conduit');
+    assert.equal(at({ conduitType: 'LFNC', tradeSize: '2' }), 3, 'a type without a name in the tables');
+  } finally { setCodeTables(null); }
+  assert.equal(at({ conduitType: 'PVC40', tradeSize: '4' }), 3);
 });

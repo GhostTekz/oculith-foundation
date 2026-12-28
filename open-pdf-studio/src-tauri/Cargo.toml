@@ -44,8 +44,9 @@ whoami = "1"
 base64 = "0.22"
 open = "5"
 zip = "2"
-# Linked only with `--features geos`. The default build keeps the command,
-# which then reports that the engine is absent. See docs/developer/geos.md.
+# Calls the GEOS shared library, which the app loads from its geos/ folder at
+# start. Without that folder the commands report that the engine is absent.
+# See docs/developer/geos.md.
 open-pdf-geos = { path = "../../open-pdf-geos", optional = true }
 
 tauri-plugin-deep-link = "2"
@@ -136,7 +137,7 @@ flate2 = "1"
 # -lleptonica) and is not set up for iOS, so the crate is left out entirely
 # and `ocr_pdf_page` is a stub that returns an error (see src/lib.rs).
 [features]
-default = []
+default = ["geos"]
 # A Play Store build: no self-update (Play policy); the Android updater
 # module is left out (gradle -Poculith.distribution=play).
 play-store = []

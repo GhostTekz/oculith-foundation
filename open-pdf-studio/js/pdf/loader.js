@@ -1933,7 +1933,8 @@ function noteLeftOut(small) {
   console.info(`[loader] range document: ${small.leftOut.size} stream(s) too long to read in one piece left out unread (${sizes}); markups on ${small.leftOutPages.size} sheet(s) reach one and stay in the file`);
 }
 
-function tooLargeToParseWhole(reader) {
+/** Whether a set read by range is over the size a tablet parses whole. */
+export function tooLargeToParseWhole(reader) {
   return !!reader && isMobile() && reader.length > TABLET_WHOLE_PARSE_MAX_BYTES;
 }
 

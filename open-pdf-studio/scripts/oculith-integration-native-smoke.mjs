@@ -54,8 +54,8 @@ try {
   const length = await call('app_create_annotation', { type: 'measureDistance', page: 2,
     props: { startX: 200, startY: 360, endX: 320, endY: 360 } });
   assert.ok(length.id);
-  // Page 1 has no scale. The shoelace of this bowtie is 0. The desktop
-  // engine repairs it to area 0.5. This binary is built with `--features geos`.
+  // Page 1 has no scale. The shoelace of this bowtie is 0; its area is 0.5,
+  // with the GEOS files beside the app and without them.
   const bowtie = await call('app_create_annotation', { type: 'measureArea', page: 1,
     props: { points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0, y: 1 }] } });
   assert.ok(bowtie.id);
@@ -71,7 +71,7 @@ try {
     }
     await new Promise(resolveDelay => setTimeout(resolveDelay, 150));
   }
-  assert.ok(engineArea, `geometry engine did not replace the bowtie shoelace of 0 with area 0.5: ${JSON.stringify({
+  assert.ok(engineArea, `the bowtie does not measure 0.5: ${JSON.stringify({
     measureValue: lastArea?.measureValue,
     measureUnit: lastArea?.measureUnit,
     measureText: lastArea?.measureText,

@@ -238,3 +238,84 @@ test('actual web rasterizer leaves missing or invalid page units to PDF.js witho
     if (saved === undefined) delete globalThis.Worker; else globalThis.Worker = saved;
   }
 });
+
+// The real rasterizer over a worker that answers when told to.
+async function heldWorker(tag, run) {
+  const saved = globalThis.Worker;
+  const workers = [];
+  const asked = [];
+  globalThis.Worker = class {
+    constructor() { workers.push(this); }
+    terminate() { this.ended = true; }
+    postMessage(message) {
+      if (message.type !== 'render') { queueMicrotask(() => this.onmessage({ data: { id: message.id, ok: true } })); return; }
+      asked.push({ message, worker: this, answer: () => this.onmessage({ data: { id: message.id, ok: true, ms: 0, heapBytes: 0,
+        width: message.width, height: message.height, rgba: new ArrayBuffer(message.width * message.height * 4) } }) });
+    }
+  };
+  try {
+    const { pdfiumWebRasterizer: create, closePdfiumWeb } = await import(`./pdfium-web-rasterizer.js?${tag}`);
+    const { AHEAD, DROPPED } = await import('./render-queue.js');
+    const source = { url: 'http://ocudoc.localhost/set', length: 9 };
+    const make = (extra = {}) => create({ bytes: source, inTauri: false, ocgAfwijkend: false, toonNms: () => null, ...extra });
+    const draw = (rasterizer, pageNumber, extra = {}) => rasterizer.renderPagina({
+      page: { pageNumber, rotate: 0, userUnit: 1, getViewport: () => ({ width: 20, height: 10 }) },
+      viewport: { scale: 1, rotation: 0 }, k: 1, breedte: 20, hoogte: 10, ...extra });
+    await run({ make, draw, asked, workers, source, closePdfiumWeb, AHEAD, DROPPED, settle: () => new Promise((r) => setTimeout(r, 5)) });
+  } finally {
+    if (saved === undefined) delete globalThis.Worker; else globalThis.Worker = saved;
+  }
+}
+
+test('a sheet drawn ahead is shown on the turn without drawing it again, until the file changes or closes', () =>
+  heldWorker('ahead', async ({ make, draw, asked, source, closePdfiumWeb, AHEAD, settle }) => {
+    const ahead = draw(make(), 2, { priority: AHEAD });
+    await settle();
+    assert.equal(asked[0].message.passing, true, 'its page is not kept open');
+    const turn = draw(make(), 2); // asked for while it is being drawn
+    asked[0].answer();
+    const [first, second] = await Promise.all([ahead, turn]);
+    first.rgba = null; // shown: the canvas took the pixels
+    assert.equal(second.rgba.byteLength, 800);
+    assert.equal((await draw(make(), 2)).rgba.byteLength, 800);
+    assert.equal(asked.length, 1);
+    void draw(make({ revision: 1 }), 2);
+    await settle();
+    assert.equal(asked.length, 2, 'a saved file is drawn again');
+    asked[1].answer();
+    await settle();
+    void draw(make({ toonNms: () => ['x'] }), 2);
+    await settle();
+    assert.equal(asked.length, 3, 'other markups in the picture');
+    asked[2].answer();
+    await settle();
+    closePdfiumWeb(source);
+    void draw(make(), 2);
+    await settle();
+    assert.equal(asked.length, 4, 'nothing kept of a closed document');
+    asked[3].answer();
+  }));
+
+test('the sheet on screen ends the worker that draws another one, and the document stays with PDFium', () =>
+  heldWorker('interrupt', async ({ make, draw, asked, workers, AHEAD, DROPPED, settle }) => {
+    const ahead = draw(make(), 2, { priority: AHEAD });
+    await settle();
+    const shown = draw(make(), 7);
+    assert.equal(await ahead, DROPPED);
+    await settle();
+    assert.equal(workers[0].ended, true);
+    assert.equal(asked[1].worker, workers[1]);
+    asked[1].answer();
+    assert.equal((await shown).width, 20);
+    // The worker now holds sheet 7 parsed: a zoom on it waits instead.
+    const next = draw(make(), 8, { priority: AHEAD });
+    await settle();
+    const zoom = draw(make(), 7, { k: 2, breedte: 40, hoogte: 20 });
+    await settle();
+    assert.ok(!workers[1].ended);
+    asked[2].answer();
+    await next;
+    await settle();
+    asked[3].answer();
+    assert.equal((await zoom).width, 40);
+  }));

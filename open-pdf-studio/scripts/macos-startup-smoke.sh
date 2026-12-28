@@ -158,6 +158,13 @@ if [[ "$ready" != true ]]; then
   exit 1
 fi
 
+# The app carries GEOS in its geos folder; an app that could not load it falls
+# back quietly, so say so here.
+if tail -n "+$first_new_line" "$diagnostics" | grep -q '"phase":"geometry-engine-missing"'; then
+  echo "The app did not load GEOS from its geos folder"
+  exit 1
+fi
+
 opened=""
 if [[ -n "$pdf" && "$window_status" == 2 && "${MACOS_SMOKE_ALLOW_NO_GUI:-}" == 1 ]]; then
   # Without a window server the web view draws nothing, so no page can be

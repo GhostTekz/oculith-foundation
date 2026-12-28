@@ -94,11 +94,12 @@ test('on a tablet a layer change, a reset and a thumbnail refresh make no new na
   // The WebView renderers are asked for the same pictures, in the same
   // order, as before the worker pool learned about layer views: the hide
   // (after its support check) and the reset each clear the page caches and
-  // render the page, and each refresh draws the thumbnail through PDF.js.
+  // render the page, and each refresh asks the PDFium web worker for the
+  // thumbnail (it cannot draw a layer choice) and draws it through PDF.js.
   assert.deepEqual(requests, [
     'pdfLibCatalog',
-    'clearBitmapJSCacheForFile', 'clearLowResCache', 'renderPage', 'pdfjs.render',
-    'clearBitmapJSCacheForFile', 'clearLowResCache', 'renderPage', 'pdfjs.render',
-    'pdfjs.render',
+    'clearBitmapJSCacheForFile', 'clearLowResCache', 'renderPage', 'webRasterizerFor', 'pdfjs.render',
+    'clearBitmapJSCacheForFile', 'clearLowResCache', 'renderPage', 'webRasterizerFor', 'pdfjs.render',
+    'webRasterizerFor', 'pdfjs.render',
   ]);
 });

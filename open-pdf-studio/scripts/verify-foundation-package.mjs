@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseFoundationSourceRoute } from '../js/core/foundation-source.js';
 import { foundationBuildVersion } from './build-community.mjs';
+import { geosFiles } from './geos-runtime.mjs';
 import { fileTraces, hasBundleMarker, productDirectory, zipMembers } from './community-export-verify.mjs';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -140,7 +141,7 @@ async function rejectResourceSymlink(resources, target, packageName) {
   }
 }
 
-export async function verifyFoundationPackage(root, { artifact, env = process.env } = {}) {
+export async function verifyFoundationPackage(root, { artifact, env = process.env, platform = process.platform } = {}) {
   const packageRoot = path.resolve(root);
   if (!(await lstat(packageRoot)).isDirectory()) throw new Error('Package root must be a directory.');
   const { files: packageFiles, symlinks } = await filesBelow(packageRoot);
@@ -171,6 +172,14 @@ export async function verifyFoundationPackage(root, { artifact, env = process.en
     'Foundation executable');
   requireOne(packageFiles, (file) => /^(?:ocudraw-community-pdfium-worker(?:\.exe)?)$/i.test(path.basename(file)),
     'Foundation PDFium worker');
+
+  // GEOS is LGPL: its own files, in their folder, where a user can replace them.
+  for (const name of ['README.md', ...geosFiles(platform).names]) {
+    const packageName = `geos/${name}`;
+    const target = path.join(resources, 'geos', name);
+    await rejectResourceSymlink(resources, target, packageName);
+    if (!(await lstat(target)).isFile()) throw new Error(`Invalid packaged GEOS file: ${packageName}`);
+  }
 
   const routeName = 'source/foundation-source.json';
   const routeFile = path.join(resources, ...routeName.split('/'));

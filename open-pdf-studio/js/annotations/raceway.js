@@ -33,6 +33,7 @@
 //
 // Everything here is pure (no app state), so the node tests drive it.
 
+import { tableRow } from './code-tables.js';
 import { normalizeConductors } from './conduit-fill.js';
 import {
   TRADE_SIZES, CONDUIT_TYPES, CONDUIT_TYPE_IDS, BEND_RADIUS_IN, TRAY_STYLES, TRAY_STYLE_LABELS, TRAY_WIDTHS,
@@ -275,13 +276,16 @@ function withBranch(out, raw) {
   return out;
 }
 
+/** Support spacing (ft) of a conduit type and size in the company's code tables, or null. */
+const tabledSupportFt = (rw) => tableRow('support_spacing', CONDUIT_TYPES[rw.conduitType]?.tableKey, rw.tradeSize)?.spacing_ft ?? null;
+
 /**
  * Support (hanger, strap) spacing of a run in feet: the run's own, else the
- * default of its kind and size (electrical-catalog.js).
+ * company's code tables', else the default of its kind (electrical-catalog.js).
  */
 export function supportSpacingFt(rw) {
   if (pos(rw?.hangerFt)) return pos(rw.hangerFt);
-  if (rw?.kind === 'conduit') return CONDUIT_TYPES[rw.conduitType]?.supportFt?.[rw.tradeSize] ?? 10;
+  if (rw?.kind === 'conduit') return tabledSupportFt(rw) ?? CONDUIT_TYPES[rw.conduitType]?.supportFt ?? 10;
   if (rw?.kind === 'wireway') return WIREWAY_SUPPORT_FT;
   if (rw?.kind === 'pipe') return pipeHangerFt(rw.material, rw.size);
   if (rw?.kind === 'duct') return DUCT_HANGER_FT;

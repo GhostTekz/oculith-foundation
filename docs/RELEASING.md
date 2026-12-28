@@ -97,7 +97,7 @@ Installs on the bad build update to it like to any release, as long as the bad b
 
 - **Wait for the next release**, if the app still works well enough. It installs over the bad build and keeps all settings.
 - **Help ▸ Check for Updates** gets the next release as soon as it is published, whatever its share.
-- **Go back by hand**, if the app cannot be used. Every earlier release stays on the releases page with its installers and APK; a release is never deleted when a newer one is published.
+- **Go back by hand**, if the app cannot be used. The release before a new one stays on the releases page, with its installers and APK, at least until the new one has a share of 100. Older releases may be withdrawn from download.
   - Tablet: Android refuses an older APK over a newer one. Uninstall the app, then install the APK from the earlier release. Uninstalling removes the app's own settings and tool presets; drawings are separate files and are not removed.
   - Desktop: install the installer from the earlier release (for the AppImage, replace the file). If the installer refuses to go back, uninstall the present version first; settings are kept in the user profile.
 

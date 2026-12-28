@@ -28,6 +28,12 @@ export function pdfJsBitmapRatio(width, height, dpr, maxAxisPx = PDFJS_MAX_BITMA
   return Math.min(k, Math.sqrt(maxPixels / (width * height)));
 }
 
+/** The bitmap a page's viewport is drawn at: `k` bitmap px per CSS px, `width` x `height` px. */
+export function pageBitmapSize(viewport, dpr, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, maxPixels = Infinity) {
+  const k = pdfJsBitmapRatio(viewport.width, viewport.height, dpr, maxAxisPx, maxPixels);
+  return { k, width: Math.floor(viewport.width * k), height: Math.floor(viewport.height * k) };
+}
+
 /**
  * A canvas for PDF.js to rasterise into. CPU-backed on purpose
  * (willReadFrequently): a CAD sheet is hundreds of thousands to millions of
@@ -100,9 +106,7 @@ export function baseReusable({ heldW, heldH, width, height, k, dpr, tolerant = f
 export async function renderPdfJsPageToCanvas({ page, viewport, canvas, dpr, optionalContentConfigPromise,
   isCurrent = () => true, maxAxisPx = PDFJS_MAX_BITMAP_AXIS_PX, maxPixels = Infinity, renderKey = null, renderParams = null,
   onOperatorList = null, rasterizer = null, reuseNear = false, onStretched = null }) {
-  const k = pdfJsBitmapRatio(viewport.width, viewport.height, dpr, maxAxisPx, maxPixels);
-  const width = Math.floor(viewport.width * k);
-  const height = Math.floor(viewport.height * k);
+  const { k, width, height } = pageBitmapSize(viewport, dpr, maxAxisPx, maxPixels);
   const cssWidth = Math.floor(viewport.width) + 'px';
   const cssHeight = Math.floor(viewport.height) + 'px';
   const fits = (w, h) => baseReusable({ heldW: w, heldH: h, width, height, k, dpr, tolerant: reuseNear });

@@ -47,6 +47,7 @@ import { clipDektZicht, clipUitDataset, zichtbaarPaginaDeel } from './continuous
 import { continuousPagesToRelease } from './continuous-residency.js';
 import { registerBitmapCache, enforceBitmapBudget } from './bitmap-budget.js';
 import { createLowResPreviewCache } from './low-res-preview-cache.js';
+import { showRaster } from './raster-release.js';
 import { pinchActief } from './zoom-rek.js';
 import { carriedFit, sheetSizeKey, fitZoom, FIT_PAGE, FIT_WIDTH } from './fit-carry.js';
 // Hi-DPI support: render canvases at device pixel ratio for sharp text
@@ -283,21 +284,26 @@ function beeldRotatie(pageNum) {
 // view is at its last fit, a sheet of another size opens at its own fit in
 // the same mode. A zoom the person set is left as it is (same percentage).
 function _carryFitTo(doc, page, pageNum) {
-  if (doc.viewMode === 'continuous' || doc.facingSpread) return false;
-  if (doc.filePath && nativeRenderAvailable()) return false;
-  const container = document.getElementById('pdf-container');
-  if (!container) return false;
-  const sheet = page.getViewport({ scale: 1, rotation: (page.rotate + beeldRotatie(pageNum)) % 360 });
-  const next = carriedFit(
-    { scale: doc.scale, fittedScale: doc.fittedScale, fitMode: doc.fitMode, fittedFor: doc.fittedFor },
-    { width: sheet.width, height: sheet.height },
-    { width: container.clientWidth, height: container.clientHeight },
-  );
+  const next = _carriedFitFor(doc, page, pageNum);
   if (!next) return false;
   doc.scale = next.scale;
   doc.fittedScale = next.fittedScale;
   doc.fittedFor = next.fittedFor;
   return true;
+}
+
+// The fit `pageNum` would open at, or null when it keeps the zoom as it is.
+function _carriedFitFor(doc, page, pageNum) {
+  if (doc.viewMode === 'continuous' || doc.facingSpread) return null;
+  if (doc.filePath && nativeRenderAvailable()) return null;
+  const container = document.getElementById('pdf-container');
+  if (!container) return null;
+  const sheet = page.getViewport({ scale: 1, rotation: (page.rotate + beeldRotatie(pageNum)) % 360 });
+  return carriedFit(
+    { scale: doc.scale, fittedScale: doc.fittedScale, fitMode: doc.fitMode, fittedFor: doc.fittedFor },
+    { width: sheet.width, height: sheet.height },
+    { width: container.clientWidth, height: container.clientHeight },
+  );
 }
 
 // The fit the view now stands at: its mode and the sheet size it was made for.
@@ -836,7 +842,7 @@ async function _renderPageImpl(pageNum) {
       if (!await tekenPaginaMetPdfJs(page, beeldViewport, pdfCanvas, doc, () => !_isStaleRender(),
         { maxAxisPx: PDFJS_DETAIL_BASE_MAX_AXIS_PX, rasterizer: _rasterizer,
           // Past the cap the base gets the page area's pixels (the detail layer draws the view sharp).
-          maxPixels: basisPixelBudget(document.getElementById('pdf-container')?.clientWidth, document.getElementById('pdf-container')?.clientHeight, getCanvasDPR()),
+          maxPixels: _basePixelBudget(),
           renderKey: () => (_detailSleutel = `${pageNum}|${beeldViewport.rotation || 0}|${nativeOcgSelectionForDocument(doc).revision}|${sourceRevision}|${apRenderKeyPart(doc)}|${_rasterizer ? _rasterizer.naam : 'pdfjs'}`),
           // A cut-out of other content (layers, /AP markups) goes before the base render.
           bijSleutel: (k) => _detailLaag.alleenVoorSleutel(page, k),
@@ -851,6 +857,7 @@ async function _renderPageImpl(pageNum) {
       state.renderEngine = _rasterizer ? 'Raster (PDFium · web)' : 'Raster (PDF.js)';
       _bindSinglePageScroll();
       _zetDetail(_opLijst);
+      if (_rasterizer) _scheduleSheetsAhead(doc, pageNum);
       // De pagina staat er. Wat hierna komt (tekst-, link- en formulierlaag,
       // annotaties) kan in de webversie een minuut duren omdat PDF.js daar
       // ook de miniaturen tekent. Het laadscherm en de maat van de
@@ -1149,10 +1156,72 @@ async function _maakWebRasterizer(doc, apToon) {
       voorkeur: state.preferences?.pdfiumWebRender,
       ocgAfwijkend: nativeOcgSelectionForDocument(doc).ocgVisibility.length > 0,
       toonNms: (page, renderParams) => (renderParams?.annotationMode === 1 ? apToon(doc, page.pageNumber) : null),
+      revision: sourceRenderRevision(doc.filePath),
     });
   } catch (e) {
     console.warn('[pdfium-web] niet beschikbaar, PDF.js tekent:', e?.message || e);
     return null;
+  }
+}
+
+/** The PDFium web worker's drawing of `doc` (thumbnails), or null where it cannot draw it. */
+export async function webRasterizerFor(doc) {
+  const { apToonVoorPagina } = await import('./ap-render-state.js');
+  return _webRasterizer(doc, apToonVoorPagina);
+}
+
+function _basePixelBudget() {
+  const area = document.getElementById('pdf-container');
+  return basisPixelBudget(area?.clientWidth, area?.clientHeight, getCanvasDPR());
+}
+
+// ─── The sheets the reader is likely to turn to ─────────────────────────────
+// Where the WebView draws (tablet, browser), a turn started drawing only when
+// it was asked for: a scanned or dense sheet kept the reader waiting on every
+// turn. Once the sheet on screen is drawn and the reader stays on it, the next
+// one in the reading direction is drawn too, then the one after it, then the
+// one behind. The sheet on screen always goes first (pdfium-web/render-queue.js).
+const AHEAD_AFTER_MS = 250;
+let _aheadTimer = null;
+const _lastShown = new WeakMap(); // doc -> { page, back }
+
+function _scheduleSheetsAhead(doc, pageNum) {
+  const last = _lastShown.get(doc);
+  const back = last && last.page !== pageNum ? pageNum === last.page - 1 : !!last?.back;
+  _lastShown.set(doc, { page: pageNum, back });
+  clearTimeout(_aheadTimer);
+  if (doc.viewMode !== 'single') return;
+  _aheadTimer = setTimeout(() => {
+    _aheadTimer = null;
+    _drawSheetsAhead(doc, pageNum, back ? -1 : 1).catch((e) => console.warn('[ahead]', e?.message || e));
+  }, AHEAD_AFTER_MS);
+}
+
+async function _drawSheetsAhead(doc, pageNum, step) {
+  const { pdfDoc, scale } = doc;
+  const revision = sourceRenderRevision(doc.filePath);
+  const wanted = () => !_isStaleDoc(doc) && doc.pdfDoc === pdfDoc && doc.currentPage === pageNum
+    && doc.viewMode === 'single' && doc.scale === scale && document.visibilityState !== 'hidden'
+    && sourceRenderCurrent(doc.filePath, revision);
+  const [{ apRenderParams }, { pageBitmapSize }, { AHEAD, DROPPED }] = await Promise.all([
+    import('./ap-render-state.js'), import('./pdfjs-canvas-render.js'), import('./pdfium-web/render-queue.js'),
+  ]);
+  for (const n of [pageNum + step, pageNum + 2 * step, pageNum - step]) {
+    if (n < 1 || n > pdfDoc.numPages) continue;
+    if (!wanted()) return;
+    const page = await pdfDoc.getPage(n);
+    (doc._touchedPages || (doc._touchedPages = new Set())).add(n);
+    // The same viewport, size and markups the turn itself will ask for.
+    const { renderParams } = await apRenderParams(page);
+    if (!wanted()) return;
+    const rasterizer = await webRasterizerFor(doc);
+    if (!rasterizer || !wanted()) return;
+    const viewport = page.getViewport({ scale: _carriedFitFor(doc, page, n)?.scale ?? scale,
+      rotation: (page.rotate + beeldRotatie(n)) % 360 });
+    const { k, width, height } = pageBitmapSize(viewport, getCanvasDPR(), PDFJS_DETAIL_BASE_MAX_AXIS_PX, _basePixelBudget());
+    const drawn = await rasterizer.renderPagina({ page, viewport, k, breedte: width, hoogte: height, renderParams,
+      priority: AHEAD, wanted });
+    if (!drawn || drawn === DROPPED) return;
   }
 }
 
@@ -1561,15 +1630,28 @@ export async function renderLowResPreview(pdfDoc, pageNum, targetWidth, targetHe
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  const ctx = canvas.getContext('2d');
 
   try {
-    await page.render({
-      canvasContext: ctx,
-      viewport,
-      annotationMode: 0,
-      optionalContentConfigPromise: nativeOcgPdfJsConfig(doc),
-    }).promise;
+    // PDFium off the main thread where the WebView draws: PDF.js drawing a
+    // scanned sheet here held up scrolling for seconds per preview.
+    const small = await (await webRasterizerFor(doc))?.renderSmall({ page, viewport, k: 1,
+      width: canvas.width, height: canvas.height,
+      wanted: () => getActiveDocument() === doc && doc.viewMode === 'continuous' });
+    const { DROPPED } = await import('./pdfium-web/render-queue.js');
+    if (small === DROPPED) {
+      canvas.width = 0;
+      canvas.height = 0;
+      return null;
+    }
+    if (small) showRaster(canvas, small);
+    else {
+      await page.render({
+        canvasContext: canvas.getContext('2d'),
+        viewport,
+        annotationMode: 0,
+        optionalContentConfigPromise: nativeOcgPdfJsConfig(doc),
+      }).promise;
+    }
   } catch {
     canvas.width = 0;
     canvas.height = 0;

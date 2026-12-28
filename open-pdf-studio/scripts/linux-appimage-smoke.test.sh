@@ -32,6 +32,7 @@ printf '%s\n' \
   '  [[ "${FAKE_EXIT_ON_PDF:-0}" == "1" ]] && exit 4' \
   '  if [[ "${FAKE_NO_PAGE:-0}" != "1" ]]; then' \
   '    sleep 1; mkdir -p "$OPDS_DATA_DIR/app/logs"' \
+  '    echo "{\"detail\":null,\"phase\":\"geometry-engine-${FAKE_GEOS:-loaded}\",\"session\":\"1\",\"timestampMs\":1}" >> "$OPDS_DATA_DIR/app/logs/startup-diagnostics.jsonl"' \
   '    echo "{\"detail\":\"${FAKE_PAGE_KIND:-raster}\",\"phase\":\"document-page-shown\",\"session\":\"1\",\"timestampMs\":1}" >> "$OPDS_DATA_DIR/app/logs/startup-diagnostics.jsonl"' \
   '  fi' \
   'fi' \
@@ -125,6 +126,12 @@ if STARTUP_SMOKE_OPEN_PDF=1 STARTUP_SMOKE_PAGE_SECONDS=3 FAKE_PAGE_KIND=unknown 
   echo "smoke unexpectedly accepted a page line without raster or vector" >&2
   exit 1
 fi
+if STARTUP_SMOKE_OPEN_PDF=1 FAKE_GEOS=missing SMOKE_NO_DISPLAY_WRAPPERS=1 \
+    bash "$smoke" "$fake" 1 >"$tmp/no-geos.log" 2>&1; then
+  echo "smoke unexpectedly accepted a program that did not load GEOS" >&2
+  exit 1
+fi
+grep -q 'did not load GEOS' "$tmp/no-geos.log"
 if STARTUP_SMOKE_OPEN_PDF=1 FAKE_EXIT_ON_PDF=1 SMOKE_NO_DISPLAY_WRAPPERS=1 \
     bash "$smoke" "$fake" 1 >"$tmp/exit-pdf.log" 2>&1; then
   echo "smoke unexpectedly accepted a program that exits on the PDF" >&2

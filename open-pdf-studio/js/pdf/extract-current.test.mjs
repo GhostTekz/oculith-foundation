@@ -277,3 +277,65 @@ test('only an explicit sharing copy leaves project records in the working file a
   assert.equal(doc.pdfDoc.numPages, 3);
   assert.equal((await PDFDocument.load(original)).catalog.get(key).decodeText(), 'private project value');
 });
+
+// A set opened by range whose first sheet holds an object the range reader
+// refuses. Other readers, and Save, open such a file.
+async function refusedByRange({ damage }) {
+  const made = await fixture({ range: true, compressed: false });
+  const input = await PDFDocument.load(made.bytes);
+  const c = input.context;
+  damage(input, c);
+  let bytes = await input.save({ useObjectStreams: false });
+  // The marker's cross-reference offset is wrong by a few bytes.
+  const text = Buffer.from(bytes).toString('latin1');
+  const at = text.search(/\d+ 0 obj\n<<\s*\/OffsetIsWrong/);
+  if (at >= 0) {
+    const entry = `${String(at).padStart(10, '0')} 00000 n`;
+    assert.ok(text.includes(entry));
+    bytes = new Uint8Array(Buffer.from(text.replace(entry, `${String(at + 3).padStart(10, '0')} 00000 n`), 'latin1'));
+  }
+  const reads = { whole: 0 };
+  made.doc._rangeSource = Object.freeze({ length: bytes.length,
+    read: async (begin, end) => bytes.slice(begin, end),
+    readAll: async () => { reads.whole++; return bytes.slice(); } });
+  return { ...made, bytes, reads };
+}
+const wrongOffset = (input, c) => input.getPage(0).node.set(N('Annots'),
+  c.obj([c.register(c.obj({ OffsetIsWrong: true, Type: 'Annot', Subtype: 'Text', Rect: [1, 1, 9, 9] }))]));
+
+test('a damaged object on another sheet does not stop the extract, and unsaved markups stay in it', async () => {
+  const { calls, reads, doc, bytes } = await refusedByRange({ damage: wrongOffset });
+  const { readRangeSaveDocument } = await import('./range-document.js');
+  const refused = await readRangeSaveDocument(doc._rangeSource, { extract: { numbers: [2], total: 3 } });
+  assert.match(refused.reason, /not at its offset/);
+  const source = doc._rangeSource;
+  assert.equal(await extractPages([2], false), true);
+  assert.equal(reads.whole, 1);
+  assert.equal(calls.whole, 0);
+  assert.equal(doc._rangeSource, source);
+  assert.ok(calls.writes[0].data.length < bytes.length / 10);
+  const page = (await PDFDocument.load(calls.writes[0].data)).getPage(0);
+  assert.deepEqual(page.getSize(), { width: 540, height: 780 });
+  assert.ok(page.node.Contents().lookup(0).getContents().length > 0);
+  assert.equal(page.node.Annots().lookup(0).get(N('Subtype')), N('Line'));
+});
+
+test('a stream too long for one range read is extracted on a computer', async () => {
+  const { calls, reads } = await refusedByRange({ damage: (input, c) =>
+    input.getPage(1).node.set(N('Contents'), c.register(c.stream(new Uint8Array(65 * 1024 * 1024).fill(32)))) });
+  assert.equal(await extractPages([2], false), true);
+  assert.equal(reads.whole, 1);
+  assert.ok(calls.writes[0].data.length > 65 * 1024 * 1024);
+});
+
+test('a refused set over the tablet limit is not read whole there, and a changed file still says so', async () => {
+  const { calls, impl, reads, doc } = await refusedByRange({ damage: wrongOffset });
+  const source = doc._rangeSource;
+  impl.tooLargeToParseWhole = (asked) => asked === source;
+  await assert.rejects(extractPages([2], false), /failedRead|read the original/i);
+  assert.equal(reads.whole, 0);
+  impl.tooLargeToParseWhole = () => false;
+  doc._rangeSource = { ...source, readAll: async () => { throw new Error('file-changed-on-disk'); } };
+  await assert.rejects(extractPages([2], false), /failedRead|read the original/i);
+  assert.equal(calls.writes.length, 0);
+});

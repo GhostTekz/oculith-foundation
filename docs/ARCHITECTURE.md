@@ -117,13 +117,13 @@ pdf-lib writes the saved file. The saver (`js/pdf/saver.js` and `js/pdf/saver/`)
 
 ### open-pdf-geos
 
-`open-pdf-geos` calls GEOS 3.14.1 through its C API, in the shared library `libgeos_c`. It is linked only in a build with `--features geos`; see [Building](BUILDING.md#optional-geos-geometry).
+`open-pdf-geos` calls GEOS 3.14.1 through its C API, in the shared library `libgeos_c`. The desktop app loads that library at start from its own `geos/` folder; it is not linked into the program. See [Building](BUILDING.md#geos-geometry).
 
 - The geometry is PDF user space: origin at the bottom left, y up, before display rotation.
 - Each thread that calls the crate gets its own GEOS context.
 - Stored results ask GEOS once, after an edit is committed: the net area of an area measurement or polygonal area only where the built-in polygon boolean could not finish (the built-in routine measures every other area, with the same definition: parts united and holes removed by nesting depth, self-crossing rings repaired), a committed offset, trim and split crossings, whether a count lies in its space, and a Dynamic Fill polygonize.
 - Live values stay in JavaScript: the number shown while the pointer moves, snapping, hit testing, previews and raceway strokes. GEOS is never called on a pointer move.
-- Without the feature, the commands report that GEOS is absent and the JavaScript results stand.
+- Without the library (the tablet, the browser preview, or a removed or unusable file), the commands report that GEOS is absent and the JavaScript results stand. `hasGeosEngine()` in `js/core/geos-engine.js` tells the interface which of the two it has, and the `geos_status` command gives the version or the reason.
 
 GEOS is LGPL-2.1-only and stays a separate shared library beside the program, so it can be replaced.
 

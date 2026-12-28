@@ -13,8 +13,10 @@
 //       by range: PDFium reads blocks of the file at `url` (Range requests,
 //       synchronous in this worker) instead of a copy of it in the heap
 //   { type: 'close', docKey }                      -> { ok }
-//   { type: 'render', docKey, pageIndex, width, height, matrix, show } ->
+//   { type: 'render', docKey, pageIndex, width, height, matrix, show, passing } ->
 //        { ok, width, height, rgba (ArrayBuffer, overgedragen), ms }
+// `passing`: a sheet that is not on screen (drawn ahead, a thumbnail). Its page
+// is closed again, so it does not push out the one on screen.
 // `matrix` = [a, b, c, d, e, f] van weergave-punten naar bitmap-pixels (zie
 // pdfium-matrix.js). `show` = null (geen annotaties, zoals PDF.js met
 // annotationMode 0) of een lijst /NM's: alleen die annotaties met hun eigen
@@ -130,7 +132,7 @@ async function verseIfNeeded(m, docKey, d, pageIndex) {
   return fresh;
 }
 
-function pagina(m, d, pageIndex) {
+function pagina(m, d, pageIndex, passing = false) {
   let page = d.pages.get(pageIndex);
   if (page) {
     d.lru = d.lru.filter((i) => i !== pageIndex).concat(pageIndex);
@@ -141,7 +143,7 @@ function pagina(m, d, pageIndex) {
   d.pages.set(pageIndex, page);
   d.lru.push(pageIndex);
   // Een zware CAD-pagina laden kost honderden ms: een paar open houden.
-  while (d.lru.length > MAX_OPEN_PAGES) {
+  while (!passing && d.lru.length > MAX_OPEN_PAGES) {
     const oud = d.lru.shift();
     const p = d.pages.get(oud);
     if (p) m.FPDF_ClosePage(p);
@@ -189,12 +191,21 @@ function zetAnnotatieZichtbaarheid(m, page, show) {
   }
 }
 
-async function render({ docKey, pageIndex, width, height, matrix, show }) {
+function closePage(m, d, pageIndex) {
+  const page = d.pages.get(pageIndex);
+  if (!page) return;
+  m.FPDF_ClosePage(page);
+  d.pages.delete(pageIndex);
+  d.lru = d.lru.filter((i) => i !== pageIndex);
+}
+
+async function render({ docKey, pageIndex, width, height, matrix, show, passing }) {
   const m = await laadModule();
   let d = docs.get(docKey);
   if (!d) throw new Error('document niet geopend');
   d = await verseIfNeeded(m, docKey, d, pageIndex);
-  const page = pagina(m, d, pageIndex);
+  const closeAfter = passing && !d.pages.has(pageIndex);
+  const page = pagina(m, d, pageIndex, closeAfter);
   const E = m.pdfium;
   const t0 = performance.now();
   let flags = FPDF_REVERSE_BYTE_ORDER;
@@ -234,6 +245,7 @@ async function render({ docKey, pageIndex, width, height, matrix, show }) {
   } finally {
     E.wasmExports.free(mp);
     m.FPDFBitmap_Destroy(bitmap);
+    if (closeAfter) closePage(m, d, pageIndex);
   }
 }
 
