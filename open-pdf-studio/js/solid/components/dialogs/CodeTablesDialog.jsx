@@ -5,7 +5,7 @@ import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { codeTables, packSummary } from '../../../annotations/code-tables.js';
-import { codeTablesRevision, loadCodeTables, pickCodeTables, removeCodeTables, saveBlankCodeTables } from '../../stores/codeTablesStore.js';
+import { codeTablesRevision, codeTablesSupplied, loadCodeTables, pickCodeTables, removeCodeTables, saveBlankCodeTables } from '../../stores/codeTablesStore.js';
 
 const SHOWN_ERRORS = 50;
 
@@ -56,7 +56,9 @@ export default function CodeTablesDialog() {
       footer={
         <div class="code-tables-footer">
           <button class="pref-btn pref-btn-secondary" disabled={busy()} onClick={() => run(saveBlankCodeTables)} data-code-tables="blank">{t('codeTables.saveBlank')}</button>
-          <button class="pref-btn pref-btn-secondary" disabled={busy()} onClick={choose} data-code-tables="choose">{t('codeTables.choose')}</button>
+          <Show when={!codeTablesSupplied()}>
+            <button class="pref-btn pref-btn-secondary" disabled={busy()} onClick={choose} data-code-tables="choose">{t('codeTables.choose')}</button>
+          </Show>
           <button class={`pref-btn ${picked()?.pack ? 'pref-btn-secondary' : 'pref-btn-primary'}`} onClick={close}>{t('codeTables.close')}</button>
         </div>
       }
@@ -67,19 +69,21 @@ export default function CodeTablesDialog() {
         <Show when={inUse()} fallback={<p data-code-tables="none">{t('codeTables.none')}</p>}>
           {(entry) => (
             <section data-code-tables="in-use">
-              <h4>{t('codeTables.inUse', { date: new Date(entry().loadedAt).toLocaleDateString() })}</h4>
+              <h4>{t(codeTablesSupplied() ? 'codeTables.suppliedInUse' : 'codeTables.inUse', { date: new Date(entry().loadedAt).toLocaleDateString() })}</h4>
               <PackCard pack={entry().pack} />
-              <Show when={removing()} fallback={
-                <button class="pref-btn pref-btn-secondary" onClick={() => setRemoving(true)} data-code-tables="remove">{t('codeTables.remove')}</button>}>
-                <p>{t('codeTables.removeAsk')}</p>
-                <button class="pref-btn pref-btn-secondary" onClick={() => setRemoving(false)}>{t('codeTables.keep')}</button>{' '}
-                <button class="pref-btn pref-btn-secondary" data-code-tables="remove-confirm"
-                  onClick={() => { removeCodeTables(); setRemoving(false); }}>{t('codeTables.remove')}</button>
+              <Show when={!codeTablesSupplied()} fallback={<p data-code-tables="supplied">{t('codeTables.suppliedNote')}</p>}>
+                <Show when={removing()} fallback={
+                  <button class="pref-btn pref-btn-secondary" onClick={() => setRemoving(true)} data-code-tables="remove">{t('codeTables.remove')}</button>}>
+                  <p>{t('codeTables.removeAsk')}</p>
+                  <button class="pref-btn pref-btn-secondary" onClick={() => setRemoving(false)}>{t('codeTables.keep')}</button>{' '}
+                  <button class="pref-btn pref-btn-secondary" data-code-tables="remove-confirm"
+                    onClick={() => { removeCodeTables(); setRemoving(false); }}>{t('codeTables.remove')}</button>
+                </Show>
               </Show>
             </section>
           )}
         </Show>
-        <Show when={picked()}>
+        <Show when={!codeTablesSupplied() && picked()}>
           {(file) => (
             <section data-code-tables="picked">
               <h4>{file().name}</h4>

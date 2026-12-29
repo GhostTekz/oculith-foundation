@@ -52,7 +52,7 @@ const CORE_COMMAND_IDS = new Set(`format.applyStyle format.applyStylePreset form
   file.email file.annotateScreenshot view.splitVertical view.splitHorizontal
   view.toggleSplit view.switchPane view.unsplit view.syncDocument view.syncPage
   oculith.about oculith.preferences oculith.keyboardShortcuts oculith.exit
-  help.findCommands help.showTour help.showBasicsTour help.extensions help.fileAssociations help.startupDiagnostics help.checkForUpdates help.aiConnections
+  help.findCommands help.showTour help.showBasicsTour help.extensions help.fileAssociations help.startupDiagnostics help.problemReport help.checkForUpdates help.aiConnections
   file.open file.save file.saveAs file.print edit.undo edit.redo view.fitPage
   view.fitWidth view.zoomIn view.zoomOut batch.setLink document.bookmarksFromLabels
   tools.markup.image tools.markup.removeImage tools.measure.setScale tools.measure.detectScales tools.quantities

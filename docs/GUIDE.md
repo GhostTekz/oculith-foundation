@@ -65,7 +65,7 @@ The menus are:
 - **Batch**: Combine and the batch operations (see [Batch operations](#batch-operations)).
 - **Tools**: Markup, Stamp, Measure, Runs (MEP), Sketch to Scale, Form, Signature, Hyperlink, File Attachment, Attach Photo, View Photos, File Attachments panel, Visual Search, Toolbars, Reuse, Line Styles.
 - **Window**: Panels (each panel, checked when shown), Navigation Panel, Hide Panels, Auto-Hide Panel Access, Full Screen.
-- **Help**: Find Tools + Commands, Show Tour Again, Basics Tour, Keyboard Shortcuts, Extensions, AI connections, File Associations, Startup Diagnostics, Check for Updates, About.
+- **Help**: Find Tools + Commands, Show Tour Again, Basics Tour, Keyboard Shortcuts, Extensions, AI connections, File Associations, Startup Diagnostics, Problem Report, Check for Updates, About.
 
 Alt plus the first letter opens a menu: Alt+O, F, E, V, D, W and H. Alt+B and Alt+T open the Bookmarks and Thumbnails panels instead, so to open **Batch** or **Tools** from the keyboard, press and release Alt (the menu bar takes the focus), then B or T. That way works for every menu, and the arrow keys and Enter move through the bar. F9 shows or hides the menu bar.
 
@@ -995,6 +995,7 @@ The **AI link (MCP)** lets an AI assistant or a test tool on the same computer o
 
 - **Help ▸ File Associations** opens Preferences ▸ File Association, which checks and sets the PDF file association.
 - **Help ▸ Startup Diagnostics** shows the start-up log file in your file manager, for support.
+- **Help ▸ Problem Report** writes `problem-report.json` and shows it in your file manager. It counts what went wrong on this computer: crashes, errors, slow pages, high memory and scale warnings. It holds codes, numbers and places in the program, never a drawing, a file name or an error's text. The program does not send it anywhere; you choose whether to pass it on.
 - **Help ▸ Check for Updates** looks for a newer release now; see [Updates](#updates).
 
 ### Updates

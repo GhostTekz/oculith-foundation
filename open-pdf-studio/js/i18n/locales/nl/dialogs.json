@@ -1335,6 +1335,8 @@
     "intro": "De app bevat geen tabellen uit de elektrotechnische norm. Uw bedrijf vult het lege bestand in uit het eigen gelicentieerde normboek en laadt het hier. De tabellen blijven op deze computer. Hetzelfde bestand werkt in de rekenhulpen voor het werk.",
     "none": "Geen tabellen geladen. De buisvulling is een schatting op basis van fabrikantmaten.",
     "inUse": "In gebruik, geladen op {{date}}",
+    "suppliedInUse": "In gebruik: de tabellen van uw bedrijf, geladen op {{date}}",
+    "suppliedNote": "Uw bedrijf laadt deze één keer voor iedereen, dus u kunt ze hier niet wijzigen. Een bestand dat u zelf hebt geladen, blijft bewaard en wordt weer gebruikt als de tabellen van het bedrijf wegvallen.",
     "preparedBy": "Opgesteld door {{name}}",
     "section": "{{title}}: {{count}} rijen",
     "saveBlank": "Leeg bestand opslaan…",

@@ -132,6 +132,7 @@
 "help.extensions",
 "help.fileAssociations",
 "help.findCommands",
+"help.problemReport",
 "help.showBasicsTour",
 "help.showTour",
 "help.startupDiagnostics",

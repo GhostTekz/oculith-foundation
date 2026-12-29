@@ -178,6 +178,12 @@ export function validatePack(raw) {
   return errors.length ? { ok: false, errors } : { ok: true, pack };
 }
 
+/** Check tables that came from a newer program: sections this one doesn't know are left out instead of refused. */
+export function validateKnown(raw) {
+  if (!isObj(raw)) return validatePack(raw);
+  return validatePack(Object.fromEntries(Object.entries(raw).filter(([k]) => HEADER.includes(k) || SECTION_IDS.includes(k))));
+}
+
 /** Check the text of a file. */
 export function parsePack(text) {
   let raw;

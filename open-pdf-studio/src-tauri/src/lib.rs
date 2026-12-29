@@ -51,6 +51,7 @@ mod open_target;
 pub mod parented_dialog;
 mod ocr_font_scope;
 pub mod window_mgmt;
+pub mod problem_log;
 pub mod startup_diagnostics;
 pub mod webview_recovery;
 mod generated_backing;
@@ -570,7 +571,8 @@ fn points_from_pairs(points: Vec<[f64; 2]>) -> Vec<(f64, f64)> {
 
 /// For each ring, whether it holds each point (on the edge counts).
 /// Without the engine the desktop shell answers with an error, and so do the
-/// five commands below; page-overlay.js then uses its built-in routine.
+/// commands below; page-overlay.js and page-planning.js then use their
+/// built-in routines.
 #[tauri::command(async)]
 fn geos_locate_points(
     rings: Vec<Vec<[f64; 2]>>,
@@ -710,6 +712,295 @@ fn geos_node_lines(lines: Vec<Vec<[f64; 2]>>) -> Result<Vec<Vec<[f64; 2]>>, Stri
     #[cfg(not(feature = "geos"))]
     {
         let _ = lines;
+        Err(NO_GEOS.into())
+    }
+}
+
+/// What stands in a room: outlines and drawn lines, with the gap kept to them.
+#[derive(serde::Deserialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosObstacles {
+    rings: Vec<Vec<[f64; 2]>>,
+    lines: Vec<Vec<[f64; 2]>>,
+    gap: f64,
+}
+
+#[cfg(feature = "geos")]
+impl GeosObstacles {
+    fn into_obstacles(self) -> open_pdf_geos::Obstacles {
+        open_pdf_geos::Obstacles {
+            rings: rings_from_pairs(self.rings),
+            lines: rings_from_pairs(self.lines),
+            gap: self.gap,
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosCircle {
+    x: f64,
+    y: f64,
+    radius: f64,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosRectangleSpot {
+    x: f64,
+    y: f64,
+    angle: f64,
+    slack: f64,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosTightRectangle {
+    corners: Vec<[f64; 2]>,
+    length: f64,
+    width: f64,
+    angle: f64,
+}
+
+/// The group number of each point, or null for a point in no group.
+#[tauri::command(async)]
+fn geos_cluster_points(
+    points: Vec<[f64; 2]>,
+    reach: f64,
+    least: u32,
+) -> Result<Vec<Option<usize>>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::cluster_points(&points_from_pairs(points), reach, least)
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (points, reach, least);
+        Err(NO_GEOS.into())
+    }
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosCenterline {
+    points: Vec<[f64; 2]>,
+    width: f64,
+    length: f64,
+}
+
+/// The middle lines of a long outline, one for each run between ends, tees
+/// and crossings.
+#[tauri::command(async)]
+fn geos_centerlines(shape: GeosShape) -> Result<Vec<GeosCenterline>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::centerlines(&shape.into_area_shape())
+            .map(|lines| {
+                lines
+                    .into_iter()
+                    .map(|line| GeosCenterline {
+                        points: line.points.into_iter().map(|p| [p.0, p.1]).collect(),
+                        width: line.width,
+                        length: line.length,
+                    })
+                    .collect()
+            })
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = shape;
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The outline around points: convex, or following them inwards.
+#[tauri::command(async)]
+fn geos_hull(
+    points: Vec<[f64; 2]>,
+    tightness: Option<f64>,
+    margin: f64,
+) -> Result<GeosRegion, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::hull(&points_from_pairs(points), tightness, margin)
+            .map(geos_region)
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (points, tightness, margin);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// For each point the part of a shape nearer to it than to any other.
+#[tauri::command(async)]
+fn geos_nearest_areas(
+    points: Vec<[f64; 2]>,
+    shape: GeosShape,
+) -> Result<Vec<GeosRegion>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::nearest_areas(&points_from_pairs(points), &shape.into_area_shape())
+            .map(|parts| parts.into_iter().map(geos_region).collect())
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (points, shape);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The part of a shape farther than a reach from every point.
+#[tauri::command(async)]
+fn geos_out_of_reach(
+    shape: GeosShape,
+    points: Vec<[f64; 2]>,
+    reach: f64,
+) -> Result<GeosRegion, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::out_of_reach(
+            &shape.into_area_shape(),
+            &points_from_pairs(points),
+            reach,
+        )
+        .map(geos_region)
+        .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shape, points, reach);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The part of a shape at least the gap away from every obstacle.
+#[tauri::command(async)]
+fn geos_clear_ground(
+    shape: GeosShape,
+    obstacles: GeosObstacles,
+) -> Result<GeosRegion, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::clear_ground(&shape.into_area_shape(), &obstacles.into_obstacles())
+            .map(geos_region)
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shape, obstacles);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The largest circle in a shape clear of the obstacles, or null.
+#[tauri::command(async)]
+fn geos_largest_circle(
+    shape: GeosShape,
+    obstacles: GeosObstacles,
+    tolerance: f64,
+) -> Result<Option<GeosCircle>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::largest_circle(
+            &shape.into_area_shape(),
+            &obstacles.into_obstacles(),
+            tolerance,
+        )
+        .map(|found| found.map(|c| GeosCircle { x: c.x, y: c.y, radius: c.radius }))
+        .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shape, obstacles, tolerance);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// Where a rectangle fits in a shape clear of the obstacles, or null.
+#[tauri::command(async)]
+fn geos_rectangle_spot(
+    shape: GeosShape,
+    obstacles: GeosObstacles,
+    length: f64,
+    width: f64,
+    angles: Vec<f64>,
+    tolerance: f64,
+) -> Result<Option<GeosRectangleSpot>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::rectangle_spot(
+            &shape.into_area_shape(),
+            &obstacles.into_obstacles(),
+            length,
+            width,
+            &angles,
+            tolerance,
+        )
+        .map(|found| {
+            found.map(|spot| GeosRectangleSpot {
+                x: spot.x,
+                y: spot.y,
+                angle: spot.angle,
+                slack: spot.slack,
+            })
+        })
+        .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shape, obstacles, length, width, angles, tolerance);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The rectangle of least area around points, at any angle.
+#[tauri::command(async)]
+fn geos_tight_rectangle(
+    points: Vec<[f64; 2]>,
+) -> Result<GeosTightRectangle, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::tight_rectangle(&points_from_pairs(points))
+            .map(|r| GeosTightRectangle {
+                corners: r.corners.into_iter().map(|(x, y)| [x, y]).collect(),
+                length: r.length,
+                width: r.width,
+                angle: r.angle,
+            })
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = points;
+        Err(NO_GEOS.into())
+    }
+}
+
+/// A line pulled onto points within a reach of it.
+#[tauri::command(async)]
+fn geos_snap_line(
+    line: Vec<[f64; 2]>,
+    targets: Vec<[f64; 2]>,
+    reach: f64,
+) -> Result<Vec<[f64; 2]>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::snap_line(
+            &points_from_pairs(line),
+            &points_from_pairs(targets),
+            reach,
+        )
+        .map(|line| line.into_iter().map(|(x, y)| [x, y]).collect())
+        .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (line, targets, reach);
         Err(NO_GEOS.into())
     }
 }
@@ -4152,6 +4443,7 @@ async fn render_pdf_page(
                         return Err(format!("PDFium worker render failed: {e}"));
                     }
                     eprintln!("[render_pdf_page] pool render failed: {} — falling back to in-proc", e);
+                    problem_log::note(problem_log::Problem::new("pages.fallback").word("what", "page"));
                 }
             }
         }
@@ -4333,6 +4625,7 @@ async fn render_pdf_page_region(
                         return Err(format!("PDFium worker region render failed: {e}"));
                     }
                     eprintln!("[render_pdf_page_region] pool failed: {} — in-proc fallback", e);
+                    problem_log::note(problem_log::Problem::new("pages.fallback").word("what", "region"));
                 }
             }
         }
@@ -5397,6 +5690,8 @@ pub fn run(opts: StartupOpts) {
         opts.mcp_server, opts.mcp_port
     );
 
+    problem_log::watch_panics();
+
     // Capture the MCP options for `setup()` — we now spawn the MCP server
     // *after* Tauri has produced an `AppHandle` so the new `app_*` tools
     // can emit events into the live WebView. Previously the server was
@@ -5457,6 +5752,7 @@ pub fn run(opts: StartupOpts) {
 
         if !worker_exe.exists() {
             eprintln!("[pool] pdfium-worker sidecar not found at {:?} — pool disabled, using in-proc PDFium", worker_exe);
+            problem_log::note(problem_log::Problem::new("pages.pool-off").word("why", "missing"));
             return;
         }
 
@@ -5466,27 +5762,29 @@ pub fn run(opts: StartupOpts) {
                 if pool.is_ready() {
                     eprintln!("[pool] initialised with {} workers", pool.workers.len());
                     let _ = pool_for_init.set(pool);
-                    // Idle-trim: open pagina-handles in de workers kosten op
-                    // zware CAD-pagina's ruim 1 GB per worker. Na 5 min zonder
-                    // renders geven de workers die parse-state terug; de
-                    // eerstvolgende render betaalt eenmalig de her-parse.
-                    // 5 min (niet korter): tijdens actief werken moet de
-                    // handle heet blijven, anders voelt elke zoom na een
-                    // denkpauze weer traag. Eigen OS-thread (geen
-                    // tokio::time-afhankelijkheid).
+                    // Idle trim: the page handles a reader keeps open cost over
+                    // 1 GB on heavy CAD pages. Idle readers give that parse
+                    // state back; their next render parses again, once. The
+                    // reader that holds the page on screen stays hot for 5
+                    // minutes, or every zoom after a pause to think would be
+                    // slow. The others, busy only while pages were turned or
+                    // drawn ahead, give it back after a minute.
+                    // Its own OS thread (no tokio::time dependency).
                     let pool_for_trim = pool_for_init.clone();
                     std::thread::spawn(move || loop {
-                        std::thread::sleep(std::time::Duration::from_secs(60));
+                        std::thread::sleep(std::time::Duration::from_secs(15));
                         if let Some(p) = pool_for_trim.get() {
-                            tauri::async_runtime::block_on(p.trim_if_idle(300_000));
+                            tauri::async_runtime::block_on(p.trim_if_idle(300_000, 60_000));
                         }
                     });
                 } else {
                     eprintln!("[pool] no workers became ready — pool disabled");
+                    problem_log::note(problem_log::Problem::new("pages.pool-off").word("why", "none-ready"));
                 }
             }
             Err(e) => {
                 eprintln!("[pool] spawn_pool failed: {} — pool disabled", e);
+                problem_log::note(problem_log::Problem::new("pages.pool-off").word("why", "no-start"));
             }
         }
     });
@@ -5647,9 +5945,12 @@ pub fn run(opts: StartupOpts) {
                 Err(e) => eprintln!("[startup] geen logboek: {e}"),
             }
 
-            let diagnostics_path = datamap::tauri_map(app.handle(), datamap::TauriMap::Logs)
-                .map_err(|e| format!("Cannot resolve app log directory: {e}"))?
-                .join("startup-diagnostics.jsonl");
+            let logs = datamap::tauri_map(app.handle(), datamap::TauriMap::Logs)
+                .map_err(|e| format!("Cannot resolve app log directory: {e}"))?;
+            problem_log::start(logs.join("problems.jsonl"), &app.package_info().version.to_string());
+            #[cfg(desktop)]
+            problem_log::watch_memory();
+            let diagnostics_path = logs.join("startup-diagnostics.jsonl");
             let diagnostics = startup_diagnostics::StartupDiagnostics::new(diagnostics_path);
             diagnostics.record("native-created", None);
             #[cfg(all(desktop, feature = "geos"))]
@@ -5856,6 +6157,16 @@ pub fn run(opts: StartupOpts) {
             geos_buffer,
             geos_overlaps,
             geos_node_lines,
+            geos_cluster_points,
+            geos_hull,
+            geos_nearest_areas,
+            geos_out_of_reach,
+            geos_clear_ground,
+            geos_largest_circle,
+            geos_rectangle_spot,
+            geos_tight_rectangle,
+            geos_snap_line,
+            geos_centerlines,
             get_opened_file,
             mobile_document::mobile_document_pick,
             mobile_document::mobile_document_create,
@@ -6017,6 +6328,9 @@ pub fn run(opts: StartupOpts) {
             window_mgmt::detach_diag,
             startup_diagnostics::startup_diagnostic,
             startup_diagnostics::startup_diagnostics_path,
+            problem_log::problem_note,
+            problem_log::problem_days,
+            problem_log::problem_report,
             webview_recovery::webview_termination_notice,
             webview_recovery::crash_recovery_save,
             webview_recovery::crash_recovery_load,

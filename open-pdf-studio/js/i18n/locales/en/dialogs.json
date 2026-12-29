@@ -1368,6 +1368,8 @@
     "intro": "The app comes with no electrical code tables. Your company fills in the blank file from its own licensed code book and loads it here. The tables stay on this computer. The same file works in the field calculators.",
     "none": "No tables loaded. Conduit fill is an estimate from manufacturers' dimensions.",
     "inUse": "In use, loaded {{date}}",
+    "suppliedInUse": "In use: your company's tables, loaded {{date}}",
+    "suppliedNote": "Your company loads these once for everyone, so they can't be changed here. A file you loaded yourself is kept and used again if the company's tables go away.",
     "preparedBy": "Prepared by {{name}}",
     "section": "{{title}}: {{count}} rows",
     "saveBlank": "Save blank file…",

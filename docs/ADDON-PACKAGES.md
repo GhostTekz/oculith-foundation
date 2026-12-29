@@ -14,7 +14,7 @@ Each package has a `manifest.json`, `plugin.js`, and optionally `plugin.css` and
   "id": "example.tools",
   "version": "1.0.0",
   "hostApiVersion": 1,
-  "editorVersion": "2026.68.0",
+  "editorVersion": "2026.69.0",
   "files": {
     "plugin.js": "<64 hexadecimal SHA-256 characters>"
   }

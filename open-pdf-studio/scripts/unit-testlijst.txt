@@ -13,6 +13,7 @@ js/annotations/highlight-canvas-need.test.mjs
 js/pdf/pdfium-web/pdfium-blocks.test.mjs
 js/pdf/staged-range.test.mjs
 js/core/unclean-end.test.mjs
+js/core/problem-log.test.mjs
 js/mobile/pick-route.test.mjs
 js/mobile/ask-choice.test.mjs
 js/mobile/file-input-open.test.mjs
@@ -121,6 +122,8 @@ js/solid/stores/count-store-strings.test.mjs
 js/core/undo-manager.test.mjs
 js/annotations/geos-area.test.mjs
 js/annotations/page-overlay.test.mjs
+js/annotations/page-planning.test.mjs
+js/annotations/page-centerline.test.mjs
 js/annotations/path-cross.test.mjs
 js/quantities/group-net.test.mjs
 js/utils/date-formatter.test.mjs

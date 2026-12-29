@@ -324,5 +324,9 @@ test('access bar: an edition group is one hub entry; More holds what does not fi
   const kept = logic.fitAccessBar(active, 36 * 6);
   assert.equal(kept.shown.at(-1).id, 'spaces', 'the lit entry stays on the bar');
   assert.equal(kept.overflow.length, 8);
+  // A group marked `first` leads the bar, a panel alone in its group too, in the groups' own order.
+  const led = logic.accessBarEntries(l, 'left', [{ id: 'solo', panels: ['tags'], first: true }, { ...groups[0], first: true }]);
+  assert.deepEqual(led.slice(0, 3).map((e) => e.id), ['tags', 'g', entries[0].id]);
+  assert.deepEqual(led.map((e) => e.id).sort(), entries.map((e) => e.id).sort(), 'nothing lost');
   assert.ok(!kept.overflow.some((e) => e.id === 'spaces'));
 });

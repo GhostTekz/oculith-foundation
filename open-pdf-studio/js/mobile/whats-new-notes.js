@@ -12,17 +12,13 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Turning pages in a very large set is faster: the next pages are drawn while you look at this one.',
-    'Page thumbnails of a large set load faster and no longer stop halfway.',
-    'PVC conduit now starts from one support spacing for every size; your own code tables can set it by type and size.',
-    'The desktop app now includes the GEOS geometry library, which finishes outlines too complex for the built-in measuring.',
-    'On the desktop, Extract Pages now also works on large drawings it used to refuse.',
+    'A page with a damaged size no longer stops the page reader.',
+    'On the desktop, page readers that are not in use give their memory back after one minute.',
+    'On the desktop, Help, Problem Report counts what went wrong on this computer. Nothing is sent; you choose whether to pass it on.',
   ]),
   nl: Object.freeze([
-    'Bladeren door een zeer grote set gaat sneller: de volgende bladen worden getekend terwijl je dit blad bekijkt.',
-    'Miniaturen van een grote set laden sneller en stoppen niet meer halverwege.',
-    'PVC-buis begint nu met één steunafstand voor elke maat; je eigen normtabellen kunnen die per type en maat instellen.',
-    'De desktop-app bevat nu de GEOS-geometriebibliotheek, die omtrekken afmaakt die te complex zijn voor de ingebouwde meting.',
-    'Op de desktop werkt Pagina\'s extraheren nu ook bij grote tekeningen die eerder werden geweigerd.',
+    'Een blad met een beschadigde maat laat de paginalezer niet meer stoppen.',
+    'Op de desktop geven paginalezers die niet in gebruik zijn hun geheugen na één minuut vrij.',
+    'Op de desktop telt Help, Probleemrapport wat er op deze computer misging. Er wordt niets verstuurd; je kiest zelf of je het doorgeeft.',
   ]),
 });

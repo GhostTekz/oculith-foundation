@@ -1,15 +1,21 @@
 # Status
 
-Checked at public `main` `7a427dc`, 25 December 2026. This page lists what
+Checked at public `main` `dd4a4a5`, 29 December 2026. This page lists what
 has been published from this repository and what the published evidence does
 and does not show. A continuous-integration result is evidence only for the
 commit it ran on.
 
 ## Published release
 
-| Release | Published | Built from | Workflow run |
-| --- | --- | --- | --- |
-| [v2026.68.65](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.65) (latest) | 25 December 2026 | `7a427dc` | [51839782604](https://github.com/GhostTekz/oculith-foundation/actions/runs/51839782604) |
+| Release | Published | Source |
+| --- | --- | --- |
+| [v2026.68.68](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.68) | 29 December 2026 | `dd4a4a5` |
+
+The history of this repository was published anew on 29 December 2026, so
+commits, pull requests and workflow runs from before that date have other
+numbers or are no longer here. The files of v2026.68.68 were built just
+before, from a source tree identical to `dd4a4a5`, and were carried over
+unchanged. The receipts inside them name the earlier commit.
 
 Older releases may be withdrawn from download.
 
@@ -25,8 +31,9 @@ ask for confirmation. The macOS app is not notarized.
 
 ## Verified
 
-For v2026.68.65, the `Foundation installers` run named above passed every job
-on `7a427dc`, and `Foundation CI` passed on the same commit. In that run:
+For v2026.68.68, the `Foundation installers` run that built it passed every
+job, and `Foundation CI` passed on the same source. That run took place before
+the history was published anew and is no longer public. In that run:
 
 - the public source boundary and dependency inventory checks passed;
 - the DEB was installed in a clean Ubuntu 22.04 container and the app started;

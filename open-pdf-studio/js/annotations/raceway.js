@@ -15,6 +15,10 @@
 // plan (a 90° vertical bend, drawn with the riser / drop symbol). `tag` is a
 // run ID such as a circuit number, shown in the label.
 //
+// `radii` { [pointIndex]: inches } gives single corners their own centre-line
+// radius, where the run's one radius does not fit: the conduits of a rack
+// bend round one centre, so the outer ones take a wider bend than the inner.
+//
 // Branches: `branchOf` { id, at: { x, y } } — the run starts on the centre
 // line of another run of the same kind (annotation `id`, page point `at`).
 // The fitting there is derived, never stored (branchJunction): a tee off the
@@ -143,6 +147,31 @@ export function normalizeMarks(raw, kind = null) {
   return out;
 }
 
+/** Clean corner radii: integer point indices → inches (centre line), up to 1200. */
+export function normalizeRadii(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw)) {
+    const i = Number(k);
+    if (Number.isInteger(i) && i > 0 && pos(v) && v <= 1200) out[i] = Number(v);
+  }
+  return out;
+}
+
+/**
+ * A run's settings after a corner went in at `index` (`by` 1) or out of it
+ * (`by` -1): its marks and corner radii stay on the corners they were on.
+ */
+export function withCornerMoved(raceway, index, by) {
+  const out = { ...raceway };
+  for (const key of ['marks', 'radii']) {
+    if (!raceway?.[key]) continue;
+    out[key] = Object.fromEntries(Object.entries(raceway[key]).filter(([k]) => by > 0 || Number(k) !== index)
+      .map(([k, v]) => [Number(k) >= index ? Number(k) + by : Number(k), v]));
+  }
+  return out;
+}
+
 const cleanTag = (t) => (typeof t === 'string' ? t.trim().slice(0, MAX_TAG_LENGTH) : '');
 
 export const DEFAULT_CONDUIT = Object.freeze({ kind: 'conduit', conduitType: 'EMT', tradeSize: '3/4', trueSize: false });
@@ -259,6 +288,8 @@ export function slopeText(slope) {
 function withExtras(out, raw) {
   const marks = normalizeMarks(raw?.marks, out.kind);
   if (Object.keys(marks).length) out.marks = marks;
+  const radii = normalizeRadii(raw?.radii);
+  if (Object.keys(radii).length) out.radii = radii;
   const tag = cleanTag(raw?.tag);
   if (tag) out.tag = tag;
   // Conductors in a conduit (conduit-fill.js), only when there are any.
@@ -411,14 +442,16 @@ const ARC_STEPS_PER_90 = 12;
 export function racewayGeometry(points, raceway, pxPerIn, junction = null) {
   const rw = normalizeRaceway(raceway);
   // Repeated points dropped; marks follow their original index.
-  const pts = [], markAt = [];
+  const pts = [], markAt = [], ownRadius = [];
   (points || []).forEach((p, i) => {
     if (pts.length && len(sub(p, pts[pts.length - 1])) <= 1e-9) {
       if (rw.marks?.[i]) markAt[pts.length - 1] = rw.marks[i];
+      if (rw.radii?.[i]) ownRadius[pts.length - 1] = rw.radii[i];
       return;
     }
     pts.push(p);
     markAt.push(rw.marks?.[i] || null);
+    ownRadius.push(rw.radii?.[i] || null);
   });
   const out = { centre: pts.slice(), corners: [], arcs: [], straightPx: 0, arcPx: 0, developedPx: 0, bendTotal: 0, fittings: [],
     bendSections: [0], bendMax: 0, marks: [] };
@@ -434,11 +467,12 @@ export function racewayGeometry(points, raceway, pxPerIn, junction = null) {
     const d = deflectionAt(pts[i - 1], pts[i], pts[i + 1]);
     if (d.deg < 0.01) continue;
     const th = d.deg * Math.PI / 180;
-    let r = radiusPx;
+    const wanted = ownRadius[i] && pxPerIn ? ownRadius[i] * pxPerIn : radiusPx;
+    let r = wanted;
     let t = r * Math.tan(th / 2);
     const room = Math.min(segLen[i - 1], segLen[i]) / 2;
     let clamped = false;
-    if (t > room) { t = room; r = t / Math.tan(th / 2); clamped = radiusPx > 0; }
+    if (t > room) { t = room; r = t / Math.tan(th / 2); clamped = wanted > 0; }
     corners.push({ at: i, deg: d.deg, sign: d.sign, u1: d.u1, u2: d.u2, th, r, t, clamped });
   }
   const centre = [pts[0]];

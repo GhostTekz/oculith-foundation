@@ -6,6 +6,7 @@
 // the app is started with OPDS_PERF=1, and to the MCP perf snapshot. Only
 // names and timings are recorded, never drawing content.
 import { invoke, isTauri } from './platform.js';
+import { noteStall, noteTiming } from './problem-log.js';
 
 const SAMPLES = 256;
 const ops = new Map();
@@ -26,6 +27,8 @@ export function perfRecord(name, ms) {
   if (ms > e.max) e.max = ms;
   e.ring[e.next % SAMPLES] = ms;
   e.next++;
+  // A hidden window's timers are stretched: that is not the app being slow.
+  if (typeof document === 'undefined' || !document.hidden) noteTiming(name, ms);
 }
 
 /** Time `fn` (sync or async) as `name`; returns what it returns. */
@@ -105,6 +108,7 @@ function frame(now) {
       stalls.count++;
       if (gap > 200) stalls.over200++;
       if (gap > stalls.longest) stalls.longest = gap;
+      noteStall(gap);
     }
   }
   last = now;

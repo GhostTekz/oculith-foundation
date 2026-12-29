@@ -207,6 +207,7 @@ pub async fn spawn_pool(n_workers: u32, exe_path: &std::path::Path) -> Result<Ve
             }
             Err(e) => {
                 eprintln!("[pool] worker {} spawn failed: {} — pool will run with N-1", slot, e);
+                crate::problem_log::note(crate::problem_log::Problem::new("pages.worker-gone").word("why", "no-start"));
                 w.set_status(Status::DeadPermanent);
             }
         }

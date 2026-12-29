@@ -1,6 +1,8 @@
 // The company's own code tables (annotations/code-tables.js) kept on this
 // computer: in the preferences, read at start, and loaded, saved as a blank
 // file or removed from the Code tables dialog. Nothing is sent anywhere.
+// An add-on can supply the company's tables instead (supplyCodeTables): they
+// are used before the person's own file, which stays underneath.
 import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { savePreferences } from '../../core/preferences.js';
@@ -11,14 +13,48 @@ const [revision, setRevision] = createSignal(0);
 /** Changes whenever other code tables are in use: read it where a figure depends on them. */
 export const codeTablesRevision = revision;
 
-const use = (entry) => { setCodeTables(entry); setRevision((n) => n + 1); };
+let own = null;
+let supplied = null;
+let restored;
+/** Settles once the preferences are read: before that, nothing kept can be read or changed. */
+const ready = new Promise((resolve) => { restored = resolve; });
+const refresh = () => { setCodeTables(supplied || own); setRevision((n) => n + 1); };
+const useOwn = (entry) => { own = entry; refresh(); };
+
+/** Whether the tables in use are the ones an add-on supplied. */
+export const codeTablesSupplied = () => (revision(), !!supplied);
 
 /** Use the tables kept in the preferences (once, after they are loaded). Damaged ones are not used. */
 export function restoreCodeTables() {
   const kept = state.preferences.codeTables;
   const entry = readStored(kept);
   if (kept && !entry) console.warn('[code tables] the stored tables could not be read and are not used');
-  use(entry);
+  useOwn(entry);
+  restored();
+}
+
+/** The tables kept from an earlier start that were supplied for `holder`: { pack, loadedAt, id }, or null. */
+export async function keptSuppliedTables(holder) {
+  await ready;
+  const kept = state.preferences.suppliedCodeTables;
+  const entry = holder && kept?.holder === holder ? readStored(kept) : null;
+  return entry && { ...entry, id: kept.id };
+}
+
+/**
+ * Use tables an add-on supplies, { holder, id, loadedAt, pack } with a checked
+ * pack, and keep them for `holder`; null takes them away and brings back the
+ * person's own.
+ */
+export async function supplyCodeTables(entry) {
+  await ready;
+  const kept = state.preferences.suppliedCodeTables ?? null;
+  if (kept?.holder !== entry?.holder || kept?.id !== entry?.id) {
+    state.preferences.suppliedCodeTables = entry;
+    savePreferences();
+  } else if (!!supplied === !!entry) return;
+  supplied = entry && { pack: entry.pack, loadedAt: entry.loadedAt };
+  refresh();
 }
 
 /** Ask for a file and check it: { name, pack }, { name, errors }, or null when cancelled. */
@@ -45,13 +81,13 @@ export function loadCodeTables(pack) {
   const now = new Date().toISOString();
   state.preferences.codeTables = { pack, loadedAt: now, confirmedAt: now };
   savePreferences();
-  use({ pack, loadedAt: now });
+  useOwn({ pack, loadedAt: now });
 }
 
 export function removeCodeTables() {
   state.preferences.codeTables = null;
   savePreferences();
-  use(null);
+  useOwn(null);
 }
 
 /** Save the blank file to fill in; false when cancelled. */

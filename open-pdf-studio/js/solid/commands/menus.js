@@ -266,7 +266,7 @@ const ALL_MENUS = [
       SEP,
       'oculith.keyboardShortcuts',
       SEP,
-      'help.extensions', 'help.aiConnections', 'help.fileAssociations', 'help.startupDiagnostics',
+      'help.extensions', 'help.aiConnections', 'help.fileAssociations', 'help.startupDiagnostics', 'help.problemReport',
       SEP,
       'help.checkForUpdates', 'oculith.about',
     ],

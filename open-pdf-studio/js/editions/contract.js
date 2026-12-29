@@ -114,7 +114,7 @@ export function assertEditionContract(edition) {
   // Optional: access-bar groups of the edition's panels (panelRegistry.js PANEL_GROUPS).
   if (edition.panelGroups != null && (!Array.isArray(edition.panelGroups)
       || edition.panelGroups.some((g) => typeof g?.id !== 'string' || !g.id || typeof g.title !== 'string'
-        || (g.icon != null && typeof g.icon !== 'string')
+        || (g.icon != null && typeof g.icon !== 'string') || (g.first != null && typeof g.first !== 'boolean')
         || !Array.isArray(g.panels) || g.panels.some((id) => typeof id !== 'string' || !id)))) {
     throw new Error('Edition panelGroups need an id, a title and panel ids.');
   }

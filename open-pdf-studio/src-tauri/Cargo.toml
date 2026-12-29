@@ -1,6 +1,6 @@
 [package]
 name = "open-pdf-studio"
-version = "2026.68.0"
+version = "2026.69.0"
 description = "Oculith Draw Foundation, an open source PDF workspace"
 authors = ["GhostTekz", "OpenAEC Foundation"]
 license = "LGPL-3.0-or-later"
@@ -184,7 +184,7 @@ rustls-native-certs = "0.8"
 # Win32_Security (met Win32_Graphics_Gdi): `PRINTER_INFO_2W`, voor de
 # printerlijst uit de spooler (print_lijst.rs, #524).
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Graphics_Printing", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Threading"] }
+windows-sys = { version = "0.59", features = ["Win32_Graphics_Printing", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_Security", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus"] }
 
 # De mock-runtime van Tauri, zodat een test een AppHandle kan maken zonder
 # venster (logboek::registreer schrijft daarmee echt een logbestand). Alleen

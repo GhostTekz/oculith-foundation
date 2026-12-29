@@ -55,6 +55,7 @@ where
     }
     worker.retire();
     let crashes = worker.crashes.fetch_add(1, Ordering::Release) + 1;
+    crate::problem_log::note(crate::problem_log::Problem::new("pages.worker-crash").number("crashes", crashes as i64));
     let now = Instant::now();
     let recent_count = {
         let mut recent = worker.recent_crashes.lock().await;
@@ -84,6 +85,7 @@ where
         worker.set_status(Status::DeadPermanent);
         worker.recovery_requested.store(false, Ordering::Release);
         eprintln!("[recovery] worker {} crashed {}x in {:?} — marking DeadPermanent", worker.slot, recent_count, CRASH_WINDOW);
+        crate::problem_log::note(crate::problem_log::Problem::new("pages.worker-gone").word("why", "crashes"));
         return;
     }
 
@@ -102,6 +104,7 @@ where
         let Some(wait) = backoff.next() else {
             worker.set_status(Status::DeadPermanent);
             eprintln!("[recovery] worker {} could not be respawned — marking DeadPermanent", worker.slot);
+            crate::problem_log::note(crate::problem_log::Problem::new("pages.worker-gone").word("why", "no-start"));
             break;
         };
         tokio::time::sleep(*wait).await;

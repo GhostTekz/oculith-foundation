@@ -142,12 +142,13 @@ export function clampPanelZoom(value) {
 // example Electrical): edition.panelGroups [{ id, title, icon, panels: [id…] }].
 // The hub stands where its first member is in the host's tab order and opens
 // a menu that names each member. A group with one member in a host shows
-// that panel's own button there.
+// that panel's own button there. A group with `first: true` leads the bar, in
+// the order of the groups, so a short window never puts it behind More.
 
 /**
  * The access-bar entries of a host, in tab order: { kind: 'panel', id,
  * active } or { kind: 'group', id, panels: [id…], active, activeId }.
- * `groups`: [{ id, panels }]; a panel in no group (or alone from its group in
+ * `groups`: [{ id, panels, first? }]; a panel in no group (or alone from its group in
  * this host) is its own entry.
  */
 export function accessBarEntries(layout, host, groups = []) {
@@ -170,7 +171,11 @@ export function accessBarEntries(layout, host, groups = []) {
     const lit = members.find((i) => i.active);
     out.push({ kind: 'group', id: g.id, panels: members.map((i) => i.id), active: !!lit, activeId: lit?.id ?? null });
   }
-  return out;
+  const leads = (groups || []).filter((g) => g.first);
+  if (!leads.length) return out;
+  const rank = (e) => leads.findIndex((g) => (e.kind === 'group' ? g.id === e.id : g.panels?.includes(e.id)));
+  const front = out.filter((e) => rank(e) >= 0).sort((a, b) => rank(a) - rank(b));
+  return [...front, ...out.filter((e) => rank(e) < 0)];
 }
 
 /**

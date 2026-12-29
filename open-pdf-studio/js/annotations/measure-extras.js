@@ -500,8 +500,8 @@ export const MEASURE_EXTRA_KEY = 'OPS_MeasureExtra';
 export const RUN_KEY = 'OPS_RunV1';
 
 // What editors before the MEP runs understood: conduit of seven types from
-// 1/2", ladder or basket tray, pull / up / down marks, no support spacing or
-// loading depth.
+// 1/2", ladder or basket tray, pull / up / down marks, no support spacing,
+// loading depth or corner radii.
 const LEGACY_CONDUIT_TYPES = Object.freeze(['EMT', 'RMC', 'IMC', 'PVC40', 'PVC80', 'FMC', 'LFMC']);
 const LEGACY_TRAY_STYLES = Object.freeze(['ladder', 'basket']);
 const LEGACY_MARKS = Object.freeze(['pull', 'up', 'down']);
@@ -513,7 +513,7 @@ export function legacyRunCompatible(rw) {
   if (rw.kind === 'conduit') ok = LEGACY_CONDUIT_TYPES.includes(rw.conduitType) && rw.tradeSize !== '3/8';
   else if (rw.kind === 'tray') ok = LEGACY_TRAY_STYLES.includes(rw.trayStyle) && rw.loadDepthIn == null;
   else return false;
-  return ok && rw.hangerFt == null && Object.values(rw.marks || {}).every((m) => LEGACY_MARKS.includes(m));
+  return ok && rw.hangerFt == null && !rw.radii && Object.values(rw.marks || {}).every((m) => LEGACY_MARKS.includes(m));
 }
 
 /** The key a measurement's extras are saved under: RUN_KEY for a run older editors cannot read. */
@@ -714,6 +714,8 @@ export function setMeasureExtraProp(ann, key, value) {
     for (const k of ['radiusIn', 'slope', 'insulationIn', 'loadDepthIn', 'hangerFt', 'linerIn', 'material', 'gauge']) {
       if (k in value && (value[k] === null || value[k] === '')) delete merged[k];
     }
+    // One radius entered for the run replaces the corners' own.
+    if ('radiusIn' in value && !('radii' in value)) delete merged.radii;
     // Another kind starts from that kind's defaults; the tag, marks (those
     // the new kind has), branch and support spacing stay.
     if (value.kind && value.kind !== before.kind) {

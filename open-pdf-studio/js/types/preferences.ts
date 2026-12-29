@@ -315,6 +315,8 @@ export interface Preferences {
   cadImportSettings: Record<string, unknown> | null;
   cadImportPresets: Array<{ name: string; settings: Record<string, unknown> }> | null;
   codeTables: { pack: Record<string, unknown>; loadedAt: string; confirmedAt: string } | null;
+  /** Tables an add-on supplies for the company, with whose they are and their version. */
+  suppliedCodeTables: { holder: string; id: string; loadedAt: string; pack: unknown } | null;
   // User stamps from the stamp editor (annotations/user-stamps.js)
   userStamps?: Array<Record<string, unknown>>;
 }

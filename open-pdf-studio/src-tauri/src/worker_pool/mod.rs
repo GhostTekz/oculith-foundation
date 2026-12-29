@@ -375,6 +375,18 @@ impl WorkerPool {
         }
     }
 
+    fn on_screen_page(&self) -> Option<(String, u32)> {
+        self.on_screen.lock().ok().and_then(|g| g.clone())
+    }
+
+    /// The worker that holds the page on screen.
+    fn on_screen_slot(&self, depths: &[usize]) -> Option<usize> {
+        if depths.iter().all(|&depth| depth == usize::MAX) {
+            return None;
+        }
+        self.on_screen_page().map(|(path, page)| routing::pick_worker(&path, page, depths, true))
+    }
+
     /// The worker for a render of `path` page `page_index`: its page's own
     /// worker, except that a background render of another page than the one
     /// on screen does not go to the worker that holds the page on screen.
@@ -383,7 +395,7 @@ impl WorkerPool {
         if !matches!(priority, Priority::Background) {
             return slot;
         }
-        let on_screen = self.on_screen.lock().ok().and_then(|g| g.clone());
+        let on_screen = self.on_screen_page();
         match on_screen {
             Some((p, i)) if p != path || i != page_index => {
                 routing::away_from(slot, routing::pick_worker(&p, i, depths, true), depths)
@@ -439,9 +451,13 @@ impl WorkerPool {
     /// vanzelf af (~1 GB parse-state per stuk terug), terwijl de worker die de
     /// interactieve tegels bedient heet blijft. Onder de per-worker
     /// request_lock zodat het nooit door een lopende exchange vlecht.
-    pub async fn trim_if_idle(&self, idle_ms: u64) {
+    /// `idle_ms` is for the worker that holds the page on screen, `others_ms`
+    /// for the rest.
+    pub async fn trim_if_idle(&self, idle_ms: u64, others_ms: u64) {
         let now = now_ms();
-        for worker in &self.workers {
+        let on_screen = self.on_screen_slot(&self.depths());
+        for (slot, worker) in self.workers.iter().enumerate() {
+            let idle_ms = if Some(slot) == on_screen { idle_ms } else { others_ms };
             if worker.status() != Status::Ready {
                 continue;
             }
@@ -1246,6 +1262,31 @@ mod ocg_capability_tests {
         let pool = WorkerPool::new(vec![worker]);
         assert!(pool.render("drawing.pdf", 0, 1.0, 0, &[]).await.is_err());
         assert!(pool.render_region("drawing.pdf", 0, 1.0, 0, 0.0, 0.0, 10.0, 10.0, false, &[]).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn the_page_on_screen_stays_ready_longer_than_the_others() {
+        let workers: Vec<_> = (0..4).map(|slot| Arc::new(WorkerState::new(slot))).collect();
+        for worker in &workers {
+            worker.set_status(Status::Ready);
+        }
+        let pool = WorkerPool::new(workers.clone());
+        pool.note_on_screen("drawing.pdf", 3);
+        let shown = pool.on_screen_slot(&pool.depths()).unwrap();
+        let idle_for = |ms: u64| for worker in &workers {
+            worker.last_used_ms.store(now_ms() - ms, Ordering::Release);
+            worker.trimmed.store(false, Ordering::Release);
+        };
+        let trimmed = || workers.iter().map(|w| w.trimmed.load(Ordering::Acquire)).collect::<Vec<_>>();
+        idle_for(30_000);
+        pool.trim_if_idle(300_000, 60_000).await;
+        assert_eq!(trimmed(), [false; 4]);
+        idle_for(90_000);
+        pool.trim_if_idle(300_000, 60_000).await;
+        assert_eq!(trimmed(), (0..4).map(|slot| slot != shown).collect::<Vec<_>>());
+        idle_for(301_000);
+        pool.trim_if_idle(300_000, 60_000).await;
+        assert_eq!(trimmed(), [true; 4]);
     }
 
     #[test]
