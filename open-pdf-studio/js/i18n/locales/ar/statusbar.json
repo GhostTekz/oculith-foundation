@@ -96,5 +96,12 @@
   "searchResultsTitle": "النتائج ({{count}})",
   "searchResultPage": "صفحة {{page}}",
   "searchHitsOne": "نتيجة واحدة",
-  "searchHitsMany": "{{count}} نتائج"
+  "searchHitsMany": "{{count}} نتائج",
+  "searchProgress": "تم البحث في {{done}} من {{total}} صفحة",
+  "searchMarkupsProgress": "جارٍ قراءة التعليقات: {{done}} من {{total}} صفحة",
+  "searchUnread": "تعذّر البحث فيها ({{count}})",
+  "searchNoText": "لا يوجد نص مقروء",
+  "searchReadFailed": "تعذّرت القراءة",
+  "searchShowMore": "عرض المزيد",
+  "searchResize": "اسحب لتغيير حجم النتائج"
 }

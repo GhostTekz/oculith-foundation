@@ -96,5 +96,12 @@
   "searchResultsTitle": "Sonuçlar ({{count}})",
   "searchResultPage": "Sayfa {{page}}",
   "searchHitsOne": "1 eşleşme",
-  "searchHitsMany": "{{count}} eşleşme"
+  "searchHitsMany": "{{count}} eşleşme",
+  "searchProgress": "{{total}} sayfanın {{done}} sayfası arandı",
+  "searchMarkupsProgress": "Açıklamalar okunuyor: {{done}} / {{total}} sayfa",
+  "searchUnread": "Aranamadı ({{count}})",
+  "searchNoText": "Okunabilir metin yok",
+  "searchReadFailed": "Okunamadı",
+  "searchShowMore": "Daha fazla göster",
+  "searchResize": "Sonuçları yeniden boyutlandırmak için sürükleyin"
 }

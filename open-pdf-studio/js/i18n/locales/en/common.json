@@ -2079,6 +2079,12 @@
     "review": "Review scale…",
     "dismiss": "Dismiss"
   },
+  "clearMarkups": {
+    "cancelled": "Clear cancelled: nothing was cleared.",
+    "otherDrawing": "Clear stopped: another drawing is in front now. Nothing was cleared.",
+    "unread_one": "The markups of {{count}} page could not be read. Nothing was cleared.",
+    "unread_other": "The markups of {{count}} pages could not be read. Nothing was cleared."
+  },
   "xfdf": {
     "export": "Markups to XFDF…",
     "import": "Markups from XFDF…",

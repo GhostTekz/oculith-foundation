@@ -243,6 +243,9 @@ export interface Preferences {
   // Zoeken: doorzoek de PDF-tekst en/of de tekst in annotaties
   searchInText: boolean;
   searchInAnnotations: boolean;
+  /** Size of the find bar's result list in CSS px; 0 = the standard size. */
+  searchListWidth: number;
+  searchListHeight: number;
 
   // Screenshot annotate: intercept the system PrtScn key as a global hotkey
   interceptPrintScreen: boolean;

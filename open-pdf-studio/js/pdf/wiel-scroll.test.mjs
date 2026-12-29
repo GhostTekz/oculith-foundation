@@ -397,7 +397,7 @@ test('stopAlleWielScrollers() stopt elke lopende uitloop, ook die van een ander 
 });
 
 test('elke vloeiende sprong in het documentgebied stopt eerst de wieluitloop', () => {
-  for (const pad of ['./renderer.js', '../search/find-bar.js', '../ui/panels/annotations-list.js']) {
+  for (const pad of ['./renderer.js', '../ui/panels/annotations-list.js']) {
     const regels = readFileSync(new URL(pad, import.meta.url), 'utf8').split(/\r?\n/);
     let gevonden = 0;
     regels.forEach((regel, i) => {
@@ -408,6 +408,9 @@ test('elke vloeiende sprong in het documentgebied stopt eerst de wieluitloop', (
     });
     assert.ok(gevonden > 0, `${pad}: geen vloeiende sprong gevonden (test bijwerken)`);
   }
+  // Een zoektreffer springt in één keer, ook pas na het stoppen van de uitloop.
+  const zoekbalk = readFileSync(new URL('../search/find-bar.js', import.meta.url), 'utf8');
+  assert.match(zoekbalk, /stopAlleWielScrollers\(\);\s*return panViewportToElement\(hr\) \?\? scrollContainerToElement\(el, hr\);/);
 });
 
 test('element: touchpad-delta\'s komen 1-op-1 aan, met de breukdelen bewaard', () => {

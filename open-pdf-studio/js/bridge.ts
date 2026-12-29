@@ -122,6 +122,9 @@ export {
   setCurrentResultPage as setFindBarCurrentResultPage,
   sourcesOff as findBarSourcesOff,
   setSourcesOff as setFindBarSourcesOff,
+  setProgress as setFindBarProgress,
+  setCurrentResult as setFindBarCurrentResult,
+  setListSize as setFindBarListSize,
 } from './solid/stores/findBarStore.js';
 
 // ============= LOADING OVERLAY =============

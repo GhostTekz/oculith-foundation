@@ -97,5 +97,12 @@
   "searchResultsTitle": "Resultats ({{count}})",
   "searchResultPage": "Pàgina {{page}}",
   "searchHitsOne": "1 coincidència",
-  "searchHitsMany": "{{count}} coincidències"
+  "searchHitsMany": "{{count}} coincidències",
+  "searchProgress": "{{done}} de {{total}} pàgines cercades",
+  "searchMarkupsProgress": "S'estan llegint les anotacions: {{done}} de {{total}} pàgines",
+  "searchUnread": "No s'han pogut cercar ({{count}})",
+  "searchNoText": "Sense text llegible",
+  "searchReadFailed": "No s'ha pogut llegir",
+  "searchShowMore": "Mostra'n més",
+  "searchResize": "Arrossegueu per canviar la mida dels resultats"
 }

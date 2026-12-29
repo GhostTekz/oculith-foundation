@@ -158,6 +158,7 @@ js/search/search-sources.test.mjs
 js/search/find-controller-cache.test.mjs
 js/search/find-ordered-results.test.mjs
 js/search/find-split-items.test.mjs
+js/search/find-progressive.test.mjs
 js/solid/stores/panels/annotationsStore.test.mjs
 js/solid/stores/print-instellingen.test.mjs
 js/pdf/vector-embed.test.mjs

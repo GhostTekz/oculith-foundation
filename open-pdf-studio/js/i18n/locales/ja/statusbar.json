@@ -96,5 +96,12 @@
   "searchResultsTitle": "結果 ({{count}})",
   "searchResultPage": "{{page}} ページ",
   "searchHitsOne": "1 件",
-  "searchHitsMany": "{{count}} 件"
+  "searchHitsMany": "{{count}} 件",
+  "searchProgress": "{{total}} ページ中 {{done}} ページを検索済み",
+  "searchMarkupsProgress": "注釈を読み込み中: {{total}} ページ中 {{done}} ページ",
+  "searchUnread": "検索できませんでした ({{count}})",
+  "searchNoText": "読み取れるテキストがありません",
+  "searchReadFailed": "読み取れませんでした",
+  "searchShowMore": "さらに表示",
+  "searchResize": "ドラッグして結果のサイズを変更"
 }

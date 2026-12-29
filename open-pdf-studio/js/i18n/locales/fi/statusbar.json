@@ -97,5 +97,12 @@
   "searchResultsTitle": "Tulokset ({{count}})",
   "searchResultPage": "Sivu {{page}}",
   "searchHitsOne": "1 osuma",
-  "searchHitsMany": "{{count}} osumaa"
+  "searchHitsMany": "{{count}} osumaa",
+  "searchProgress": "{{done}}/{{total}} sivua haettu",
+  "searchMarkupsProgress": "Luetaan merkintöjä: {{done}}/{{total}} sivua",
+  "searchUnread": "Ei voitu hakea ({{count}})",
+  "searchNoText": "Ei luettavaa tekstiä",
+  "searchReadFailed": "Ei voitu lukea",
+  "searchShowMore": "Näytä lisää",
+  "searchResize": "Muuta tulosten kokoa vetämällä"
 }

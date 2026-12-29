@@ -2,7 +2,9 @@
 // also on a large set whose pages are read when shown: the export reads the
 // pages left first (their annotation dictionaries, not their content), the
 // import lands on any page, read or not, and a repeat import adds nothing
-// twice wherever its markups are.
+// twice wherever its markups are. Clear All Markups and Clear Page Markups
+// (annotations/clear-markups.js) use the same read: a page not shown yet is
+// cleared too.
 //
 // The real loader page reads over a range source, the real pdf-lib worker
 // (run in this process behind a stand-in Worker) and the real saver, on a
@@ -384,4 +386,118 @@ test('a smaller file still reading its pages in the background: the whole-docume
   assert.equal(stopped.complete, false);
   await background2;
   assert.equal(doc2._annotationPagesReady.size, 25);
+});
+
+// ─── Clear All Markups and Clear Page Markups (the Edit menu commands) ───
+
+await import('../solid/commands/edit.js');
+const { getCommand } = await import('../solid/commands/registry.js');
+const { undo, redo } = await import('../core/undo-manager.js');
+const turn = () => new Promise((r) => setTimeout(r, 0));
+
+/** Run command `id` with the question answered `yes`; resolves to the questions asked. */
+async function runAsked(id, yes = true, onAsk = () => {}) {
+  const asked = [];
+  const before = globalThis.window.__TAURI__;
+  globalThis.window.__TAURI__ = { ...before, dialog: { ask: async (message) => { asked.push(message); onAsk(); return yes; } } };
+  try { await getCommand(id).run(); } finally { globalThis.window.__TAURI__ = before; }
+  return asked;
+}
+
+test('Clear All Markups with one page read clears every page, in one undo step', async (t) => {
+  const { bytes, saved } = await markedSet('C:/set/clear-all.pdf');
+  const { doc, drawn } = await openByRange(t, bytes, 'C:/set/clear-all-open.pdf');
+  let atQuestion = null;
+  const asked = await runAsked('edit.clearAll', true, () => { atQuestion = L.markupPagesState(doc).loaded; });
+  assert.equal(asked.length, 1);
+  assert.equal(atQuestion, 1, 'the question comes before the read');
+  assert.equal(doc.annotations.length, 0);
+  assert.deepEqual(L.markupPagesState(doc), { loaded: PAGES, total: PAGES }, 'no page is left to bring its markups back');
+  assert.equal(progress.printProgressActive(), false);
+  assert.deepEqual(drawn, [], 'no page rendered for the clear');
+  assert.equal(doc.undoStack.length, 1);
+  await undo();
+  assert.deepEqual(idPages(doc.annotations), byId(saved), 'one undo brings back every page');
+  await redo();
+  assert.equal(doc.annotations.length, 0);
+});
+
+test('Clear All Markups finds markups on pages not read yet when the pages read have none, and asks nothing on an empty drawing', async (t) => {
+  const { blank, bytes, saved } = await markedSet('C:/set/clear-later.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-later-open.pdf');
+  doc.annotations = [];
+  assert.equal((await runAsked('edit.clearAll')).length, 1, 'asked, though the model is empty');
+  assert.equal(doc.annotations.length, 0);
+  await undo();
+  assert.equal(doc.annotations.length, saved.filter((m) => m.page !== 1).length);
+
+  const empty = await openByRange(t, blank, 'C:/set/clear-empty.pdf');
+  await L.readAllMarkups(empty.doc);
+  assert.equal((await runAsked('edit.clearAll')).length, 0);
+});
+
+test('Clear All Markups answered No reads and changes nothing', async (t) => {
+  const { bytes } = await markedSet('C:/set/clear-no.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-no-open.pdf');
+  const count = doc.annotations.length;
+  await runAsked('edit.clearAll', false);
+  assert.equal(doc.annotations.length, count);
+  assert.equal(L.markupPagesState(doc).loaded, 1);
+});
+
+test('Clear All Markups cancelled during the read clears nothing and says so', async (t) => {
+  const { bytes } = await markedSet('C:/set/clear-cancel.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-cancel-open.pdf');
+  const first = doc.annotations.map((a) => a.id);
+  statuses.length = 0;
+  let over = false;
+  const clearing = runAsked('edit.clearAll').finally(() => { over = true; });
+  while (!progress.printProgressActive() && !over) await turn();
+  assert.equal(over, false, 'the read runs with its toast');
+  const button = progress.printProgressActie();
+  progress.sluitPrintProgress();
+  button.uitvoeren();
+  await clearing;
+  assert.ok(first.every((id) => doc.annotations.some((a) => a.id === id)), 'the markups are still there');
+  assert.equal(doc.undoStack.length, 0);
+  assert.deepEqual(statuses, ['Clear cancelled: nothing was cleared.']);
+});
+
+test('Clear All Markups with a page that cannot be read clears nothing and says so', async (t) => {
+  const { bytes } = await markedSet('C:/set/clear-unread.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-unread-open.pdf');
+  // The page never becomes ready, as after a failed read of its markup data.
+  const ready = doc._annotationPagesReady, add = ready.add.bind(ready);
+  ready.add = (p) => (p === 4 ? ready : add(p));
+  await runAsked('edit.clearAll');
+  assert.ok(doc.annotations.length > 0);
+  assert.equal(doc.undoStack.length, 0);
+  assert.equal(progress.printProgressError(), true);
+  assert.equal(progress.printProgressLabel(), 'The markups of {{count}} pages could not be read. Nothing was cleared.');
+  progress.sluitPrintProgress();
+});
+
+test('Clear All Markups stops when another drawing came to the front during the read', async (t) => {
+  const { bytes } = await markedSet('C:/set/clear-switch.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-switch-open.pdf');
+  state.documents.push(editorDoc('C:/set/other.pdf', { pdfDoc: { numPages: 1 }, annotations: [createAnnotation({ type: 'box', page: 1, x: 1, y: 1, width: 5, height: 5, ...base })] }));
+  const other = state.documents[1];
+  statuses.length = 0;
+  await runAsked('edit.clearAll', true, () => { setTimeout(() => { state.activeDocumentIndex = 1; }, 0); });
+  assert.ok(doc.annotations.length > 0, 'the drawing asked for keeps its markups');
+  assert.equal(other.annotations.length, 1, 'so does the one in front');
+  assert.equal(doc.undoStack.length + other.undoStack.length, 0);
+  assert.ok(statuses.includes('Clear stopped: another drawing is in front now. Nothing was cleared.'));
+});
+
+test('Clear Page Markups on a page not read yet clears that page only', async (t) => {
+  const { bytes, saved } = await markedSet('C:/set/clear-page.pdf');
+  const { doc } = await openByRange(t, bytes, 'C:/set/clear-page-open.pdf');
+  doc.currentPage = 3;
+  await runAsked('edit.clearPage');
+  assert.deepEqual([...doc._annotationPagesReady].sort(), [1, 3], 'only the page itself was read');
+  assert.equal(doc.annotations.some((a) => a.page === 3), false);
+  assert.equal(doc.annotations.length, saved.filter((m) => m.page === 1).length);
+  await undo();
+  assert.equal(doc.annotations.filter((a) => a.page === 3).length, saved.filter((m) => m.page === 3).length);
 });

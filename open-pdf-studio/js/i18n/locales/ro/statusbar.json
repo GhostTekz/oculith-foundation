@@ -97,5 +97,12 @@
   "searchResultsTitle": "Rezultate ({{count}})",
   "searchResultPage": "Pagina {{page}}",
   "searchHitsOne": "1 potrivire",
-  "searchHitsMany": "Potriviri: {{count}}"
+  "searchHitsMany": "Potriviri: {{count}}",
+  "searchProgress": "{{done}} din {{total}} pagini căutate",
+  "searchMarkupsProgress": "Se citesc adnotările: {{done}} din {{total}} pagini",
+  "searchUnread": "Nu au putut fi căutate ({{count}})",
+  "searchNoText": "Fără text lizibil",
+  "searchReadFailed": "Nu a putut fi citită",
+  "searchShowMore": "Arată mai multe",
+  "searchResize": "Trageți pentru a redimensiona rezultatele"
 }

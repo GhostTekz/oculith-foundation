@@ -97,5 +97,12 @@
   "searchResultsTitle": "Matokeo ({{count}})",
   "searchResultPage": "Ukurasa {{page}}",
   "searchHitsOne": "Tokeo 1",
-  "searchHitsMany": "Matokeo {{count}}"
+  "searchHitsMany": "Matokeo {{count}}",
+  "searchProgress": "Kurasa {{done}} kati ya {{total}} zimetafutwa",
+  "searchMarkupsProgress": "Inasoma maoni: kurasa {{done}} kati ya {{total}}",
+  "searchUnread": "Hazikuweza kutafutwa ({{count}})",
+  "searchNoText": "Hakuna maandishi yanayosomeka",
+  "searchReadFailed": "Haikuweza kusomwa",
+  "searchShowMore": "Onyesha zaidi",
+  "searchResize": "Buruta kubadilisha ukubwa wa matokeo"
 }

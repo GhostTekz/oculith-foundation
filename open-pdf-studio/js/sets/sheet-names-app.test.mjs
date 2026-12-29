@@ -373,6 +373,7 @@ test('who reads which answer: only lists on screen read the shown names; what is
   ]);
   assert.deepEqual(using(/\bsheetNamerOf\b/u), [
     'core/test-hooks.js',                              // read-only hook for the device steps
+    'solid/components/FindResults.jsx',                // the find results list
     'solid/components/NavigationBar.jsx',              // the sheet chip
     'solid/components/tablet/TabletMarkupsPane.jsx',   // the Markups pane's sheet headers
     'solid/components/tablet/TabletSheetIndex.jsx',    // the sheet index

@@ -7,8 +7,10 @@
 //! (pdf.js src/core/evaluator.js: compareWithLastPosition, addFakeSpaces,
 //! buildTextContentItem), so a scan sees the same items: where an item
 //! starts and ends, where a space goes, and the item's transform, width and
-//! height. Only what the scans use is produced: `str`, `transform`,
-//! `width` and `height` of each item that holds text.
+//! height. Only what the readers use is produced: `str`, `transform`,
+//! `width` and `height` of each item that holds text, and `x`, where each of
+//! its characters starts (PDF.js does not give that), so Find can mark a word
+//! in the middle of a long line exactly.
 
 use serde::Serialize;
 
@@ -46,10 +48,28 @@ pub struct Item {
     pub transform: [f64; 6],
     pub width: f64,
     pub height: f64,
+    /// Per UTF-16 unit of `str` (JavaScript's string index): how far along
+    /// the baseline it starts, from the item's start. A space added in a gap
+    /// starts where the glyph before it ends. Empty for a single character.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub x: Vec<f32>,
+}
+
+impl Open {
+    /// Add a character that starts `along` the baseline (hundredths of a
+    /// point are kept: finer than anything drawn, and short in the JSON).
+    fn push(&mut self, ch: char, along: f64) {
+        self.str.push(ch);
+        let along = (along * 100.0).round() as f32 / 100.0;
+        for _ in 0..ch.len_utf16() {
+            self.x.push(along);
+        }
+    }
 }
 
 struct Open {
     str: String,
+    x: Vec<f32>,
     transform: [f64; 6],
     dir: (f64, f64),
     up: (f64, f64),
@@ -87,7 +107,8 @@ pub fn group(glyphs: &[Glyph], view: [f64; 4]) -> Vec<Item> {
             }
             let end = prev_end.unwrap_or(start);
             let width = dot((end.0 - start.0, end.1 - start.1), o.dir).abs();
-            items.push(Item { str: o.str, transform: o.transform, width, height: o.height });
+            let x = if o.x.len() > 1 { o.x } else { Vec::new() };
+            items.push(Item { str: o.str, transform: o.transform, width, height: o.height, x });
         }
     };
 
@@ -150,6 +171,7 @@ pub fn group(glyphs: &[Glyph], view: [f64; 4]) -> Vec<Item> {
             start = (x, y);
             open = Some(Open {
                 str: String::new(),
+                x: Vec::new(),
                 transform: [dir.0 * along_scale, dir.1 * along_scale, up.0 * height, up.1 * height, x, y],
                 dir,
                 up,
@@ -161,9 +183,10 @@ pub fn group(glyphs: &[Glyph], view: [f64; 4]) -> Vec<Item> {
         }
         let o = open.as_mut().expect("opened above");
         if add_space && !o.str.is_empty() {
-            o.str.push(' ');
+            let end = prev_end.unwrap_or((x, y));
+            o.push(' ', dot((end.0 - start.0, end.1 - start.1), o.dir));
         }
-        o.str.push(g.ch);
+        o.push(g.ch, dot((x - start.0, y - start.1), o.dir));
         space_seen = false;
         prev_end = Some((x + dir.0 * g.advance, y + dir.1 * g.advance));
     }
@@ -706,6 +729,19 @@ mod tests {
         assert_eq!(items[0].transform, [10.0, 0.0, 0.0, 10.0, 100.0, 500.0]);
         assert_eq!(items[0].width, 30.0);
         assert_eq!(items[0].height, 10.0);
+    }
+
+    #[test]
+    fn each_character_says_where_it_starts() {
+        // "A", a gap of 3 pt read as a space, "B" and a character of two
+        // UTF-16 units: one entry per unit, a space where the glyph before ends.
+        let mut glyphs = line("AB", 100.0, 500.0, &[(1, 3.0)]);
+        glyphs.push(Glyph { ch: '\u{1F50C}', origin: (115.0, 500.0), ..glyphs[1].clone() });
+        let items = group(&glyphs, VIEW);
+        assert_eq!(strs(&items), ["A B\u{1F50C}"]);
+        assert_eq!(items[0].x, [0.0, 6.0, 9.0, 15.0, 15.0]);
+        // Nothing to say for a single character.
+        assert!(group(&line("A", 100.0, 500.0, &[]), VIEW)[0].x.is_empty());
     }
 
     #[test]

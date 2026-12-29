@@ -97,5 +97,12 @@
   "searchResultsTitle": "Αποτελέσματα ({{count}})",
   "searchResultPage": "Σελίδα {{page}}",
   "searchHitsOne": "1 αποτέλεσμα",
-  "searchHitsMany": "{{count}} αποτελέσματα"
+  "searchHitsMany": "{{count}} αποτελέσματα",
+  "searchProgress": "Αναζητήθηκαν {{done}} από {{total}} σελίδες",
+  "searchMarkupsProgress": "Ανάγνωση σχολιασμών: {{done}} από {{total}} σελίδες",
+  "searchUnread": "Δεν ήταν δυνατή η αναζήτηση ({{count}})",
+  "searchNoText": "Χωρίς αναγνώσιμο κείμενο",
+  "searchReadFailed": "Δεν ήταν δυνατή η ανάγνωση",
+  "searchShowMore": "Εμφάνιση περισσότερων",
+  "searchResize": "Σύρετε για αλλαγή μεγέθους των αποτελεσμάτων"
 }

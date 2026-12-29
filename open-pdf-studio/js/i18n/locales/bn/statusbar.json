@@ -97,5 +97,12 @@
   "searchResultsTitle": "ফলাফল ({{count}})",
   "searchResultPage": "পৃষ্ঠা {{page}}",
   "searchHitsOne": "1টি মিল",
-  "searchHitsMany": "{{count}}টি মিল"
+  "searchHitsMany": "{{count}}টি মিল",
+  "searchProgress": "{{total}}টির মধ্যে {{done}}টি পৃষ্ঠা খোঁজা হয়েছে",
+  "searchMarkupsProgress": "টীকা পড়া হচ্ছে: {{total}}টির মধ্যে {{done}}টি পৃষ্ঠা",
+  "searchUnread": "খোঁজা যায়নি ({{count}})",
+  "searchNoText": "পাঠযোগ্য লেখা নেই",
+  "searchReadFailed": "পড়া যায়নি",
+  "searchShowMore": "আরও দেখান",
+  "searchResize": "ফলাফলের আকার বদলাতে টানুন"
 }

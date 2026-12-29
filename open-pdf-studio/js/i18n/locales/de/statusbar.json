@@ -96,5 +96,12 @@
   "searchResultsTitle": "Ergebnisse ({{count}})",
   "searchResultPage": "Seite {{page}}",
   "searchHitsOne": "1 Treffer",
-  "searchHitsMany": "{{count}} Treffer"
+  "searchHitsMany": "{{count}} Treffer",
+  "searchProgress": "{{done}} von {{total}} Seiten durchsucht",
+  "searchMarkupsProgress": "Anmerkungen werden gelesen: {{done}} von {{total}} Seiten",
+  "searchUnread": "Nicht durchsuchbar ({{count}})",
+  "searchNoText": "Kein lesbarer Text",
+  "searchReadFailed": "Konnte nicht gelesen werden",
+  "searchShowMore": "Mehr anzeigen",
+  "searchResize": "Ziehen, um die Ergebnisliste zu vergrößern"
 }

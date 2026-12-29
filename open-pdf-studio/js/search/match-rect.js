@@ -40,6 +40,22 @@ export function matchFractions(str, start, end, measure) {
 }
 
 /**
+ * The same fractions from the item's own glyph positions (`charX`, where each
+ * character starts along the baseline, in points), or null without them. An
+ * estimate in another font than the drawing's drifts by a letter or more
+ * over a long line, and then marks the wrong letters.
+ */
+export function exactFractions(item, start, end) {
+  const x = item?.charX;
+  const width = Number(item?.width);
+  if (!x || x.length !== item.str.length || !(width > 0)) return null;
+  const at = (i) => (i >= x.length ? 1 : Math.min(Math.max(x[i] / width, 0), 1));
+  const from = at(start);
+  const to = at(end);
+  return to > from ? [from, to] : null;
+}
+
+/**
  * Rechthoek van (een deel van) een tekstitem in het ongedraaide paginakader,
  * in punten: linkerbovenhoek (x, y), breedte langs de tekst, hoogte, en de
  * draaihoek van de tekst in radialen (0 = gewone horizontale tekst).
@@ -104,9 +120,27 @@ export function resultHighlightBoxes(result, view, measureFor = () => null) {
     const startInItem = Math.max(0, result.startPos - item.startPos);
     const endInItem = Math.min(item.str.length, result.endPos - item.startPos);
     if (endInItem <= startInItem) continue;
-    const [fracStart, fracEnd] = matchFractions(item.str, startInItem, endInItem, measureFor(item));
+    const [fracStart, fracEnd] = exactFractions(item, startInItem, endInItem)
+      || matchFractions(item.str, startInItem, endInItem, measureFor(item));
     const box = matchBoxInPageFrame(item.transform, item.width, item.height, fracStart, fracEnd, view);
     if (box) boxes.push(box);
   }
   return boxes;
+}
+
+/**
+ * The part of the drawing area the find bar and its list leave free: the
+ * largest of the strips beside and under it. A hit is brought to the middle
+ * of that, so the list never covers what it points at. Rectangles in screen
+ * pixels; without a bar over the area it is the area itself.
+ */
+export function freeArea(area, bar) {
+  const { left, top, right, bottom } = area;
+  if (!bar || bar.left >= right || bar.right <= left || bar.top >= bottom || bar.bottom <= top) return { left, top, right, bottom };
+  const size = (r) => Math.max(0, r.right - r.left) * Math.max(0, r.bottom - r.top);
+  return [
+    { left, top, right: bar.left, bottom },
+    { left: bar.right, top, right, bottom },
+    { left, top: bar.bottom, right, bottom },
+  ].reduce((best, r) => (size(r) > size(best) ? r : best));
 }

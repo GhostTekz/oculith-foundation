@@ -97,5 +97,12 @@
   "searchResultsTitle": "Keputusan ({{count}})",
   "searchResultPage": "Halaman {{page}}",
   "searchHitsOne": "1 padanan",
-  "searchHitsMany": "{{count}} padanan"
+  "searchHitsMany": "{{count}} padanan",
+  "searchProgress": "{{done}} daripada {{total}} halaman dicari",
+  "searchMarkupsProgress": "Membaca anotasi: {{done}} daripada {{total}} halaman",
+  "searchUnread": "Tidak dapat dicari ({{count}})",
+  "searchNoText": "Tiada teks boleh dibaca",
+  "searchReadFailed": "Tidak dapat dibaca",
+  "searchShowMore": "Tunjukkan lagi",
+  "searchResize": "Seret untuk mengubah saiz hasil"
 }

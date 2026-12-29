@@ -97,5 +97,12 @@
   "searchResultsTitle": "Резултати ({{count}})",
   "searchResultPage": "Страница {{page}}",
   "searchHitsOne": "1 съвпадение",
-  "searchHitsMany": "{{count}} съвпадения"
+  "searchHitsMany": "{{count}} съвпадения",
+  "searchProgress": "Претърсени страници: {{done}} от {{total}}",
+  "searchMarkupsProgress": "Четене на анотации: {{done}} от {{total}} страници",
+  "searchUnread": "Не можаха да се претърсят ({{count}})",
+  "searchNoText": "Няма четим текст",
+  "searchReadFailed": "Не може да се прочете",
+  "searchShowMore": "Покажи още",
+  "searchResize": "Плъзнете, за да преоразмерите резултатите"
 }

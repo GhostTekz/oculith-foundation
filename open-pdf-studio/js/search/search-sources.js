@@ -77,6 +77,11 @@ export function zoekInAnnotaties(annotations, pageNum, pattern, view) {
         anchorY: y1 - (Number(ann.y) || 0),
         anchorX: x0 + (Number(ann.x) || 0),
         index: 0,
+        context: {
+          before: (m.index > 40 ? '…' : '') + tekst.slice(Math.max(0, m.index - 40), m.index),
+          match: m[0],
+          after: tekst.slice(m.index + m[0].length, m.index + m[0].length + 80),
+        },
       });
       if (m[0].length === 0) pattern.lastIndex++;
     }
@@ -94,7 +99,7 @@ export function filterOpBron(results, bronnen) {
 /**
  * Groepeert treffers per pagina voor de resultatenlijst.
  * @returns {Array<{pagina:number,totaal:number,tekst:number,annotaties:number,
- *   soorten:Array<string>,eersteIndex:number}>} oplopend op paginanummer
+ *   soorten:Array<string>,eersteIndex:number,treffers:Array}>} oplopend op paginanummer
  */
 export function groepeerPerPagina(results) {
   const perPagina = new Map();
@@ -102,10 +107,11 @@ export function groepeerPerPagina(results) {
     const index = Number.isInteger(r.index) ? r.index : i;
     let g = perPagina.get(r.pageNum);
     if (!g) {
-      g = { pagina: r.pageNum, totaal: 0, tekst: 0, annotaties: 0, soorten: [], eersteIndex: index };
+      g = { pagina: r.pageNum, totaal: 0, tekst: 0, annotaties: 0, soorten: [], eersteIndex: index, treffers: [] };
       perPagina.set(r.pageNum, g);
     }
     g.totaal++;
+    g.treffers.push(r);
     if (r.bron === BRON_ANNOTATIE) {
       g.annotaties++;
       if (r.annotationType && !g.soorten.includes(r.annotationType)) g.soorten.push(r.annotationType);

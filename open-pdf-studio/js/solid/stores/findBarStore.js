@@ -22,6 +22,15 @@ const [currentResultPage, setCurrentResultPage] = createSignal(0);
 // Beide bronnen uit: geen resultaten, maar ook geen foutmelding.
 const [sourcesOff, setSourcesOff] = createSignal(false);
 
+// How far a search is: { searched, total, markups: { read, total } | null,
+// unread: [{ page, reason }], done }, or null without one.
+const [progress, setProgress] = createSignal(null);
+// The hit the arrows and the list stand on.
+const [currentResult, setCurrentResult] = createSignal(null, { equals: false });
+// Size of the results in the find bar ({ width, height } in CSS px), as the
+// user last dragged it; null: the size the style sheet gives.
+const [listSize, setListSize] = createSignal(null);
+
 export {
   visible, setVisible,
   focusRequest, setFocusRequest,
@@ -38,4 +47,7 @@ export {
   resultsOpen, setResultsOpen,
   currentResultPage, setCurrentResultPage,
   sourcesOff, setSourcesOff,
+  progress, setProgress,
+  currentResult, setCurrentResult,
+  listSize, setListSize,
 };

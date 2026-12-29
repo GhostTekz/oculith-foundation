@@ -97,5 +97,12 @@
   "searchResultsTitle": "Találatok ({{count}})",
   "searchResultPage": "{{page}}. oldal",
   "searchHitsOne": "1 találat",
-  "searchHitsMany": "{{count}} találat"
+  "searchHitsMany": "{{count}} találat",
+  "searchProgress": "{{done}} / {{total}} oldal átkeresve",
+  "searchMarkupsProgress": "Annotációk olvasása: {{done}} / {{total}} oldal",
+  "searchUnread": "Nem kereshető ({{count}})",
+  "searchNoText": "Nincs olvasható szöveg",
+  "searchReadFailed": "Nem olvasható be",
+  "searchShowMore": "Továbbiak",
+  "searchResize": "Húzással átméretezheti a találatokat"
 }

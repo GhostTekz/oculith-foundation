@@ -161,13 +161,12 @@ test('PDF.js asks before it uses what it does not define', async () => {
 });
 
 test('a state marked only by a color-mix() tint has a plain tint where color-mix() is not read', async () => {
-  // The current hit in the Search panel and the selected row in the Spaces
-  // panel have no other mark. The plain tint is a rule of its own and the
+  // The selected row in the Spaces panel has no other mark. The plain tint is a rule of its own and the
   // mixed one sits behind @supports: a plain line before the mixed one in the
   // same rule does not work, because a value with var() in it is found
   // unreadable only after the earlier line has been dropped.
   const { default: postcss } = await import('postcss');
-  for (const [file, selector] of [['styles/panel-hosts.css', '.ws-search-row.current'], ['styles/spaces-panel.css', '.ws-spaces-row.selected']]) {
+  for (const [file, selector] of [['styles/spaces-panel.css', '.ws-spaces-row.selected']]) {
     const rules = [];
     postcss.parse(await read(file)).walkRules((rule) => { if (rule.selector === selector) rules.push(rule); });
     const background = (rule) => rule.nodes.filter((n) => n.type === 'decl' && n.prop === 'background').map((n) => n.value);

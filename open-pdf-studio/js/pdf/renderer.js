@@ -2928,7 +2928,7 @@ async function _goToPageImpl(pageNum, options) {
       if (!pageWrapper) {
         stopAlleWielScrollers();
         _continuousTarget.set(doc, { page: pageNum, waiting: true });
-      } else if (container && (options.step || isMobile())) {
+      } else if (container && (options.step || options.instant || isMobile())) {
         // A scroll event halfway through an animated turn used to overwrite
         // the next tap's target with the page that was passing underneath.
         showContinuousTarget(doc, pageWrapper, container);

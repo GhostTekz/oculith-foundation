@@ -228,12 +228,11 @@ registerCommand({
     if (!(await ask(await t('ribbon:comment.clearPageConfirm'), await t('ribbon:comment.clearPage'),
       askLabels(await t('ribbon:comment.clearPage'), await t('common:cancel'))))) return;
     const page = doc.currentPage || 1;
-    const [{ recordClearPage }, { clearSelection }, { hideProperties }] = await Promise.all([
-      import('../../core/undo-manager.js'), import('../../core/stores/selection-helpers.js'),
+    const [{ clearPageMarkups }, { clearSelection }, { hideProperties }] = await Promise.all([
+      import('../../annotations/clear-markups.js'), import('../../core/stores/selection-helpers.js'),
       import('../../ui/panels/properties-panel.js'),
     ]);
-    recordClearPage(page, doc.annotations || []);
-    doc.annotations = doc.annotations.filter((a) => a.page !== page);
+    if (!(await clearPageMarkups(doc, page))) return;
     clearSelection();
     hideProperties();
     redrawView();
@@ -244,15 +243,14 @@ registerCommand({
   enabled: editable, keywords: ['delete', 'markups', 'document'],
   run: async () => {
     const doc = activeDoc();
-    if (!doc || doc.annotations.length === 0) return;
+    const { clearAllMarkups, mayHaveMarkups } = await import('../../annotations/clear-markups.js');
+    if (!(await mayHaveMarkups(doc))) return;
     if (!(await ask(await t('ribbon:comment.clearAllConfirm'), await t('ribbon:comment.clearAll'),
       askLabels(await t('ribbon:comment.clearAll'), await t('common:cancel'))))) return;
-    const [{ recordClearAll }, { clearSelection }, { hideProperties }] = await Promise.all([
-      import('../../core/undo-manager.js'), import('../../core/stores/selection-helpers.js'),
-      import('../../ui/panels/properties-panel.js'),
+    const [{ clearSelection }, { hideProperties }] = await Promise.all([
+      import('../../core/stores/selection-helpers.js'), import('../../ui/panels/properties-panel.js'),
     ]);
-    recordClearAll(doc.annotations);
-    doc.annotations = [];
+    if (!(await clearAllMarkups(doc))) return;
     clearSelection();
     hideProperties();
     redrawView();

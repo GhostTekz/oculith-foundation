@@ -97,5 +97,12 @@
   "searchResultsTitle": "Резултати ({{count}})",
   "searchResultPage": "Страница {{page}}",
   "searchHitsOne": "1 подударање",
-  "searchHitsMany": "Подударања: {{count}}"
+  "searchHitsMany": "Подударања: {{count}}",
+  "searchProgress": "Претражено страница: {{done}} од {{total}}",
+  "searchMarkupsProgress": "Читање анотација: {{done}} од {{total}} страница",
+  "searchUnread": "Није могуће претражити ({{count}})",
+  "searchNoText": "Нема читљивог текста",
+  "searchReadFailed": "Није могуће прочитати",
+  "searchShowMore": "Прикажи још",
+  "searchResize": "Превуците да промените величину резултата"
 }

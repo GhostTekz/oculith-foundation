@@ -97,5 +97,12 @@
   "searchResultsTitle": "תוצאות ({{count}})",
   "searchResultPage": "עמוד {{page}}",
   "searchHitsOne": "תוצאה אחת",
-  "searchHitsMany": "{{count}} תוצאות"
+  "searchHitsMany": "{{count}} תוצאות",
+  "searchProgress": "נסרקו {{done}} מתוך {{total}} עמודים",
+  "searchMarkupsProgress": "קורא הערות: {{done}} מתוך {{total}} עמודים",
+  "searchUnread": "לא ניתן היה לחפש ({{count}})",
+  "searchNoText": "אין טקסט קריא",
+  "searchReadFailed": "לא ניתן לקרוא",
+  "searchShowMore": "הצג עוד",
+  "searchResize": "גררו לשינוי גודל התוצאות"
 }

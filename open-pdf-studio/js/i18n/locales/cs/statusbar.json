@@ -97,5 +97,12 @@
   "searchResultsTitle": "Výsledky ({{count}})",
   "searchResultPage": "Stránka {{page}}",
   "searchHitsOne": "1 shoda",
-  "searchHitsMany": "Shod: {{count}}"
+  "searchHitsMany": "Shod: {{count}}",
+  "searchProgress": "Prohledáno stran: {{done}} z {{total}}",
+  "searchMarkupsProgress": "Načítání anotací: {{done}} z {{total}} stran",
+  "searchUnread": "Nelze prohledat ({{count}})",
+  "searchNoText": "Žádný čitelný text",
+  "searchReadFailed": "Nelze přečíst",
+  "searchShowMore": "Zobrazit další",
+  "searchResize": "Tažením změníte velikost výsledků"
 }

@@ -96,5 +96,12 @@
   "searchResultsTitle": "Wyniki ({{count}})",
   "searchResultPage": "Strona {{page}}",
   "searchHitsOne": "1 dopasowanie",
-  "searchHitsMany": "Dopasowania: {{count}}"
+  "searchHitsMany": "Dopasowania: {{count}}",
+  "searchProgress": "Przeszukano strony: {{done}} z {{total}}",
+  "searchMarkupsProgress": "Odczytywanie adnotacji: {{done}} z {{total}} stron",
+  "searchUnread": "Nie można przeszukać ({{count}})",
+  "searchNoText": "Brak czytelnego tekstu",
+  "searchReadFailed": "Nie można odczytać",
+  "searchShowMore": "Pokaż więcej",
+  "searchResize": "Przeciągnij, aby zmienić rozmiar wyników"
 }
