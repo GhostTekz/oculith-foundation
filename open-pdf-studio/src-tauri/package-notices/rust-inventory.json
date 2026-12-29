@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cargoLockSha256": "2f92c9036dc7553917aaab315c321ef7039351c9879095b8b05f5b164166446a",
+  "cargoLockSha256": "0f8253a184ed3e83c4e88ebe4d903e3a4466a49a3ffda2a47926934ff453bd34",
   "metadataCommand": "cargo metadata --locked --format-version 1",
   "packageCount": 791,
   "missingLicenseMetadata": [],
@@ -2903,7 +2903,7 @@
     },
     {
       "name": "open-pdf-studio",
-      "version": "2026.68.0",
+      "version": "2026.69.0",
       "source": null,
       "workspace": true,
       "licenseField": "LGPL-3.0-or-later",

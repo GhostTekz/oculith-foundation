@@ -1,8 +1,10 @@
 use open_pdf_geos::{
-    area_with_hole, buffer_around, contains_point, contains_points, corridor, covers_point,
-    crossing_points, difference_area, flat_buffer_area, group_net_area, intersection_area, load,
-    locate_points, net_area, node_lines, offset_curve, overlaps, polygonize, ring_area,
-    simplify_line, split_shapes, union_area, AreaShape, OverlapItem,
+    area_with_hole, buffer_around, centerlines, clear_ground, cluster_points, contains_point,
+    contains_points, corridor, covers_point, crossing_points, difference_area, flat_buffer_area,
+    group_net_area, hull, intersection_area, largest_circle, load, locate_points, nearest_areas,
+    net_area, node_lines, offset_curve, out_of_reach, overlaps, polygonize, rectangle_spot,
+    ring_area, simplify_line, snap_line, split_shapes, tight_rectangle, union_area, AreaShape,
+    Obstacles, OverlapItem,
 };
 
 /// Loads the library under GEOS_PREFIX. A run without one fails: these tests
@@ -11,7 +13,10 @@ fn engine() {
     let prefix = std::env::var("GEOS_PREFIX").expect("set GEOS_PREFIX to a GEOS 3.14.1 build");
     let folder = if cfg!(windows) { "bin" } else { "lib" };
     let version = load(&std::path::Path::new(&prefix).join(folder)).expect("GEOS loads");
-    assert_eq!(version, "3.14.1", "the stored areas were worked out with this release");
+    assert_eq!(
+        version, "3.14.1",
+        "the stored areas were worked out with this release"
+    );
 }
 
 fn near(actual: f64, expected: f64, tolerance: f64) {
@@ -600,11 +605,28 @@ fn the_shared_overlay_cases_give_their_worked_answers() {
     }
 
     for case in cases("split") {
-        let layers: Vec<_> = case.get("layers").unwrap().list().iter().map(rings).collect();
-        let shapes: Vec<_> = case.get("shapes").unwrap().list().iter().map(case_shape).collect();
+        let layers: Vec<_> = case
+            .get("layers")
+            .unwrap()
+            .list()
+            .iter()
+            .map(rings)
+            .collect();
+        let shapes: Vec<_> = case
+            .get("shapes")
+            .unwrap()
+            .list()
+            .iter()
+            .map(case_shape)
+            .collect();
         let pieces = split_shapes(&shapes, &layers).unwrap();
         let expected = case.get("expected").unwrap().list();
-        assert_eq!(pieces.len(), expected.len(), "{}", case.get("name").unwrap().text());
+        assert_eq!(
+            pieces.len(),
+            expected.len(),
+            "{}",
+            case.get("name").unwrap().text()
+        );
         for (piece, wanted) in pieces.iter().zip(expected) {
             let zones: Vec<Option<usize>> = wanted
                 .get("zones")
@@ -699,4 +721,232 @@ fn overlay_operations_refuse_input_without_an_answer() {
     assert!(buffer_around(&[], &[], 1.0).is_err());
     assert!(node_lines(&[vec![(0.0, 0.0)]]).is_err());
     assert!(split_shapes(&[], &[]).is_err());
+}
+
+fn case_obstacles(case: &Json) -> Obstacles {
+    let obstacles = case.get("obstacles").unwrap();
+    Obstacles {
+        rings: rings(obstacles.get("rings").unwrap()),
+        lines: rings(obstacles.get("lines").unwrap()),
+        gap: obstacles.get("gap").and_then(Json::number).unwrap(),
+    }
+}
+
+/// The cases the editor's built-in planning routines are tested on
+/// (`open-pdf-studio/js/annotations/page-planning.test.mjs`).
+#[test]
+fn the_shared_planning_cases_give_their_worked_answers() {
+    engine();
+    let text = include_str!("planning-cases.json");
+    let file = JsonReader {
+        bytes: text.as_bytes(),
+        at: 0,
+    }
+    .value();
+    let tolerance = file.get("tolerance").and_then(Json::number).unwrap();
+    let search = file.get("search").and_then(Json::number).unwrap();
+    let number = |case: &Json, key: &str| case.get(key).and_then(Json::number).unwrap();
+    let points = |case: &Json| pairs(case.get("points").unwrap());
+    let cases = |group: &str| {
+        let list = file.get(group).unwrap().list();
+        assert!(!list.is_empty(), "{group} has cases");
+        list
+    };
+
+    for case in cases("cluster") {
+        let groups = cluster_points(
+            &points(case),
+            number(case, "reach"),
+            number(case, "least") as u32,
+        )
+        .unwrap();
+        let expected: Vec<Option<usize>> = case
+            .get("expected")
+            .unwrap()
+            .list()
+            .iter()
+            .map(|group| group.number().map(|value| value as usize))
+            .collect();
+        assert_eq!(groups, expected, "{}", case.get("name").unwrap().text());
+    }
+
+    for case in cases("hull") {
+        let tightness = case.get("tightness").and_then(Json::number);
+        let outline = hull(&points(case), tightness, number(case, "margin")).unwrap();
+        near(outline.area, number(case, "area"), tolerance);
+        near(outline.perimeter, number(case, "perimeter"), tolerance);
+        assert_eq!(outline.faces.len(), 1);
+    }
+
+    for case in cases("nearest") {
+        let parts = nearest_areas(&points(case), &case_shape(case)).unwrap();
+        let areas = case.get("areas").unwrap().list();
+        assert_eq!(parts.len(), areas.len());
+        for (part, area) in parts.iter().zip(areas) {
+            near(part.area, area.number().unwrap(), tolerance);
+        }
+    }
+
+    for case in cases("reach") {
+        let left = out_of_reach(&case_shape(case), &points(case), number(case, "reach")).unwrap();
+        near(left.area, number(case, "area"), tolerance);
+    }
+
+    for case in cases("clear") {
+        let left = clear_ground(&case_shape(case), &case_obstacles(case)).unwrap();
+        near(left.area, number(case, "area"), tolerance);
+    }
+
+    for case in cases("circle") {
+        let found = largest_circle(&case_shape(case), &case_obstacles(case), search).unwrap();
+        let expected = case.get("expected").unwrap();
+        let Some(radius) = expected.get("radius").and_then(Json::number) else {
+            assert!(found.is_none());
+            continue;
+        };
+        let found = found.unwrap();
+        near(found.radius, radius, 2.0 * search);
+        if let Some(x) = expected.get("x").and_then(Json::number) {
+            near(found.x, x, 2.0 * search);
+            near(found.y, number(expected, "y"), 2.0 * search);
+        }
+    }
+
+    for case in cases("rectangle") {
+        let angles: Vec<f64> = case
+            .get("angles")
+            .unwrap()
+            .list()
+            .iter()
+            .map(|angle| angle.number().unwrap())
+            .collect();
+        let found = rectangle_spot(
+            &case_shape(case),
+            &case_obstacles(case),
+            number(case, "length"),
+            number(case, "width"),
+            &angles,
+            search,
+        )
+        .unwrap();
+        let expected = case.get("expected").unwrap();
+        let Some(slack) = expected.get("slack").and_then(Json::number) else {
+            assert!(found.is_none());
+            continue;
+        };
+        let found = found.unwrap();
+        near(found.slack, slack, 2.0 * search);
+        assert_eq!(found.angle, number(expected, "angle"));
+    }
+
+    for case in cases("tight") {
+        let found = tight_rectangle(&points(case)).unwrap();
+        near(found.length, number(case, "length"), tolerance);
+        near(found.width, number(case, "width"), tolerance);
+        near(found.angle, number(case, "angle"), tolerance);
+        assert_eq!(found.corners.len(), 4);
+    }
+
+    for case in cases("snap") {
+        let line = snap_line(
+            &pairs(case.get("line").unwrap()),
+            &pairs(case.get("targets").unwrap()),
+            number(case, "reach"),
+        )
+        .unwrap();
+        assert_eq!(line, pairs(case.get("expected").unwrap()));
+    }
+}
+
+#[test]
+fn planning_operations_refuse_input_without_an_answer() {
+    engine();
+    let room = AreaShape {
+        parts: vec![vec![(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]],
+        holes: vec![],
+    };
+    let wall_without_a_gap = Obstacles {
+        rings: vec![],
+        lines: vec![vec![(1.0, 0.0), (1.0, 4.0)]],
+        gap: 0.0,
+    };
+    let empty = Obstacles {
+        rings: vec![],
+        lines: vec![],
+        gap: 0.0,
+    };
+    assert!(cluster_points(&[(0.0, 0.0)], 0.0, 2).is_err());
+    assert!(cluster_points(&[(0.0, 0.0)], 1.0, 0).is_err());
+    assert!(cluster_points(&[(f64::NAN, 0.0)], 1.0, 1).is_err());
+    assert!(hull(&[], None, 1.0).is_err());
+    assert!(hull(&[(0.0, 0.0)], Some(1.5), 1.0).is_err());
+    assert!(hull(&[(0.0, 0.0)], None, -1.0).is_err());
+    assert!(nearest_areas(&[(0.0, f64::INFINITY)], &room).is_err());
+    assert!(out_of_reach(&room, &[(0.0, 0.0)], f64::NAN).is_err());
+    assert!(clear_ground(&room, &wall_without_a_gap).is_err());
+    assert!(largest_circle(&room, &empty, 0.0).is_err());
+    assert!(rectangle_spot(&room, &empty, 0.0, 1.0, &[0.0], 0.1).is_err());
+    assert!(tight_rectangle(&[]).is_err());
+    assert!(tight_rectangle(&[(1.0, 1.0), (1.0, 1.0)]).is_err());
+    assert!(snap_line(&[(0.0, 0.0)], &[(0.0, 0.0)], 1.0).is_err());
+    assert!(snap_line(&[(0.0, 0.0), (1.0, 0.0)], &[], 0.0).is_err());
+}
+
+/// The cases the editor's built-in routine is tested on
+/// (`open-pdf-studio/js/annotations/page-centerline.test.mjs`).
+#[test]
+fn the_shared_centerline_cases_give_their_worked_answers() {
+    engine();
+    let text = include_str!("centerline-cases.json");
+    let file = JsonReader {
+        bytes: text.as_bytes(),
+        at: 0,
+    }
+    .value();
+    let tolerance = file.get("tolerance").and_then(Json::number).unwrap();
+    let cases = file.get("cases").unwrap().list();
+    assert!(!cases.is_empty());
+    for case in cases {
+        let name = case.get("name").unwrap().text();
+        let lines = centerlines(&case_shape(case)).unwrap();
+        let expected = case.get("expected").unwrap().list();
+        assert_eq!(lines.len(), expected.len(), "{name}: {lines:?}");
+        for (line, answer) in lines.iter().zip(expected) {
+            let points = pairs(answer.get("points").unwrap());
+            assert_eq!(line.points.len(), points.len(), "{name}: {line:?}");
+            for (at, point) in line.points.iter().zip(&points) {
+                assert!(
+                    (at.0 - point.0).hypot(at.1 - point.1) <= tolerance,
+                    "{name}: {at:?} is not {point:?}"
+                );
+            }
+            if let Some(width) = answer.get("width").and_then(Json::number) {
+                near(line.width, width, tolerance);
+            }
+        }
+    }
+}
+
+/// A run drawn at any angle and of any width gives one line of its length.
+#[test]
+fn a_run_at_any_angle_has_one_middle_line() {
+    engine();
+    for step in 0..60 {
+        let turn = f64::from(step) * 0.1047;
+        let (long, wide) = (90.0 + f64::from(step) * 7.0, 3.0 + f64::from(step % 9));
+        let (sin, cos) = turn.sin_cos();
+        let ring = [(0.0, 0.0), (long, 0.0), (long, wide), (0.0, wide)]
+            .iter()
+            .map(|(x, y)| (700.0 + x * cos - y * sin, 700.0 + x * sin + y * cos))
+            .collect();
+        let shape = AreaShape {
+            parts: vec![ring],
+            holes: vec![],
+        };
+        let lines = centerlines(&shape).unwrap();
+        assert_eq!(lines.len(), 1, "turn {turn}: {lines:?}");
+        assert_eq!(lines[0].points.len(), 2, "turn {turn}: {lines:?}");
+        near(lines[0].length, long, 1e-4);
+        near(lines[0].width, wide, 1e-4);
+    }
 }

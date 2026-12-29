@@ -74,6 +74,7 @@ import { getSelectedPagesArray, formatPageRangeString, selectAllPages, clearPage
 import { hiddenStatuses, toggleHiddenStatus } from '../stores/panels/annotationsStore.js';
 import { layersVersion, moveAnnotationsToAnnotationLayer, moveAnnotationsToNewAnnotationLayer } from '../stores/annotationLayersStore.js';
 import { layerChoices, sharedLayerId, isLayerEditable } from '../../annotations/annotatie-lagen.js';
+import { withCornerMoved } from '../../annotations/raceway.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
 import i18next from '../../i18n/config.js';
 import { gevelPreset } from '../../gevelelement/herkenning.js';
@@ -635,6 +636,7 @@ function AnnotationMenuContent() {
         if (hole.length > 3) { hole.splice(v.nodeIndex, 1); ok = true; }
       } else if (Array.isArray(a.points) && a.points.length > 3) {
         a.points.splice(v.nodeIndex, 1);
+        if (a.raceway) a.raceway = withCornerMoved(a.raceway, v.nodeIndex, -1);
         ok = true;
       }
       if (ok) {
@@ -656,6 +658,7 @@ function AnnotationMenuContent() {
       } else if (Array.isArray(a.points) && ei >= 0 && ei < a.points.length) {
         const p1 = a.points[ei], p2 = a.points[(ei + 1) % a.points.length];
         a.points.splice(ei + 1, 0, { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+        if (a.raceway) a.raceway = withCornerMoved(a.raceway, ei + 1, 1);
       }
       a.modifiedAt = new Date().toISOString();
       recordModify(a.id, before, cloneAnnotation(a));

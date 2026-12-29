@@ -3,7 +3,7 @@
 import { registerCommand } from './registry.js';
 import { lucide } from '../data/lucideIcons.js';
 import { aboutIcon, shortcutsIcon, updatesIcon, fileAssocIcon, preferencesIcon, extensionsIcon } from '../data/ribbonIcons.js';
-import { isTauri } from '../../core/platform.js';
+import { invoke, isTauri } from '../../core/platform.js';
 import { askLabels } from '../../ui/chrome/confirm-labels.js';
 import { PROFILE_IDS, BUILTIN_PROFILE_IDS, activeProfile, profileLabelKey } from '../stores/workspaceLayout.js';
 import { applyWorkspaceProfile } from '../stores/workspaceProfiles.js';
@@ -116,6 +116,16 @@ registerCommand({
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke) return;
     const path = await invoke('startup_diagnostics_path');
+    await invoke('reveal_in_file_manager', { path });
+  },
+});
+registerCommand({
+  // What went wrong on this computer, added up in one file to pass on by hand
+  // (src-tauri/src/problem_log.rs): codes and numbers only.
+  id: 'help.problemReport', label: 'common:commands.problemReport', icon: updatesIcon, category: 'help',
+  enabled: () => isTauri(), keywords: ['problem', 'error', 'crash', 'bug', 'slow', 'report', 'support'],
+  run: async () => {
+    const path = await invoke('problem_report');
     await invoke('reveal_in_file_manager', { path });
   },
 });

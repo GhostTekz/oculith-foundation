@@ -6,8 +6,8 @@
     "component": {
       "type": "application",
       "name": "Oculith Draw Foundation",
-      "version": "2026.68.0",
-      "bom-ref": "oculith-foundation:2026.68.0"
+      "version": "2026.69.0",
+      "bom-ref": "oculith-foundation:2026.69.0"
     },
     "properties": [
       {
@@ -16,11 +16,11 @@
       },
       {
         "name": "ocudraw:cargoLockSha256",
-        "value": "2f92c9036dc7553917aaab315c321ef7039351c9879095b8b05f5b164166446a"
+        "value": "0f8253a184ed3e83c4e88ebe4d903e3a4466a49a3ffda2a47926934ff453bd34"
       },
       {
         "name": "ocudraw:npmLockSha256",
-        "value": "e10313052460915a4b970f3c73c997a43d18838a15f463216d1a097eae026d76"
+        "value": "cb06a08b10e31806de75cba07c9915d7acebcc347a25792e9148da91d2f54e4e"
       },
       {
         "name": "ocudraw:scope",

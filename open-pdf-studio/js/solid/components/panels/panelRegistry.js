@@ -88,12 +88,13 @@ export const PANEL_ORDER = Object.freeze(ENTRIES.map((e) => e.id));
 
 /**
  * Panel groups an edition brings (edition.panelGroups: [{ id, title: 'ns:key',
- * icon: '<svg…>', panels: [panelId…] }]): the access bar shows one hub button
- * per group that names its panels in a menu (panelHostLogic accessBarEntries).
+ * icon: '<svg…>', panels: [panelId…], first?: true }]): the access bar shows one hub
+ * button per group that names its panels in a menu; `first` groups lead the bar
+ * (panelHostLogic accessBarEntries).
  * Unknown panel ids are dropped.
  */
 export const PANEL_GROUPS = Object.freeze((edition.panelGroups || []).map((g) => Object.freeze({
-  id: g.id, title: g.title, icon: g.icon || '', panels: Object.freeze((g.panels || []).filter((id) => PANEL_REGISTRY[id])),
+  id: g.id, title: g.title, icon: g.icon || '', first: !!g.first, panels: Object.freeze((g.panels || []).filter((id) => PANEL_REGISTRY[id])),
 })));
 
 /** The translated title of a panel group. */

@@ -1,0 +1,52 @@
+{
+  "about": "Planning cases with worked answers, read by the Rust tests (page_geometry.rs) and the JavaScript tests (page-planning.test.mjs), so the geometry engine and the built-in routine are held to the same numbers. Coordinates and sizes are in page units. 'working' says how each answer was worked out by hand. A round corner is drawn with 32 sides per full circle (area 16*sin(2*pi/32)*r*r, edge 64*sin(pi/32)*r); the reach around a point with 128 (area 64*sin(2*pi/128)*r*r).",
+  "tolerance": 1e-06,
+  "search": 0.001,
+  "cluster": [
+    {"name": "two groups and one point alone, numbered by their first point", "points": [[10, 10], [0, 0], [1, 0], [50, 50], [10, 11], [0, 1], [11, 10]], "reach": 1.5, "least": 3, "expected": [0, 1, 1, null, 0, 1, 0], "working": "each group of three lies within 1.415 of each other; 50,50 has no neighbour"},
+    {"name": "a chain grows through its middle points", "points": [[0, 0], [2, 0], [4, 0], [6, 0], [9, 0]], "reach": 2, "least": 3, "expected": [0, 0, 0, 0, null], "working": "the points at 2 and 4 have three within 2; the ends join them; 9 is 3 away"},
+    {"name": "exactly the distance counts, too few do not make a group", "points": [[0, 0], [3, 0], [20, 0], [23.5, 0]], "reach": 3, "least": 2, "expected": [0, 0, null, null], "working": "3 is within 3, 3.5 is not"}
+  ],
+  "hull": [
+    {"name": "the convex outline of an L cuts its corner", "points": [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10], [2, 2]], "tightness": null, "margin": 0, "area": 82, "perimeter": 36.48528137423857, "working": "10*10 less the triangle 6*6/2; sides 10 + 4 + 6*sqrt(2) + 4 + 10"},
+    {"name": "the tight outline follows the L", "points": [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10], [4, 0], [0, 4]], "tightness": 0, "margin": 0, "area": 64, "perimeter": 40, "working": "10*4 + 4*6: the long side across the notch goes, the sides of 6 cannot"},
+    {"name": "the loosest tight outline is the convex one", "points": [[0, 0], [10, 0], [10, 4], [4, 4], [4, 10], [0, 10]], "tightness": 1, "margin": 0, "area": 82, "perimeter": 36.48528137423857, "working": "as the first case"},
+    {"name": "a margin around a square", "points": [[0, 0], [10, 0], [10, 10], [0, 10]], "tightness": null, "margin": 1, "area": 143.12144515225805, "perimeter": 46.27309698109188, "working": "10*10 + 4 sides of 10*1 + one round corner circle"},
+    {"name": "one point with a margin", "points": [[5, 5]], "tightness": null, "margin": 2, "area": 12.485780609032208, "perimeter": 12.546193962183757, "working": "one circle of radius 2"},
+    {"name": "two points with a margin, tight", "points": [[0, 0], [10, 0]], "tightness": 0, "margin": 1, "area": 23.12144515225805, "perimeter": 26.27309698109188, "working": "a strip 10 by 2 with round ends"}
+  ],
+  "nearest": [
+    {"name": "two points share a room half and half", "points": [[2, 5], [8, 5]], "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "areas": [50, 50], "working": "the line x = 5"},
+    {"name": "four points and a shaft", "points": [[2, 2], [8, 2], [2, 8], [8, 8]], "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [[[4, 4], [6, 4], [6, 6], [4, 6]]], "areas": [24, 24, 24, 24], "working": "(100 - 4) / 4"},
+    {"name": "one point has it all, a repeated one gets nothing", "points": [[2, 2], [2, 2]], "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "areas": [100, 0], "working": "the first one takes the room"},
+    {"name": "points on one line and one outside the room", "points": [[1, 5], [5, 5], [13, 5]], "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "areas": [30, 60, 10], "working": "cut at x = 3 and x = 9"}
+  ],
+  "reach": [
+    {"name": "a disc out of the middle of a room", "points": [[10, 10]], "reach": 5, "parts": [[[0, 0], [20, 0], [20, 20], [0, 20]]], "holes": [], "area": 321.49172107613117, "working": "20*20 less one reach circle of radius 5"},
+    {"name": "everything within reach", "points": [[5, 5]], "reach": 8, "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "area": 0, "working": "the corners are 7.08 away"},
+    {"name": "no points", "points": [], "reach": 8, "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "area": 100, "working": "nothing reaches anything"}
+  ],
+  "clear": [
+    {"name": "an outline and a wall with a gap", "parts": [[[0, 0], [20, 0], [20, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [[[-5, -5], [3, -5], [3, 15], [-5, 15]]], "lines": [[[10, -5], [10, 15]]], "gap": 1}, "area": 140, "working": "x up to 4 and 9 to 11 are taken: (16 - 2) * 10"}
+  ],
+  "circle": [
+    {"name": "an empty square room", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [], "lines": [], "gap": 0}, "expected": {"x": 5, "y": 5, "radius": 5}, "working": "half its side"},
+    {"name": "a column leaves the wider side", "parts": [[[0, 0], [30, 0], [30, 20], [0, 20]]], "holes": [], "obstacles": {"rings": [[[12, -1], [14, -1], [14, 21], [12, 21]]], "lines": [], "gap": 0}, "expected": {"radius": 8}, "working": "16 by 20 on the right"},
+    {"name": "clear of a wall and its gap", "parts": [[[0, 0], [21, 0], [21, 30], [0, 30]]], "holes": [], "obstacles": {"rings": [], "lines": [[[6, -5], [6, 35]]], "gap": 1}, "expected": {"radius": 7}, "working": "from x = 7 to 21"},
+    {"name": "nothing clear", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [[[-1, -1], [11, -1], [11, 11], [-1, 11]]], "lines": [], "gap": 0}, "expected": null, "working": "the obstacle covers the room"}
+  ],
+  "rectangle": [
+    {"name": "a crate along the room", "parts": [[[0, 0], [12, 0], [12, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [], "lines": [], "gap": 0}, "length": 8, "width": 2, "angles": [90, 0], "expected": {"angle": 0, "slack": 2}, "working": "at 90 the middle has 10 by 2 (1 each way), at 0 it has 4 by 8"},
+    {"name": "only fits at an angle", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [], "lines": [], "gap": 0}, "length": 11, "width": 1, "angles": [0, 45, 90], "expected": {"x": 5, "y": 5, "angle": 45, "slack": 0.7573593128807152}, "working": "at 45 its corners reach (11 + 1) / (2 * sqrt(2)) out from the middle"},
+    {"name": "a column in the way", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "obstacles": {"rings": [[[4, 4], [6, 4], [6, 6], [4, 6]]], "lines": [], "gap": 0}, "length": 5, "width": 5, "angles": [0, 90], "expected": null, "working": "4 is left beside the column"}
+  ],
+  "tight": [
+    {"name": "a turned skid with a point inside", "points": [[0, 0], [8, 6], [5, 10], [-3, 4], [3, 5]], "length": 10, "width": 5, "angle": 36.86989764584402, "working": "sides of 3-4-5 triangles: 8,6 and -3,4"},
+    {"name": "an L turned upright", "points": [[0, 0], [10, 0], [10, 4], [4, 4], [4, 7], [0, 7]], "length": 10, "width": 7, "angle": 0, "working": "10 by 7"},
+    {"name": "points on one line", "points": [[0, 0], [3, 3], [6, 6]], "length": 8.485281374238571, "width": 0, "angle": 45, "working": "no width"}
+  ],
+  "snap": [
+    {"name": "a corner moves and a point beside a stretch becomes one", "line": [[0, 0], [10, 0.3], [10, 8]], "targets": [[10, 0], [5, 0.4]], "reach": 0.5, "expected": [[0, 0], [5, 0.4], [10, 0], [10, 8]], "working": "10,0 is 0.3 from the corner; 5,0.4 is about 0.4 from the moved first stretch"},
+    {"name": "a target out of reach moves nothing", "line": [[0, 0], [10, 0]], "targets": [[10, 2]], "reach": 1, "expected": [[0, 0], [10, 0]], "working": "2 is more than 1"}
+  ]
+}

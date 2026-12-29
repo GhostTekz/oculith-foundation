@@ -589,6 +589,9 @@ impl DocumentHandle {
             .map_err(|_| RenderError::ParseError("No MediaBox/CropBox".into()))?
             .as_array()
             .map_err(|_| RenderError::ParseError("Box not array".into()))?;
+        if box_arr.len() < 4 {
+            return Err(RenderError::ParseError("Box has fewer than four numbers".into()));
+        }
 
         let x0 = Self::obj_to_f32(&box_arr[0])?;
         let y0 = Self::obj_to_f32(&box_arr[1])?;

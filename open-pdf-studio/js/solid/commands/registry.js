@@ -29,6 +29,7 @@
 // up commands registered later.
 
 import { createSignal } from 'solid-js';
+import { noteError } from '../../core/problem-log.js';
 import { state } from '../../core/state.js';
 import { undoDepth, redoDepth } from '../../core/undo-stacks.js';
 import { lucide } from '../data/lucideIcons.js';
@@ -135,7 +136,17 @@ export function runCommand(id, ...args) {
   for (const listener of runListeners) {
     try { listener(id); } catch { /* a listener never stops the command */ }
   }
-  return cmd.run(...args);
+  try {
+    const out = cmd.run(...args);
+    // Watched, not changed: the caller still gets the promise and its error.
+    if (typeof out?.then === 'function') out.then(undefined, (error) => commandFailed(id, error));
+    return out;
+  } catch (error) { commandFailed(id, error); throw error; }
+}
+
+function commandFailed(id, error) {
+  // Closing a dialog or a newer request ends a command on purpose.
+  if (error?.name !== 'AbortError') noteError('command.failed', error, { id });
 }
 
 const runListeners = new Set();

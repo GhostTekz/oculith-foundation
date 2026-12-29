@@ -30,6 +30,7 @@ function tauriInvoke() {
 
 // The console ring buffer (app_get_recent_console) lives in console-ring.js,
 // which main.js loads at startup so capture starts before this module.
+import { noteProblem, placesOf } from './core/problem-log.js';
 import { CONSOLE_RING, CONSOLE_RING_MAX } from './core/console-ring.js';
 
 /** Send the response payload back to the awaiting Rust task. */
@@ -3310,9 +3311,12 @@ export async function initMcpBridge() {
         let result;
         try {
           result = await handler(params);
+          // A person who says no to a tool is no fault.
+          if (result?.ok === false && name !== 'mcp:approve') noteProblem('ai.tool-failed', { id: name.slice(4), how: 'refused' });
         } catch (e) {
           console.warn('[mcp-bridge] handler threw for', name, e);
           result = { ok: false, error: `${e?.message ?? e}` };
+          noteProblem('ai.tool-failed', { id: name.slice(4), how: 'threw' }, placesOf(e));
         }
         await respond(requestId, result);
       });

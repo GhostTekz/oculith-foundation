@@ -1039,6 +1039,7 @@
     "extensions": "Extensions…",
     "fileAssociations": "File Associations…",
     "startupDiagnostics": "Startup Diagnostics",
+    "problemReport": "Problem Report",
     "checkForUpdates": "Check for Updates",
     "showTour": "Show Tour Again",
     "showBasicsTour": "Basics Tour",

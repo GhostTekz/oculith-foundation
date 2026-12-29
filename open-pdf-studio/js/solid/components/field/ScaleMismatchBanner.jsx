@@ -3,9 +3,10 @@
 // pages carry different ones (annotations/scale-mismatch.js). Shown while
 // measuring or when the page has measurements; Review opens Set Scale with
 // the printed scale filled in; Dismiss hides it for these scales.
-import { createMemo, createSignal, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, Show } from 'solid-js';
 import { $RAW } from 'solid-js/store';
 import { state, getActiveDocument } from '../../../core/state.js';
+import { noteProblem } from '../../../core/problem-log.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { pageScaleMismatch, mismatchText, mismatchKey } from '../../../annotations/scale-mismatch.js';
 
@@ -32,11 +33,17 @@ export default function ScaleMismatchBanner() {
     const key = mismatchKey(doc.id, page, m);
     return m && !dismissed().has(key) ? { m, key, page } : null;
   });
+  // How often it shows and what is done about it, in the problem log.
+  createEffect(on(() => info()?.key, (key) => { if (key) noteProblem('scale.mismatch', { did: 'shown' }); }));
   const review = async () => {
+    noteProblem('scale.mismatch', { did: 'reviewed' });
     const { showSetScaleDialog } = await import('../../../annotations/measurement.js');
     showSetScaleDialog(info()?.page);
   };
-  const dismiss = () => setDismissed(new Set([...dismissed(), info()?.key]));
+  const dismiss = () => {
+    noteProblem('scale.mismatch', { did: 'dismissed' });
+    setDismissed(new Set([...dismissed(), info()?.key]));
+  };
 
   return (
     <Show when={info()}>

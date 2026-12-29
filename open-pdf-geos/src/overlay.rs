@@ -156,7 +156,7 @@ pub fn corridor(
         let mut parts = Vec::with_capacity(segments.len() + extra.len());
         for (start, end) in segments {
             let line = line_string(handle, &[*start, *end])?;
-            parts.push(buffered(handle, &line, width / 2.0, CAP_FLAT)?);
+            parts.push(buffered(handle, &line, width / 2.0, CAP_FLAT, ROUND_STEPS)?);
         }
         for ring in extra {
             parts.push(repaired_polygon(handle, ring)?);
@@ -181,11 +181,11 @@ pub fn buffer_around(
         let mut parts = Vec::with_capacity(lines.len() + rings.len());
         for line in lines {
             let line = checked_line(handle, line)?;
-            parts.push(buffered(handle, &line, distance, CAP_ROUND)?);
+            parts.push(buffered(handle, &line, distance, CAP_ROUND, ROUND_STEPS)?);
         }
         for ring in rings {
             let shape = repaired_polygon(handle, ring)?;
-            parts.push(buffered(handle, &shape, distance, CAP_ROUND)?);
+            parts.push(buffered(handle, &shape, distance, CAP_ROUND, ROUND_STEPS)?);
         }
         region_of(handle, unary_union(handle, parts)?)
     })
@@ -250,18 +250,22 @@ fn extended(path: &[Option<usize>], zone: Option<usize>) -> Vec<Option<usize>> {
     out
 }
 
-fn made(handle: GeosHandle, geometry: GeosGeom, failure: &'static str) -> Result<Geom, GeosError> {
+pub(super) fn made(
+    handle: GeosHandle,
+    geometry: GeosGeom,
+    failure: &'static str,
+) -> Result<Geom, GeosError> {
     if geometry.is_null() {
         return Err(GeosError(failure));
     }
     Ok(Geom { handle, geometry })
 }
 
-fn checked_line(handle: GeosHandle, points: &[Point]) -> Result<Geom, GeosError> {
+pub(super) fn checked_line(handle: GeosHandle, points: &[Point]) -> Result<Geom, GeosError> {
     open_line(handle, &offset_line(points, false)?)
 }
 
-fn cut(
+pub(super) fn cut(
     handle: GeosHandle,
     left: &Geom,
     right: &Geom,
@@ -271,18 +275,19 @@ fn cut(
     made(handle, geometry, "an overlay failed")
 }
 
-fn buffered(
+pub(super) fn buffered(
     handle: GeosHandle,
     source: &Geom,
     distance: f64,
     cap: c_int,
+    steps: c_int,
 ) -> Result<Geom, GeosError> {
     let geometry = unsafe {
         GEOSBufferWithStyle_r(
             handle,
             source.geometry,
             distance,
-            ROUND_STEPS,
+            steps,
             cap,
             JOIN_ROUND,
             MITRE_LIMIT,
@@ -314,7 +319,7 @@ fn point_on(handle: GeosHandle, shape: &Geom) -> Result<Point, GeosError> {
     Ok((x, y))
 }
 
-fn region_of(handle: GeosHandle, shape: Geom) -> Result<Region, GeosError> {
+pub(super) fn region_of(handle: GeosHandle, shape: Geom) -> Result<Region, GeosError> {
     let mut faces = Vec::new();
     collect_faces(handle, shape.geometry, &mut faces)?;
     Ok(Region {

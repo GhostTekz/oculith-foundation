@@ -3,9 +3,9 @@ import test from 'node:test';
 import {
   racewayGeometry, racewayDrawing, normalizeRaceway, snapBend, deflectionAt, tradeSizeInches, conduitSizes,
   centreRadiusIn, conduitOD, racewayLabel, fittingsText, offsetPath, stationsAlong, CONDUIT_TYPE_IDS, nextCorner,
-  liveLegLines,
+  liveLegLines, withCornerMoved,
 } from './raceway.js';
-import { computeMeasureExtras, measureExtrasToJson, measureExtrasFromJson, pxPerInchOf, measureKindType, setMeasureExtraProp } from './measure-extras.js';
+import { computeMeasureExtras, measureExtrasToJson, measureExtrasFromJson, pxPerInchOf, measureKindType, setMeasureExtraProp, measureExtrasKey, RUN_KEY } from './measure-extras.js';
 
 const near = (a, b, eps = 1e-6, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} ${a} != ${b}`);
 // 1/4" = 1'-0": 18 pt per foot, 1.5 pt per inch.
@@ -296,4 +296,32 @@ test('tray rails stay at the run near a U-turn and with the cursor at the last c
       }
     }
   }
+});
+
+test('a corner can carry its own radius: two conduits of a rack bend round one centre', () => {
+  // An S: right then left. The outer conduit of one bend is the inner one of the other.
+  const pts = (d) => [{ x: 0, y: 0 + d }, { x: 300 - d, y: d }, { x: 300 - d, y: 300 + d }, { x: 600, y: 300 + d }];
+  const run = (radii) => ({ kind: 'conduit', conduitType: 'EMT', tradeSize: '2', radii });
+  const a = racewayGeometry(pts(0), run({ 1: 30, 2: 24 }), PX_IN), b = racewayGeometry(pts(6 * PX_IN), run({ 1: 24, 2: 30 }), PX_IN);
+  assert.deepEqual([a.corners.map((c) => c.radiusPx), b.corners.map((c) => c.radiusPx)], [[45, 36], [36, 45]]);
+  for (let i = 0; i < 2; i++) { near(a.arcs[i].cx, b.arcs[i].cx); near(a.arcs[i].cy, b.arcs[i].cy); }
+  // A corner without its own takes the run's; junk and the first point take none.
+  const c = normalizeRaceway({ ...run({ 0: 5, 1: 30, 2: 'x', '-1': 4, 3: -2, 1.5: 9, 4: 5000 }), radiusIn: 12 });
+  assert.deepEqual(c.radii, { 1: 30 });
+  assert.deepEqual(racewayGeometry(pts(0), c, PX_IN).corners.map((k) => k.radiusPx), [45, 18]);
+  assert.equal('radii' in normalizeRaceway({ kind: 'conduit' }), false, 'a plain run stays as small as before');
+});
+
+test('a corner put in or taken out leaves marks and radii on their own corners', () => {
+  const rw = { kind: 'conduit', marks: { 1: 'pull', 3: 'up' }, radii: { 2: 30 } };
+  assert.deepEqual([withCornerMoved(rw, 2, 1).marks, withCornerMoved(rw, 2, 1).radii], [{ 1: 'pull', 4: 'up' }, { 3: 30 }]);
+  assert.deepEqual([withCornerMoved(rw, 1, -1).marks, withCornerMoved(rw, 2, -1).radii], [{ 2: 'up' }, {}]);
+});
+
+test('corner radii are saved under the newer key, and one radius for the run replaces them', () => {
+  const ann = { type: 'measurePerimeter', measureKind: 'raceway', points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }], raceway: normalizeRaceway({ kind: 'conduit', radii: { 1: 30 } }) };
+  assert.equal(measureExtrasKey(ann), RUN_KEY);
+  assert.deepEqual(measureExtrasFromJson('measurePerimeter', measureExtrasToJson(ann)).raceway.radii, { 1: 30 });
+  setMeasureExtraProp(ann, 'raceway', { radiusIn: 18 });
+  assert.deepEqual([ann.raceway.radiusIn, ann.raceway.radii], [18, undefined]);
 });

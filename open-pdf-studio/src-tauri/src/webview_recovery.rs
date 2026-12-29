@@ -129,6 +129,7 @@ pub fn watch_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             if let Some(diagnostics) = handle.try_state::<crate::startup_diagnostics::StartupDiagnostics>() {
                 diagnostics.record("webview-terminated", Some(label));
             }
+            crate::problem_log::note(crate::problem_log::Problem::new("app.page-ended").word("why", label));
             let reload = handle
                 .try_state::<WebviewRecovery>()
                 .map(|recovery| recovery.ended(label, Instant::now()))

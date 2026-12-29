@@ -18,28 +18,28 @@ import { multiPolygonArea, regionMultiPolygon } from './area-region.js';
 /** Sides of a round corner per half circle, as the engine's buffers have. */
 const HALF_ROUND_SIDES = 16;
 
-const finitePair = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
-const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+export const finitePair = (p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]);
+export const same = (a, b) => a[0] === b[0] && a[1] === b[1];
+export const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-function checkedRing(ring) {
+export function checkedRing(ring) {
   if (!Array.isArray(ring) || ring.length < 3 || !ring.every(finitePair)) throw new Error('An outline needs three points.');
   return ring;
 }
 
-function checkedLine(line) {
+export function checkedLine(line) {
   if (!Array.isArray(line) || !line.every(finitePair)) throw new Error('A line needs two points.');
   const out = line.filter((p, i) => !i || !same(p, line[i - 1]));
   if (out.length < 2) throw new Error('A line needs two points.');
   return out;
 }
 
-function region(rings, depths) {
+export function region(rings, depths) {
   const made = regionMultiPolygon(rings.map((ring) => checkedRing(ring).map(([x, y]) => ({ x, y }))), depths);
   if (!made) throw new Error('This outline is too complex to measure.');
   return made;
 }
-const shapeRegion = ({ parts, holes = [] }) => {
+export const shapeRegion = ({ parts, holes = [] }) => {
   if (!parts?.length) throw new Error('A shape needs an outline.');
   return region([...parts, ...holes], shapeDepths(parts, holes));
 };
@@ -57,7 +57,7 @@ function shapeDepths(parts, holes) {
 
 // The polygon boolean gives up on some inputs where crossings fall on one
 // point: tried again with the second shape moved by a billionth of the sheet.
-function boolean(op, a, b) {
+export function boolean(op, a, b) {
   if (!a.length || !b.length) return op === 'intersection' ? [] : op === 'union' ? [...a, ...b] : a;
   try {
     return polygonClipping[op](a, b);
@@ -69,7 +69,7 @@ function boolean(op, a, b) {
   }
 }
 
-function unionAll(polygons) {
+export function unionAll(polygons) {
   // Pairs, then pairs of pairs: far fewer edges per step than one growing shape.
   let level = polygons;
   while (level.length > 1) {
@@ -126,8 +126,8 @@ const perimeterOf = (polygons) => polygons.reduce((sum, poly) => sum + poly.redu
   for (let i = 0; i + 1 < ring.length; i++) s += dist(ring[i], ring[i + 1]);
   return s;
 }, 0), 0);
-const openRing = (ring) => (ring.length > 1 && same(ring[0], ring.at(-1)) ? ring.slice(0, -1) : ring);
-const regionAnswer = (polygons) => ({
+export const openRing = (ring) => (ring.length > 1 && same(ring[0], ring.at(-1)) ? ring.slice(0, -1) : ring);
+export const regionAnswer = (polygons) => ({
   area: multiPolygonArea(polygons),
   perimeter: perimeterOf(polygons),
   faces: polygons.map((poly) => ({ shell: openRing(poly[0]), holes: poly.slice(1).map(openRing), area: multiPolygonArea([poly]) })),
@@ -142,7 +142,7 @@ function strip(a, b, width) {
 }
 
 /** Everything within `r` of a segment, its ends round. */
-function capsule(a, b, r) {
+export function capsule(a, b, r) {
   const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
   const arc = (c, from) => Array.from({ length: HALF_ROUND_SIDES + 1 }, (_, i) => {
     const t = from + (Math.PI * i) / HALF_ROUND_SIDES;
@@ -151,7 +151,7 @@ function capsule(a, b, r) {
   return [...arc(b, angle - Math.PI / 2), ...arc(a, angle + Math.PI / 2)];
 }
 
-const closed = (ring) => [...ring, ring[0]];
+export const closed = (ring) => [...ring, ring[0]];
 
 /** The built-in routines, each with the engine command it stands in for. */
 export const BUILT_IN = Object.freeze({
@@ -323,7 +323,7 @@ function mergeLines(segments) {
 }
 
 // Ask the engine when it is active, else (or when it fails) the built-in routine.
-async function ask(command, args, call = invoke) {
+export async function askEngine(builtIn, command, args, call = invoke) {
   if ((await loadGeosStatus()).active) {
     try {
       const answer = await call(command, args);
@@ -332,8 +332,9 @@ async function ask(command, args, call = invoke) {
       console.warn(`[geometry] ${command} failed; the built-in routine is used:`, error?.message || error);
     }
   }
-  return BUILT_IN[command](args);
+  return builtIn[command](args);
 }
+const ask = (command, args) => askEngine(BUILT_IN, command, args);
 
 /** For each ring, whether it holds each point (`[[bool, …], …]`); on the edge counts. */
 export const locatePoints = (rings, points) => (rings.length && points.length ? ask('geos_locate_points', { rings, points }) : Promise.resolve(rings.map(() => [])));

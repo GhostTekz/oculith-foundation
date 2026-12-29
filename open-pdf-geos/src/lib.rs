@@ -18,10 +18,17 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::OnceLock;
 
+mod centerline;
+pub use centerline::{centerlines, Centerline};
 mod overlay;
 pub use overlay::{
     buffer_around, corridor, locate_points, node_lines, overlaps, split_shapes, Overlap,
     OverlapItem, Region, SplitPiece,
+};
+mod planning;
+pub use planning::{
+    clear_ground, cluster_points, hull, largest_circle, nearest_areas, out_of_reach,
+    rectangle_spot, snap_line, tight_rectangle, Circle, Obstacles, RectangleSpot, TightRectangle,
 };
 
 type GeosHandle = *mut c_void;
@@ -187,6 +194,48 @@ geos_api! {
         geometry: *const c_void,
         index: c_int,
     ) -> *const c_void;
+    fn GEOSClusterDBSCAN_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+        eps: f64,
+        min_points: c_uint,
+    ) -> *mut c_void;
+    fn GEOSClusterInfo_getClustersForInputs_r(
+        handle: GeosHandle,
+        clusters: *const c_void,
+    ) -> *mut usize;
+    fn GEOSClusterInfo_destroy_r(handle: GeosHandle, clusters: *mut c_void);
+    fn GEOSFree_r(handle: GeosHandle, buffer: *mut c_void);
+    fn GEOSConvexHull_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSConcaveHull_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+        ratio: f64,
+        allow_holes: c_uint,
+    ) -> GeosGeom;
+    fn GEOSVoronoiDiagram_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+        env: *const c_void,
+        tolerance: f64,
+        flags: c_int,
+    ) -> GeosGeom;
+    fn GEOSMaximumInscribedCircle_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+        tolerance: f64,
+    ) -> GeosGeom;
+    fn GEOSConstrainedDelaunayTriangulation_r(
+        handle: GeosHandle,
+        geometry: *const c_void,
+    ) -> GeosGeom;
+    fn GEOSMinimumRotatedRectangle_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSSnap_r(
+        handle: GeosHandle,
+        source: *const c_void,
+        target: *const c_void,
+        tolerance: f64,
+    ) -> GeosGeom;
 }
 
 /// The library file `load` opens. It finds the GEOS C++ library beside itself.
@@ -231,7 +280,8 @@ pub fn load(dir: &Path) -> Result<&'static str, String> {
     if !file.is_file() {
         return Err(format!("{LIBRARY_NAME} is not installed with this build"));
     }
-    let library = unsafe { open(&file) }.map_err(|err| format!("{LIBRARY_NAME} did not load: {err}"))?;
+    let library =
+        unsafe { open(&file) }.map_err(|err| format!("{LIBRARY_NAME} did not load: {err}"))?;
     let version = unsafe {
         let read: libloading::Symbol<unsafe extern "C" fn() -> *const c_char> = library
             .get(b"GEOSversion\0")
