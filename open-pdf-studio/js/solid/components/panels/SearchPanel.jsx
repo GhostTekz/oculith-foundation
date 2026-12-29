@@ -1,15 +1,13 @@
 // Search panel (the external editor Alt+1): a search field that drives the existing find bar
-// (search/find-bar.js) and lists its hits per page; clicking a row goes there.
+// (search/find-bar.js) and lists what it found (FindResults.jsx).
 // Below it: Visual Search (VisualSearchSection.jsx).
-import { For, Show } from 'solid-js';
 import { state } from '../../../core/state.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
-import { resultGroups, currentResultPage, searching } from '../../stores/findBarStore.js';
+import FindResults from '../FindResults.jsx';
 import VisualSearchSection from './VisualSearchSection.jsx';
 
 export default function SearchPanel() {
   const { t } = useTranslation('common');
-  const { t: tStatus } = useTranslation('statusbar');
   const run = (value) => import('../../../search/find-bar.js').then((m) => {
     m.openFindBar();
     m.handleSearchInput(value);
@@ -24,18 +22,7 @@ export default function SearchPanel() {
           aria-label={t('search')} value={state.search?.query || ''} />
         <button type="submit">{t('panelHost.searchRun')}</button>
       </form>
-      <Show when={searching()}><div class="ws-search-status">…</div></Show>
-      <div class="ws-search-results">
-        <For each={resultGroups()}>{(g) => (
-          <button type="button" class={`ws-search-row${g.pagina === currentResultPage() ? ' current' : ''}`}
-            onClick={() => import('../../../search/find-bar.js').then((m) => m.goToResultIndex(g.eersteIndex))}>
-            <span>{tStatus('searchResultPage', { page: g.pagina })}</span>
-            <span class="ws-search-count">
-              {g.totaal === 1 ? tStatus('searchHitsOne') : tStatus('searchHitsMany', { count: g.totaal })}
-            </span>
-          </button>
-        )}</For>
-      </div>
+      <div class="ws-search-results"><FindResults /></div>
       <VisualSearchSection />
     </div>
   );

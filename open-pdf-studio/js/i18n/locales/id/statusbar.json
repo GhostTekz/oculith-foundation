@@ -97,5 +97,12 @@
   "searchResultsTitle": "Hasil ({{count}})",
   "searchResultPage": "Halaman {{page}}",
   "searchHitsOne": "1 hasil",
-  "searchHitsMany": "{{count}} hasil"
+  "searchHitsMany": "{{count}} hasil",
+  "searchProgress": "{{done}} dari {{total}} halaman dicari",
+  "searchMarkupsProgress": "Membaca anotasi: {{done}} dari {{total}} halaman",
+  "searchUnread": "Tidak dapat dicari ({{count}})",
+  "searchNoText": "Tidak ada teks terbaca",
+  "searchReadFailed": "Tidak dapat dibaca",
+  "searchShowMore": "Tampilkan lagi",
+  "searchResize": "Seret untuk mengubah ukuran hasil"
 }

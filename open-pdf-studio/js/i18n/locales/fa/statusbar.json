@@ -96,5 +96,12 @@
   "searchResultsTitle": "نتایج ({{count}})",
   "searchResultPage": "صفحه {{page}}",
   "searchHitsOne": "1 مورد",
-  "searchHitsMany": "{{count}} مورد"
+  "searchHitsMany": "{{count}} مورد",
+  "searchProgress": "{{done}} از {{total}} صفحه جستجو شد",
+  "searchMarkupsProgress": "خواندن حاشیه‌نویسی‌ها: {{done}} از {{total}} صفحه",
+  "searchUnread": "جستجو ممکن نشد ({{count}})",
+  "searchNoText": "متن خوانایی ندارد",
+  "searchReadFailed": "خوانده نشد",
+  "searchShowMore": "نمایش بیشتر",
+  "searchResize": "برای تغییر اندازهٔ نتایج بکشید"
 }

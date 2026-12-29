@@ -97,5 +97,12 @@
   "searchResultsTitle": "Результаты ({{count}})",
   "searchResultPage": "Страница {{page}}",
   "searchHitsOne": "1 совпадение",
-  "searchHitsMany": "Совпадений: {{count}}"
+  "searchHitsMany": "Совпадений: {{count}}",
+  "searchProgress": "Просмотрено страниц: {{done}} из {{total}}",
+  "searchMarkupsProgress": "Чтение аннотаций: {{done}} из {{total}} страниц",
+  "searchUnread": "Не удалось выполнить поиск ({{count}})",
+  "searchNoText": "Нет читаемого текста",
+  "searchReadFailed": "Не удалось прочитать",
+  "searchShowMore": "Показать ещё",
+  "searchResize": "Потяните, чтобы изменить размер результатов"
 }

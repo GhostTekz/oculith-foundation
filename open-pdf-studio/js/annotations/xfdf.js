@@ -15,6 +15,7 @@ import { syncTwoPointGeometry } from '../symbols/two-point.js';
 import { colorWithoutStroke } from './fill-utils.js';
 import { colorToXFDF, xfdfColorToHex, randkleurAttribuut, randkleurUitAttribuut, vulkleurUitAttribuut } from './xfdf-kleur.js';
 import { laagAttribuut, laagUitAttribuut } from './xfdf-laag.js';
+import { everyPageRead } from './read-every-page.js';
 import { assignLayer } from './annotatie-lagen.js';
 import { validDurableMarkupId, uniqueDurableMarkupId } from './durable-markup-id.js';
 import { addWithMeasurementRefresh } from './measurement-refresh.js';
@@ -50,70 +51,17 @@ export function exportToXFDF(doc = getActiveDocument()) {
   return xml;
 }
 
-/**
- * Every page's markups in the model of `doc`, before an export or an import
- * that must cover the whole document whatever pages were shown so far. The
- * pages left are read as when they are shown (pdf/loader.js readAllMarkups:
- * their annotation dictionaries, never a page's content or a render), with
- * the page count on the progress toast and a Cancel button. Resolves true
- * when every page is read. Otherwise nothing may be written or added, and
- * the user is told why: cancelled, or pages that could not be read.
- * @param {object} doc
- * @param {'export'|'import'} what
- */
-async function everyPageRead(doc, what) {
-  if (!doc?.pdfDoc) return true;
-  // One read of a drawing at a time: a second export or import asked for
-  // while it runs waits for the same read (and its Cancel).
-  const running = wholeReads.get(doc);
-  if (running) return running;
-  const read = readEveryPage(doc, what).finally(() => { if (wholeReads.get(doc) === read) wholeReads.delete(doc); });
-  wholeReads.set(doc, read);
-  return read;
-}
-const wholeReads = new WeakMap(); // document -> Promise<boolean> of its read under way
-
-async function readEveryPage(doc, what) {
-  const { markupPagesState, readAllMarkups } = await import('../pdf/loader.js');
-  const before = markupPagesState(doc);
-  if (before.loaded >= before.total) return true;
-  const progress = await import('../solid/stores/printProgressStore.js');
-  const label = ({ loaded, total }) => tr('readingPages', 'Reading markups: page {{loaded}} of {{total}}', { loaded, total });
-  const controller = new AbortController();
-  progress.startPrintProgress(label(before), {
-    actie: { label: i18next.t('cancel', { defaultValue: 'Cancel' }), uitvoeren: () => controller.abort() },
-  });
-  let result;
-  try {
-    result = await readAllMarkups(doc, {
-      signal: controller.signal,
-      onProgress: (now) => { if (!controller.signal.aborted) progress.updatePrintProgress(label(now), now.total ? now.loaded / now.total : 0); },
-    });
-  } catch (error) {
-    console.warn('[xfdf] reading every page failed:', error?.message ?? error);
-    result = { complete: false, cancelled: controller.signal.aborted, ...markupPagesState(doc) };
-  }
-  if (result.complete) {
-    progress.sluitPrintProgress();
-    return true;
-  }
-  if (result.cancelled) {
-    // The Cancel button closed the toast.
-    updateStatusMessage(what === 'export'
-      ? tr('exportCancelled', 'Export cancelled: nothing was written.')
-      : tr('importCancelled', 'Import cancelled: nothing was added.'));
-    return false;
-  }
-  if (!state.documents.includes(doc)) {
-    progress.sluitPrintProgress();
-    return false;
-  }
-  const count = Math.max(1, result.total - result.loaded);
-  progress.failPrintProgress(what === 'export'
-    ? tr('exportUnread', 'The markups of {{count}} pages could not be read. Nothing was exported.', { count })
-    : tr('importUnread', 'The markups of {{count}} pages could not be read. Nothing was imported.', { count }));
-  return false;
-}
+// What the user is told when the read of every page did not finish (read-every-page.js).
+const UNREAD = {
+  export: {
+    cancelled: () => tr('exportCancelled', 'Export cancelled: nothing was written.'),
+    unread: (count) => tr('exportUnread', 'The markups of {{count}} pages could not be read. Nothing was exported.', { count }),
+  },
+  import: {
+    cancelled: () => tr('importCancelled', 'Import cancelled: nothing was added.'),
+    unread: (count) => tr('importUnread', 'The markups of {{count}} pages could not be read. Nothing was imported.', { count }),
+  },
+};
 
 /**
  * The XFDF of every page's markups of `doc`: the pages not read yet are read
@@ -121,7 +69,7 @@ async function readEveryPage(doc, what) {
  * or a page could not be read (the user is told).
  */
 export async function exportWholeDocumentToXFDF(doc = getActiveDocument()) {
-  if (!(await everyPageRead(doc, 'export'))) return undefined;
+  if (!(await everyPageRead(doc, UNREAD.export))) return undefined;
   return exportToXFDF(doc);
 }
 
@@ -203,7 +151,7 @@ function xfdfAnnots(xml) {
 export async function importXFDFIntoWholeDocument(xml, doc = getActiveDocument()) {
   // Not an XFDF: say so before any page is read.
   if (!xfdfAnnots(xml)) return undefined;
-  if (!(await everyPageRead(doc, 'import'))) return undefined;
+  if (!(await everyPageRead(doc, UNREAD.import))) return undefined;
   // The import goes into the drawing in front, with its undo history.
   if (getActiveDocument() !== doc) {
     updateStatusMessage(tr('importOtherDrawing', 'Import stopped: another drawing is in front now. Nothing was added.'));

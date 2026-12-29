@@ -96,5 +96,12 @@
   "searchResultsTitle": "결과 ({{count}})",
   "searchResultPage": "{{page}} 페이지",
   "searchHitsOne": "1개 일치",
-  "searchHitsMany": "{{count}}개 일치"
+  "searchHitsMany": "{{count}}개 일치",
+  "searchProgress": "{{total}}페이지 중 {{done}}페이지 검색됨",
+  "searchMarkupsProgress": "주석 읽는 중: {{total}}페이지 중 {{done}}페이지",
+  "searchUnread": "검색할 수 없음 ({{count}})",
+  "searchNoText": "읽을 수 있는 텍스트 없음",
+  "searchReadFailed": "읽을 수 없음",
+  "searchShowMore": "더 보기",
+  "searchResize": "끌어서 결과 크기 조정"
 }

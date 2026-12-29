@@ -1,6 +1,6 @@
 /* --- Search panel ▸ Visual Search (VisualSearchSection.jsx) ---------------- */
 /* The panel now holds two sections: the text hits keep up to 40 % of it. */
-.ws-search-panel .ws-search-results { flex: 0 1 auto; max-height: 40%; }
+.ws-search-panel .ws-search-results { flex: 0 1 auto; max-height: 60%; }
 .vs-section {
   display: flex;
   flex-direction: column;

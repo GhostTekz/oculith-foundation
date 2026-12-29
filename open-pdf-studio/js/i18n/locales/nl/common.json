@@ -1940,6 +1940,12 @@
     "review": "Schaal controleren…",
     "dismiss": "Negeren"
   },
+  "clearMarkups": {
+    "cancelled": "Wissen geannuleerd: er is niets gewist.",
+    "otherDrawing": "Wissen gestopt: er staat nu een andere tekening voor. Er is niets gewist.",
+    "unread_one": "De markeringen van {{count}} pagina konden niet worden gelezen. Er is niets gewist.",
+    "unread_other": "De markeringen van {{count}} pagina's konden niet worden gelezen. Er is niets gewist."
+  },
   "xfdf": {
     "export": "Markeringen naar XFDF…",
     "import": "Markeringen uit XFDF…",

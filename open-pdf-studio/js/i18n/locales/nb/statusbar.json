@@ -97,5 +97,12 @@
   "searchResultsTitle": "Resultater ({{count}})",
   "searchResultPage": "Side {{page}}",
   "searchHitsOne": "1 treff",
-  "searchHitsMany": "{{count}} treff"
+  "searchHitsMany": "{{count}} treff",
+  "searchProgress": "{{done}} av {{total}} sider gjennomsøkt",
+  "searchMarkupsProgress": "Leser merknader: {{done}} av {{total}} sider",
+  "searchUnread": "Kunne ikke søkes i ({{count}})",
+  "searchNoText": "Ingen lesbar tekst",
+  "searchReadFailed": "Kunne ikke leses",
+  "searchShowMore": "Vis flere",
+  "searchResize": "Dra for å endre størrelsen på resultatene"
 }

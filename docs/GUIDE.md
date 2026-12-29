@@ -287,7 +287,7 @@ The **Drawing Set** panel (Alt+2) is a register of sheets.
 - **Lasso** (Shift+O) selects the markups fully inside a free-form outline. Hold Ctrl to select every markup the outline touches.
 - **Select Next Overlapping Markup** (Shift+Space) steps through stacked markups under the last click. With **Markup Selection Cycle** on (the default), a second click on the same spot does the same; a drag from that spot moves the selected markup instead. The status bar shows "Selection cycle: 2 of 3".
 - Drag a markup to move it. Drag its grips to reshape it. Arrow keys nudge the selection.
-- **Delete** removes the selection. **Clear Page Markups** and **Clear All Markups** remove markups in bulk.
+- **Delete** removes the selection. **Clear Page Markups** and **Clear All Markups** remove markups in bulk. On a large set, Clear All Markups first reads the pages not shown yet, with a Cancel button, so every page is cleared. One Undo brings the markups back.
 - **Cut, Copy, Paste** work across tabs. **Paste in Place** (Ctrl+Shift+V) keeps the page position.
 - **Duplicate** copies the selection beside itself. **Multiply** makes a number of copies at a fixed offset to the right and down. On an uncalibrated page the offsets are in PDF points.
 - **Copy to pages…** in the markup menu copies the selection to a page range such as `1-3, 5`, at the same page position.

@@ -1,26 +1,73 @@
 import { state } from '../../core/state.js';
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, Show } from 'solid-js';
 import {
   visible, focusRequest, resultsText, messageText, notFound, navDisabled, searching,
-  searchInText, searchInAnnotations, resultGroups, resultsOpen, setResultsOpen,
-  currentResultPage, sourcesOff,
+  searchInText, searchInAnnotations, resultGroups, resultsOpen, sourcesOff,
+  listSize, setListSize, progress,
 } from '../stores/findBarStore.js';
 import { useTranslation } from '../../i18n/useTranslation.js';
+import FindResults from './FindResults.jsx';
+
+// The smallest size the list can be dragged to (CSS px).
+const MIN_SIZE = { width: 300, height: 120 };
 
 export default function FindBar() {
   const { t } = useTranslation('statusbar');
-  const { t: tType } = useTranslation('properties');
   let inputRef;
+  let barRef;
 
-  const totaalTreffers = () => resultGroups().reduce((som, g) => som + g.totaal, 0);
-  const soortenTekst = (g) => g.soorten.map((soort) => tType(`types.${soort}`, soort)).join(', ');
+  // The bar hangs from the top right of the drawing area: its list grows from
+  // the corner opposite, by pointer or with the arrow keys.
+  const listed = () => resultsOpen() && resultGroups().length > 0;
+  const sizeStyle = () => {
+    const size = listSize();
+    return size && listed() ? { '--find-width': `${size.width}px`, '--find-height': `${size.height}px` } : {};
+  };
+  let drag = null;
+  const sizeNow = () => {
+    const list = barRef.querySelector('.find-results.is-sized');
+    return { width: barRef.offsetWidth, height: list.offsetHeight };
+  };
+  const resizeTo = ({ width, height }) => {
+    const room = barRef.offsetParent?.getBoundingClientRect();
+    const top = barRef.querySelector('.find-results').getBoundingClientRect().top;
+    const size = {
+      width: Math.max(MIN_SIZE.width, Math.min(width, (room?.width || window.innerWidth) - 24)),
+      height: Math.max(MIN_SIZE.height, Math.min(height, (room?.bottom || window.innerHeight) - top - 16)),
+    };
+    setListSize(size);
+    return size;
+  };
+  const keepSize = () => import('../../search/find-bar.js').then((m) => m.saveListSize(listSize()));
+  const outward = () => (getComputedStyle(barRef).direction === 'rtl' ? 1 : -1);
+  const sizeDown = (e) => {
+    if (e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, ...sizeNow() };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.preventDefault();
+  };
+  const sizeMove = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    resizeTo({ width: drag.width + outward() * (e.clientX - drag.x), height: drag.height + e.clientY - drag.y });
+  };
+  const sizeUp = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag = null;
+    if (listSize()) keepSize();
+  };
+  const sizeKey = (e) => {
+    const step = { ArrowLeft: [-20 * outward(), 0], ArrowRight: [20 * outward(), 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const { width, height } = sizeNow();
+    resizeTo({ width: width + step[0], height: height + step[1] });
+    keepSize();
+  };
+
   const wisselBron = (welke) => {
     const bronnen = { tekst: searchInText(), annotaties: searchInAnnotations() };
     bronnen[welke] = !bronnen[welke];
     import('../../search/find-bar.js').then(m => m.onSourcesChange(bronnen));
-  };
-  const naarPagina = (g) => {
-    import('../../search/find-bar.js').then(m => m.goToResultIndex(g.eersteIndex));
   };
 
   const [matchCase, setMatchCase] = createSignal(false);
@@ -98,7 +145,7 @@ export default function FindBar() {
   };
 
   return (
-    <div class="find-bar" classList={{ visible: visible() }}>
+    <div class="find-bar" classList={{ visible: visible(), 'has-list': listed() }} style={sizeStyle()} ref={barRef}>
       <div class="find-rows">
         {/* Row 1: Find */}
         <div class="find-row">
@@ -115,7 +162,7 @@ export default function FindBar() {
               onInput={handleInput}
               onKeyDown={handleKeyDown}
             />
-            <span class="find-count-inline" classList={{ 'is-searching': searching() }}>
+            <span class="find-count-inline" dir="ltr" classList={{ 'is-searching': searching() }}>
               {resultsText()}
             </span>
           </div>
@@ -187,46 +234,22 @@ export default function FindBar() {
           </Show>
         </div>
 
-        {/* Rij 3: treffers per pagina */}
-        <Show when={resultGroups().length > 0}>
-          <div class="find-results">
-            <button
-              class="find-results-header"
-              title={t('searchResultsTitle', { count: totaalTreffers() })}
-              onClick={() => setResultsOpen(!resultsOpen())}
-            >
-              <span class="find-results-caret">{resultsOpen() ? '▾' : '▸'}</span>
-              {t('searchResultsTitle', { count: totaalTreffers() })}
-            </button>
-            <Show when={resultsOpen()}>
-              <div class="find-results-list">
-                <For each={resultGroups()}>{(g) => (
-                  <button
-                    class="find-results-row"
-                    classList={{ current: g.pagina === currentResultPage() }}
-                    data-page={g.pagina}
-                    data-count={g.totaal}
-                    data-annotations={g.annotaties}
-                    onClick={() => naarPagina(g)}
-                  >
-                    <span class="find-results-page">{t('searchResultPage', { page: g.pagina })}</span>
-                    <span class="find-results-count">
-                      {g.totaal === 1 ? t('searchHitsOne') : t('searchHitsMany', { count: g.totaal })}
-                    </span>
-                    <Show when={g.soorten.length > 0}>
-                      <span class="find-results-kinds">{soortenTekst(g)}</span>
-                    </Show>
-                  </button>
-                )}</For>
-              </div>
-            </Show>
-          </div>
+        {/* Rij 3: voortgang en treffers */}
+        <Show when={resultGroups().length > 0 || (searching() && progress()) || progress()?.unread.length > 0}>
+          <FindResults sized />
         </Show>
-
       </div>
 
       {/* Not found message */}
       {notFound() && <span class="find-message">{messageText()}</span>}
+      <Show when={listed()}>
+        <button type="button" class="find-size-grip" title={t('searchResize')} aria-label={t('searchResize')}
+          onPointerDown={sizeDown} onPointerMove={sizeMove} onPointerUp={sizeUp} onPointerCancel={sizeUp} onKeyDown={sizeKey}>
+          <svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.2">
+            <path d="M1 3l8 8M1 7l4 4"/>
+          </svg>
+        </button>
+      </Show>
     </div>
   );
 }

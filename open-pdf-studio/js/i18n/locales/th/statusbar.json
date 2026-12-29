@@ -97,5 +97,12 @@
   "searchResultsTitle": "ผลลัพธ์ ({{count}})",
   "searchResultPage": "หน้า {{page}}",
   "searchHitsOne": "1 รายการ",
-  "searchHitsMany": "{{count}} รายการ"
+  "searchHitsMany": "{{count}} รายการ",
+  "searchProgress": "ค้นหาแล้ว {{done}} จาก {{total}} หน้า",
+  "searchMarkupsProgress": "กำลังอ่านคำอธิบายประกอบ: {{done}} จาก {{total}} หน้า",
+  "searchUnread": "ค้นหาไม่ได้ ({{count}})",
+  "searchNoText": "ไม่มีข้อความที่อ่านได้",
+  "searchReadFailed": "อ่านไม่ได้",
+  "searchShowMore": "แสดงเพิ่มเติม",
+  "searchResize": "ลากเพื่อปรับขนาดผลลัพธ์"
 }

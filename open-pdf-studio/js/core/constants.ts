@@ -57,6 +57,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   // Zoeken: beide bronnen staan standaard aan
   searchInText: true,
   searchInAnnotations: true,
+  searchListWidth: 0,
+  searchListHeight: 0,
 
   // Snapping — 45 means Shift snaps to 0/45/90/135…: horizontaal,
   // verticaal én diagonaal.

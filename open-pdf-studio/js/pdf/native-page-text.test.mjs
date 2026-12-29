@@ -72,3 +72,39 @@ test('a document replaced after the reader was made is read by PDF.js', async ()
   doc.pdfDoc = {};
   assert.equal(await read(1), null);
 });
+
+test('a file read whole qualifies by the length PDF.js opened, and stops once its pages changed', async () => {
+  const doc = { filePath: '/jobs/small.pdf', pdfDoc: {} };
+  const calls = [];
+  const invoke = async (cmd, args) => { calls.push(args); return bytes({ items: [], exact: true, view: [0, 0, 10, 20] }); };
+  assert.equal(nativePageTextReader(doc, { invoke, desktop: true }), null);
+  const read = nativePageTextReader(doc, { invoke, desktop: true, openedLength: 321 });
+  assert.deepEqual((await read(1)).view, [0, 0, 10, 20]);
+  assert.equal(calls[0].expectLen, 321, 'the native side refuses a file of another length');
+  doc.pdfDoc = {};
+  assert.equal(await read(2), null);
+});
+
+test('a worker that stops on one page loses that page only, until it keeps happening', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    let calls = 0;
+    const invoke = async (cmd, { pageIndex }) => {
+      calls += 1;
+      if (pageIndex !== 1) throw new Error('worker 2 EOF');
+      return bytes({ items: [], exact: true });
+    };
+    const read = nativePageTextReader(ranged(), { invoke, desktop: true });
+    assert.equal(await read(1), null);
+    assert.deepEqual(await read(2), { items: [] });
+    for (let n = 3; n < 20; n++) await read(n);
+    assert.equal(calls, 6, 'not asked again after five');
+  } finally { console.warn = warn; }
+});
+
+test('where each character starts is kept while normalization keeps the length', () => {
+  const at = (str, x) => decodeNativeText(bytes({ items: [{ str, transform: [], width: 9, height: 1, x }], exact: true })).items[0].charX;
+  assert.deepEqual(at('HAC', [0, 3, 6]), [0, 3, 6]);
+  assert.equal(at('\uFB02ow', [0, 3, 6]), undefined, 'fl became two characters');
+});

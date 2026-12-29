@@ -97,5 +97,12 @@
   "searchResultsTitle": "نتائج ({{count}})",
   "searchResultPage": "صفحہ {{page}}",
   "searchHitsOne": "1 مماثلت",
-  "searchHitsMany": "{{count}} مماثلتیں"
+  "searchHitsMany": "{{count}} مماثلتیں",
+  "searchProgress": "{{total}} میں سے {{done}} صفحات تلاش ہوئے",
+  "searchMarkupsProgress": "تشریحات پڑھی جا رہی ہیں: {{total}} میں سے {{done}} صفحات",
+  "searchUnread": "تلاش نہ ہو سکی ({{count}})",
+  "searchNoText": "پڑھنے کے قابل متن نہیں",
+  "searchReadFailed": "پڑھا نہ جا سکا",
+  "searchShowMore": "مزید دکھائیں",
+  "searchResize": "نتائج کا سائز بدلنے کے لیے گھسیٹیں"
 }

@@ -97,5 +97,12 @@
   "searchResultsTitle": "Výsledky ({{count}})",
   "searchResultPage": "Strana {{page}}",
   "searchHitsOne": "1 zhoda",
-  "searchHitsMany": "Zhôd: {{count}}"
+  "searchHitsMany": "Zhôd: {{count}}",
+  "searchProgress": "Prehľadané strany: {{done}} z {{total}}",
+  "searchMarkupsProgress": "Načítavajú sa anotácie: {{done}} z {{total}} strán",
+  "searchUnread": "Nedá sa prehľadať ({{count}})",
+  "searchNoText": "Žiadny čitateľný text",
+  "searchReadFailed": "Nedá sa prečítať",
+  "searchShowMore": "Zobraziť ďalšie",
+  "searchResize": "Potiahnutím zmeníte veľkosť výsledkov"
 }

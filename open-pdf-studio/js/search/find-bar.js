@@ -4,9 +4,10 @@
 
 import { createRoot, createEffect, on } from 'solid-js';
 import { state, getActiveDocument } from '../core/state.js';
-import { executeSearch, executeProgressiveSearch, findNext, findPrevious, getCurrentResult, clearSearch, getResultsForPage } from './find-controller.js';
-import { renderPage, renderContinuous } from '../pdf/renderer.js';
-import { resultHighlightBoxes, boxToLayerPercent } from './match-rect.js';
+import { unwrap } from 'solid-js/store';
+import { executeProgressiveSearch, findNext, findPrevious, getCurrentResult, clearSearch } from './find-controller.js';
+import { renderPage, renderContinuous, goToPage } from '../pdf/renderer.js';
+import { resultHighlightBoxes, boxToLayerPercent, freeArea } from './match-rect.js';
 import { groepeerPerPagina, BRON_ANNOTATIE } from './search-sources.js';
 import { annotationBounds } from '../annotations/spatial-index.js';
 import { stopAlleWielScrollers } from '../pdf/wiel-scroll.js';
@@ -14,6 +15,9 @@ import {
   setFindBarResultGroups as setResultGroups,
   setFindBarCurrentResultPage as setCurrentResultPage,
   setFindBarSourcesOff as setSourcesOff,
+  setFindBarProgress as setProgress,
+  setFindBarCurrentResult as setCurrentResult,
+  setFindBarListSize as setListSize,
   setFindBarSearchInText as setSearchInText,
   setFindBarSearchInAnnotations as setSearchInAnnotations,
 } from '../bridge.js';
@@ -29,25 +33,41 @@ let searchDebounceTimer = null;
 
 // Cancel function for the current progressive search
 let cancelProgressiveSearch = null;
+// Whether the results are of every page, or of a search that was cut off.
+let searchComplete = true;
+
+function stopSearch() {
+  clearTimeout(searchDebounceTimer);
+  searchDebounceTimer = null;
+  cancelProgressiveSearch?.();
+  cancelProgressiveSearch = null;
+  setSearching(false);
+}
 
 // This module owns the single find bar. Save completed results by document
 // identity and cancel both the pending keystroke and incremental reader.
 // A closed tab releases its results even if another file has the same name.
 const searches = new WeakMap();
+let lastProgress = null;
 createRoot(() => createEffect(on(getActiveDocument, (doc, previous) => {
   const s = state.search;
   if (previous) searches.set(previous, {
     query: s.query, replaceQuery: s.replaceQuery, results: s.results,
     currentIndex: s.currentIndex, totalMatches: s.totalMatches,
+    progress: lastProgress, complete: searchComplete,
   });
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = null;
-  cancelProgressiveSearch?.();
-  cancelProgressiveSearch = null;
+  stopSearch();
   clearHighlights();
-  setSearching(false);
-  Object.assign(s, searches.get(doc) || { query: '', replaceQuery: '', results: [], currentIndex: -1, totalMatches: 0 });
+  const { progress = null, complete = true, ...saved } = searches.get(doc)
+    || { query: '', replaceQuery: '', results: [], currentIndex: -1, totalMatches: 0 };
+  Object.assign(s, saved);
+  lastProgress = progress;
+  searchComplete = complete;
+  setProgress(progress);
   updateUI();
+  // Its search was cut off when another drawing came to the front: go on (the
+  // pages read before are kept), without leaving the page on screen.
+  if (doc && s.isOpen && s.query && !complete) executeSearchAndUpdate({ jump: false });
 }, { defer: true })));
 
 /**
@@ -81,13 +101,10 @@ export function closeFindBar() {
   state.search.isOpen = false;
 
   // Cancel any in-progress search
-  if (cancelProgressiveSearch) {
-    cancelProgressiveSearch();
-    cancelProgressiveSearch = null;
-  }
-  setSearching(false);
+  stopSearch();
 
   // Clear highlights but keep search state
+  navigation++;
   clearHighlights();
 }
 
@@ -110,25 +127,17 @@ export function handleSearchInput(value) {
   const query = value;
   state.search.query = query;
 
-  // Cancel any in-progress search
-  if (cancelProgressiveSearch) {
-    cancelProgressiveSearch();
-    cancelProgressiveSearch = null;
-  }
-
-  // Debounce search
-  if (searchDebounceTimer) {
-    clearTimeout(searchDebounceTimer);
-  }
+  stopSearch();
 
   if (!query) {
     clearSearch();
-    setSearching(false);
+    showProgress(null);
     updateUI();
     clearHighlights();
     return;
   }
 
+  searchComplete = false;
   searchDebounceTimer = setTimeout(() => {
     executeSearchAndUpdate();
   }, 300);
@@ -138,60 +147,29 @@ export function handleSearchInput(value) {
  * Handle find next button click
  */
 export async function onFindNext() {
-  // Cancel any pending debounce and use current query
-  if (searchDebounceTimer) {
-    clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = null;
-  }
-
-  if (state.search.results.length === 0) {
-    // If no results yet, execute search first
-    if (state.search.query) {
-      await executeSearchAndUpdate();
-    }
-    return;
-  }
-
-  const result = findNext();
-  if (result) {
-    await navigateToResult(result);
-    updateUI();
-    highlightResults();
-  }
+  await step(findNext);
 }
 
-/**
- * Trigger search from external call (e.g., Enter key press before debounce)
- */
-export async function triggerSearch() {
-  if (state.search.query) {
-    await executeSearchAndUpdate();
+// Next or previous hit. New text in the field that is not searched yet is
+// searched first; while a search has no hit yet it just goes on.
+async function step(move) {
+  if (searchDebounceTimer) {
+    executeSearchAndUpdate();
+    return;
   }
+  if (state.search.results.length === 0) {
+    if (state.search.query && !cancelProgressiveSearch) executeSearchAndUpdate();
+    return;
+  }
+  const result = move();
+  if (result) await showResult(result);
 }
 
 /**
  * Handle find previous button click
  */
 export async function onFindPrevious() {
-  // Cancel any pending debounce and use current query
-  if (searchDebounceTimer) {
-    clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = null;
-  }
-
-  if (state.search.results.length === 0) {
-    if (state.search.query) {
-      await executeSearchAndUpdate();
-    }
-    return;
-  }
-
-  const result = findPrevious();
-  if (result) {
-    await navigateToResult(result);
-    updateUI();
-    highlightResults();
-  }
+  await step(findPrevious);
 }
 
 /**
@@ -203,10 +181,7 @@ export function onOptionsChange(options) {
   state.search.wholeWord = options.wholeWord;
 
   // Cancel any in-progress search
-  if (cancelProgressiveSearch) {
-    cancelProgressiveSearch();
-    cancelProgressiveSearch = null;
-  }
+  stopSearch();
 
   if (state.search.query) {
     // Reset results before re-searching
@@ -238,10 +213,7 @@ export function onSourcesChange({ tekst, annotaties }) {
   state.preferences.searchInAnnotations = !!annotaties;
   import('../core/preferences.js').then(m => m.savePreferences && m.savePreferences()).catch(() => {});
 
-  if (cancelProgressiveSearch) {
-    cancelProgressiveSearch();
-    cancelProgressiveSearch = null;
-  }
+  stopSearch();
   state.search.results = [];
   state.search.totalMatches = 0;
   state.search.currentIndex = -1;
@@ -260,202 +232,219 @@ export function applySourcePreferences() {
   state.search.sources = { tekst, annotaties };
   setSearchInText(tekst);
   setSearchInAnnotations(annotaties);
+  const { searchListWidth: width, searchListHeight: height } = state.preferences;
+  setListSize(width > 0 && height > 0 ? { width, height } : null);
 }
 
 /**
- * Spring naar de eerste treffer op een pagina uit de resultatenlijst.
+ * Go to one hit of the list (a click on its row).
  */
-export async function goToResultIndex(index) {
-  const results = state.search.results;
-  if (!Number.isInteger(index) || index < 0 || index >= results.length) return;
-  state.search.currentIndex = index;
-  await navigateToResult(results[index]);
-  updateUI();
-  highlightResults();
+export async function goToResult(result) {
+  const results = unwrap(state.search.results);
+  const wanted = unwrap(result);
+  // A row drawn just before the page's hits were made anew names the same hit.
+  const hit = results[wanted?.index] === wanted ? wanted : results.find((r) => sameHit(r, wanted));
+  if (!hit) return;
+  state.search.currentIndex = hit.index;
+  await showResult(hit);
+}
+
+/** Go to a page from the list of pages that could not be searched. */
+export async function goToUnreadPage(page) {
+  navigation++;
+  await goToPage(page, { instant: true });
+}
+
+/** Remember the size the user dragged the list to (CSS px). */
+export function saveListSize({ width, height }) {
+  setListSize({ width, height });
+  state.preferences.searchListWidth = Math.round(width);
+  state.preferences.searchListHeight = Math.round(height);
+  import('../core/preferences.js').then(m => m.savePreferences && m.savePreferences()).catch(() => {});
+}
+
+/** Show how far the search is under the search field. */
+function showProgress(progress) {
+  lastProgress = progress;
+  setProgress(progress);
 }
 
 /**
- * Execute search and update UI progressively
+ * Execute search and update UI progressively. `jump` false: the page on
+ * screen stays (a search that goes on after a change of drawing).
  */
-async function executeSearchAndUpdate() {
-  // Cancel any in-progress search
-  if (cancelProgressiveSearch) {
-    cancelProgressiveSearch();
-    cancelProgressiveSearch = null;
-  }
+function executeSearchAndUpdate({ jump = true } = {}) {
+  stopSearch();
 
   const query = state.search.query;
   if (!query) return;
 
+  // The hit the user was on, for a search that goes on.
+  const kept = jump ? null : getCurrentResult();
+  state.search.results = [];
+  state.search.totalMatches = 0;
+  state.search.currentIndex = -1;
+
   // Geen bron aangevinkt: geen zoekopdracht, wel een duidelijke toestand.
   const bronnen = state.search.sources;
   if (bronnen && !bronnen.tekst && !bronnen.annotaties) {
-    state.search.results = [];
-    state.search.totalMatches = 0;
-    state.search.currentIndex = -1;
-    setSearching(false);
+    showProgress(null);
     clearHighlights();
     updateUI();
     return;
   }
 
-  // Reset state
-  state.search.results = [];
-  state.search.totalMatches = 0;
-  state.search.currentIndex = -1;
-
+  searchComplete = false;
   setSearching(true);
-  setResultsText('Searching...');
   setMessageText('');
   setNotFound(false);
   setNavDisabled(true);
+  clearHighlights();
 
-  let navigatedToFirst = false;
-  // Track the matchText of the result we navigated to so we can find it after re-sort
-  let navigatedMatchPage = -1;
-  let navigatedMatchPos = -1;
+  let current = null; // the hit the search stands on; its index moves as pages come in
+  let shown = 0; // hits on the page on screen that are marked
+  let ended = false;
 
-  cancelProgressiveSearch = executeProgressiveSearch((results, searchedPages, totalPages, done) => {
-    // Update state
+  const cancel = executeProgressiveSearch(({ results, first, searched, total, markups, unread, done }) => {
+    // The user may have stepped or clicked to another hit meanwhile.
+    const chosen = unwrap(getCurrentResult());
+    const started = !current && !!first;
+    if (chosen) current = chosen;
+    else if (first) current = (kept && results.find((r) => sameHit(r, kept))) || first;
+    // Markups that came in make a page's hits anew.
+    if (current && results[current.index] !== current) current = results.find((r) => sameHit(r, current)) || results[0] || null;
+
     state.search.results = results;
     state.search.totalMatches = results.length;
-
-    // Set currentIndex to first result on current page (or first overall)
-    if (results.length > 0 && state.search.currentIndex === -1) {
-      const doc = getActiveDocument();
-      const currentPage = doc ? doc.currentPage : 1;
-      let firstIndex = results.findIndex(r => r.pageNum >= currentPage);
-      if (firstIndex === -1) firstIndex = 0;
-      state.search.currentIndex = firstIndex;
-    }
-
-    // Update results count with page progress
-    if (results.length > 0) {
-      const idx = state.search.currentIndex;
-      if (done) {
-        setResultsText(`${idx + 1} of ${results.length}`);
-      } else {
-        setResultsText(`${results.length}+ (${searchedPages}/${totalPages})`);
-      }
-      setNavDisabled(false);
-      setNotFound(false);
-    } else if (done) {
-      setResultsText('No results');
-      setNotFound(true);
-      setMessageText('Phrase not found');
-    } else {
-      setResultsText(`${searchedPages}/${totalPages} pages...`);
-    }
-
-    // Navigate to first result as soon as we have one
-    if (!navigatedToFirst && results.length > 0) {
-      navigatedToFirst = true;
-      const result = getCurrentResult();
-      if (result) {
-        navigatedMatchPage = result.pageNum;
-        navigatedMatchPos = result.startPos;
-        navigateToResult(result);
-      }
-      highlightResults();
-    }
-
+    state.search.currentIndex = current ? current.index : -1;
+    showProgress({ searched, total, markups, unread, done });
     if (done) {
-      setSearching(false);
+      ended = true;
+      searchComplete = true;
       cancelProgressiveSearch = null;
-
-      if (results.length > 0) {
-        // After re-sort by page order, find the result we originally navigated to
-        let newIdx = results.findIndex(r =>
-          r.pageNum === navigatedMatchPage && r.startPos === navigatedMatchPos
-        );
-        if (newIdx === -1) {
-          const doc = getActiveDocument();
-          const currentPage = doc ? doc.currentPage : 1;
-          newIdx = results.findIndex(r => r.pageNum >= currentPage);
-          if (newIdx === -1) newIdx = 0;
-        }
-        state.search.currentIndex = newIdx;
-        setResultsText(`${newIdx + 1} of ${results.length}`);
-      }
-      setMessageText(results.length === 0 && query ? 'Phrase not found' : '');
-      highlightResults();
+      setSearching(false);
     }
+    updateUI();
 
-    // De lijst onder de zoekbalk groeit mee met de progressieve zoektocht.
-    publiceerResultatenlijst();
+    const page = getActiveDocument()?.currentPage || 1;
+    const here = results.reduce((n, r) => n + (r.pageNum === page ? 1 : 0), 0);
+    if (started && jump) showResult(current);
+    else if (here !== shown || done) highlightResults();
+    shown = here;
   });
+  if (!ended) cancelProgressiveSearch = cancel;
 }
 
-/**
- * Navigate to a search result
- */
-async function navigateToResult(result) {
-  if (!result) return;
+const sameHit = (a, b) => a.pageNum === b.pageNum && a.bron === b.bron && a.startPos === b.startPos && a.annotationId === b.annotationId;
 
-  // Switch to the page if needed
+// Counts the moves to a hit or page: a later one takes over from one that is
+// still waiting for its page.
+let navigation = 0;
+// A dense sheet takes a moment to draw; its marks are placed after that.
+const MARK_WAIT_MS = 8000;
+// A sheet just turned to can still be placed and sized after its marks are
+// there: the hit is looked at again until it stays in view.
+const SETTLE_MS = 1500;
+
+/** Go to a hit: its page, its mark in view, and its row in the list. */
+async function showResult(result) {
+  const mine = ++navigation;
   const doc = getActiveDocument();
-  const docPage = doc ? doc.currentPage : 1;
-  if (result.pageNum !== docPage) {
-    if (doc) doc.currentPage = result.pageNum;
-
-    if (getActiveDocument()?.viewMode === 'continuous') {
-      // Scroll to page in continuous mode
-      const pageWrapper = document.querySelector(`.page-wrapper[data-page="${result.pageNum}"]`);
-      if (pageWrapper) {
-        // Een lopende wieluitloop zou deze vloeiende sprong afbreken (#522).
-        stopAlleWielScrollers();
-        pageWrapper.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    } else {
-      // Render the page in single page mode
-      await renderPage(result.pageNum);
-    }
+  updateUI();
+  if (doc && result.pageNum !== doc.currentPage) {
+    clearHighlights();
+    // At once: a hit can be hundreds of sheets on.
+    await goToPage(result.pageNum, { instant: true });
   }
-
-  // Scroll to the match after a short delay to ensure rendering is complete
-  setTimeout(() => {
-    if (getActiveDocument() === doc) scrollToMatch(result);
-  }, 100);
+  // A wheel turn or a press on the drawing ends it: the view is the user's.
+  const release = () => { if (mine === navigation) navigation++; };
+  window.addEventListener('wheel', release, { capture: true, passive: true });
+  window.addEventListener('pointerdown', release, true);
+  try {
+    let until = performance.now() + MARK_WAIT_MS;
+    let seen = 0; // looks in a row at which the mark was in view
+    let found = false;
+    highlightResults();
+    while (mine === navigation && getActiveDocument() === doc && performance.now() < until && seen < 3) {
+      const at = bringMatchIntoView();
+      if (at === null) highlightResults();
+      else if (!found) {
+        found = true;
+        until = performance.now() + SETTLE_MS;
+      }
+      seen = at === 'in-view' ? seen + 1 : 0;
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  } finally {
+    window.removeEventListener('wheel', release, true);
+    window.removeEventListener('pointerdown', release, true);
+  }
 }
 
 /**
- * Scroll to a specific match on the current page
+ * Bring the mark of the current hit into view, clear of the find bar.
+ * @returns {'in-view'|'moved'|null} null when the mark is not on the page yet
  */
-function scrollToMatch(result) {
-  if (!result) return;
-
-  // Find the highlight element for the current match
-  const highlights = document.querySelectorAll('.search-highlight.current');
-  if (highlights.length === 0) return;
+function bringMatchIntoView() {
+  const el = document.querySelector('.search-highlight.current');
+  if (!el) return null;
+  const hr = el.getBoundingClientRect();
+  if (!(hr.width > 0 && hr.height > 0)) return null;
   // Een lopende wieluitloop zou de sprong naar de treffer afbreken (#522).
   stopAlleWielScrollers();
-  if (panViewportToElement(highlights[0])) return;
-  highlights[0].scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+  return panViewportToElement(hr) ?? scrollContainerToElement(el, hr);
+}
+
+/** The open bar with its list, on screen; null when it is closed. */
+const barRect = () => document.querySelector('.find-bar.visible')?.getBoundingClientRect() || null;
+
+const inside = (r, free, margin = 12) => r.left >= free.left + margin && r.right <= free.right - margin
+  && r.top >= free.top + margin && r.bottom <= free.bottom - margin;
+
+/** Continuous view: scroll the hit to the middle of what the list leaves free. */
+function scrollContainerToElement(el, hr) {
+  const box = document.getElementById('pdf-container');
+  if (!box?.contains(el)) {
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    return 'in-view';
+  }
+  const area = box.getBoundingClientRect();
+  const bar = barRect();
+  let free = freeArea(area, bar);
+  // Pages that fit the width cannot move sideways: a hit in the bar's columns
+  // goes under the bar.
+  if (bar && box.scrollWidth <= box.clientWidth) {
+    free = hr.right > bar.left && hr.left < bar.right && bar.bottom < area.bottom
+      ? { left: area.left, right: area.right, top: bar.bottom, bottom: area.bottom }
+      : area;
+  }
+  if (inside(hr, free)) return 'in-view';
+  box.scrollBy({
+    left: (hr.left + hr.right) / 2 - (free.left + free.right) / 2,
+    top: (hr.top + hr.bottom) / 2 - (free.top + free.bottom) / 2,
+  });
+  return 'moved';
 }
 
 /**
  * Enkele pagina: de pagina hangt in de viewport (canvas + eigen verschuiving),
  * niet in een scrollbare container — scrollIntoView doet daar niets. Ligt de
- * treffer buiten beeld, dan schuift de viewport hem naar het midden. De
- * render-lus klemt daarna zelf af op de paginaranden.
- * @returns {boolean} true als de viewport de verplaatsing heeft afgehandeld
+ * treffer buiten beeld of onder de zoekbalk, dan schuift de viewport hem naar
+ * het midden van het vrije deel.
+ * @returns {'in-view'|'moved'|null} null als de viewport de pagina niet toont
  */
-function panViewportToElement(el) {
+function panViewportToElement(hr) {
   const vp = window.__pdfViewport;
   const canvas = document.getElementById('pdf-canvas');
-  if (!vp || !vp.active || !canvas) return false;
+  if (!vp || !vp.active || !canvas) return null;
   const cr = canvas.getBoundingClientRect();
-  const hr = el.getBoundingClientRect();
-  if (!(cr.width > 0 && cr.height > 0)) return false;
-  const marge = 12;
-  const buitenBeeld = hr.left < cr.left + marge || hr.right > cr.right - marge
-    || hr.top < cr.top + marge || hr.bottom > cr.bottom - marge;
-  if (buitenBeeld) {
-    vp.offsetX += (cr.left + cr.width / 2) - (hr.left + hr.width / 2);
-    vp.offsetY += (cr.top + cr.height / 2) - (hr.top + hr.height / 2);
-    vp.dirty = true;
-  }
-  return true;
+  if (!(cr.width > 0 && cr.height > 0)) return null;
+  const free = freeArea(cr, barRect());
+  if (inside(hr, free)) return 'in-view';
+  vp.offsetX += (free.left + free.right) / 2 - (hr.left + hr.right) / 2;
+  vp.offsetY += (free.top + free.bottom) / 2 - (hr.top + hr.bottom) / 2;
+  vp.dirty = true;
+  return 'moved';
 }
 
 /**
@@ -477,22 +466,20 @@ function updateUI() {
 
   // Update results count
   if (totalMatches > 0) {
-    setResultsText(`${currentIndex + 1} of ${totalMatches}`);
+    // "+": more may come, the search is still going.
+    setResultsText(`${currentIndex + 1} of ${totalMatches}${searchComplete ? '' : '+'}`);
+  } else if (query && !searchComplete) {
+    setResultsText('');
   } else if (query) {
     setResultsText('No results');
   } else {
     setResultsText('');
   }
 
-  // Update message
-  if (query && totalMatches === 0) {
-    setMessageText('Phrase not found');
-  } else {
-    setMessageText('');
-  }
-
-  // Update not-found state (drives input + message styling)
-  setNotFound(!!query && totalMatches === 0);
+  // Not found is said only once every page was searched.
+  const notFound = !!query && totalMatches === 0 && searchComplete;
+  setMessageText(notFound ? 'Phrase not found' : '');
+  setNotFound(notFound);
 
   // Update nav button disabled state
   setNavDisabled(totalMatches === 0);
@@ -514,21 +501,16 @@ export function highlightResults() {
     return;
   }
 
-  // Get results for the current page (or all pages in continuous mode)
-  let pageResults;
-  if (getActiveDocument()?.viewMode === 'continuous') {
-    pageResults = state.search.results;
-  } else {
-    pageResults = getResultsForPage(getActiveDocument()?.currentPage || 1);
-  }
-
+  // Only pages with a text layer can show a mark: the sheet on screen, or
+  // in continuous mode the ones near it.
+  const doc = getActiveDocument();
+  const pages = doc?.viewMode === 'continuous'
+    ? new Set([...document.querySelectorAll('.page-wrapper .textLayer')].map((el) => Number(el.closest('.page-wrapper').dataset.page)))
+    : new Set([doc?.currentPage || 1]);
   const currentResult = getCurrentResult();
-
-  // Highlight all matches on the page
-  pageResults.forEach(result => {
-    const isCurrent = currentResult && result.index === currentResult.index;
-    highlightMatch(result, isCurrent);
-  });
+  for (const result of unwrap(state.search.results)) {
+    if (pages.has(result.pageNum)) highlightMatch(result, currentResult?.index === result.index);
+  }
 }
 
 /**
@@ -663,8 +645,7 @@ export async function onReplace() {
     if (currentResult) {
       const doc = getActiveDocument();
       if (doc && currentResult.pageNum !== doc.currentPage) {
-        await navigateToResult(currentResult);
-        await new Promise(r => setTimeout(r, 200));
+        await showResult(currentResult);
       }
     }
 
@@ -681,7 +662,7 @@ export async function onReplace() {
       } else {
         await renderPage(getActiveDocument()?.currentPage || 1);
       }
-      await executeSearchAndUpdate();
+      executeSearchAndUpdate();
     }
   } catch (err) {
     console.error('[onReplace]', err);
@@ -709,7 +690,7 @@ export async function onReplaceAll() {
     }
 
     // Re-search
-    await executeSearchAndUpdate();
+    executeSearchAndUpdate();
 
     setMessageText(`Replaced ${count} occurrences`);
   } else {
@@ -722,13 +703,24 @@ export function handleReplaceInput(value) {
 }
 
 /**
- * De resultatenlijst onder de zoekbalk: treffers per pagina plus de pagina van
- * de huidige treffer. Wordt ook tijdens de progressieve zoektocht bijgewerkt,
- * zodat de lijst meegroeit.
+ * De resultatenlijst onder de zoekbalk: treffers per pagina plus de huidige
+ * treffer. Wordt ook tijdens de zoektocht bijgewerkt, zodat de lijst meegroeit.
+ * A page whose hits did not change keeps its entry: its rows stay in place
+ * under the pointer while others come in.
  */
+let listed = new Map();
 function publiceerResultatenlijst() {
-  const { results, currentIndex } = state.search;
-  setResultGroups(groepeerPerPagina(results));
-  const huidig = results[currentIndex];
+  const results = unwrap(state.search.results);
+  const huidig = results[state.search.currentIndex] || null;
+  if (results !== listed.results) {
+    const groups = groepeerPerPagina(results).map((g) => {
+      const known = listed.get(g.pagina);
+      return known && known.totaal === g.totaal && known.treffers[0] === g.treffers[0] ? known : g;
+    });
+    listed = new Map(groups.map((g) => [g.pagina, g]));
+    listed.results = results;
+    setResultGroups(groups);
+  }
   setCurrentResultPage(huidig ? huidig.pageNum : 0);
+  setCurrentResult(huidig);
 }

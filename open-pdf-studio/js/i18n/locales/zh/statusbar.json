@@ -96,5 +96,12 @@
   "searchResultsTitle": "结果 ({{count}})",
   "searchResultPage": "第 {{page}} 页",
   "searchHitsOne": "1 处匹配",
-  "searchHitsMany": "{{count}} 处匹配"
+  "searchHitsMany": "{{count}} 处匹配",
+  "searchProgress": "已搜索 {{done}}/{{total}} 页",
+  "searchMarkupsProgress": "正在读取批注：{{done}}/{{total}} 页",
+  "searchUnread": "无法搜索 ({{count}})",
+  "searchNoText": "没有可读文本",
+  "searchReadFailed": "无法读取",
+  "searchShowMore": "显示更多",
+  "searchResize": "拖动以调整结果大小"
 }

@@ -105,12 +105,12 @@ test('single page: the render carries the fit before it reads the zoom, on every
   const read = impl.indexOf('const scale = doc.scale;');
   assert.ok(carry > 0 && read > carry, 'carry before the zoom is read');
   assert.ok(!impl.slice(0, carry).includes('doc.scale'), 'no zoom read before the carry');
-  // Next / Previous, the sheet index, links, Back / Forward and session restore go
-  // through goToPage, which draws with renderPage; a find hit and page
+  // Next / Previous, the sheet index, links, Back / Forward, session restore and
+  // a find hit go through goToPage, which draws with renderPage; page
   // insert / delete call renderPage themselves.
   const goTo = r.slice(r.indexOf('async function _goToPageImpl('), r.indexOf('// Zoom controls.'));
   assert.match(goTo, /await renderPage\(drawn\)/);
-  assert.match(source('../search/find-bar.js'), /await renderPage\(result\.pageNum\)/);
+  assert.match(source('../search/find-bar.js'), /await goToPage\(result\.pageNum/);
   // Fit Page, Fit Width and the open's preset note the fit before they draw.
   assert.match(r, /_noteFit\(fit\.doc, FIT_WIDTH, newZoom/);
   assert.match(r, /_noteFit\(fit\.doc, FIT_PAGE, newZoom, fit\.pageW, fit\.pageH\)/);

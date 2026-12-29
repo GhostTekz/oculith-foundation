@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { matchFractions, matchBoxInPageFrame, boxToLayerPercent } from './match-rect.js';
+import { matchFractions, matchBoxInPageFrame, boxToLayerPercent, freeArea } from './match-rect.js';
 import { getPageRotationMatrix } from '../text/text-edit-appearance.js';
 
 const bijna = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) <= eps, `${a} ≉ ${b}`);
@@ -107,4 +107,14 @@ test('geen geometrie: null in plaats van een markering op 0,0', () => {
   assert.equal(matchBoxInPageFrame(null, 10, 10, 0, 1, LIGGEND), null);
   assert.equal(matchBoxInPageFrame([1, 0, 0, 1, 0, 0], 10, 10, 0, 1, null), null);
   assert.equal(matchBoxInPageFrame([1, 0, 0, 1, 0, 0], 10, 10, 0, 1, [0, 0, 0, 0]), null);
+});
+
+test('a hit goes to the part of the drawing the list leaves free', () => {
+  const area = { left: 0, top: 0, right: 1000, bottom: 600 };
+  assert.deepEqual(freeArea(area, null), area);
+  assert.deepEqual(freeArea(area, { left: 1100, top: 0, right: 1200, bottom: 50 }), area);
+  assert.deepEqual(freeArea(area, { left: 540, top: 4, right: 988, bottom: 450 }), { ...area, right: 540 });
+  assert.deepEqual(freeArea(area, { left: 12, top: 4, right: 460, bottom: 450 }), { ...area, left: 460 });
+  assert.deepEqual(freeArea(area, { left: 700, top: 4, right: 988, bottom: 60 }), { ...area, top: 60 });
+  assert.deepEqual(freeArea(area, { left: 100, top: 4, right: 988, bottom: 60 }), { ...area, top: 60 });
 });

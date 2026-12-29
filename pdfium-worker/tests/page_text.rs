@@ -116,6 +116,16 @@ fn page_text_items_match_pdfjs() {
         assert!(close(&item["width"], width, 0.05 * width.max(1.0)), "{s}: width {} vs {width}", item["width"]);
         assert!(close(&item["height"], height, 0.01), "{s}: height {}", item["height"]);
     }
+    // Where each character starts, for Find's marks: Helvetica at 10 pt.
+    assert_eq!(items[0]["str"], "PANEL LP-1");
+    let x: Vec<f64> = items[0]["x"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+    let widths = [6.67, 6.67, 7.22, 6.67, 5.56, 2.78, 5.56, 6.67, 3.33];
+    let mut at = 0.0;
+    for (i, got) in x.iter().enumerate() {
+        assert!((got - at).abs() < 0.1, "character {i} starts at {got}, not {at}: {x:?}");
+        at += widths.get(i).copied().unwrap_or(0.0);
+    }
+    assert_eq!(x.len(), 10);
     assert_eq!(text["view"], serde_json::json!([0.0, 0.0, 612.0, 792.0]));
     assert_eq!(text["exact"], true, "every character of this page is read");
 }

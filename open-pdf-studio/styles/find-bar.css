@@ -265,32 +265,86 @@
   white-space: nowrap;
 }
 
-/* --- Resultatenlijst per pagina --- */
+/* --- Resultatenlijst: sheets, hits with the words around them --- */
+
+/* With results the bar takes a readable width, and what the user dragged it
+   to (--find-width, --find-height, set by FindBar.jsx) over that. */
+.find-bar.has-list {
+  width: var(--find-width, min(460px, calc(100% - 24px)));
+}
+
+.find-bar.has-list .find-input-wrapper,
+.find-bar.has-list .find-input {
+  flex: 1;
+}
+
+/* Room for the corner it is dragged by. */
+.find-bar.has-list {
+  padding-bottom: 16px;
+}
 
 .find-results {
   border-top: 1px solid var(--theme-border, #d4d4d4);
   margin-top: 2px;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  font-size: var(--ox-fs-md);
+  color: var(--theme-text, #333);
+}
+
+.find-results.is-sized {
+  height: var(--find-height, min(46vh, 480px));
+  max-height: calc(100vh - 220px);
+  min-height: 120px;
+}
+
+.ws-search-results .find-results {
+  border-top: 0;
+  margin-top: 0;
+  padding: 0 4px;
+}
+
+.find-progress {
+  padding: 5px 4px;
+  font-size: var(--ox-fs-sm);
+  color: var(--theme-text-secondary, #888);
+  flex-shrink: 0;
+}
+
+.find-progress-track {
+  height: 3px;
+  margin-top: 4px;
+  background: var(--theme-hover, #e5e5e5);
+}
+
+.find-progress-track > div {
+  height: 100%;
+  background: var(--ox-accent);
 }
 
 .find-results-header {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--theme-text, #333);
   font-family: inherit;
-  font-size: 11px;
+  font-size: var(--ox-fs-sm);
   font-weight: 600;
-  text-align: left;
-  padding: 3px 2px;
+  text-align: start;
+  padding: 5px 2px;
   cursor: default;
 }
 
 .find-results-header:hover {
   background: var(--theme-hover, #e5e5e5);
+}
+
+.find-unread-header {
+  border-top: 1px solid var(--theme-border, #d4d4d4);
 }
 
 .find-results-caret {
@@ -300,43 +354,112 @@
 }
 
 .find-results-list {
-  max-height: 150px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
 }
 
-.find-results-row {
+.find-unread-list {
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.find-group-head {
   display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 6px 2px 4px;
+  position: sticky;
+  top: 0;
+  background: var(--theme-surface, #ffffff);
+  font-size: var(--ox-fs-sm);
+}
+
+.ws-search-results .find-group-head {
+  background: var(--theme-panel-bg, var(--theme-surface, #ffffff));
+}
+
+.find-group-head strong {
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-group-head .find-results-page,
+.find-group-head .find-results-count {
+  flex-shrink: 0;
+}
+
+.find-hit,
+.find-more {
+  display: flex;
   align-items: baseline;
   gap: 6px;
+  width: 100%;
+  min-height: 26px;
   border: none;
-  border-left: 3px solid transparent;
+  border-inline-start: 3px solid transparent;
   background: transparent;
   color: var(--theme-text, #333);
   font-family: inherit;
-  font-size: 11px;
-  text-align: left;
-  padding: 2px 6px 2px 4px;
-  white-space: nowrap;
+  font-size: var(--ox-fs-md);
+  line-height: 1.35;
+  text-align: start;
+  padding: 4px 8px;
   cursor: default;
 }
 
-.find-results-row:hover {
+.find-hit:hover,
+.find-more:hover {
   background: var(--theme-hover, #e5e5e5);
 }
 
-.find-results-row.current {
-  border-left-color: #ff8c00;
+.find-hit.current {
+  border-inline-start-color: #ff8c00;
   background: rgba(255, 165, 0, 0.14);
-  font-weight: 600;
+}
+
+.find-hit-words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.find-hit mark {
+  background: rgba(255, 165, 0, 0.35);
+  color: inherit;
+  font-weight: 700;
 }
 
 .find-results-count,
 .find-results-kinds {
   color: var(--theme-text-secondary, #888);
   font-weight: normal;
+}
+
+/* The corner the list is dragged by: the bar hangs from the top right. */
+.find-size-grip {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 0;
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border: none;
+  background: transparent;
+  color: var(--theme-text-secondary, #888);
+  touch-action: none;
+  cursor: default;
+}
+
+.find-size-grip svg {
+  display: block;
+}
+
+.find-size-grip:hover,
+.find-size-grip:focus-visible {
+  color: var(--theme-text, #333);
+  background: var(--theme-hover, #e5e5e5);
 }
 
 /* --- Not found message (shown below the bar) --- */
@@ -368,6 +491,16 @@
 .search-highlight.current {
   background-color: rgba(255, 165, 0, 0.6);
   outline: 2px solid #ff8c00;
+}
+
+/* On a large sheet fitted to the window a word is a few pixels wide: a ring
+   around the hit the user went to says where to look. */
+.search-highlight.current::after {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border: 2px solid #ff8c00;
+  border-radius: var(--ox-r-md);
 }
 
 /* Annotatietreffer: een kader om de annotatie in plaats van een vlak over de

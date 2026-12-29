@@ -97,5 +97,12 @@
   "searchResultsTitle": "முடிவுகள் ({{count}})",
   "searchResultPage": "பக்கம் {{page}}",
   "searchHitsOne": "1 பொருத்தம்",
-  "searchHitsMany": "{{count}} பொருத்தங்கள்"
+  "searchHitsMany": "{{count}} பொருத்தங்கள்",
+  "searchProgress": "{{total}} பக்கங்களில் {{done}} தேடப்பட்டன",
+  "searchMarkupsProgress": "குறிப்புரைகள் படிக்கப்படுகின்றன: {{total}} பக்கங்களில் {{done}}",
+  "searchUnread": "தேட முடியவில்லை ({{count}})",
+  "searchNoText": "படிக்கக்கூடிய உரை இல்லை",
+  "searchReadFailed": "படிக்க முடியவில்லை",
+  "searchShowMore": "மேலும் காட்டு",
+  "searchResize": "முடிவுகளின் அளவை மாற்ற இழுக்கவும்"
 }

@@ -96,5 +96,12 @@
   "searchResultsTitle": "Resultados ({{count}})",
   "searchResultPage": "Página {{page}}",
   "searchHitsOne": "1 coincidencia",
-  "searchHitsMany": "{{count}} coincidencias"
+  "searchHitsMany": "{{count}} coincidencias",
+  "searchProgress": "{{done}} de {{total}} páginas buscadas",
+  "searchMarkupsProgress": "Leyendo anotaciones: {{done}} de {{total}} páginas",
+  "searchUnread": "No se pudieron buscar ({{count}})",
+  "searchNoText": "Sin texto legible",
+  "searchReadFailed": "No se pudo leer",
+  "searchShowMore": "Mostrar más",
+  "searchResize": "Arrastre para cambiar el tamaño de los resultados"
 }

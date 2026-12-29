@@ -97,5 +97,12 @@
   "searchResultsTitle": "Результати ({{count}})",
   "searchResultPage": "Сторінка {{page}}",
   "searchHitsOne": "1 збіг",
-  "searchHitsMany": "Збігів: {{count}}"
+  "searchHitsMany": "Збігів: {{count}}",
+  "searchProgress": "Переглянуто сторінок: {{done}} з {{total}}",
+  "searchMarkupsProgress": "Читання анотацій: {{done}} з {{total}} сторінок",
+  "searchUnread": "Не вдалося виконати пошук ({{count}})",
+  "searchNoText": "Немає читабельного тексту",
+  "searchReadFailed": "Не вдалося прочитати",
+  "searchShowMore": "Показати ще",
+  "searchResize": "Потягніть, щоб змінити розмір результатів"
 }

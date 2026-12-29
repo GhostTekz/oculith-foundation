@@ -97,5 +97,12 @@
   "searchResultsTitle": "Kết quả ({{count}})",
   "searchResultPage": "Trang {{page}}",
   "searchHitsOne": "1 kết quả",
-  "searchHitsMany": "{{count}} kết quả"
+  "searchHitsMany": "{{count}} kết quả",
+  "searchProgress": "Đã tìm {{done}} trên {{total}} trang",
+  "searchMarkupsProgress": "Đang đọc chú thích: {{done}} trên {{total}} trang",
+  "searchUnread": "Không tìm được ({{count}})",
+  "searchNoText": "Không có văn bản đọc được",
+  "searchReadFailed": "Không đọc được",
+  "searchShowMore": "Hiện thêm",
+  "searchResize": "Kéo để đổi kích thước kết quả"
 }

@@ -97,5 +97,12 @@
   "searchResultsTitle": "Resultat ({{count}})",
   "searchResultPage": "Sida {{page}}",
   "searchHitsOne": "1 träff",
-  "searchHitsMany": "{{count}} träffar"
+  "searchHitsMany": "{{count}} träffar",
+  "searchProgress": "{{done}} av {{total}} sidor genomsökta",
+  "searchMarkupsProgress": "Läser anteckningar: {{done}} av {{total}} sidor",
+  "searchUnread": "Kunde inte sökas igenom ({{count}})",
+  "searchNoText": "Ingen läsbar text",
+  "searchReadFailed": "Kunde inte läsas",
+  "searchShowMore": "Visa fler",
+  "searchResize": "Dra för att ändra resultatens storlek"
 }
