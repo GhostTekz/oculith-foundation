@@ -28,7 +28,7 @@ Oculith Draw Foundation is licensed under the LGPL-3.0 as well.
 | [libjpeg-turbo](https://libjpeg-turbo.org), via [turbojpeg](https://github.com/honzasp/rust-turbojpeg) | JPEG decoding in the Rust renderer | BSD-3-Clause / IJG / zlib |
 | [ttf-parser](https://github.com/RazrFalcon/ttf-parser) | Font parsing in the Rust renderer | MIT / Apache-2.0 |
 | [hayro-font](https://github.com/LaurenzV/hayro) | Font parsing in the Rust renderer | MIT / Apache-2.0 |
-| [GEOS](https://libgeos.org) | Polygon unions, holes, offsets and crossings (optional) | LGPL-2.1 |
+| [GEOS](https://libgeos.org) | Polygon unions, holes, offsets and crossings | LGPL-2.1 |
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) | OCR of scanned sheets | Apache-2.0 |
 | [Leptonica](http://www.leptonica.org) | Image handling for Tesseract | BSD-2-Clause |
 | [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) | Trained OCR data for English and Traditional Chinese | Apache-2.0 |

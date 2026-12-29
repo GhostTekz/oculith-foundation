@@ -4,10 +4,11 @@
   "description": "Oculith Draw Foundation, an open source PDF workspace",
   "scripts": {
     "prepare:native-runtime": "node scripts/native-runtime.mjs",
+    "prepare:geos": "node scripts/geos-runtime.mjs",
     "prepare:ocr-runtime": "node scripts/ocr-runtime.mjs",
     "predev": "npm run prepare:native-runtime && npm run prepare:ocr-runtime && cargo build -p pdfium-worker",
     "dev": "vite",
-    "prebuild": "npm run prepare:native-runtime && npm run prepare:ocr-runtime && cargo build --release -p pdfium-worker",
+    "prebuild": "npm run prepare:native-runtime && npm run prepare:geos && npm run prepare:ocr-runtime && cargo build --release -p pdfium-worker",
     "build": "vite build",
     "build:community": "node scripts/build-community.mjs --frontend-only",
     "build:web-unit": "vite build --config vite.web-unit.config.js",
@@ -30,7 +31,7 @@
     "smoke:snapshot-paste": "node scripts/snapshot-paste-smoke.mjs",
     "smoke:region-cut": "node scripts/region-cut-smoke.mjs",
     "test:web-unit": "node web-unit/demo-e2e.mjs",
-    "test:quality": "node --test scripts/native-runtime.test.mjs scripts/package-notices.test.mjs scripts/square-image-annotation.test.mjs scripts/build-community.test.mjs scripts/pdf-extension-preservation.test.mjs scripts/addon-manager.test.mjs scripts/pack-addon.test.mjs js/editions/compose-addons.test.mjs js/editions/pdf-hooks.test.mjs js/pdf/extract-pages-layers.test.mjs js/core/edition-helper.test.mjs js/plugin/host-capability.test.mjs",
+    "test:quality": "node --test scripts/native-runtime.test.mjs scripts/geos-runtime.test.mjs scripts/package-notices.test.mjs scripts/square-image-annotation.test.mjs scripts/build-community.test.mjs scripts/pdf-extension-preservation.test.mjs scripts/addon-manager.test.mjs scripts/pack-addon.test.mjs js/editions/compose-addons.test.mjs js/editions/pdf-hooks.test.mjs js/pdf/extract-pages-layers.test.mjs js/core/edition-helper.test.mjs js/plugin/host-capability.test.mjs",
     "tauri:build": "node scripts/build-community.mjs"
   },
   "keywords": [

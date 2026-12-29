@@ -54,6 +54,8 @@ export const SECTIONS = Object.freeze({
   conductor_impedance: section('AC resistance and reactance (Chapter 9, Table 9)',
     { metal: key(METALS), size: key(SIZES), conduit: key(['pvc', 'aluminum', 'steel']), ac_ohms_per_kft: value('Ω per 1000 ft', 20),
       xl_ohms_per_kft: value('Ω per 1000 ft', 1) }, ['metal', 'size', 'conduit'], ['ac_ohms_per_kft', 'xl_ohms_per_kft']),
+  support_spacing: section('Conduit support spacing (the support section of each conduit article)',
+    { raceway: key(RACEWAYS), trade_size: key(TRADE), spacing_ft: value('ft', 100) }, ['raceway', 'trade_size'], ['spacing_ft']),
   box_allowances: section('Box fill allowances (Table 314.16(B))',
     { size: key(BOX_SIZES), volume_in3: value('in³', 20) }, ['size'], ['volume_in3']),
   box_volumes: section('Box volumes (Table 314.16(A))',

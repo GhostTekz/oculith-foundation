@@ -91,6 +91,7 @@
       "../../mcp-stdio/server.mjs": "mcp-stdio/server.mjs",
       "../../mcp-stdio/brug.mjs": "mcp-stdio/brug.mjs",
       "../../mcp-stdio/tools.json": "mcp-stdio/tools.json",
+      "binaries/geos": "geos",
       "resources/kaders": "kaders",
       "resources/tessdata": "tessdata",
       "resources/fonts": "fonts",

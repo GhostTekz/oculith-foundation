@@ -2,6 +2,7 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog, openDialog } from '../../stores/dialogStore.js';
 import { getAppVersion } from '../../../core/platform.js';
+import { geosStatus } from '../../../core/geos-engine.js';
 import { followWebLink } from '../../../pdf/link-open.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
 import { edition } from '../../../editions/active.js';
@@ -12,7 +13,12 @@ import { readBundledFoundationSource } from '../../../core/foundation-source.js'
 const CREDITS = [
   {
     name: 'GEOS 3.14.1',
-    text: 'Geometry Engine Open Source. Copyright (C) 2005 Refractions Research Inc. and the GEOS contributors. LGPL-2.1-only. A desktop build that includes GEOS calls the shared libraries libgeos_c and libgeos for polygon area, offset, and polygonize. Those libraries can be replaced with compatible ones built from the same source. The license text is installed as notices/third-party/LGPL-2.1.txt.',
+    text: 'Geometry Engine Open Source. Copyright (C) 2005 Refractions Research Inc. and the GEOS contributors. LGPL-2.1-only. The desktop app loads the separate library files in its geos folder for polygon area, offset, and polygonize. Those files can be replaced with compatible ones built from the same source (geos/README.md says how). The license text is installed as notices/third-party/LGPL-2.1.txt.',
+    status: () => {
+      const engine = geosStatus();
+      if (!engine.known) return '';
+      return engine.active ? `In use: GEOS ${engine.version}.` : 'Not in use: the built-in geometry measures and cuts.';
+    },
     href: 'https://github.com/libgeos/geos/releases/tag/3.14.1',
     link: 'GEOS 3.14.1 source',
   },
@@ -168,6 +174,7 @@ export default function AboutDialog() {
               {(item) => (
                 <li>
                   <strong>{item.name}.</strong> {item.text}
+                  {item.status && <span data-about-status={item.name}> {item.status()}</span>}
                   {item.href && (
                     <>
                       {' '}

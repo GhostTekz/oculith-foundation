@@ -92,6 +92,14 @@ try {
       Start-Sleep -Seconds 1
     }
   }
+  # The installer carries GEOS in its geos folder; a program that could not
+  # load it falls back quietly, so say so here.
+  if (-not $failure -and (@(Read-Diagnostics) | Where-Object { $_ -match '"phase":"geometry-engine-missing"' })) {
+    $failure = 'The program did not load GEOS from its geos folder'
+    $geos = Join-Path (Split-Path -Parent $exePath) 'geos'
+    $held = if (Test-Path -LiteralPath $geos) { (Get-ChildItem -LiteralPath $geos -Name) -join ', ' } else { 'no such folder' }
+    Write-Host "geos folder beside the program: $held"
+  }
   # Like the macOS check, a fault the frontend recorded is shown, not fatal:
   # the pass conditions are ready and alive.
   @(Read-Diagnostics) | Where-Object { $_ -match '"phase":"(frontend-error|frontend-rejection|webview-terminated)"' } |

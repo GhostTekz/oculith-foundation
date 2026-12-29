@@ -45,7 +45,7 @@ jobs:
     env:
       # tesseract-rs hardcodes /MD. MSVC appends _CL_ after those flags, so
       # Windows C/C++ objects match the workspace's static Rust CRT.
-      _CL_: ${{ matrix.bundle == 'nsis' && '/MT' || '' }}
+      _CL_: ${{ matrix.bundle == 'nsis' && '-MT' || '' }}
       # Release builds only: the public half of the manifest key, with which
       # the app verifies a release's hold and rollout share (update-desktop.json).
       OCULITH_UPDATE_PUBKEY: ${{ github.event_name == 'push' && vars.OCULITH_UPDATE_PUBKEY || '' }}
@@ -139,6 +139,7 @@ jobs:
             https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
           echo "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d  $tools/linuxdeploy-x86_64.AppImage" | sha256sum -c -
           chmod +x "$tools/linuxdeploy-x86_64.AppImage"
+          bash open-pdf-studio/scripts/provide-linuxdeploy-plugins.sh "$tools"
       - name: Build AppImage (Linux)
         if: matrix.bundle == 'deb'
         working-directory: open-pdf-studio

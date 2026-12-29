@@ -36,28 +36,26 @@ const OD_LFNC = OD_LFMC;
 export const BEND_RADIUS_IN = Object.freeze({ '3/8': 3, '1/2': 4, '3/4': 4.5, '1': 5.75, '1-1/4': 7.25, '1-1/2': 8.25, '2': 9.5,
   '2-1/2': 10.5, '3': 13, '3-1/2': 15, '4': 16, '5': 24, '6': 30 });
 
-// Support spacing (ft) by trade size for rigid PVC: NEC Table 352.30.
-const PVC_SUPPORT_FT = table(HALF_TO_SIX, []);
-const every = (ft) => Object.freeze(Object.fromEntries(TRADE_SIZES.map((s) => [s, ft])));
-
 /**
- * Conduit types: label, outside diameters and support spacing (ft, the NEC
- * "securely fastened" interval of each article: 358.30 EMT, 342.30 IMC, 344.30
- * RMC, 352.30 PVC, 362.30 ENT, 348.30 FMC, 350.30 LFMC, 356.30 LFNC).
+ * Conduit types: label, outside diameters and the support spacing (ft) a run
+ * starts from: one figure per type, short enough for every size. A company
+ * that spaces supports by size has that in its own code tables
+ * (`support_spacing`, code-tables.js; `tableKey` is the type's name there), and
+ * any run can be given its own.
  * The first seven ids are the ones older files use; their labels are unchanged.
  */
 export const CONDUIT_TYPES = Object.freeze({
-  EMT: Object.freeze({ label: 'EMT', od: OD_EMT, supportFt: every(10) }),
-  RMC: Object.freeze({ label: 'RMC', od: OD_IPS, supportFt: every(10) }),
-  IMC: Object.freeze({ label: 'IMC', od: OD_IMC, supportFt: every(10) }),
-  PVC40: Object.freeze({ label: 'PVC Sch 40', od: OD_IPS, supportFt: PVC_SUPPORT_FT }),
-  PVC80: Object.freeze({ label: 'PVC Sch 80', od: OD_IPS, supportFt: PVC_SUPPORT_FT }),
-  FMC: Object.freeze({ label: 'FMC', od: OD_FMC, supportFt: every(4.5) }),
-  LFMC: Object.freeze({ label: 'LFMC', od: OD_LFMC, supportFt: every(4.5) }),
-  ARMC: Object.freeze({ label: 'Aluminum RMC', od: OD_IPS, supportFt: every(10) }),
-  PVCRMC: Object.freeze({ label: 'PVC-coated RMC', od: OD_PVC_COATED, supportFt: every(10) }),
-  ENT: Object.freeze({ label: 'ENT', od: OD_ENT, supportFt: every(3) }),
-  LFNC: Object.freeze({ label: 'LFNC', od: OD_LFNC, supportFt: every(3) }),
+  EMT: Object.freeze({ label: 'EMT', tableKey: 'emt', od: OD_EMT, supportFt: 10 }),
+  RMC: Object.freeze({ label: 'RMC', tableKey: 'rmc', od: OD_IPS, supportFt: 10 }),
+  IMC: Object.freeze({ label: 'IMC', tableKey: 'imc', od: OD_IMC, supportFt: 10 }),
+  PVC40: Object.freeze({ label: 'PVC Sch 40', tableKey: 'pvc40', od: OD_IPS, supportFt: 3 }),
+  PVC80: Object.freeze({ label: 'PVC Sch 80', tableKey: 'pvc80', od: OD_IPS, supportFt: 3 }),
+  FMC: Object.freeze({ label: 'FMC', tableKey: 'fmc', od: OD_FMC, supportFt: 4.5 }),
+  LFMC: Object.freeze({ label: 'LFMC', tableKey: 'lfmc', od: OD_LFMC, supportFt: 4.5 }),
+  ARMC: Object.freeze({ label: 'Aluminum RMC', tableKey: 'rmc', od: OD_IPS, supportFt: 10 }),
+  PVCRMC: Object.freeze({ label: 'PVC-coated RMC', tableKey: 'rmc', od: OD_PVC_COATED, supportFt: 10 }),
+  ENT: Object.freeze({ label: 'ENT', tableKey: 'ent', od: OD_ENT, supportFt: 3 }),
+  LFNC: Object.freeze({ label: 'LFNC', od: OD_LFNC, supportFt: 3 }),
 });
 /** In the order the bar lists them: metal, then nonmetallic, then flexible. */
 export const CONDUIT_TYPE_IDS = Object.freeze(['EMT', 'IMC', 'RMC', 'ARMC', 'PVCRMC', 'PVC40', 'PVC80', 'ENT', 'FMC', 'LFMC', 'LFNC']);

@@ -66,8 +66,11 @@ test('every zoom past the cap gets the same base bitmap (a zoom step only change
 test('the single page view passes the budget; the continuous view and the native path do not', () => {
   const r = readFileSync(join(HERE, 'renderer.js'), 'utf8');
   const single = r.slice(r.indexOf('// Basisbitmap tot PDFJS_DETAIL_BASE_MAX_AXIS_PX'), r.indexOf('_zetDetail(_opLijst);'));
-  assert.match(single, /maxPixels: basisPixelBudget\(/);
-  assert.equal((r.match(/maxPixels: basisPixelBudget\(/g) || []).length, 1);
+  assert.match(single, /maxPixels: _basePixelBudget\(\)/);
+  assert.equal((r.match(/maxPixels: _basePixelBudget\(/g) || []).length, 1);
+  assert.match(r.slice(r.indexOf('function _basePixelBudget(')), /return basisPixelBudget\(area\?\.clientWidth, area\?\.clientHeight, getCanvasDPR\(\)\);/);
+  // A sheet drawn ahead has the size its turn asks for, or it is never used.
+  assert.match(r, /pageBitmapSize\(viewport, getCanvasDPR\(\), PDFJS_DETAIL_BASE_MAX_AXIS_PX, _basePixelBudget\(\)\)/);
 });
 
 test('a hidden cut-out lets its pixels go when the next sheet needs none', () => {

@@ -96,6 +96,11 @@ startup_smoke_open_pdf() {
     find "$data" -name startup-diagnostics.jsonl -type f -exec tail -n 20 {} + >&2 2>/dev/null || true
     return 1
   fi
+  if find "$data" -name startup-diagnostics.jsonl -type f -exec cat {} + 2>/dev/null | grep -q '"phase":"geometry-engine-missing"'; then
+    kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true
+    echo "The program did not load GEOS from its geos folder" >&2
+    return 1
+  fi
   echo "The opened PDF's page was drawn after about ${second}s"
   for ((second = 0; second < survival; second += 1)); do
     if ! kill -0 "$pid" 2>/dev/null; then

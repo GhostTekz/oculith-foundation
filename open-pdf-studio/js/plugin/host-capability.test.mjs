@@ -26,6 +26,13 @@ test('the drawing revision modules (Compare, slip sheet alignment and carry) are
   assert.equal(provides('js/compare/compare-viewport.js'), false);
 });
 
+test('a plug-in can ask whether the geometry engine is active', async () => {
+  const { provides, loadHostModules, hostModule } = await import('./host.js');
+  assert.equal(provides('js/core/geos-engine.js'), true);
+  await loadHostModules(['js/core/geos-engine.js']);
+  assert.equal(hostModule('js/core/geos-engine.js').hasGeosEngine(), false, 'no desktop shell in this test');
+});
+
 test('the conduit fill tables are part of the interface, so a plug-in computes fill as the Properties panel does', async () => {
   const { provides, loadHostModules, hostModule } = await import('./host.js');
   assert.equal(provides('js/annotations/conduit-fill.js'), true);

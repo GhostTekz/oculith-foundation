@@ -234,7 +234,49 @@ impl Default for ThumbnailCache {
 /// cost after the first visit (or after `analyze_page_type_batch` warms it).
 struct PageTypeCache(Mutex<HashMap<(String, u32), String>>);
 
-/// Page-point area of additive parts minus holes. Without the `geos` feature
+/// Why a GEOS command has no answer in a build without the `geos` feature.
+#[cfg(not(feature = "geos"))]
+const NO_GEOS: &str = "geometry engine is not in this build";
+
+/// What the start found: the GEOS version, or why there is none.
+#[derive(Default)]
+struct GeosStart(std::sync::OnceLock<Result<String, String>>);
+
+/// Loads GEOS from the folder the installer put it in. A missing or refused
+/// library is not an error for the user: the built-in geometry answers.
+#[cfg(all(desktop, feature = "geos"))]
+fn start_geos(resource_dir: &std::path::Path) -> Result<String, String> {
+    // Windows gives a \\?\ path, which its library loader's search flags refuse.
+    let folder = dunce::simplified(resource_dir).join("geos");
+    // Cargo's newer build folder layout leaves a development build's resources
+    // where the app does not look, so it falls back to the staged files.
+    #[cfg(debug_assertions)]
+    let folder = if folder.is_dir() {
+        folder
+    } else {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("binaries/geos")
+    };
+    open_pdf_geos::load(&folder).map(str::to_string)
+}
+
+#[derive(serde::Serialize)]
+struct GeosStatus {
+    active: bool,
+    version: Option<String>,
+    reason: Option<String>,
+}
+
+/// Whether the GEOS engine answers in this app, and which version it is.
+#[tauri::command(async)]
+fn geos_status(start: tauri::State<GeosStart>) -> GeosStatus {
+    match start.0.get() {
+        Some(Ok(version)) => GeosStatus { active: true, version: Some(version.clone()), reason: None },
+        Some(Err(reason)) => GeosStatus { active: false, version: None, reason: Some(reason.clone()) },
+        None => GeosStatus { active: false, version: None, reason: Some("geometry engine is not in this build".into()) },
+    }
+}
+
+/// Page-point area of additive parts minus holes. Without the engine
 /// the desktop shell answers with an error and the measurement keeps the
 /// shoelace total. See docs/developer/geos.md.
 // Commands marked `command(async)` run on the async runtime's threads, not
@@ -253,7 +295,7 @@ fn geos_net_area(parts: Vec<Vec<[f64; 2]>>, holes: Vec<Vec<[f64; 2]>>) -> Result
     #[cfg(not(feature = "geos"))]
     {
         let _ = (parts, holes);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
@@ -266,7 +308,7 @@ struct GeosAreaShape {
     holes: Vec<Vec<[f64; 2]>>,
 }
 
-/// Page-point area of the union of several shapes. Without the `geos` feature
+/// Page-point area of the union of several shapes. Without the engine
 /// the desktop shell answers with an error and the schedule keeps the sum of
 /// its rows. See docs/developer/geos.md.
 #[tauri::command(async)]
@@ -285,11 +327,11 @@ fn geos_group_net_area(shapes: Vec<GeosAreaShape>) -> Result<f64, String> {
     #[cfg(not(feature = "geos"))]
     {
         let _ = shapes;
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
-/// Crossing points of two open page-space paths. Without the `geos` feature
+/// Crossing points of two open page-space paths. Without the engine
 /// the desktop shell answers with an error and the trim keeps the segment
 /// crossing already applied in JavaScript. See docs/developer/geos.md.
 #[tauri::command(async)]
@@ -305,11 +347,11 @@ fn geos_crossings(a: Vec<[f64; 2]>, b: Vec<[f64; 2]>) -> Result<Vec<[f64; 2]>, S
     #[cfg(not(feature = "geos"))]
     {
         let _ = (a, b);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
-/// One-sided parallel of a committed offset. Without the `geos` feature the
+/// One-sided parallel of a committed offset. Without the engine the
 /// desktop shell answers with an error and the copy keeps the JavaScript
 /// mitre. See docs/developer/geos.md.
 #[tauri::command(async)]
@@ -329,12 +371,12 @@ fn geos_offset_curve(
     #[cfg(not(feature = "geos"))]
     {
         let _ = (points, distance, side, closed);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
 /// True when `(x, y)` is strictly inside `ring`. A point on the boundary is false.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_contains(ring: Vec<[f64; 2]>, x: f64, y: f64) -> Result<bool, String> {
     #[cfg(feature = "geos")]
@@ -345,12 +387,12 @@ fn geos_contains(ring: Vec<[f64; 2]>, x: f64, y: f64) -> Result<bool, String> {
     #[cfg(not(feature = "geos"))]
     {
         let _ = (ring, x, y);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
 /// True when `(x, y)` is inside `ring` or on its boundary.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_covers(ring: Vec<[f64; 2]>, x: f64, y: f64) -> Result<bool, String> {
     #[cfg(feature = "geos")]
@@ -361,12 +403,12 @@ fn geos_covers(ring: Vec<[f64; 2]>, x: f64, y: f64) -> Result<bool, String> {
     #[cfg(not(feature = "geos"))]
     {
         let _ = (ring, x, y);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
 /// Douglas-Peucker reduction. `tolerance` is page points.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_simplify(
     points: Vec<[f64; 2]>,
@@ -383,7 +425,7 @@ fn geos_simplify(
     #[cfg(not(feature = "geos"))]
     {
         let _ = (points, tolerance, closed);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
@@ -397,7 +439,7 @@ struct GeosFace {
 }
 
 /// Closed faces of page-space linework. A line that does not close adds no face.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_polygonize(lines: Vec<Vec<[f64; 2]>>) -> Result<Vec<GeosFace>, String> {
     #[cfg(feature = "geos")]
@@ -410,7 +452,7 @@ fn geos_polygonize(lines: Vec<Vec<[f64; 2]>>) -> Result<Vec<GeosFace>, String> {
     #[cfg(not(feature = "geos"))]
     {
         let _ = lines;
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
@@ -428,7 +470,7 @@ fn geos_face(face: open_pdf_geos::PolygonFace) -> GeosFace {
 }
 
 /// Page-point area of the intersection of two simple rings.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_intersection_area(a: Vec<[f64; 2]>, b: Vec<[f64; 2]>) -> Result<f64, String> {
     #[cfg(feature = "geos")]
@@ -440,12 +482,12 @@ fn geos_intersection_area(a: Vec<[f64; 2]>, b: Vec<[f64; 2]>) -> Result<f64, Str
     #[cfg(not(feature = "geos"))]
     {
         let _ = (a, b);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
     }
 }
 
 /// Page-point area of ring `a` minus ring `b`.
-/// Without the `geos` feature the desktop shell answers with an error.
+/// Without the engine the desktop shell answers with an error.
 #[tauri::command(async)]
 fn geos_difference_area(a: Vec<[f64; 2]>, b: Vec<[f64; 2]>) -> Result<f64, String> {
     #[cfg(feature = "geos")]
@@ -457,7 +499,218 @@ fn geos_difference_area(a: Vec<[f64; 2]>, b: Vec<[f64; 2]>) -> Result<f64, Strin
     #[cfg(not(feature = "geos"))]
     {
         let _ = (a, b);
-        Err("geometry engine is not linked".into())
+        Err(NO_GEOS.into())
+    }
+}
+
+/// A shape as rings: outlines, then the holes in them.
+#[derive(serde::Deserialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosShape {
+    parts: Vec<Vec<[f64; 2]>>,
+    #[serde(default)]
+    holes: Vec<Vec<[f64; 2]>>,
+}
+
+#[cfg(feature = "geos")]
+impl GeosShape {
+    fn into_area_shape(self) -> open_pdf_geos::AreaShape {
+        open_pdf_geos::AreaShape {
+            parts: rings_from_pairs(self.parts),
+            holes: rings_from_pairs(self.holes),
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosSplitPiece {
+    zones: Vec<Option<usize>>,
+    area: f64,
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosRegion {
+    area: f64,
+    perimeter: f64,
+    faces: Vec<GeosFace>,
+}
+
+#[cfg(feature = "geos")]
+fn geos_region(region: open_pdf_geos::Region) -> GeosRegion {
+    GeosRegion {
+        area: region.area,
+        perimeter: region.perimeter,
+        faces: region.faces.into_iter().map(geos_face).collect(),
+    }
+}
+
+/// An outline or a line that may lie under a shape.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+enum GeosItem {
+    Ring(Vec<[f64; 2]>),
+    Line(Vec<[f64; 2]>),
+}
+
+#[derive(serde::Serialize)]
+#[cfg_attr(not(feature = "geos"), allow(dead_code))]
+struct GeosOverlap {
+    area: f64,
+    length: f64,
+    at: Option<[f64; 2]>,
+}
+
+#[cfg(feature = "geos")]
+fn points_from_pairs(points: Vec<[f64; 2]>) -> Vec<(f64, f64)> {
+    points.into_iter().map(|point| (point[0], point[1])).collect()
+}
+
+/// For each ring, whether it holds each point (on the edge counts).
+/// Without the engine the desktop shell answers with an error, and so do the
+/// five commands below; page-overlay.js then uses its built-in routine.
+#[tauri::command(async)]
+fn geos_locate_points(
+    rings: Vec<Vec<[f64; 2]>>,
+    points: Vec<[f64; 2]>,
+) -> Result<Vec<Vec<bool>>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::locate_points(&rings_from_pairs(rings), &points_from_pairs(points))
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (rings, points);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The union of shapes cut by layers of outlines, every part counted once.
+#[tauri::command(async)]
+fn geos_split_shapes(
+    shapes: Vec<GeosShape>,
+    layers: Vec<Vec<Vec<[f64; 2]>>>,
+) -> Result<Vec<GeosSplitPiece>, String> {
+    #[cfg(feature = "geos")]
+    {
+        let layers: Vec<_> = layers.into_iter().map(rings_from_pairs).collect();
+        let shapes: Vec<_> = shapes.into_iter().map(GeosShape::into_area_shape).collect();
+        return open_pdf_geos::split_shapes(&shapes, &layers)
+            .map(|pieces| {
+                pieces
+                    .into_iter()
+                    .map(|piece| GeosSplitPiece { zones: piece.zones, area: piece.area })
+                    .collect()
+            })
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shapes, layers);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// The ground under runs of one width, united with other outlines.
+#[tauri::command(async)]
+fn geos_corridor(
+    segments: Vec<[[f64; 2]; 2]>,
+    width: f64,
+    extra: Vec<Vec<[f64; 2]>>,
+) -> Result<GeosRegion, String> {
+    #[cfg(feature = "geos")]
+    {
+        let segments: Vec<_> = segments
+            .into_iter()
+            .map(|[a, b]| ((a[0], a[1]), (b[0], b[1])))
+            .collect();
+        return open_pdf_geos::corridor(&segments, width, &rings_from_pairs(extra))
+            .map(geos_region)
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (segments, width, extra);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// Everything within a distance of lines and outlines.
+#[tauri::command(async)]
+fn geos_buffer(
+    lines: Vec<Vec<[f64; 2]>>,
+    rings: Vec<Vec<[f64; 2]>>,
+    distance: f64,
+) -> Result<GeosRegion, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::buffer_around(
+            &rings_from_pairs(lines),
+            &rings_from_pairs(rings),
+            distance,
+        )
+        .map(geos_region)
+        .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (lines, rings, distance);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// What of each item lies inside a shape.
+#[tauri::command(async)]
+fn geos_overlaps(shape: GeosShape, items: Vec<GeosItem>) -> Result<Vec<GeosOverlap>, String> {
+    #[cfg(feature = "geos")]
+    {
+        let items: Vec<_> = items
+            .into_iter()
+            .map(|item| match item {
+                GeosItem::Ring(ring) => open_pdf_geos::OverlapItem::Ring(points_from_pairs(ring)),
+                GeosItem::Line(line) => open_pdf_geos::OverlapItem::Line(points_from_pairs(line)),
+            })
+            .collect();
+        return open_pdf_geos::overlaps(&shape.into_area_shape(), &items)
+            .map(|hits| {
+                hits.into_iter()
+                    .map(|hit| GeosOverlap {
+                        area: hit.area,
+                        length: hit.length,
+                        at: hit.at.map(|(x, y)| [x, y]),
+                    })
+                    .collect()
+            })
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = (shape, items);
+        Err(NO_GEOS.into())
+    }
+}
+
+/// Linework split where it meets and joined where just two ends meet.
+#[tauri::command(async)]
+fn geos_node_lines(lines: Vec<Vec<[f64; 2]>>) -> Result<Vec<Vec<[f64; 2]>>, String> {
+    #[cfg(feature = "geos")]
+    {
+        return open_pdf_geos::node_lines(&rings_from_pairs(lines))
+            .map(|lines| {
+                lines
+                    .into_iter()
+                    .map(|line| line.into_iter().map(|(x, y)| [x, y]).collect())
+                    .collect()
+            })
+            .map_err(|err| err.to_string());
+    }
+    #[cfg(not(feature = "geos"))]
+    {
+        let _ = lines;
+        Err(NO_GEOS.into())
     }
 }
 
@@ -5240,6 +5493,7 @@ pub fn run(opts: StartupOpts) {
 
     let mut builder = tauri::Builder::default()
         .manage(OpenedFiles(Mutex::new(opened_files)))
+        .manage(GeosStart::default())
         .manage(OpenedAddonFiles(Mutex::new(opened_addon_files)))
         .manage(LockedFiles(Mutex::new(HashMap::new())))
         .manage(fs_authority::FsAuthority::default())
@@ -5356,6 +5610,17 @@ pub fn run(opts: StartupOpts) {
 
     builder
         .setup(move |app| {
+            // Before the window: the page may ask for geos_status at once.
+            #[cfg(all(desktop, feature = "geos"))]
+            {
+                let geos = app
+                    .path()
+                    .resource_dir()
+                    .map_err(|err| err.to_string())
+                    .and_then(|dir| start_geos(&dir));
+                let _ = app.state::<GeosStart>().0.set(geos);
+            }
+
             stop_on_sigterm(app.handle().clone());
             #[cfg(desktop)]
             register_updater(app.handle());
@@ -5387,6 +5652,18 @@ pub fn run(opts: StartupOpts) {
                 .join("startup-diagnostics.jsonl");
             let diagnostics = startup_diagnostics::StartupDiagnostics::new(diagnostics_path);
             diagnostics.record("native-created", None);
+            #[cfg(all(desktop, feature = "geos"))]
+            match app.state::<GeosStart>().0.get() {
+                Some(Ok(version)) => {
+                    log::info!("GEOS {version} loaded");
+                    diagnostics.record("geometry-engine-loaded", None);
+                }
+                Some(Err(reason)) => {
+                    log::warn!("GEOS not loaded, the built-in geometry answers: {reason}");
+                    diagnostics.record("geometry-engine-missing", None);
+                }
+                None => {}
+            }
             app.manage(diagnostics);
             // Reload the page when its web process ends (webview_recovery.rs).
             app.manage(webview_recovery::WebviewRecovery::default());
@@ -5562,6 +5839,7 @@ pub fn run(opts: StartupOpts) {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            geos_status,
             geos_net_area,
             geos_group_net_area,
             geos_offset_curve,
@@ -5572,6 +5850,12 @@ pub fn run(opts: StartupOpts) {
             geos_polygonize,
             geos_intersection_area,
             geos_difference_area,
+            geos_locate_points,
+            geos_split_shapes,
+            geos_corridor,
+            geos_buffer,
+            geos_overlaps,
+            geos_node_lines,
             get_opened_file,
             mobile_document::mobile_document_pick,
             mobile_document::mobile_document_create,

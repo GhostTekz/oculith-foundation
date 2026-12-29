@@ -22,8 +22,8 @@ The public installers include no add-on.
 
 ## The open-source bases stay here
 
-This program is built on Open PDF Studio and on PDFium, PDF.js, pdf-lib, and,
-when the build enables it, GEOS. Those components keep their licences. GEOS
+This program is built on Open PDF Studio and on PDFium, PDF.js, pdf-lib, and
+GEOS. Those components keep their licences. GEOS
 stays a separate shared library so it can be replaced. Page rendering stays
 on the stack named in [Credits](CREDITS.md). The editor is published so a
 recipient can rebuild it.

@@ -116,7 +116,7 @@ test('single page: the render carries the fit before it reads the zoom, on every
   assert.match(r, /_noteFit\(fit\.doc, FIT_PAGE, newZoom, fit\.pageW, fit\.pageH\)/);
   assert.match(r.slice(r.indexOf('export async function presetFitScale(')), /_noteFit\(fit\.doc, FIT_PAGE, zoom, fit\.pageW, fit\.pageH\)/);
   // The continuous view keeps one zoom for all pages (fit width on the widest).
-  assert.match(r.slice(r.indexOf('function _carryFitTo(')), /if \(doc\.viewMode === 'continuous' \|\| doc\.facingSpread\) return false;/);
+  assert.match(r.slice(r.indexOf('function _carriedFitFor(')), /if \(doc\.viewMode === 'continuous' \|\| doc\.facingSpread\) return null;/);
 });
 
 test('the tablet refits a layout change in the mode of the last fit', () => {

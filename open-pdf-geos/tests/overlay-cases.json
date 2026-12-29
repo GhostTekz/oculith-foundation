@@ -1,0 +1,38 @@
+{
+  "about": "Overlay cases with worked answers, read by the Rust tests (page_geometry.rs) and the JavaScript tests (page-overlay.test.mjs), so the geometry engine and the built-in routine are held to the same numbers. Coordinates and sizes are in page units. 'working' says how each answer was worked out by hand. A round corner is drawn with 32 sides per full circle: that circle's area is 16*sin(2*pi/32)*r*r and its edge 64*sin(pi/32)*r.",
+  "tolerance": 1e-06,
+  "locate": [
+    {"name": "inside, on the edge, on a corner, outside, in a notch", "ring": [[0, 0], [10, 0], [10, 10], [5, 5], [0, 10]], "points": [[2, 2], [10, 4], [0, 0], [11, 4], [5, 8]], "expected": [true, true, true, false, false]}
+  ],
+  "split": [
+    {"name": "two zones share a border", "shapes": [{"parts": [[[0, 0], [20, 0], [20, 10], [0, 10]]], "holes": []}], "layers": [[[[0, -5], [10, -5], [10, 15], [0, 15]], [[10, -5], [20, -5], [20, 15], [10, 15]]]], "expected": [{"zones": [0], "area": 100}, {"zones": [1], "area": 100}], "working": "each zone holds half of 20*10"},
+    {"name": "overlapping zones count the overlap once, for the first", "shapes": [{"parts": [[[0, 0], [20, 0], [20, 10], [0, 10]]], "holes": []}], "layers": [[[[0, 0], [12, 0], [12, 10], [0, 10]], [[8, 0], [20, 0], [20, 10], [8, 10]]]], "expected": [{"zones": [0], "area": 120}, {"zones": [1], "area": 80}], "working": "12*10, then 20*10 - 120"},
+    {"name": "a cut-out on the border and a part outside every zone", "shapes": [{"parts": [[[0, 0], [20, 0], [20, 10], [0, 10]]], "holes": [[[8, 4], [12, 4], [12, 6], [8, 6]]]}], "layers": [[[[0, 0], [10, 0], [10, 10], [0, 10]]]], "expected": [{"zones": [0], "area": 96}, {"zones": [null], "area": 96}], "working": "(20*10 - 4*2) / 2"},
+    {"name": "two layers", "shapes": [{"parts": [[[0, 0], [20, 0], [20, 10], [0, 10]]], "holes": []}], "layers": [[[[0, 0], [10, 0], [10, 10], [0, 10]], [[10, 0], [20, 0], [20, 10], [10, 10]]], [[[0, 0], [20, 0], [20, 4], [0, 4]]]], "expected": [{"zones": [0, 0], "area": 40}, {"zones": [0, null], "area": 60}, {"zones": [1, 0], "area": 40}, {"zones": [1, null], "area": 60}], "working": "each half 10 wide, 4 high in the second layer's outline and 6 above it"},
+    {"name": "overlapping parts of one shape count once", "shapes": [{"parts": [[[0, 0], [10, 0], [10, 10], [0, 10]], [[5, 0], [15, 0], [15, 10], [5, 10]]], "holes": []}], "layers": [[[[0, 0], [5, 0], [5, 10], [0, 10]]]], "expected": [{"zones": [0], "area": 50}, {"zones": [null], "area": 100}], "working": "the union is 15*10"},
+    {"name": "two takeoffs that overlap count once, and one fills the other's cut-out", "shapes": [{"parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [[[2, 2], [6, 2], [6, 6], [2, 6]]]}, {"parts": [[[1, 1], [15, 1], [15, 9], [1, 9]]], "holes": []}], "layers": [[[[0, 0], [10, 0], [10, 10], [0, 10]]]], "expected": [{"zones": [0], "area": 100}, {"zones": [null], "area": 40}], "working": "10*10 with the cut-out filled, then 5*8 past it"}
+  ],
+  "corridor": [
+    {"name": "one straight run", "segments": [[[0, 0], [10, 0]]], "width": 2, "extra": [], "area": 20, "perimeter": 24, "working": "10*2 and 2*(10+2)"},
+    {"name": "a crossing counts once", "segments": [[[0, 0], [10, 0]], [[5, -5], [5, 5]]], "width": 2, "extra": [], "area": 36, "perimeter": 40, "working": "20+20-2*2; four arms of 4 long, both sides, and four ends of 2: 4*8+8"},
+    {"name": "a tee", "segments": [[[0, 0], [10, 0]], [[5, 0], [5, 6]]], "width": 2, "extra": [], "area": 30, "perimeter": 34, "working": "20 + 2*5; 10+2+4+5+2+5+4+2"},
+    {"name": "a corner with its filler", "segments": [[[0, 0], [10, 0]], [[10, 0], [10, 10]]], "width": 2, "extra": [[[10, 0], [10, -1], [11, -1], [11, 0]]], "area": 40, "perimeter": 44, "working": "two runs of 10*2, less the 1*1 they share, plus the 1*1 corner; outer edge 11+11, inner 9+9, ends 2+2"},
+    {"name": "a manhole on the run", "segments": [[[0, 0], [20, 0]]], "width": 2, "extra": [[[8, -3], [14, -3], [14, 3], [8, 3]]], "area": 64, "perimeter": 52, "working": "20*2 + 6*6 - 6*2; run edges 2*14, two ends of 2, four sides of 6 less two openings of 2"},
+    {"name": "a closed ring of runs has a hole", "segments": [[[1, 0], [11, 0]], [[12, 1], [12, 11]], [[11, 12], [1, 12]], [[0, 11], [0, 1]]], "width": 2, "extra": [[[-1, -1], [1, -1], [1, 1], [-1, 1]], [[11, -1], [13, -1], [13, 1], [11, 1]], [[11, 11], [13, 11], [13, 13], [11, 13]], [[-1, 11], [1, 11], [1, 13], [-1, 13]]], "area": 96, "perimeter": 96, "working": "14*14 - 10*10; 4*14 + 4*10"}
+  ],
+  "buffer": [
+    {"name": "around a line", "lines": [[[0, 0], [10, 0]]], "rings": [], "distance": 2, "area": 52.485780609032204, "perimeter": 32.54619396218376, "working": "10*4 and one 32-sided circle of radius 2"},
+    {"name": "around a rectangle", "lines": [], "rings": [[[0, 0], [10, 0], [10, 6], [0, 6]]], "distance": 3, "area": 184.09300637032246, "perimeter": 50.81929094327563, "working": "10*6 + 3*32 and one 32-sided circle of radius 3"}
+  ],
+  "overlaps": [
+    {"name": "a ring, a line, and things that only touch", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [], "items": [{"ring": [[8, 8], [12, 8], [12, 12], [8, 12]]}, {"ring": [[10, 0], [15, 0], [15, 5], [10, 5]]}, {"line": [[-5, 5], [15, 5]]}, {"line": [[20, 0], [20, 10]]}, {"line": [[5, 5], [5, 20]]}], "expected": [{"area": 4, "length": 0}, {"area": 0, "length": 0}, {"area": 0, "length": 10}, {"area": 0, "length": 0}, {"area": 0, "length": 5}]},
+    {"name": "a hole in the shape", "parts": [[[0, 0], [10, 0], [10, 10], [0, 10]]], "holes": [[[4, 0], [6, 0], [6, 10], [4, 10]]], "items": [{"line": [[0, 5], [10, 5]]}, {"ring": [[3, 3], [7, 3], [7, 4], [3, 4]]}], "expected": [{"area": 0, "length": 8}, {"area": 2, "length": 0}]}
+  ],
+  "node": [
+    {"name": "two runs that join are one", "lines": [[[0, 0], [5, 0]], [[5, 0], [5, 5]]], "count": 1, "ends": [[0, 0], [5, 5]]},
+    {"name": "a branch on the middle of a run", "lines": [[[0, 0], [10, 0]], [[4, 0], [4, 6]]], "count": 3, "ends": [[0, 0], [4, 6], [10, 0]]},
+    {"name": "a closed ring has no ends", "lines": [[[0, 0], [10, 0], [10, 10]], [[10, 10], [0, 10], [0, 0]]], "count": 1, "ends": []},
+    {"name": "a crossing", "lines": [[[0, 0], [10, 0]], [[5, -5], [5, 5]]], "count": 4, "ends": [[0, 0], [5, -5], [5, 5], [10, 0]]},
+    {"name": "a run drawn twice", "lines": [[[0, 0], [10, 0]], [[10, 0], [0, 0]]], "count": 1, "ends": [[0, 0], [10, 0]]}
+  ]
+}

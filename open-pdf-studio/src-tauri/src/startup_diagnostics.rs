@@ -8,6 +8,10 @@ use tauri::State;
 const MAX_LOG_BYTES: u64 = 512 * 1024;
 const ALLOWED_PHASES: &[&str] = &[
     "native-created",
+    // Whether GEOS was found in the app's geos/ folder; the installers' start
+    // checks refuse a package in which it was not.
+    "geometry-engine-loaded",
+    "geometry-engine-missing",
     "frontend-boot-start",
     "frontend-rendered",
     "frontend-ready",

@@ -101,7 +101,7 @@ function main() {
   if (only.length) crates = crates.filter(([pkg]) => only.includes(pkg));
   if (crates.some(([pkg]) => pkg === 'open-pdf-geos') && !process.env.GEOS_PREFIX) {
     if (geosMode !== 'skip') {
-      console.error('GEOS_PREFIX is not set, so the page-geometry tests (open-pdf-geos) cannot run. Build the library with scripts/provide-geos.sh, or pass --geos=skip to leave them out.');
+      console.error('GEOS_PREFIX is not set, so the page-geometry tests (open-pdf-geos) cannot run. Build the library with node scripts/geos-runtime.mjs --prefix DIR, or pass --geos=skip to leave them out.');
       process.exit(1);
     }
     crates = crates.filter(([pkg]) => pkg !== 'open-pdf-geos');

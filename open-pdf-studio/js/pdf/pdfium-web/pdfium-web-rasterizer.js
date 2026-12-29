@@ -14,6 +14,9 @@
 //    document bij PDF.js, en na een fout in de module voor de hele sessie).
 
 import { pdfiumMatrix, extraRotatie } from './pdfium-matrix.js';
+import { createRenderQueue, ON_SCREEN, BACKGROUND, DROPPED } from './render-queue.js';
+import { createSheetPixels } from './sheet-pixels.js';
+import { registerBitmapCache, enforceBitmapBudget } from '../bitmap-budget.js';
 
 /** Regels voor "mag PDFium deze pagina tekenen" (puur; zie pdfiumWebRasterizer). */
 export function pdfiumWebToegestaan({ inTauri, voorkeur, heeftBytes, ocgAfwijkend, moduleKapot, docKapot }) {
@@ -65,19 +68,65 @@ function recycleWhenIdle() {
     recycleTimer = null;
     if (!worker) return;
     if (wachtend.size > 0) { recycleWhenIdle(); return; }
-    try { worker.terminate(); } catch { /* gone */ }
-    worker = null;
-    geopend = new WeakMap();
-    openLijst.length = 0;
+    endWorker();
     console.log('[pdfium-web] worker renewed: its heap passed the mark');
   }, RECYCLE_DELAY_MS);
+}
+
+function endWorker() {
+  try { worker?.terminate(); } catch { /* gone */ }
+  worker = null;
+  swollenBy = null;
+  parsedOnScreen = null;
+  geopend = new WeakMap();
+  openLijst.length = 0;
+}
+
+// The sheet whose render took the heap past RECYCLE_BYTES, until the worker is
+// renewed. Work waiting in the queue would keep the idle timer from ever
+// firing, so the worker is renewed before another sheet is drawn on top of it.
+let swollenBy = null;
+// The sheet on screen this worker last drew: it still holds that page parsed.
+let parsedOnScreen = null;
+
+const INTERRUPTED = new Error('PDFium worker interrupted for the sheet on screen');
+
+const queue = createRenderQueue({
+  beforeStart(job) {
+    if (swollenBy && swollenBy !== job.sheet && wachtend.size === 0) endWorker();
+  },
+  // PDFium cannot stop halfway: end the worker. A document read by range
+  // opens again from its cross-reference; one held in memory would have to be
+  // copied into the new worker whole, so there the render is waited for.
+  interrupt(running, job) {
+    if (!running.byRange) return false;
+    // A zoom on the sheet the worker has parsed is quicker after a short wait
+    // than in a new worker that has to parse it again.
+    if (parsedOnScreen === job.sheet) return false;
+    for (const w of wachtend.values()) if (!['render', 'openUrl', 'close'].includes(w.type)) return false;
+    const pending = [...wachtend.values()];
+    wachtend.clear();
+    endWorker();
+    for (const w of pending) w.reject(INTERRUPTED);
+    return true;
+  },
+});
+
+const sheets = createSheetPixels();
+registerBitmapCache('pdfium-web-sheets', { bytes: sheets.bytes, evictOldest: sheets.evictOldest });
+const drawing = new Map(); // sheet key -> the queued render of it
+const sourceIds = new WeakMap(); // bytes or range source -> number, for the keys
+let sourceCount = 0;
+function sourceId(source) {
+  if (!sourceIds.has(source)) sourceIds.set(source, ++sourceCount);
+  return sourceIds.get(source);
 }
 
 function vraag(bericht, transfer = []) {
   const w = zorgVoorWorker();
   const id = ++volgnummer;
   return new Promise((resolve, reject) => {
-    wachtend.set(id, { resolve, reject });
+    wachtend.set(id, { resolve, reject, type: bericht.type });
     w.postMessage({ id, ...bericht }, transfer);
   });
 }
@@ -97,7 +146,10 @@ function openSource(source) {
   if (!p) {
     const docKey = `d${++docTeller}`;
     p = vraag({ type: 'openUrl', docKey, url: source.url, length: source.length }).then(() => docKey);
-    p.catch(() => { kapotteBytes.add(source); geopend.delete(source); });
+    p.catch((e) => {
+      if (e !== INTERRUPTED) kapotteBytes.add(source);
+      if (geopend.get(source) === p) geopend.delete(source);
+    });
     geopend.set(source, p);
     openLijst.push({ bytes: source, docKey });
     while (openLijst.length > MAX_OPEN_DOCS) {
@@ -114,6 +166,7 @@ const openDoc = (b) => (isRangeSource(b) ? openSource(b) : openBytes(b));
 
 /** Closes a document's copy in the PDFium worker (its tab closed). */
 export function closePdfiumWeb(bytesOrSource) {
+  sheets.dropSource(bytesOrSource);
   const i = openLijst.findIndex((o) => o.bytes === bytesOrSource);
   if (i < 0) return;
   const [oud] = openLijst.splice(i, 1);
@@ -159,32 +212,65 @@ function naarRaster(antwoord) {
  * @param {(page: object, renderParams: object|null) => string[]|null} o.toonNms
  *   /NM's van de markeringen die met hun eigen uiterlijk getekend worden, of
  *   null (geen annotaties)
+ * @param {number} [o.revision]          the version of the file these bytes are
  */
-export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, toonNms }) {
+export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, toonNms, revision = 0 }) {
   if (!pdfiumWebToegestaan({ inTauri, voorkeur, heeftBytes: !!bytes?.length, ocgAfwijkend, moduleKapot,
     docKapot: bytes ? kapotteBytes.has(bytes) : false })) return null;
 
-  async function teken(page, viewport, k, uitsnede, breedte, hoogte, renderParams) {
+  async function teken(page, viewport, k, uitsnede, breedte, hoogte, renderParams,
+    { priority = ON_SCREEN, wanted = null, keep = false } = {}) {
     if (moduleKapot || kapotteBytes.has(bytes)) return null;
     try {
       // PDF.js levert ook voor een PDF zonder /UserUnit expliciet 1.
       // Ontbrekende of ongeldige metadata blijft bij de PDF.js-renderroute.
       const userUnit = page.userUnit;
       if (!Number.isFinite(userUnit) || userUnit <= 0) return null;
-      const docKey = await openDoc(bytes);
       const basis = page.getViewport({ scale: 1, rotation: page.rotate || 0 });
+      const rotation = extraRotatie(viewport.rotation, page.rotate);
       const matrix = pdfiumMatrix({
         W: basis.width, H: basis.height,
-        rotatie: extraRotatie(viewport.rotation, page.rotate),
+        rotatie: rotation,
         schaal: viewport.scale, k, userUnit, minX: uitsnede.minX, minY: uitsnede.minY,
       });
-      const t0 = performance.now();
-      const antwoord = await vraag({ type: 'render', docKey, pageIndex: page.pageNumber - 1,
-        width: breedte, height: hoogte, matrix, show: toonNms(page, renderParams) });
-      const canvas = naarRaster(antwoord);
-      if (antwoord.heapBytes > RECYCLE_BYTES) recycleWhenIdle();
-      console.log(`[pdfium-web] render ${breedte}x${hoogte}: PDFium ${antwoord.ms} ms, totaal ${Math.round(performance.now() - t0)} ms`);
-      return canvas;
+      const show = toonNms(page, renderParams);
+      const sheet = `${sourceId(bytes)}|${page.pageNumber}`;
+      const work = async (job) => {
+        const docKey = await openDoc(bytes);
+        const t0 = performance.now();
+        const antwoord = await vraag({ type: 'render', docKey, pageIndex: page.pageNumber - 1,
+          width: breedte, height: hoogte, matrix, show, passing: job.priority !== ON_SCREEN });
+        if (job.priority === ON_SCREEN) parsedOnScreen = sheet;
+        if (antwoord.heapBytes > RECYCLE_BYTES) { swollenBy = sheet; recycleWhenIdle(); }
+        console.log(`[pdfium-web] render ${breedte}x${hoogte}: PDFium ${antwoord.ms} ms, totaal ${Math.round(performance.now() - t0)} ms`);
+        return antwoord;
+      };
+      const request = { sheet, priority, wanted, work, byRange: isRangeSource(bytes) };
+      if (!keep) {
+        const antwoord = await queue.add(request).promise;
+        return antwoord === DROPPED ? DROPPED : naarRaster(antwoord);
+      }
+      // Everything the pixels depend on: the file's version, the sheet, how
+      // it lies on the bitmap and which markups are drawn into it.
+      const key = `${sheet}|${revision}|${breedte}x${hoogte}|${matrix.join(',')}|${JSON.stringify(show)}`;
+      const held = sheets.get(key);
+      if (held) return naarRaster(held);
+      let pending = drawing.get(key);
+      if (pending) pending.raise(priority);
+      else {
+        pending = queue.add(request);
+        drawing.set(key, pending);
+        const done = () => { if (drawing.get(key) === pending) drawing.delete(key); };
+        pending.promise.then((antwoord) => {
+          done();
+          if (antwoord === DROPPED || kapotteBytes.has(bytes)) return;
+          sheets.set(key, { rgba: antwoord.rgba, width: antwoord.width, height: antwoord.height,
+            source: bytes, page: page.pageNumber, rotation, plain: !show });
+          enforceBitmapBudget();
+        }, done);
+      }
+      const antwoord = await pending.promise;
+      return antwoord === DROPPED ? DROPPED : naarRaster(antwoord);
     } catch (e) {
       console.warn('[pdfium-web] terug naar PDF.js:', e?.message || e);
       if (/LoadMemDocument|niet geopend/.test(String(e?.message))) kapotteBytes.add(bytes);
@@ -194,9 +280,22 @@ export function pdfiumWebRasterizer({ bytes, inTauri, voorkeur, ocgAfwijkend, to
 
   return {
     naam: 'pdfium',
-    /** Hele pagina op k bitmap-px per CSS-px; canvas van breedte x hoogte, of null. */
-    renderPagina: ({ page, viewport, k, breedte, hoogte, renderParams }) =>
-      teken(page, viewport, k, { minX: 0, minY: 0 }, breedte, hoogte, renderParams),
+    /**
+     * Hele pagina op k bitmap-px per CSS-px; canvas van breedte x hoogte, of null.
+     * With a `priority` below ON_SCREEN (render-queue.js) and `wanted`, a
+     * render nobody waits for yet: it can come back as DROPPED.
+     */
+    renderPagina: ({ page, viewport, k, breedte, hoogte, renderParams, priority, wanted }) =>
+      teken(page, viewport, k, { minX: 0, minY: 0 }, breedte, hoogte, renderParams, { priority, wanted, keep: true }),
+    /** A small picture of the page without markups (thumbnail, preview); pixels, DROPPED or null. */
+    renderSmall: ({ page, viewport, k, width, height, wanted }) =>
+      teken(page, viewport, k, { minX: 0, minY: 0 }, width, height, null, { priority: BACKGROUND, wanted }),
+    /** The pixels of a sheet already drawn whole, without markups in them, or null. */
+    drawnSheet(page, viewport) {
+      const rotation = extraRotatie(viewport.rotation, page.rotate);
+      const held = sheets.find((s) => s.source === bytes && s.page === page.pageNumber && s.rotation === rotation && s.plain);
+      return held ? naarRaster(held) : null;
+    },
     /** Uitsnede (viewport-CSS-px) op dpr; canvas, of null. */
     renderUitsnede: ({ page, viewport, uitsnede, dpr, breedte, hoogte, renderParams }) =>
       teken(page, viewport, dpr, uitsnede, breedte, hoogte, renderParams),

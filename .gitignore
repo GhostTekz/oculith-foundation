@@ -24,6 +24,10 @@ open-pdf-studio/src-tauri/binaries/ocudraw-community-pdfium-worker-*
 # macOS in-proc PDFium: door CI opgehaald (SHA-256-geverifieerd), niet gecommit
 binaries/macos-universal/
 
+# GEOS: built from its pinned source by scripts/geos-runtime.mjs, not committed
+open-pdf-studio/src-tauri/binaries/geos/*
+!open-pdf-studio/src-tauri/binaries/geos/README.md
+
 # OCR runtime assets (Tesseract trained-data + CJK font): opgehaald door
 # scripts/ocr-runtime.mjs (SHA-256-geverifieerd), niet gecommit.
 open-pdf-studio/src-tauri/resources/tessdata/

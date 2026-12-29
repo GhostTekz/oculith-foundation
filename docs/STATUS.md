@@ -1,32 +1,32 @@
 # Status
 
-Checked at public `main` `d68dae7`, 28 November 2026. This page lists what
+Checked at public `main` `7a427dc`, 25 December 2026. This page lists what
 has been published from this repository and what the published evidence does
 and does not show. A continuous-integration result is evidence only for the
 commit it ran on.
 
-## Published releases
+## Published release
 
 | Release | Published | Built from | Workflow run |
 | --- | --- | --- | --- |
-| [v2026.68.35](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.35) (latest) | 17 November 2026 | `d68dae7` | [44095795595](https://github.com/GhostTekz/oculith-foundation/actions/runs/44095795595) |
-| [v2026.68.34](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.34) | 15 November 2026 | `2cefe8b` | [43769666930](https://github.com/GhostTekz/oculith-foundation/actions/runs/43769666930) |
-| [v2026.68.0](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.0) | 15 November 2026 | `9d1df24` | [43760969458](https://github.com/GhostTekz/oculith-foundation/actions/runs/43760969458) |
+| [v2026.68.65](https://github.com/GhostTekz/oculith-foundation/releases/tag/v2026.68.65) (latest) | 25 December 2026 | `7a427dc` | [51839782604](https://github.com/GhostTekz/oculith-foundation/actions/runs/51839782604) |
 
-Each release has a Windows x64 NSIS installer, a Linux DEB and AppImage, and
-a macOS Apple silicon app as a zip. v2026.68.34 and v2026.68.35 were built by
-the release path in [Building](BUILDING.md#release-builds-and-updates): they
-carry signed updater artefacts and `latest.json`, and installed copies check
-for updates. v2026.68.0 predates that path and has no update check; a copy of
-it does not update itself, so install a newer release over it.
+Older releases may be withdrawn from download.
+
+The release has a Windows x64 NSIS installer, a Linux DEB and AppImage, a
+macOS Apple silicon app as a zip and an Android APK. It was built by the
+release path in [Building](BUILDING.md#release-builds-and-updates): it
+carries signed updater artefacts and `latest.json`, and installed copies check
+for updates. v2026.68.0, the first release, has no update check: install a
+newer release over it.
 
 The installers are not code-signed: Windows SmartScreen and macOS Gatekeeper
 ask for confirmation. The macOS app is not notarized.
 
 ## Verified
 
-For v2026.68.35, the `Foundation installers` run named above passed every job
-on `d68dae7`, and `Foundation CI` passed on the same commit. In that run:
+For v2026.68.65, the `Foundation installers` run named above passed every job
+on `7a427dc`, and `Foundation CI` passed on the same commit. In that run:
 
 - the public source boundary and dependency inventory checks passed;
 - the DEB was installed in a clean Ubuntu 22.04 container and the app started;
@@ -46,17 +46,16 @@ on `d68dae7`, and `Foundation CI` passed on the same commit. In that run:
   and audited but not started. Opening, marking up, measuring, saving and
   reopening a PDF has not been checked on either system with the released
   packages.
+- **The Android app on a tablet.** The APK is built, signed and audited in
+  the run; starting it on a device is not part of the run.
 - **An update from one release to the next** on an installed copy. The
   signed artefacts and `latest.json` are published; downloading and
   installing them from the update window has not been recorded for any
   platform.
 - **Reproducible builds.** The receipts tie each installer's digest to a
   source commit; they do not prove the installer was built from it.
-- The **Check for updates when the app starts** preference is in the source
-  after v2026.68.35 and is not in a published release yet. Until it is, the
-  released builds always check once at start.
 
 The geometry, layer-output and file-fidelity limits in the
 [guide](GUIDE.md) and [PDF layers](PDF-LAYERS.md) remain in force. The
 [development baseline](DEVELOPMENT-BASELINE.md) is the historical 30 October
-record; its results are not evidence for these releases.
+record; its results are not evidence for this release.

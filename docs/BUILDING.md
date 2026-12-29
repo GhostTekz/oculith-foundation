@@ -119,33 +119,21 @@ A push to `main` makes the `Foundation installers` workflow (`.github/workflows/
 
 A fork that publishes its own releases needs its own key pair: generate one with `npx tauri signer generate`, put the public key and the fork's own endpoint in `tauri.community.conf.json`, and store the private key and its password as Actions secrets. A build without the private key is unchanged: no updater artefacts and no update check. The installers are not code-signed for Windows SmartScreen or macOS Gatekeeper; the update signature only proves that an update comes from the holder of the update key.
 
-## Optional: GEOS geometry
+## GEOS geometry
 
-GEOS gives exact offsets, trims, splits and Dynamic Fill polygonize. It is off by default. Without it, the app uses its JavaScript geometry and works the same, except in those stored results. The area of a single markup does not depend on it: the built-in routine unites overlapping parts and handles holes and islands on every platform. Schedule totals do not depend on it either: they are the sum of the rows in every build. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
+The desktop app uses GEOS 3.14.1 for exact offsets, trims, splits and Dynamic Fill polygonize. `npm run build` (and so every installer build) first runs `npm run prepare:geos`: it downloads the pinned source, checks its SHA-256, builds the two shared libraries with CMake, and puts them in `open-pdf-studio/src-tauri/binaries/geos/`. That takes a few minutes the first time and is skipped while the folder holds the same build. An installer build stops when GEOS cannot be built; `npm run tauri:dev` does not build it: run `npm run prepare:geos` once to work with the engine, or the app uses its built-in geometry.
 
-You need GEOS 3.14.1 as a shared library (`libgeos_c`). Point the build at it with `GEOS_PREFIX`, the directory that contains `lib/libgeos_c.so`. A system install is found through `pkg-config` instead.
-
-```bash
-# test the bridge crate
-GEOS_PREFIX=~/.local/opt/geos-3.14.1/usr cargo test -p open-pdf-geos
-```
-
-To build the Linux app with GEOS, from `open-pdf-studio/`:
+The app loads the libraries at start from the folder `geos/` in its resources, and from nowhere else. Nothing of GEOS is compiled or linked into the program. **About** shows the version in use. When the folder is missing or its files cannot be used, the app uses its JavaScript geometry and works the same, except in those stored results. The area of a single markup does not depend on GEOS: the built-in routine unites overlapping parts and handles holes and islands on every platform. Schedule totals do not depend on it either: they are the sum of the rows. The tablet app and the browser preview have no GEOS. See [Architecture](ARCHITECTURE.md#open-pdf-geos) for what uses it.
 
 ```bash
-export GEOS_PREFIX=~/.local/opt/geos-3.14.1/usr
-export TURBOJPEG_SOURCE=explicit
-export TURBOJPEG_DYNAMIC=1
-export TURBOJPEG_LIB_DIR=/usr/lib
-export TURBOJPEG_INCLUDE_DIR=/usr/include
-export RUSTFLAGS='-C link-arg=-Wl,-rpath,$ORIGIN -C link-arg=-Wl,--disable-new-dtags'
-npx tauri build --features geos --no-bundle
+# in open-pdf-studio/: build the libraries into a folder, then test the bridge crate against them
+node scripts/geos-runtime.mjs --prefix ~/geos-3.14.1
+GEOS_PREFIX=~/geos-3.14.1 cargo test -p open-pdf-geos
 ```
 
-- The program is `target/release/open-pdf-studio` at the repository root.
-- `libgeos_c.so.1` and `libgeos.so.3.14.1` must sit beside the program, or on the loader path. The rpath above makes the program look beside itself.
+- To use your own build of GEOS 3.14 or a later 3.x, replace the files in the installed app's `geos/` folder and keep their names (`geos/README.md` there lists them).
+- To build the app without the GEOS commands, pass `--no-default-features` to Cargo.
 - Do not link GEOS statically. GEOS is LGPL-2.1-only. A package that ships it must include the GEOS notice and offer the source of the same GEOS build. The notice files are in `src-tauri/package-notices/` (`GEOS-NOTICE.txt` and `LGPL-2.1.txt`).
-- `npm run tauri:community` does not take `--features`; use the command above for a GEOS build.
 
 ## Where the outputs go
 

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { geosFiles } from './geos-runtime.mjs';
 import { verifyFoundationPackage } from './verify-foundation-package.mjs';
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -39,6 +40,9 @@ test('extracted Foundation package carries exact notices and no private add-on f
       buildInstructions: `${sourceRepository}/blob/${commit}/docs/BUILDING.md`,
     };
     await writeFile(sourceRouteFile, JSON.stringify(sourceRoute));
+    const geos = path.join(resources, 'geos');
+    await mkdir(geos, { recursive: true });
+    for (const name of ['README.md', ...geosFiles().names]) await writeFile(path.join(geos, name), 'geometry');
     const icons = path.join(root, 'usr', 'share', 'icons', 'hicolor', '32x32', 'apps');
     await mkdir(icons, { recursive: true });
     await writeFile(path.join(icons, 'ocudraw-community.png'), 'public icon');
@@ -79,6 +83,14 @@ test('extracted Foundation package carries exact notices and no private add-on f
     await assert.rejects(verifyFoundationPackage(root), /Symlink in packaged resource path/);
     await rm(sourceRouteFile);
     await writeFile(sourceRouteFile, JSON.stringify(sourceRoute));
+
+    // The geometry library ships as its own replaceable files, never missing.
+    for (const name of ['README.md', ...geosFiles().names]) {
+      await rm(path.join(geos, name));
+      await assert.rejects(verifyFoundationPackage(root), new RegExp(`Missing packaged resource: geos/${name.replaceAll('.', '\\.')}`));
+      await writeFile(path.join(geos, name), 'geometry');
+    }
+    await verifyFoundationPackage(root);
 
     const license = path.join(resources, 'notices', 'Oculith-Draw-LICENSE.md');
     await writeFile(license, 'incomplete license');

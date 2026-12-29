@@ -184,9 +184,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .geos
-          key: geos-${{ runner.os }}-ubuntu22.04-${{ hashFiles('open-pdf-studio/scripts/provide-geos.sh') }}
+          key: geos-${{ runner.os }}-ubuntu22.04-${{ hashFiles('open-pdf-studio/scripts/geos-runtime.mjs') }}
       - name: Provide GEOS
-        run: bash scripts/provide-geos.sh "$GEOS_PREFIX"
+        run: node scripts/geos-runtime.mjs --prefix "$GEOS_PREFIX"
       - name: Test the workspace crates
         timeout-minutes: 30
         run: node scripts/rust-tests.mjs

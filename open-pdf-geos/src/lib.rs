@@ -2,19 +2,33 @@
 //!
 //! Coordinates are PDF user space: origin at the bottom left, y upward,
 //! before display rotation. The GEOS context is created on the calling
-//! thread and is never shared. See `docs/developer/geos.md`.
+//! thread and is never shared.
+//!
+//! GEOS is a separate shared library, opened by `load` at run time. Nothing
+//! of it is compiled or linked into this crate, so the program starts without
+//! it and a user can replace it. See `docs/developer/geos.md`.
 
+use libloading::Library;
 use std::error::Error;
-use std::ffi::c_void;
+use std::ffi::{c_void, CStr};
 use std::fmt;
 use std::marker::PhantomData;
 use std::os::raw::{c_char, c_int, c_uint};
+use std::path::Path;
 use std::rc::Rc;
+use std::sync::OnceLock;
+
+mod overlay;
+pub use overlay::{
+    buffer_around, corridor, locate_points, node_lines, overlaps, split_shapes, Overlap,
+    OverlapItem, Region, SplitPiece,
+};
 
 type GeosHandle = *mut c_void;
 type GeosGeom = *mut c_void;
 type GeosSeq = *mut c_void;
 
+const CAP_ROUND: c_int = 1;
 const CAP_FLAT: c_int = 2;
 const JOIN_ROUND: c_int = 1;
 const JOIN_MITRE: c_int = 2;
@@ -31,7 +45,38 @@ const GEOM_COLLECTION: c_int = 7;
 /// crosses or overlaps itself covers every lobe it winds around.
 const MAKE_VALID_STRUCTURE: c_int = 1;
 
-extern "C" {
+/// Declares the C functions this crate calls. Each becomes a field of `Api`,
+/// read from the loaded library by name, and a function of the same name that
+/// calls it. Those functions run only inside `with_geos`, which has checked
+/// that the library is loaded.
+macro_rules! geos_api {
+    ($(fn $name:ident($($arg:ident: $kind:ty),* $(,)?) $(-> $ret:ty)?;)*) => {
+        #[allow(non_snake_case)]
+        struct Api {
+            $($name: unsafe extern "C" fn($($kind),*) $(-> $ret)?,)*
+        }
+
+        impl Api {
+            /// Every function, or the name of the first one the library lacks.
+            unsafe fn read(library: &Library) -> Result<Self, String> {
+                Ok(Self {
+                    $($name: *library
+                        .get(concat!(stringify!($name), "\0").as_bytes())
+                        .map_err(|_| concat!(stringify!($name), " is missing").to_string())?,)*
+                })
+            }
+        }
+
+        $(
+            #[allow(non_snake_case, clippy::too_many_arguments)]
+            unsafe fn $name($($arg: $kind),*) $(-> $ret)? {
+                (engine().api.$name)($($arg),*)
+            }
+        )*
+    };
+}
+
+geos_api! {
     fn GEOS_init_r() -> GeosHandle;
     fn GEOS_finish_r(handle: GeosHandle);
     fn GEOSCoordSeq_create_r(handle: GeosHandle, size: c_uint, dims: c_uint) -> GeosSeq;
@@ -59,6 +104,15 @@ extern "C" {
         ngeoms: c_uint,
     ) -> GeosGeom;
     fn GEOSArea_r(handle: GeosHandle, geometry: *const c_void, area: *mut f64) -> c_int;
+    fn GEOSLength_r(handle: GeosHandle, geometry: *const c_void, length: *mut f64) -> c_int;
+    fn GEOSNode_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSLineMerge_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSPointOnSurface_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
+    fn GEOSPreparedCovers_r(
+        handle: GeosHandle,
+        prepared: *const c_void,
+        geometry: *const c_void,
+    ) -> c_char;
     fn GEOSUnion_r(handle: GeosHandle, a: *const c_void, b: *const c_void) -> GeosGeom;
     fn GEOSUnaryUnion_r(handle: GeosHandle, geometry: *const c_void) -> GeosGeom;
     fn GEOSDifference_r(handle: GeosHandle, a: *const c_void, b: *const c_void) -> GeosGeom;
@@ -135,6 +189,102 @@ extern "C" {
     ) -> *const c_void;
 }
 
+/// The library file `load` opens. It finds the GEOS C++ library beside itself.
+pub const LIBRARY_NAME: &str = if cfg!(target_os = "windows") {
+    "geos_c.dll"
+} else if cfg!(target_os = "macos") {
+    "libgeos_c.1.dylib"
+} else {
+    "libgeos_c.so.1"
+};
+
+/// The oldest GEOS release line accepted. An older one lacks functions or
+/// gives other areas than the ones stored in drawings.
+const OLDEST: (u32, u32) = (3, 14);
+
+struct Engine {
+    version: String,
+    api: Api,
+    /// Never closed: a thread's context is finished when that thread ends,
+    /// which can be after everything else.
+    _library: Library,
+}
+
+static ENGINE: OnceLock<Engine> = OnceLock::new();
+
+fn engine() -> &'static Engine {
+    ENGINE.get().expect("with_geos checked that GEOS is loaded")
+}
+
+/// Loads the shared library from `dir`, once per process, and returns its
+/// version. Only that folder is searched: a file of the same name elsewhere on
+/// the computer is never picked up. After a failure every operation returns an
+/// error, and `load` may be tried again.
+pub fn load(dir: &Path) -> Result<&'static str, String> {
+    if let Some(engine) = ENGINE.get() {
+        return Ok(&engine.version);
+    }
+    let file = dir.join(LIBRARY_NAME);
+    if !file.is_absolute() {
+        return Err("the GEOS folder must be an absolute path".into());
+    }
+    if !file.is_file() {
+        return Err(format!("{LIBRARY_NAME} is not installed with this build"));
+    }
+    let library = unsafe { open(&file) }.map_err(|err| format!("{LIBRARY_NAME} did not load: {err}"))?;
+    let version = unsafe {
+        let read: libloading::Symbol<unsafe extern "C" fn() -> *const c_char> = library
+            .get(b"GEOSversion\0")
+            .map_err(|_| "GEOSversion is missing".to_string())?;
+        CStr::from_ptr(read()).to_string_lossy().into_owned()
+    };
+    // "3.14.1-CAPI-1.20.5"
+    let version = version.split('-').next().unwrap_or_default().to_string();
+    if !accepted(&version) {
+        return Err(format!(
+            "GEOS {version} is not supported; {}.{} or a later 3.x is needed",
+            OLDEST.0, OLDEST.1
+        ));
+    }
+    let api = unsafe { Api::read(&library) }?;
+    Ok(&ENGINE
+        .get_or_init(|| Engine {
+            version,
+            api,
+            _library: library,
+        })
+        .version)
+}
+
+/// The version of the loaded library, or None when there is none.
+pub fn version() -> Option<&'static str> {
+    ENGINE.get().map(|engine| engine.version.as_str())
+}
+
+fn accepted(version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(major), Some(minor)) => major == OLDEST.0 && minor >= OLDEST.1,
+        _ => false,
+    }
+}
+
+#[cfg(not(windows))]
+unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
+    Library::new(file)
+}
+
+/// Looks for geos.dll in the folder of geos_c.dll, not in the program's.
+#[cfg(windows)]
+unsafe fn open(file: &Path) -> Result<Library, libloading::Error> {
+    use libloading::os::windows;
+    windows::Library::load_with_flags(
+        file,
+        windows::LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | windows::LOAD_LIBRARY_SEARCH_SYSTEM32,
+    )
+    .map(Library::from)
+}
+
 /// A GEOS call failed. The text is a static reason, with no geometry data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GeosError(&'static str);
@@ -190,6 +340,9 @@ thread_local! {
 }
 
 fn with_geos<T>(body: impl FnOnce(GeosHandle) -> Result<T, GeosError>) -> Result<T, GeosError> {
+    if ENGINE.get().is_none() {
+        return Err(GeosError("geometry engine is not available"));
+    }
     CONTEXT.with(|slot| {
         let mut ctx = slot.borrow_mut();
         if ctx.is_none() {
@@ -360,7 +513,8 @@ fn repaired_polygon(handle: GeosHandle, ring: &[(f64, f64)]) -> Result<Geom, Geo
     })
 }
 
-fn unary_union(handle: GeosHandle, geoms: Vec<Geom>) -> Result<Geom, GeosError> {
+/// One collection that owns `geoms`.
+fn collection(handle: GeosHandle, geoms: Vec<Geom>) -> Result<Geom, GeosError> {
     let mut ptrs = Vec::with_capacity(geoms.len());
     for geom in geoms {
         ptrs.push(geom.geometry);
@@ -378,10 +532,14 @@ fn unary_union(handle: GeosHandle, geoms: Vec<Geom>) -> Result<Geom, GeosError> 
     if collection.is_null() {
         return Err(GeosError("GEOSGeom_createCollection_r failed"));
     }
-    let collection = Geom {
+    Ok(Geom {
         handle,
         geometry: collection,
-    };
+    })
+}
+
+fn unary_union(handle: GeosHandle, geoms: Vec<Geom>) -> Result<Geom, GeosError> {
+    let collection = collection(handle, geoms)?;
     let unioned = unsafe { GEOSUnaryUnion_r(handle, collection.geometry) };
     if unioned.is_null() {
         return Err(GeosError("GEOSUnaryUnion_r failed"));
@@ -396,7 +554,7 @@ fn overlay(
     handle: GeosHandle,
     left: Geom,
     right: Geom,
-    op: unsafe extern "C" fn(GeosHandle, *const c_void, *const c_void) -> GeosGeom,
+    op: unsafe fn(GeosHandle, *const c_void, *const c_void) -> GeosGeom,
     failure: &'static str,
 ) -> Result<Geom, GeosError> {
     let geometry = unsafe { op(handle, left.geometry, right.geometry) };
@@ -615,7 +773,7 @@ fn relate_point(
     ring: &[(f64, f64)],
     x: f64,
     y: f64,
-    pred: unsafe extern "C" fn(GeosHandle, *const c_void, *const c_void) -> c_char,
+    pred: unsafe fn(GeosHandle, *const c_void, *const c_void) -> c_char,
     failure: &'static str,
 ) -> Result<bool, GeosError> {
     if !x.is_finite() || !y.is_finite() {
@@ -830,7 +988,7 @@ pub fn difference_area(first: &[(f64, f64)], second: &[(f64, f64)]) -> Result<f6
 fn overlay_area(
     first: &[(f64, f64)],
     second: &[(f64, f64)],
-    op: unsafe extern "C" fn(GeosHandle, *const c_void, *const c_void) -> GeosGeom,
+    op: unsafe fn(GeosHandle, *const c_void, *const c_void) -> GeosGeom,
     failure: &'static str,
 ) -> Result<f64, GeosError> {
     with_geos(|handle| {

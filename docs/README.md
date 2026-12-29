@@ -66,7 +66,7 @@ The map of the window: menu bar, toolbars, panel hosts, profiles, and the Pages 
 
 ### [Building from source](BUILDING.md)
 
-How to build the app on Linux, Windows and macOS. It lists the tools and system libraries you need, the npm commands for a native build and a frontend-only build, the checks to run, the optional GEOS geometry feature, and where the build outputs go.
+How to build the app on Linux, Windows and macOS. It lists the tools and system libraries you need, the npm commands for a native build and a frontend-only build, the checks to run, the GEOS geometry library, and where the build outputs go.
 
 ### [Releasing](RELEASING.md)
 

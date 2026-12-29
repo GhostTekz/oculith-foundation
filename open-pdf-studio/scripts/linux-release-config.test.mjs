@@ -110,6 +110,7 @@ test('every AppImage build pins the same checksum-verified linuxdeploy (#362)', 
     assert.ok(workflow.includes('Provide pinned linuxdeploy (Linux)'), `${name} provides linuxdeploy`);
     assert.ok(workflow.includes(url), `${name} downloads the pinned release`);
     assert.ok(workflow.includes(sha), `${name} verifies the checksum`);
+    assert.ok(workflow.includes('bash scripts/provide-linuxdeploy-plugins.sh "$tools"'), `${name} provides the pinned plug-ins`);
   }
 });
 

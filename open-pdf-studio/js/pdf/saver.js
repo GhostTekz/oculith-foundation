@@ -12,7 +12,7 @@ import { layoutTextboxForExport, verticaleTekstVerschuiving } from '../annotatio
 import { markDocumentSaved, updateWindowTitle } from '../ui/chrome/tabs.js';
 import { updateStatusMessage } from '../ui/chrome/status-bar.js';
 import { isTauri, isMobile as isMobilePlatform, nativePathAccess, invoke, readBinaryFile, writeBinaryFileAtomic, appendBinaryFileAtomic, saveFileDialog, unlockFile, lockFile, mobileDocumentAppend } from '../core/platform.js';
-import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration } from './loader.js';
+import { getCachedPdfBytes, getPdfBytes, setCachedPdfBytes, hidePdfABar, adoptSavedGeneration, tooLargeToParseWhole } from './loader.js';
 import { diskIdentityOf, matchesIdentity, rememberDiskIdentity, isChangedOnDisk, asChangedOnDisk } from './disk-identity.js';
 import { CHANGED_ON_DISK as SOURCE_CHANGED } from './file-range.js';
 import { PDFDocument, PDFString, PDFHexString, PDFName, PDFArray, PDFStream, PDFRef, PDFDict, degrees,
@@ -711,6 +711,20 @@ export async function extractedPdfBytes(activeDoc, numbers, options = {}) {
   return { bytes, editsUnchanged: () => saveEditSnapshot(activeDoc) === editSnapshot };
 }
 
+// The opened version of a set as a whole, for a page extract its range reader
+// refused. A tablet keeps its limit: a very large set does not fit in memory.
+async function wholeExtractSource(source, { reason }) {
+  if (tooLargeToParseWhole(source)) {
+    throw new Error(i18next.t(`dialogs:extractPages.${reason ? 'failedRead' : 'missing'}`));
+  }
+  try {
+    // A closed handle, or a file another program changed, still fails here.
+    return source.readAll ? await source.readAll() : await source.read(0, source.length);
+  } catch (cause) {
+    throw new Error(i18next.t('dialogs:extractPages.failedRead'), { cause });
+  }
+}
+
 // The render revision of a path as the loader stamps a read with it
 // (loader.js pdfLibSource): -1 (no version) while a write to it runs.
 function renderRevisieVan(pad) {
@@ -812,14 +826,27 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       const { readRangeSaveDocument } = await import('./range-document.js');
       const read = await readRangeSaveDocument(extractSource, { extract });
       if (read.reason === 'encrypted') throw new Error(i18next.t('dialogs:extractPages.protected'));
-      if (read.reason) throw new Error(i18next.t('dialogs:extractPages.failedRead'));
-      if (read.leftOut.size) throw new Error(i18next.t('dialogs:extractPages.missing'));
       if (!stillCurrent() || activeDoc._rangeSource !== extractSource) throw changedDuringSave();
-      pdfDocLib = await PDFDocument.load(read.bytes, { updateMetadata: false, throwOnInvalidObject: true });
-      // Unselected pages refer to streams absent from this temporary PDF.
-      // Never let a new markup occupy one of those object numbers.
-      reserveObjectNumbers(pdfDocLib.context, read.xref.size);
-      selectedRefs = read.selected;
+      if (read.reason || read.leftOut.size) {
+        // The range reader is strict: one damaged object, an unusual
+        // cross-reference or a very large set stops it. The whole file opens
+        // for Save, so read it the same way here, from the opened version.
+        console.warn(`[saver] page extract by range not possible (${read.reason || 'long stream'}): reading the whole file`);
+        existingPdfBytes = await wholeExtractSource(extractSource, read);
+        if (!stillCurrent() || activeDoc._rangeSource !== extractSource) throw changedDuringSave();
+        try {
+          pdfDocLib = await PDFDocument.load(existingPdfBytes, { updateMetadata: false });
+        } catch (cause) {
+          const key = isEncryptedRefusal(cause) ? 'protected' : 'failedRead';
+          throw new Error(i18next.t(`dialogs:extractPages.${key}`), { cause });
+        }
+      } else {
+        pdfDocLib = await PDFDocument.load(read.bytes, { updateMetadata: false, throwOnInvalidObject: true });
+        // Unselected pages refer to streams absent from this temporary PDF.
+        // Never let a new markup occupy one of those object numbers.
+        reserveObjectNumbers(pdfDocLib.context, read.xref.size);
+        selectedRefs = read.selected;
+      }
     } else if (!range) {
       // Get original PDF bytes (from cache or disk, with memory key fallback for untitled docs)
       const _svBytes = performance.now();

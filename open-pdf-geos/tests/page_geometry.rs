@@ -1,8 +1,18 @@
 use open_pdf_geos::{
-    area_with_hole, contains_point, contains_points, covers_point, crossing_points,
-    difference_area, flat_buffer_area, group_net_area, intersection_area, net_area, offset_curve,
-    polygonize, ring_area, simplify_line, union_area, AreaShape,
+    area_with_hole, buffer_around, contains_point, contains_points, corridor, covers_point,
+    crossing_points, difference_area, flat_buffer_area, group_net_area, intersection_area, load,
+    locate_points, net_area, node_lines, offset_curve, overlaps, polygonize, ring_area,
+    simplify_line, split_shapes, union_area, AreaShape, OverlapItem,
 };
+
+/// Loads the library under GEOS_PREFIX. A run without one fails: these tests
+/// must not pass without checking anything.
+fn engine() {
+    let prefix = std::env::var("GEOS_PREFIX").expect("set GEOS_PREFIX to a GEOS 3.14.1 build");
+    let folder = if cfg!(windows) { "bin" } else { "lib" };
+    let version = load(&std::path::Path::new(&prefix).join(folder)).expect("GEOS loads");
+    assert_eq!(version, "3.14.1", "the stored areas were worked out with this release");
+}
 
 fn near(actual: f64, expected: f64, tolerance: f64) {
     assert!(
@@ -13,12 +23,14 @@ fn near(actual: f64, expected: f64, tolerance: f64) {
 
 #[test]
 fn unit_square_has_area_one() {
+    engine();
     let square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     near(ring_area(&square).unwrap(), 1.0, 1e-9);
 }
 
 #[test]
 fn half_overlap_of_two_unit_squares_has_union_area_one_and_a_half() {
+    engine();
     let left = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     let right = [(0.5, 0.0), (1.5, 0.0), (1.5, 1.0), (0.5, 1.0)];
     near(union_area(&left, &right).unwrap(), 1.5, 1e-9);
@@ -26,6 +38,7 @@ fn half_overlap_of_two_unit_squares_has_union_area_one_and_a_half() {
 
 #[test]
 fn square_with_a_square_hole_reports_the_net_area() {
+    engine();
     let outer = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0), (0.0, 2.0)];
     let hole = [(0.5, 0.5), (1.5, 0.5), (1.5, 1.5), (0.5, 1.5)];
     near(area_with_hole(&outer, &hole).unwrap(), 3.0, 1e-9);
@@ -33,12 +46,14 @@ fn square_with_a_square_hole_reports_the_net_area() {
 
 #[test]
 fn flat_corridor_area_matches_width_times_length() {
+    engine();
     let area = flat_buffer_area((0.0, 0.0), (10.0, 0.0), 2.0).unwrap();
     near(area, 20.0, 1e-6);
 }
 
 #[test]
 fn net_area_subtracts_every_hole_and_counts_an_overlap_once() {
+    engine();
     let outer = vec![(0.0, 0.0), (3.0, 0.0), (3.0, 3.0), (0.0, 3.0)];
     let hole_a = vec![(0.5, 0.5), (1.5, 0.5), (1.5, 1.5), (0.5, 1.5)];
     // 1 by 1, inside the outer square, and clear of the first hole.
@@ -72,6 +87,7 @@ fn same_cycle(actual: &[(f64, f64)], expected: &[(f64, f64)]) {
 
 #[test]
 fn a_self_crossing_ring_reports_both_lobes() {
+    engine();
     // (0,0)-(1,1) crosses (1,0)-(0,1) at (0.5,0.5). The shoelace of the ring
     // is 0. The two triangles each have area 0.25.
     let bowtie = vec![(0.0, 0.0), (1.0, 1.0), (1.0, 0.0), (0.0, 1.0)];
@@ -80,6 +96,7 @@ fn a_self_crossing_ring_reports_both_lobes() {
 
 #[test]
 fn group_net_counts_an_overlap_once_and_keeps_a_hole_until_it_is_filled() {
+    engine();
     let left = shape(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], &[]);
     let right = shape(&[(0.5, 0.0), (1.5, 0.0), (1.5, 1.0), (0.5, 1.0)], &[]);
     near(group_net_area(&[left, right]).unwrap(), 1.5, 1e-6);
@@ -110,6 +127,7 @@ fn shape(outer: &[(f64, f64)], holes: &[&[(f64, f64)]]) -> AreaShape {
 
 #[test]
 fn crossing_points_are_only_the_places_two_paths_meet() {
+    engine();
     let horizontal = [(0.0, 1.0), (2.0, 1.0)];
     let vertical = [(1.0, 0.0), (1.0, 2.0)];
     let hit = crossing_points(&horizontal, &vertical).unwrap();
@@ -143,6 +161,7 @@ fn crossing_points_are_only_the_places_two_paths_meet() {
 
 #[test]
 fn offset_of_a_horizontal_segment_follows_the_page_side() {
+    engine();
     let line = [(0.0, 0.0), (10.0, 0.0)];
     let left = offset_curve(&line, 2.0, 1.0, false).unwrap();
     assert_eq!(left.len(), 2, "{left:?}");
@@ -161,6 +180,7 @@ fn offset_of_a_horizontal_segment_follows_the_page_side() {
 
 #[test]
 fn offset_of_a_square_expands_through_the_mitred_corners() {
+    engine();
     let square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     let expanded = offset_curve(&square, 1.0, 1.0, true).unwrap();
     same_cycle(
@@ -177,6 +197,7 @@ fn offset_of_a_square_expands_through_the_mitred_corners() {
 
 #[test]
 fn contains_excludes_the_boundary_and_covers_includes_it() {
+    engine();
     let square = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     assert!(contains_point(&square, 0.5, 0.5).unwrap());
     assert!(covers_point(&square, 0.5, 0.5).unwrap());
@@ -191,6 +212,7 @@ fn contains_excludes_the_boundary_and_covers_includes_it() {
 
 #[test]
 fn simplify_drops_a_collinear_point_and_keeps_square_corners() {
+    engine();
     let line = [(0.0, 0.0), (0.5, 0.0), (1.0, 0.0)];
     assert_eq!(
         simplify_line(&line, 0.0, false).unwrap(),
@@ -208,6 +230,7 @@ fn simplify_drops_a_collinear_point_and_keeps_square_corners() {
 
 #[test]
 fn polygonize_unit_square_edges_have_area_one() {
+    engine();
     let lines = vec![
         vec![(0.0, 0.0), (1.0, 0.0)],
         vec![(1.0, 0.0), (1.0, 1.0)],
@@ -229,6 +252,7 @@ fn polygonize_unit_square_edges_have_area_one() {
 
 #[test]
 fn half_overlap_intersection_and_difference_are_one_half() {
+    engine();
     let left = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
     let right = [(0.5, 0.0), (1.5, 0.0), (1.5, 1.0), (0.5, 1.0)];
     near(intersection_area(&left, &right).unwrap(), 0.5, 1e-9);
@@ -246,6 +270,7 @@ fn square_edges(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Vec<(f64, f64)>> {
 
 #[test]
 fn polygonize_donut_linework_locks_observed_faces() {
+    engine();
     // GEOS 3.14.1 emits both the holed shell and the inner face. They share
     // no area, so the areas sum to the outer square.
     let mut lines = square_edges(0.0, 0.0, 2.0, 2.0);
@@ -269,6 +294,7 @@ fn polygonize_donut_linework_locks_observed_faces() {
 
 #[test]
 fn an_island_inside_a_cavity_is_counted() {
+    engine();
     // Outer 12 by 10, cavity 8 by 6, island 2 by 2: 120 - 48 + 4 = 76.
     // Uniting every part and then removing every hole gave 72: the cavity
     // took the island with it.
@@ -284,6 +310,7 @@ fn an_island_inside_a_cavity_is_counted() {
 
 #[test]
 fn an_explicit_exterior_cut_removes_nothing() {
+    engine();
     // A ring handed in as a hole but lying outside every part: 12*10 = 120.
     let outer = vec![(0.0, 0.0), (12.0, 0.0), (12.0, 10.0), (0.0, 10.0)];
     let outside = vec![(20.0, 0.0), (24.0, 0.0), (24.0, 3.0), (20.0, 3.0)];
@@ -441,6 +468,7 @@ impl JsonReader<'_> {
 /// recorded in the file: even depth is a part, odd depth a hole.
 #[test]
 fn the_shared_cases_give_their_worked_answers() {
+    engine();
     let text = include_str!("area-cases.json");
     let file = JsonReader {
         bytes: text.as_bytes(),
@@ -512,4 +540,163 @@ fn the_shared_cases_give_their_worked_answers() {
             "{name} = {expected} is missing from the case file"
         );
     }
+}
+
+fn pairs(value: &Json) -> Vec<(f64, f64)> {
+    value
+        .list()
+        .iter()
+        .map(|point| {
+            let pair = point.list();
+            (pair[0].number().unwrap(), pair[1].number().unwrap())
+        })
+        .collect()
+}
+
+fn rings(value: &Json) -> Vec<Vec<(f64, f64)>> {
+    value.list().iter().map(pairs).collect()
+}
+
+fn case_shape(case: &Json) -> AreaShape {
+    AreaShape {
+        parts: rings(case.get("parts").unwrap()),
+        holes: rings(case.get("holes").unwrap()),
+    }
+}
+
+/// The cases the editor's built-in overlay routines are tested on
+/// (`open-pdf-studio/js/annotations/page-overlay.test.mjs`).
+#[test]
+fn the_shared_overlay_cases_give_their_worked_answers() {
+    engine();
+    let text = include_str!("overlay-cases.json");
+    let file = JsonReader {
+        bytes: text.as_bytes(),
+        at: 0,
+    }
+    .value();
+    let tolerance = file.get("tolerance").and_then(Json::number).unwrap();
+    let number = |case: &Json, key: &str| case.get(key).and_then(Json::number).unwrap();
+    let cases = |group: &str| {
+        let list = file.get(group).unwrap().list();
+        assert!(!list.is_empty(), "{group} has cases");
+        list
+    };
+
+    for case in cases("locate") {
+        let held = locate_points(
+            &[pairs(case.get("ring").unwrap())],
+            &pairs(case.get("points").unwrap()),
+        )
+        .unwrap();
+        let expected: Vec<bool> = case
+            .get("expected")
+            .unwrap()
+            .list()
+            .iter()
+            .map(|answer| matches!(answer, Json::Bool(true)))
+            .collect();
+        assert_eq!(held, vec![expected]);
+    }
+
+    for case in cases("split") {
+        let layers: Vec<_> = case.get("layers").unwrap().list().iter().map(rings).collect();
+        let shapes: Vec<_> = case.get("shapes").unwrap().list().iter().map(case_shape).collect();
+        let pieces = split_shapes(&shapes, &layers).unwrap();
+        let expected = case.get("expected").unwrap().list();
+        assert_eq!(pieces.len(), expected.len(), "{}", case.get("name").unwrap().text());
+        for (piece, wanted) in pieces.iter().zip(expected) {
+            let zones: Vec<Option<usize>> = wanted
+                .get("zones")
+                .unwrap()
+                .list()
+                .iter()
+                .map(|zone| zone.number().map(|value| value as usize))
+                .collect();
+            assert_eq!(piece.zones, zones);
+            near(piece.area, number(wanted, "area"), tolerance);
+        }
+    }
+
+    for case in cases("corridor") {
+        let segments: Vec<_> = rings(case.get("segments").unwrap())
+            .into_iter()
+            .map(|line| (line[0], line[1]))
+            .collect();
+        let ground = corridor(
+            &segments,
+            number(case, "width"),
+            &rings(case.get("extra").unwrap()),
+        )
+        .unwrap();
+        near(ground.area, number(case, "area"), tolerance);
+        near(ground.perimeter, number(case, "perimeter"), tolerance);
+        assert_eq!(ground.faces.len(), 1);
+    }
+
+    for case in cases("buffer") {
+        let around = buffer_around(
+            &rings(case.get("lines").unwrap()),
+            &rings(case.get("rings").unwrap()),
+            number(case, "distance"),
+        )
+        .unwrap();
+        near(around.area, number(case, "area"), tolerance);
+        near(around.perimeter, number(case, "perimeter"), tolerance);
+    }
+
+    for case in cases("overlaps") {
+        let items: Vec<_> = case
+            .get("items")
+            .unwrap()
+            .list()
+            .iter()
+            .map(|item| match item.get("ring") {
+                Some(ring) => OverlapItem::Ring(pairs(ring)),
+                None => OverlapItem::Line(pairs(item.get("line").unwrap())),
+            })
+            .collect();
+        let hits = overlaps(&case_shape(case), &items).unwrap();
+        for (hit, wanted) in hits.iter().zip(case.get("expected").unwrap().list()) {
+            let (area, length) = (number(wanted, "area"), number(wanted, "length"));
+            near(hit.area, area, tolerance);
+            near(hit.length, length, tolerance);
+            assert_eq!(hit.at.is_some(), area > 0.0 || length > 0.0);
+        }
+    }
+
+    for case in cases("node") {
+        let lines = node_lines(&rings(case.get("lines").unwrap())).unwrap();
+        assert_eq!(
+            lines.len(),
+            number(case, "count") as usize,
+            "{}",
+            case.get("name").unwrap().text()
+        );
+        let mut ends: Vec<(f64, f64)> = lines
+            .iter()
+            .flat_map(|line| [line[0], line[line.len() - 1]])
+            .collect();
+        ends.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let single: Vec<_> = ends
+            .iter()
+            .filter(|end| ends.iter().filter(|other| other == end).count() == 1)
+            .copied()
+            .collect();
+        assert_eq!(single, pairs(case.get("ends").unwrap()));
+    }
+}
+
+#[test]
+fn overlay_operations_refuse_input_without_an_answer() {
+    engine();
+    let square = vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    assert!(locate_points(&[square.clone()], &[(f64::NAN, 0.0)]).is_err());
+    assert!(corridor(&[((0.0, 0.0), (1.0, 0.0))], 0.0, &[]).is_err());
+    assert!(corridor(&[((1.0, 1.0), (1.0, 1.0))], 2.0, &[]).is_err());
+    assert!(corridor(&[], 2.0, &[]).is_err());
+    assert!(buffer_around(&[], &[square], -1.0).is_err());
+    assert!(buffer_around(&[], &[], 1.0).is_err());
+    assert!(node_lines(&[vec![(0.0, 0.0)]]).is_err());
+    assert!(split_shapes(&[], &[]).is_err());
 }

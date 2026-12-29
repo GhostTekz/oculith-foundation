@@ -12,13 +12,17 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Conduit fill is now an estimate until you load your company\'s own code tables: select a conduit and press Open code tables.',
-    'Comparing two revisions lines up sheets that only moved, so a shifted drawing no longer shows as changed.',
-    'Recovered markups you keep for later are offered again the next time you start.',
+    'Turning pages in a very large set is faster: the next pages are drawn while you look at this one.',
+    'Page thumbnails of a large set load faster and no longer stop halfway.',
+    'PVC conduit now starts from one support spacing for every size; your own code tables can set it by type and size.',
+    'The desktop app now includes the GEOS geometry library, which finishes outlines too complex for the built-in measuring.',
+    'On the desktop, Extract Pages now also works on large drawings it used to refuse.',
   ]),
   nl: Object.freeze([
-    'De buisvulling is nu een schatting totdat je de normtabellen van je eigen bedrijf laadt: selecteer een buis en druk op Normtabellen openen.',
-    'Bij het vergelijken van twee revisies worden verschoven bladen uitgelijnd, zodat ze niet meer als gewijzigd verschijnen.',
-    'Herstelde markeringen die je voor later bewaart, worden bij de volgende start opnieuw aangeboden.',
+    'Bladeren door een zeer grote set gaat sneller: de volgende bladen worden getekend terwijl je dit blad bekijkt.',
+    'Miniaturen van een grote set laden sneller en stoppen niet meer halverwege.',
+    'PVC-buis begint nu met één steunafstand voor elke maat; je eigen normtabellen kunnen die per type en maat instellen.',
+    'De desktop-app bevat nu de GEOS-geometriebibliotheek, die omtrekken afmaakt die te complex zijn voor de ingebouwde meting.',
+    'Op de desktop werkt Pagina\'s extraheren nu ook bij grote tekeningen die eerder werden geweigerd.',
   ]),
 });

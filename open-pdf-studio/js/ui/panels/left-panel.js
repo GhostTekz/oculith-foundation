@@ -2,6 +2,7 @@ import { state, getActiveDocument, getPageRotation } from '../../core/state.js';
 import { nativeRenderAvailable } from '../../core/platform.js';
 import { nativeOcgHasGroups, nativeOcgPdfJsConfig, nativeOcgRenderTicket, nativeOcgSelectionForDocument } from '../../pdf/native-ocg-selection.js';
 import { drawAnnotation } from '../../annotations/rendering.js';
+import { showRaster } from '../../pdf/raster-release.js';
 import { edition } from '../../editions/active.js';
 import { scrollThumbnailToPage } from '../../solid/stores/panels/thumbnailStore.js';
 import { thumbnailDocStillCurrent } from './thumbnail-doc-current.js';
@@ -110,6 +111,7 @@ const priorityPages = thumbnailQueue.pages;
 const visibleJobs = new Set();
 const actualThumbnailRenders = new Set();
 const MAX_VISIBLE_THUMBNAILS = 2;
+const NEAR_ROWS = { before: 4, after: 12 };
 let queuedDocId = null;
 
 // Track the last scroll position to continue loading from there
@@ -602,11 +604,15 @@ async function processNextThumbnail() {
 
     // A large set paints the thumbnails on screen. Walking every sheet
     // renders hundreds of pages through PDFium while the file stays open.
-    const visibleOnly = documentState.get(activeDocId)?.doc?._largeOpen === true;
+    // Where they are drawn off the main thread (webThumbnail), the rows just
+    // outside the view follow, so scrolling the strip meets drawn thumbnails.
+    const strip = documentState.get(activeDocId);
+    const large = strip?.doc?._largeOpen === true;
+    const visibleOnly = large && !strip.offThread;
 
     if (activeDocId && activeDocId === getActiveDocument()?.id &&
         documentState.has(activeDocId) && !visibleOnly && isPanelShown('thumbnails')) {
-      const processed = await processDocumentThumbnail(activeDocId);
+      const processed = await processDocumentThumbnail(activeDocId, large ? NEAR_ROWS : null);
       if (_thumbnailsPaused) {
         endPass('stop');
         return;
@@ -685,7 +691,8 @@ async function processPriorityThumbnail(docId) {
 }
 
 // Process one thumbnail for a specific document (sequential with wrap-around)
-async function processDocumentThumbnail(docId) {
+// `near`: only the rows from `before` above to `after` below the first row in view.
+async function processDocumentThumbnail(docId, near = null) {
   const docState = documentState.get(docId);
   const docCache = thumbnailCache.get(docId);
 
@@ -715,6 +722,7 @@ async function processDocumentThumbnail(docId) {
     }
 
     if (docCache.has(pageNum)) continue;
+    if (near && (pageNum < startPage - near.before || pageNum > startPage + near.after)) continue;
     const key = docKey(docId, pageNum);
     if (docInFlight.has(key) || actualThumbnailRenders.has(key) || docCooling(docId, pageNum)) {
       waiting = true;
@@ -782,6 +790,46 @@ function overlayAnnotationsOnCanvas(ctx, pageNum, scale, doc) {
 function thumbnailDataURL(canvas, ctx, pageNum, scale, doc) {
   overlayAnnotationsOnCanvas(ctx, pageNum, scale, doc);
   return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+// The page without its own markups from the PDFium web worker, with the
+// document's markups drawn on top. Null where that worker cannot draw this document.
+async function webThumbnail(pdfDoc, pageNum, rotation, doc) {
+  const { webRasterizerFor } = await import('../../pdf/renderer.js');
+  const rasterizer = await webRasterizerFor(doc);
+  if (!rasterizer) return null;
+  const page = await pdfDoc.getPage(pageNum);
+  const viewport = page.getViewport({ scale: 1, rotation: (page.rotate + rotation) % 360 });
+  let raster = rasterizer.drawnSheet(page, viewport);
+  if (!raster) {
+    const { DROPPED } = await import('../../pdf/pdfium-web/render-queue.js');
+    // Four times the thumbnail: PDFium draws no line thinner than a pixel, so a
+    // dense sheet drawn any smaller turns black. The size hardly costs time.
+    const k = Math.min(0.5, 560 / viewport.width);
+    raster = await rasterizer.renderSmall({ page, viewport, k,
+      width: Math.max(1, Math.round(viewport.width * k)), height: Math.max(1, Math.round(viewport.height * k)),
+      wanted: () => getActiveDocument() === doc && doc.pdfDoc === pdfDoc });
+    if (!raster) return null;
+    if (raster === DROPPED) return { deferred: 'cancelled' };
+  }
+  const src = document.createElement('canvas');
+  showRaster(src, raster);
+  const w = 140;
+  const h = Math.max(1, Math.round(src.height * w / src.width));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, 0, 0, w, h);
+  src.width = 0;
+  src.height = 0;
+  const strip = documentState.get(doc.id);
+  if (strip) strip.offThread = true;
+  return { dataURL: thumbnailDataURL(canvas, ctx, pageNum, w / viewport.width, doc), width: w, height: h };
 }
 
 // Render a single page thumbnail — prefers replaying JS-cached vector commands
@@ -931,14 +979,26 @@ async function renderThumbnailToDataURL(pdfDoc, pageNum, doc) {
     }
   }
 
-  // Fallback: PDF.js rendering
+  // Tablet and browser: PDFium in its own worker, or the sheet's pixels when
+  // it has already been drawn. PDF.js paints on the main thread, where one
+  // scanned sheet stopped the whole app for seconds.
+  if (doc?.filePath && !nativeRenderAvailable()) {
+    try {
+      const thumbnail = await webThumbnail(pdfDoc, pageNum, rotation, doc);
+      if (thumbnail) return thumbnail;
+    } catch (e) {
+      console.warn(`[Thumbnails] PDFium thumbnail failed for page ${pageNum}:`, e);
+    }
+  }
+
+  // Fallback: PDF.js rendering. No time limit here: the queue moves on after
+  // its own (renderThumbnailBounded) and still takes a picture that is late.
+  // A second limit threw late pictures away and started them again, so the
+  // thumbnail of a slow sheet never came.
   console.log(`[PERF-THUMB] page ${pageNum}: PDF.js fallback START`);
-  const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error('Render timeout')), 10000);
-  });
 
   try {
-    const renderPromise = (async () => {
+    const result = await (async () => {
       const page = await pdfDoc.getPage(pageNum);
       const extraRot = doc?.pageRotations?.[pageNum] || 0;
       const trOpts = { scale: 1 };
@@ -991,7 +1051,6 @@ async function renderThumbnailToDataURL(pdfDoc, pageNum, doc) {
       };
     })();
 
-    const result = await Promise.race([renderPromise, timeoutPromise]);
     console.log(`[PERF-THUMB] page ${pageNum}: PDF.js fallback DONE: ${(performance.now() - _th0).toFixed(0)}ms`);
     return result;
   } catch (err) {

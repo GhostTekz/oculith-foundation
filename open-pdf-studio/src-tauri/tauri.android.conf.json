@@ -8,6 +8,7 @@
     "externalBin": [],
     "fileAssociations": [],
     "resources": {
+      "binaries/geos": null,
       "resources/tessdata": null,
       "resources/fonts": null,
       "../../mcp-stdio/server.mjs": null,

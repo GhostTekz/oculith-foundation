@@ -2,6 +2,7 @@
 # Eén pad per regel, relatief aan open-pdf-studio/. Nieuwe tests hier toevoegen,
 # niet in package.json. Regels met # zijn commentaar.
 js/annotations/draw-lookup.test.mjs
+js/core/geos-engine.test.mjs
 js/annotations/area-cutout.test.mjs
 js/annotations/area-region.test.mjs
 js/annotations/value-change.test.mjs
@@ -119,6 +120,7 @@ js/solid/stores/count-undo.test.mjs
 js/solid/stores/count-store-strings.test.mjs
 js/core/undo-manager.test.mjs
 js/annotations/geos-area.test.mjs
+js/annotations/page-overlay.test.mjs
 js/annotations/path-cross.test.mjs
 js/quantities/group-net.test.mjs
 js/utils/date-formatter.test.mjs
@@ -169,6 +171,7 @@ js/pdf/pdfjs-idle-cleanup.test.mjs
 js/pdf/fit-carry.test.mjs
 js/pdf/render-budget.test.mjs
 js/pdf/pdfium-web/pdfium-web.test.mjs
+js/pdf/pdfium-web/render-queue.test.mjs
 js/pdf/ap-render-state.test.mjs
 js/pdf/ext-slot-visible.test.mjs
 js/pdf/ext-nm-page.test.mjs
@@ -288,6 +291,7 @@ js/annotations/minimummaat.test.mjs
 js/annotations/transforms-minimummaat.test.mjs
 js/annotations/greep-keuze.test.mjs
 js/annotations/rendering/wolk-kleine-maat.test.mjs
+scripts/retry-bundle.test.mjs
 scripts/perf/perf-verdict.test.mjs
 js/pdf/print-plaatsing.test.mjs
 js/annotations/rendering/uitvoer-lagen.test.mjs
