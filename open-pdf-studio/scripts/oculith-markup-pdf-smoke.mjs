@@ -74,7 +74,28 @@ try {
   assert.match(selectedText, /Text: Verify clearance/u);
   assert.doesNotMatch(selectedText, /Measurement shown on markup:/u);
   await selectedTask.destroy();
-  console.log('Markup PDF smoke passed: all and selected app-menu exports reopen');
+
+  // The Markups panel has its own export menu.
+  await page.evaluate(async () => {
+    const menu = await import('/js/solid/stores/appMenuStore.js');
+    menu.closeAppMenu();
+    const { switchLeftPanelTab } = await import('/js/ui/panels/left-panel.js');
+    switchLeftPanelTab('annotations');
+  });
+  const panelReports = {};
+  for (const format of ['csv', 'pdf', 'xml']) {
+    const saved = page.waitForEvent('download', { timeout: 20000 });
+    await page.locator('.ml-more > button').click();
+    await page.locator('.annotations-menu-submenu-trigger', { hasText: 'Summar' }).hover();
+    await page.getByText(`Summary as ${format.toUpperCase()}...`).click();
+    const file = await saved;
+    assert.equal(file.suggestedFilename(), `markup-review-markups-summary.${format}`);
+    panelReports[format] = await readFile(await file.path());
+  }
+  assert.match(panelReports.csv.toString('utf8'), /Verify clearance/u);
+  assert.match(panelReports.xml.toString('utf8'), /source="markup-review\.pdf"/u);
+  assert.equal(panelReports.pdf.subarray(0, 5).toString('latin1'), '%PDF-');
+  console.log('Markup PDF smoke passed: all and selected app-menu exports reopen, and the panel saves CSV, PDF and XML');
 } finally {
   await browser?.close();
   await server?.close();

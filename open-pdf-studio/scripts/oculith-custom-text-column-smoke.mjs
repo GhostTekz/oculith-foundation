@@ -1,3 +1,5 @@
+import { cellTexts, waitForCellTexts } from './cell-texts.mjs';
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -16,7 +18,7 @@ sheet.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-custom-text-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
@@ -49,6 +51,8 @@ try {
     const { switchLeftPanelTab } = await import('/js/ui/panels/left-panel.js');
     switchLeftPanelTab('annotations');
     const { updateAnnotationsList } = await import('/js/ui/panels/annotations-list.js');
+    // One group, so that a sort by column covers every row.
+    (await import('/js/solid/stores/panels/annotationsStore.js')).setSortMode('page');
     updateAnnotationsList();
   }, { bytes: Array.from(bytes), name, add });
   await load(input, 'custom-source.pdf', true);
@@ -60,8 +64,7 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('textbox', { name: 'Review phase · selected markup' }).fill('Phase α');
   await page.locator('form:has(#annotations-custom-value) button[type="submit"]').click();
-  await page.locator('.annotation-list-item[data-annotation-id="phase-a"] .annotation-cell-customText')
-    .filter({ hasText: 'Phase α' }).waitFor();
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id="phase-a"] .annotation-cell-customText', ['Phase α']);
   await page.getByRole('textbox', { name: 'Inspector note · selected markup' }).fill('Inspected A');
   await page.locator('form:has(#annotations-second-text-value) button[type="submit"]').click();
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
@@ -71,8 +74,7 @@ try {
     ?.selectedAnnotation?.id === 'phase-b');
   await page.getByRole('textbox', { name: 'Review phase · selected markup' }).fill('Phase B');
   await page.locator('form:has(#annotations-custom-value) button[type="submit"]').click();
-  await page.locator('.annotation-list-item[data-annotation-id="phase-b"] .annotation-cell-customText')
-    .filter({ hasText: 'Phase B' }).waitFor();
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id="phase-b"] .annotation-cell-customText', ['Phase B']);
   await page.getByRole('textbox', { name: 'Inspector note · selected markup' }).fill('Inspect B');
   await page.locator('form:has(#annotations-second-text-value) button[type="submit"]').click();
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
@@ -112,7 +114,7 @@ try {
       && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2 && ann.markupTextValue && ann.markupTextValue2).length === 2;
   });
-  assert.equal(await page.locator('.annotation-cell-customText').filter({ hasText: 'Phase α' }).count() > 0, true);
+  assert.ok((await cellTexts(page, '.annotation-cell-customText')).includes('Phase α'));
   // Simulate a save while the asynchronous catalog callback has not yet
   // populated the document field. The saver must recover it from source PDF.
   await page.evaluate(async () => {
@@ -133,21 +135,17 @@ try {
     .annotations.filter(ann => ann.page === 2).map(ann => ann.markupTextValue).sort());
   assert.deepEqual(values, ['Phase B', 'Phase α']);
   await page.getByRole('button', { name: /Sort Inspector note ascending/u }).click();
-  await page.waitForFunction(() => Array.from(document.querySelectorAll(
-    '.annotation-list-item[data-annotation-id] .annotation-cell-customText2'))
-    .map(node => node.textContent).join('|') === 'Inspect B|Inspected A');
-  const ordered = await page.locator('.annotation-list-item[data-annotation-id] .annotation-cell-customText2')
-    .allTextContents();
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id] .annotation-cell-customText2', ['Inspect B', 'Inspected A']);
+  const ordered = await cellTexts(page, '.annotation-list-item[data-annotation-id] .annotation-cell-customText2');
   assert.deepEqual(ordered, ['Inspect B', 'Inspected A']);
   await page.locator('.annotations-search').fill('Inspected A');
   await page.waitForFunction(() => document.querySelectorAll('.annotation-list-item[data-annotation-id]').length === 1);
-  assert.equal(await page.locator('.annotation-list-item[data-annotation-id] .annotation-cell-customText2')
-    .first().textContent(), 'Inspected A');
+  assert.equal((await cellTexts(page, '.annotation-list-item[data-annotation-id] .annotation-cell-customText2'))[0], 'Inspected A');
   await page.locator('.annotations-search').fill('');
-  const menu = page.locator('#annotations-panel .annotations-toolbar-btn').first();
+  const menu = page.getByRole('button', { name: 'Export and summary', exact: true });
   await menu.click();
   const csvPromise = page.waitForEvent('download');
-  await page.getByText('Export Comments to Data File... (CSV)').click();
+  await page.getByText('Export markups (CSV)…', { exact: true }).click();
   const csv = (await readFile(await (await csvPromise).path())).toString('utf8');
   assert.match(csv, /"Review phase"/u);
   assert.match(csv, /"Phase α"/u);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { openEditor } from './open-editor.mjs';
 import sharp from 'sharp';
 
 async function darkPixelBounds(image) {
@@ -29,7 +29,8 @@ async function darkPixelBounds(image) {
   return { minX, minY, maxX, maxY };
 }
 
-const browser = await chromium.launch({ headless: true });
+const editor = await openEditor();
+const { browser } = editor;
 
 try {
   const page = await browser.newPage({
@@ -37,7 +38,7 @@ try {
     deviceScaleFactor: 1,
   });
 
-  await page.goto('http://127.0.0.1:3041', { waitUntil: 'domcontentloaded' });
+  await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(400);
 
   const setup = await page.evaluate(async () => {
@@ -124,13 +125,13 @@ try {
     );
   });
   await page.waitForSelector('.pdf-text-editor');
-  await page.locator('.pdf-text-editor').evaluate(editor => editor.setSelectionRange(0, 0));
+  await page.locator('.pdf-text-editor').evaluate(editor => getSelection().collapse(editor, 0));
 
   const editorMetrics = await page.locator('.pdf-text-editor').evaluate((editor) => ({
     rect: editor.getBoundingClientRect().toJSON(),
     color: getComputedStyle(editor).color,
     font: getComputedStyle(editor).font,
-    value: editor.value,
+    value: editor.innerText,
   }));
   const editImage = await page.screenshot({ clip: setup.clip });
   const rendered = await darkPixelBounds(renderedImage);
@@ -175,7 +176,7 @@ try {
   await page.waitForTimeout(50);
   assert.equal(await page.locator('.pdf-text-editor').count(), 1,
     'Enter must insert a line break instead of closing a single-line PDF editor');
-  assert.match(await page.locator('.pdf-text-editor').inputValue(), /\n/);
+  assert.match(await page.locator('.pdf-text-editor').innerText(), /\n/);
   const multiLineHeight = await page.locator('.pdf-text-editor').evaluate(editor => editor.getBoundingClientRect().height);
   assert.ok(multiLineHeight > singleLineHeight,
     `Editor height must grow after Enter (${singleLineHeight}px -> ${multiLineHeight}px)`);
@@ -312,7 +313,7 @@ try {
   });
 
   await page.waitForSelector('.pdf-text-editor');
-  await page.locator('.pdf-text-editor').evaluate(editor => editor.setSelectionRange(0, 0));
+  await page.locator('.pdf-text-editor').evaluate(editor => getSelection().collapse(editor, 0));
   const sourceEditImage = await page.screenshot({ clip: setup.clip });
   const sourceEditing = await darkPixelBounds(sourceEditImage);
   assert.ok(Math.abs(sourceEditing.minX - rendered.minX) <= 1,
@@ -428,7 +429,7 @@ try {
     );
   });
   await page.waitForSelector('.pdf-text-editor');
-  await page.locator('.pdf-text-editor').evaluate(editor => editor.setSelectionRange(0, 0));
+  await page.locator('.pdf-text-editor').evaluate(editor => getSelection().collapse(editor, 0));
   const viewportEditImage = await page.screenshot({ clip: viewportSetup.clip });
   const viewportRendered = await darkPixelBounds(viewportRenderedImage);
   const viewportEditing = await darkPixelBounds(viewportEditImage);
@@ -439,5 +440,5 @@ try {
 
   console.log('Native PDF text editing test passed');
 } finally {
-  await browser.close();
+  await editor.close();
 }

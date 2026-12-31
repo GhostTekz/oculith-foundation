@@ -23,7 +23,13 @@ pub struct ContentStreamIter<'a> {
     /// inline image (tussen `ID` en `EI`), zodat de interpreter hem als
     /// DrawImage kan emitten. Overschreven bij elke volgende `ID`.
     last_inline: Option<(usize, usize)>,
+    /// How many lists and dictionaries are open around `pos`.
+    depth: usize,
 }
+
+/// Lists in lists. Reading and freeing them both recurse, so a file built to
+/// go deeper would end the program.
+const MAX_NESTING: usize = 100;
 
 #[inline(always)]
 fn is_ws(b: u8) -> bool {
@@ -37,7 +43,7 @@ fn is_delim(b: u8) -> bool {
 
 impl<'a> ContentStreamIter<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        ContentStreamIter { bytes, pos: 0, last_inline: None }
+        ContentStreamIter { bytes, pos: 0, last_inline: None, depth: 0 }
     }
 
     /// Byte-span (start, eind — exclusief) in de invoer-slice van de rauwe
@@ -74,6 +80,10 @@ impl<'a> ContentStreamIter<'a> {
     fn parse_operand(&mut self) -> Option<Object> {
         self.skip_ws_and_comments();
         let b = self.peek()?;
+        if self.depth >= MAX_NESTING && (b == b'[' || self.bytes[self.pos..].starts_with(b"<<")) {
+            self.pos += if b == b'[' { 1 } else { 2 };
+            return Some(Object::Null);
+        }
         match b {
             b'0'..=b'9' | b'+' | b'-' | b'.' => Some(self.parse_number()),
             b'/' => Some(self.parse_name()),
@@ -227,6 +237,7 @@ impl<'a> ContentStreamIter<'a> {
 
     fn parse_array(&mut self) -> Object {
         self.pos += 1; // '['
+        self.depth += 1;
         let mut out: Vec<Object> = Vec::new();
         loop {
             self.skip_ws_and_comments();
@@ -248,11 +259,13 @@ impl<'a> ContentStreamIter<'a> {
                 }
             }
         }
+        self.depth -= 1;
         Object::Array(out)
     }
 
     fn parse_dict(&mut self) -> Dictionary {
         self.pos += 2; // '<<'
+        self.depth += 1;
         let mut dict = Dictionary::new();
         loop {
             self.skip_ws_and_comments();
@@ -284,6 +297,7 @@ impl<'a> ContentStreamIter<'a> {
                 Some(_) => self.skip_token(),
             }
         }
+        self.depth -= 1;
         dict
     }
 

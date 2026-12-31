@@ -37,13 +37,15 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use lopdf::xref::{Xref, XrefEntry, XrefType};
-use lopdf::{Dictionary, Document, Object, ObjectId, ObjectStream, Reader, Stream, StringFormat};
+use lopdf::{Dictionary, Document, Object, ObjectId, ObjectStream, Stream, StringFormat};
 
 use super::ber::unix_tijd;
+use crate::pdf_reader::{load_as_stored, reader};
 
 const MAX_VELDDIEPTE: usize = 32;
-/// Hoogste nestdiepte van arrays en woordenboeken die we `lopdf` laten lezen.
-const MAX_NESTDIEPTE: usize = 256;
+/// Deepest nesting of arrays and dictionaries `lopdf` reads. It leaves out an
+/// object that goes deeper, and a signature must not go missing in silence.
+const MAX_NESTDIEPTE: usize = 100;
 /// Grens van `lopdf` voor geneste haakjes in een tekststring; dieper faalt de lezing.
 const MAX_HAAKJES: usize = 100;
 /// Grenzen voor het uitpakken van objectstromen (zie moduledocumentatie).
@@ -101,7 +103,7 @@ pub enum PdfLeesFout {
 
 enum Tekstsleutel {
     Geen,
-    Sleutel(Vec<u8>),
+    Sleutel(Box<lopdf::EncryptionState>),
     Onbekend,
 }
 
@@ -216,8 +218,7 @@ fn lees_veldenlijst_binnen(bytes: &[u8], grenzen: Uitpakgrenzen) -> Result<Velde
         return Err(te_diep_fout());
     }
     let bron = Bron::new(bytes);
-    let gewoon = veilig(|| Reader { buffer: bytes, document: Document::new() }.read(Some(zonder_streaminhoud)))
-        .and_then(Result::ok);
+    let gewoon = veilig(|| load_as_stored(bytes, zonder_streaminhoud)).flatten();
     let mut beste: Option<Veldenlijst> = None;
     if let Some(mut doc) = gewoon {
         let stromen_volledig = match veilig(|| voeg_objectstromen_toe(&mut doc, bytes, grenzen)) {
@@ -255,7 +256,7 @@ fn lees_veldenlijst_binnen(bytes: &[u8], grenzen: Uitpakgrenzen) -> Result<Velde
 /// [`voeg_objectstromen_toe`] daarna begrensd uit.
 fn zonder_streaminhoud(id: ObjectId, object: &mut Object) -> Option<(ObjectId, Object)> {
     if let Object::Stream(stroom) = object {
-        if stroom.dict.type_is(b"XRef") {
+        if stroom.dict.has_type(b"XRef") {
             return Some((id, Object::Null));
         }
         *object = Object::Dictionary(std::mem::take(&mut stroom.dict));
@@ -277,13 +278,13 @@ fn voeg_objectstromen_toe(doc: &mut Document, bytes: &[u8], grenzen: Uitpakgrenz
     let ids: Vec<ObjectId> = doc
         .objects
         .iter()
-        .filter(|(_, o)| matches!(o, Object::Dictionary(d) if d.type_is(b"ObjStm")))
+        .filter(|(_, o)| matches!(o, Object::Dictionary(d) if d.has_type(b"ObjStm")))
         .map(|(&id, _)| id)
         .collect();
     if ids.is_empty() {
         return Objectstromen::Gelezen { volledig: true };
     }
-    let mut lezer = Reader { buffer: bytes, document: Document::new() };
+    let mut lezer = reader(bytes, Document::new());
     lezer.document.reference_table = doc.reference_table.clone();
     let mut over = grenzen.totaal;
     let mut volledig = true;
@@ -321,7 +322,7 @@ fn pak_begrensd_uit(stroom: &mut Stream, per_stroom: usize, over: &mut usize) ->
         return true;
     }
     match stroom.filters() {
-        Ok(filters) if filters.len() == 1 && filters[0] == "FlateDecode" => {}
+        Ok(filters) if filters.len() == 1 && filters[0] == b"FlateDecode" => {}
         _ => return false,
     }
     let grens = per_stroom.min(*over);
@@ -336,11 +337,10 @@ fn pak_begrensd_uit(stroom: &mut Stream, per_stroom: usize, over: &mut usize) ->
     if stroom.dict.get(b"DecodeParms").is_ok() {
         // Een voorspeller maakt de uitvoer niet groter; `lopdf` past hem toe en
         // pakt daarvoor dezelfde, nu gemeten invoer nog eens uit.
-        stroom.decompress();
-    } else {
-        stroom.dict.remove(b"Filter");
-        stroom.set_content(uit);
+        return stroom.decompress().is_ok();
     }
+    stroom.dict.remove(b"Filter");
+    stroom.set_content(uit);
     true
 }
 
@@ -619,7 +619,7 @@ fn einde_uit(getallen: &[i64]) -> Option<usize> {
 /// Eén object lezen op een bekende positie in het bestand.
 fn lees_object_op(bytes: &[u8], id: ObjectId, positie: usize) -> Option<Object> {
     let offset = u32::try_from(positie).ok()?;
-    let mut lezer = Reader { buffer: bytes, document: Document::new() };
+    let mut lezer = reader(bytes, Document::new());
     lezer.document.reference_table.insert(id.0, XrefEntry::Normal { offset, generation: id.1 });
     veilig(|| lezer.get_object(id, &mut HashSet::new())).and_then(Result::ok)
 }
@@ -686,8 +686,8 @@ fn tekstsleutel(doc: &Document) -> Tekstsleutel {
     if doc.trailer.get(b"Encrypt").is_err() {
         return Tekstsleutel::Geen;
     }
-    match lopdf::encryption::get_encryption_key(doc, "", true) {
-        Ok(k) => Tekstsleutel::Sleutel(k),
+    match doc.authenticate_password("").and_then(|()| lopdf::EncryptionState::decode(doc, "")) {
+        Ok(k) => Tekstsleutel::Sleutel(Box::new(k)),
         Err(_) => Tekstsleutel::Onbekend,
     }
 }
@@ -696,7 +696,11 @@ fn tekst(sleutel: &Tekstsleutel, obj: &Object, bron: Option<ObjectId>) -> Option
     let ruw = obj.as_str().ok()?;
     let bytes = match (sleutel, bron) {
         (Tekstsleutel::Geen, _) => ruw.to_vec(),
-        (Tekstsleutel::Sleutel(k), Some(id)) => lopdf::encryption::decrypt_object(k, id, obj).ok()?,
+        (Tekstsleutel::Sleutel(k), Some(id)) => {
+            let mut open = obj.clone();
+            lopdf::encryption::decrypt_object(k, id, &mut open).ok()?;
+            open.as_str().ok()?.to_vec()
+        }
         _ => return None,
     };
     lopdf::decode_text_string(&Object::String(bytes, StringFormat::Literal)).ok()
@@ -1093,7 +1097,7 @@ fn herstel(bron: &Bron, grenzen: Uitpakgrenzen) -> Herstel {
         }
     }
     xref.size = xref.max_id() + 1;
-    let mut lezer = Reader { buffer: bytes, document: Document::new() };
+    let mut lezer = reader(bytes, Document::new());
     lezer.document.reference_table = xref.clone();
     let mut doc = Document::new();
     let mut herkomst: HashMap<ObjectId, usize> = HashMap::new();
@@ -1104,14 +1108,14 @@ fn herstel(bron: &Bron, grenzen: Uitpakgrenzen) -> Herstel {
         let Ok(obj) = lezer.get_object(id, &mut HashSet::new()) else { continue };
         let positie = offset as usize;
         let obj = match obj {
-            Object::Stream(stroom) if stroom.dict.type_is(b"ObjStm") => {
+            Object::Stream(stroom) if stroom.dict.has_type(b"ObjStm") => {
                 let dict = stroom.dict.clone();
                 stromen.push((positie, stroom));
                 Object::Dictionary(dict)
             }
             mut obj => {
                 if let Object::Stream(stroom) = &mut obj {
-                    if !stroom.dict.type_is(b"XRef") {
+                    if !stroom.dict.has_type(b"XRef") {
                         obj = Object::Dictionary(std::mem::take(&mut stroom.dict));
                     }
                 }
@@ -1260,6 +1264,8 @@ mod tests {
     }
 
     const SIG: &str = "<< /Type /Sig /SubFilter /ETSI.CAdES.detached /ByteRange [0 10 20 30] /Contents <3082000A> /M (D:20180901162846+02'00') /Reason (Proef) /Name (Jan) /Location (Delft) >>";
+
+    mod encrypted;
 
     fn standaard(trailer_extra: &str) -> Vec<u8> {
         bouw_pdf(
@@ -1598,9 +1604,9 @@ mod tests {
         // de stroom niet, zonder de hele stroom uit te pakken.
         let krap = Uitpakgrenzen { per_stroom: 1 << 20, totaal: 256 << 20 };
         assert!(lees_veldenlijst_binnen(&pdf, krap).map_or(true, |l| l.velden.is_empty()));
-        let mut doc = Reader { buffer: &pdf, document: Document::new() }.read(Some(zonder_streaminhoud)).unwrap();
+        let mut doc = load_as_stored(&pdf, zonder_streaminhoud).unwrap();
         assert!(matches!(voeg_objectstromen_toe(&mut doc, &pdf, krap), Objectstromen::Gelezen { volledig: false }));
-        let mut doc = Reader { buffer: &pdf, document: Document::new() }.read(Some(zonder_streaminhoud)).unwrap();
+        let mut doc = load_as_stored(&pdf, zonder_streaminhoud).unwrap();
         assert!(matches!(voeg_objectstromen_toe(&mut doc, &pdf, UITPAKGRENZEN), Objectstromen::Gelezen { volledig: true }));
         assert!(doc.objects.contains_key(&(6, 0)));
     }
@@ -1811,7 +1817,7 @@ endstream", inhoud.len());
             let _ = objectkoppen(&bytes);
             println!("objectkoppen {:?}", t.elapsed());
             let t = std::time::Instant::now();
-            let _ = Reader { buffer: &bytes, document: Document::new() }.read(Some(zonder_streaminhoud));
+            let _ = load_as_stored(&bytes, zonder_streaminhoud);
             println!("lezen met filter {:?}", t.elapsed());
         }
         let voor = piek();

@@ -47,7 +47,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(value => localStorage.setItem('oculithDraw.sheetRegister.v1', JSON.stringify(value)), manifest);
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
-  await page.locator('#left-panel .left-panel-tab[data-panel="sheets"]').click();
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="sheets"]').click();
   await page.locator('#sheets-panel .sheets-row').click();
 
   const openPrior = page.getByRole('button', { name: 'Open A-101 earlier revision A' });

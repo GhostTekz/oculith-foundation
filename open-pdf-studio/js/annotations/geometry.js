@@ -170,7 +170,7 @@ function getAnnotationCenterAndSize(ann) {
       }
       return { centerX: 0, centerY: 0, width: 0, height: 0 };
     }
-    case 'circle':
+    case 'circle': {
       const w = ann.width || ann.radius * 2;
       const h = ann.height || ann.radius * 2;
       const cx = ann.x !== undefined ? ann.x : ann.centerX - ann.radius;
@@ -181,7 +181,8 @@ function getAnnotationCenterAndSize(ann) {
         width: w,
         height: h
       };
-    case 'comment':
+    }
+    case 'comment': {
       const cw = ann.width || 24;
       const ch = ann.height || 24;
       return {
@@ -190,6 +191,7 @@ function getAnnotationCenterAndSize(ann) {
         width: cw,
         height: ch
       };
+    }
     case 'count':
       // Telelement: marker gecentreerd op (x, y), vaste maat.
       return { centerX: ann.x, centerY: ann.y, width: countMarkerRadius(ann) * 2, height: countMarkerRadius(ann) * 2 };
@@ -287,11 +289,12 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         }
         break;
       case 'line':
-      case 'arrow':
+      case 'arrow': {
         // Check if point is near the line
         const dist = distanceToLine(x, y, ann.startX, ann.startY, ann.endX, ann.endY);
         if (dist < tol) return ann;
         break;
+      }
       case 'stavenreeks': {
         // Raak de reekslijn OF een van de poten/punten — alle drie horen bij
         // hetzelfde object, dus de hele figuur is aanklikbaar.
@@ -405,7 +408,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         }
         break;
       }
-      case 'circle':
+      case 'circle': {
         // Check if point is near ellipse boundary, or inside if has fill color
         const findCircW = ann.width || ann.radius * 2;
         const findCircH = ann.height || ann.radius * 2;
@@ -428,8 +431,9 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         // Also check near the border (stroke) so the thin outline stays grabbable.
         if (isPointNearEllipse(circleLocal.x, circleLocal.y, findCircX, findCircY, findCircW, findCircH, tol)) return ann;
         break;
+      }
       case 'box':
-      case 'mask':
+      case 'mask': {
         // Transform click point by inverse rotation if annotation is rotated
         const boxCenter = { x: ann.x + ann.width / 2, y: ann.y + ann.height / 2 };
         const boxLocal = transformPointByInverseRotation(x, y, boxCenter.x, boxCenter.y, ann.rotation);
@@ -440,19 +444,21 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         // Also check near the border (stroke)
         if (isPointNearRect(boxLocal.x, boxLocal.y, ann.x, ann.y, ann.width, ann.height, tol)) return ann;
         break;
-      case 'highlight':
+      }
+      case 'highlight': {
         // Transform click point by inverse rotation if annotation is rotated
         const hlCenter = { x: ann.x + ann.width / 2, y: ann.y + ann.height / 2 };
         const hlLocal = transformPointByInverseRotation(x, y, hlCenter.x, hlCenter.y, ann.rotation);
         if (_binnenVak(hlLocal.x, hlLocal.y, ann, scale)) return ann;
         break;
+      }
       case 'count': {
         // Telelement: cirkelmarker (straal 9) of symbool (22 pt) rond (x, y).
         const dcx = x - ann.x, dcy = y - ann.y;
         if (Math.sqrt(dcx * dcx + dcy * dcy) <= countMarkerRadius(ann) + tol / 2) return ann;
         break;
       }
-      case 'comment':
+      case 'comment': {
         // An issue pin is hit where it shows (its minimum screen size).
         if (ann.issue) {
           const b = issuePinHitBox(ann);
@@ -466,6 +472,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         const commentLocal = transformPointByInverseRotation(x, y, commentCenter.x, commentCenter.y, ann.rotation);
         if (commentLocal.x >= ann.x && commentLocal.x <= ann.x + cw && commentLocal.y >= ann.y && commentLocal.y <= ann.y + ch) return ann;
         break;
+      }
       case 'text':
         if (annotationCtx && ann.text) {
           const fontSize = ann.fontSize || 16;
@@ -483,7 +490,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
           if (x >= left && x <= left + textWidth && y >= ann.y - fontSize && y <= bottom) return ann;
         }
         break;
-      case 'textbox':
+      case 'textbox': {
         const tbWidth = ann.width || 150;
         const tbHeight = ann.height || 50;
         // Transform click point by inverse rotation if annotation is rotated
@@ -512,6 +519,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
           }
         }
         break;
+      }
       case 'photoCallout': {
         // The box, the leader and the arrow tip.
         const pb = calloutBox(ann);
@@ -524,7 +532,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         }
         break;
       }
-      case 'callout':
+      case 'callout': {
         const coWidth = ann.width || 150;
         const coHeight = ann.height || 50;
         // Check if clicking inside the text box
@@ -537,6 +545,7 @@ export function findAnnotationAt(x, y, pageNum = null, opts = null) {
         if (Math.sqrt(Math.pow(x - arrowX, 2) + Math.pow(y - arrowY, 2)) < tol * 1.5) return ann;
         if (Math.sqrt(Math.pow(x - kneeX, 2) + Math.pow(y - kneeY, 2)) < tol * 1.5) return ann;
         break;
+      }
       case 'polygon':
       case 'cloud': {
         // Edge proximity check (when annotation has explicit points array)
@@ -790,13 +799,14 @@ export function isPointInsideAnnotation(x, y, annotation) {
     case 'cloud':
     case 'textbox':
     case 'callout':
-    case 'photoCallout':
+    case 'photoCallout': {
       const w = annotation.width || 150;
       const h = annotation.height || 50;
       return localX >= annotation.x && localX <= annotation.x + w &&
              localY >= annotation.y && localY <= annotation.y + h;
+    }
 
-    case 'circle':
+    case 'circle': {
       // Check if point is inside ellipse using bounding box model
       const ellW = annotation.width || annotation.radius * 2;
       const ellH = annotation.height || annotation.radius * 2;
@@ -807,6 +817,7 @@ export function isPointInsideAnnotation(x, y, annotation) {
       // Normalized distance from center (1 means on the ellipse boundary)
       const normDist = Math.pow((localX - ellCX) / ellRX, 2) + Math.pow((localY - ellCY) / ellRY, 2);
       return normDist <= 1;
+    }
 
     case 'arc': {
       return onArc(annotation, x, y, 15);
@@ -835,15 +846,16 @@ export function isPointInsideAnnotation(x, y, annotation) {
     }
 
     case 'line':
-    case 'arrow':
+    case 'arrow': {
       const lineDist = distanceToLine(x, y, annotation.startX, annotation.startY, annotation.endX, annotation.endY);
       return lineDist < 15;
+    }
 
     case 'count': {
       const dcx = x - annotation.x, dcy = y - annotation.y;
       return Math.sqrt(dcx * dcx + dcy * dcy) <= countMarkerRadius(annotation);
     }
-    case 'comment':
+    case 'comment': {
       if (annotation.issue) {
         const b = issuePinDisplayBox(annotation);
         return localX >= b.x && localX <= b.x + b.width && localY >= b.y && localY <= b.y + b.height;
@@ -852,6 +864,7 @@ export function isPointInsideAnnotation(x, y, annotation) {
       const commentH = annotation.height || 24;
       return localX >= annotation.x && localX <= annotation.x + commentW &&
              localY >= annotation.y && localY <= annotation.y + commentH;
+    }
 
     case 'text':
       if (annotationCtx) {

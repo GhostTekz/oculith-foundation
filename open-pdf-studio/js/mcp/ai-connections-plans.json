@@ -1,0 +1,122 @@
+[
+  {
+    "client": "claude-desktop",
+    "before": "",
+    "after": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "claude-desktop",
+    "before": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "claude-desktop",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "claude-desktop",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "claude-code",
+    "before": "",
+    "after": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "claude-code",
+    "before": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "claude-code",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "claude-code",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "vscode",
+    "before": "",
+    "after": "{\n  \"servers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "vscode",
+    "before": "{\n  \"servers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  \"servers\": {}\n}\n"
+  },
+  {
+    "client": "vscode",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"servers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "vscode",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n  \"servers\": {\n    \"oculith-draw\": {\n      \"type\": \"stdio\",\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"servers\": {}\n}\n"
+  },
+  {
+    "client": "cursor",
+    "before": "",
+    "after": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "cursor",
+    "before": "{\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "cursor",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "cursor",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {\n    \"oculith-draw\": {\n      \"command\": \"/usr/bin/node\",\n      \"args\": [\n        \"/app/mcp-stdio/server.mjs\"\n      ],\n      \"env\": {\n        \"OPS_MCP_PORT\": \"9223\"\n      }\n    }\n  }\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcpServers\": {}\n}\n"
+  },
+  {
+    "client": "codex",
+    "before": "",
+    "after": "[mcp_servers.oculith-draw]\ncommand = \"/usr/bin/node\"\nargs = [\"/app/mcp-stdio/server.mjs\"]\nenv = { OPS_MCP_PORT = \"9223\" }\n"
+  },
+  {
+    "client": "codex",
+    "before": "[mcp_servers.oculith-draw]\ncommand = \"/usr/bin/node\"\nargs = [\"/app/mcp-stdio/server.mjs\"]\nenv = { OPS_MCP_PORT = \"9223\" }\n",
+    "after": ""
+  },
+  {
+    "client": "codex",
+    "before": "approval_policy = \"on-request\" # kept\n",
+    "after": "approval_policy = \"on-request\" # kept\n\n[mcp_servers.oculith-draw]\ncommand = \"/usr/bin/node\"\nargs = [\"/app/mcp-stdio/server.mjs\"]\nenv = { OPS_MCP_PORT = \"9223\" }\n"
+  },
+  {
+    "client": "codex",
+    "before": "approval_policy = \"on-request\" # kept\n\n[mcp_servers.oculith-draw]\ncommand = \"/usr/bin/node\"\nargs = [\"/app/mcp-stdio/server.mjs\"]\nenv = { OPS_MCP_PORT = \"9223\" }\n",
+    "after": "approval_policy = \"on-request\" # kept\n"
+  },
+  {
+    "client": "opencode",
+    "before": "",
+    "after": "{\n  \"mcp\": {\n    \"servers\": {\n      \"oculith-draw\": {\n        \"type\": \"local\",\n        \"command\": [\n          \"/usr/bin/node\",\n          \"/app/mcp-stdio/server.mjs\"\n        ],\n        \"environment\": {\n          \"OPS_MCP_PORT\": \"9223\"\n        }\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "opencode",
+    "before": "{\n  \"mcp\": {\n    \"servers\": {\n      \"oculith-draw\": {\n        \"type\": \"local\",\n        \"command\": [\n          \"/usr/bin/node\",\n          \"/app/mcp-stdio/server.mjs\"\n        ],\n        \"environment\": {\n          \"OPS_MCP_PORT\": \"9223\"\n        }\n      }\n    }\n  }\n}\n",
+    "after": "{\n  \"mcp\": {\n    \"servers\": {}\n  }\n}\n"
+  },
+  {
+    "client": "opencode",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"servers\": {\n      \"oculith-draw\": {\n        \"type\": \"local\",\n        \"command\": [\n          \"/usr/bin/node\",\n          \"/app/mcp-stdio/server.mjs\"\n        ],\n        \"environment\": {\n          \"OPS_MCP_PORT\": \"9223\"\n        }\n      }\n    }\n  }\n}\n"
+  },
+  {
+    "client": "opencode",
+    "before": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"servers\": {\n      \"oculith-draw\": {\n        \"type\": \"local\",\n        \"command\": [\n          \"/usr/bin/node\",\n          \"/app/mcp-stdio/server.mjs\"\n        ],\n        \"environment\": {\n          \"OPS_MCP_PORT\": \"9223\"\n        }\n      }\n    }\n  }\n}\n",
+    "after": "{\n  // kept\n  \"theme\": \"dark\",\n  \"mcp\": {\n    \"servers\": {}\n  }\n}\n"
+  }
+]

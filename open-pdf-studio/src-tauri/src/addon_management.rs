@@ -2,7 +2,7 @@
 //! full edition package, from a folder or from one add-on file (a zip
 //! archive). The editor still chooses and verifies its active package set only
 //! when it starts.
-use super::{addon_file, addon_manifest_target_compatible, atomic_file, datamap, valid_addon_id,
+use super::{addon_file, addon_manifest_target_compatible, atomic_file, datamap, fs_authority, valid_addon_id,
  bundled_edition_package_dir,
     valid_addon_version, validate_plugin_central_directory, verified_edition_package, verified_package,
     AddonManifest, EnabledAddons, HOST_API_VERSION, MAX_ENABLED_PACKAGES};
@@ -42,6 +42,8 @@ pub struct EditionInfo {
     included: bool,
 }
 
+/// The answer when the user says no; js/core/addon-file-install.js knows it.
+const CANCELLED: &str = "Install cancelled";
 const EDITION_DIR: &str = "active";
 const EDITION_BACKUP: &str = ".previous-active";
 const EDITION_REMOVAL: &str = ".remove-active";
@@ -205,6 +207,58 @@ fn manifest(root: &Path) -> Result<AddonManifest, String> {
         .map_err(|_| "Invalid add-on manifest.".into())
 }
 
+/// What the user is asked about before anything is installed. The digest is
+/// of the manifest, which holds the SHA-256 of every other file, so it names
+/// exactly the package that was shown.
+#[derive(Debug, Clone, PartialEq)]
+struct Candidate {
+    id: String,
+    version: String,
+    edition: bool,
+    runs_program: bool,
+    digest: String,
+}
+
+fn manifest_digest(root: &Path) -> Result<String, String> {
+    use sha2::{Digest, Sha256};
+    let path = addon_file(root, "manifest.json").ok_or("Invalid add-on manifest.")?;
+    Ok(format!("{:x}", Sha256::digest(fs::read(path).map_err(|e| e.to_string())?)))
+}
+
+fn candidate(root: &Path, package: &AddonManifest) -> Result<Candidate, String> {
+    Ok(Candidate {
+        id: package.id.clone(),
+        version: package.version.clone(),
+        edition: package.schema_version == 1,
+        runs_program: package.helper.is_some() || package.sidecars.as_ref().is_some_and(|names| !names.is_empty()),
+        digest: manifest_digest(root)?,
+    })
+}
+
+/// The packages the user allowed; a package changed since then is refused.
+fn require_approved(root: &Path, approved: &[Candidate]) -> Result<(), String> {
+    let digest = manifest_digest(root)?;
+    if approved.iter().any(|item| item.digest == digest) { return Ok(()); }
+    Err("The add-on changed after it was confirmed. Nothing was installed from it.".into())
+}
+
+fn one_line(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(300).collect()
+}
+
+/// The text of the native question before an install.
+fn install_question(items: &[Candidate], source: &Path) -> String {
+    let mut text = String::from("Install this?\n\n");
+    for item in items {
+        text.push_str(&format!("{}{} {}{}\n", if item.edition { "Edition package " } else { "" },
+            one_line(&item.id), one_line(&item.version),
+            if item.runs_program { " (includes a program that runs on this computer)" } else { "" }));
+    }
+    text.push_str(&format!("\nFrom: {}\n\nThe app cannot tell who made it. An add-on has the app's access to your files. Allow only add-ons from a source you trust.",
+        one_line(&source.to_string_lossy())));
+    text
+}
+
 fn recover_staged(packages: &Path, ids: &[String]) -> Result<(), String> {
     for entry in fs::read_dir(packages).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -340,7 +394,7 @@ fn list_at(data: &Path, editor_version: &str) -> Result<Vec<PackageInfo>, String
     Ok(rows)
 }
 
-fn install_at(data: &Path, source: &Path, editor_version: &str) -> Result<String, String> {
+fn install_at(data: &Path, source: &Path, editor_version: &str, approved: &[Candidate]) -> Result<String, String> {
     let package = manifest(source)?;
     if !valid_addon_id(&package.id) || package.host_api_version != HOST_API_VERSION
         || verified_package(source, &package.id, editor_version).is_none() {
@@ -349,13 +403,13 @@ fn install_at(data: &Path, source: &Path, editor_version: &str) -> Result<String
     with_lock(data, |addons, packages| {
         outside_addons(source, addons)?;
         install_package_locked(addons, packages, &dunce::canonicalize(source).map_err(|e| e.to_string())?,
-            &package, editor_version)
+            &package, editor_version, approved)
     })
 }
 
 /// Copy a verified independent package into place. The caller holds the lock.
 fn install_package_locked(addons: &Path, packages: &Path, source: &Path, package: &AddonManifest,
-    editor_version: &str) -> Result<String, String> {
+    editor_version: &str, approved: &[Candidate]) -> Result<String, String> {
     let mut ids = read_index(addons)?;
     if !ids.contains(&package.id) && ids.len() >= MAX_ENABLED_PACKAGES { return Err("Too many enabled add-ons.".into()); }
     let stage = stage_dir(packages, ".install-stage-")?;
@@ -367,6 +421,7 @@ fn install_package_locked(addons: &Path, packages: &Path, source: &Path, package
         if verified_package(&stage, &package.id, editor_version).is_none() {
             return Err("Package changed during installation.".into());
         }
+        require_approved(&stage, approved)?;
         let destination = packages.join(&package.id);
         let backup = packages.join(format!(".previous-{}", package.id));
         if backup.exists() { return Err("A previous package replacement needs recovery.".into()); }
@@ -405,10 +460,11 @@ fn edition_sizes_ok(root: &Path, package: &AddonManifest) -> Result<(), String> 
 
 /// Move a verified, staged edition package into `addons/active`, keeping the
 /// previous one as a backup until the new one is in place. Caller holds the lock.
-fn swap_edition(addons: &Path, staged: &Path, editor_version: &str) -> Result<(), String> {
+fn swap_edition(addons: &Path, staged: &Path, editor_version: &str, approved: &[Candidate]) -> Result<(), String> {
     if verified_edition_package(staged, editor_version).is_none() {
         return Err("The edition package changed during installation.".into());
     }
+    require_approved(staged, approved)?;
     let active = addons.join(EDITION_DIR);
     let backup = addons.join(EDITION_BACKUP);
     if exists(&backup)? { return Err("A previous edition package replacement needs recovery.".into()); }
@@ -422,7 +478,7 @@ fn swap_edition(addons: &Path, staged: &Path, editor_version: &str) -> Result<()
     Ok(())
 }
 
-fn install_edition_at(data: &Path, source: &Path, editor_version: &str) -> Result<InstalledAddon, String> {
+fn install_edition_at(data: &Path, source: &Path, editor_version: &str, approved: &[Candidate]) -> Result<InstalledAddon, String> {
     let package = manifest(source)?;
     if package.schema_version != 1 { return Err("The selected folder is not a full edition package.".into()); }
     if verified_edition_package(source, editor_version).is_none() {
@@ -439,7 +495,7 @@ fn install_edition_at(data: &Path, source: &Path, editor_version: &str) -> Resul
                 if let Some(parent) = to.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
                 fs::copy(from, &to).map_err(|e| e.to_string())?; // Keeps the executable bit on Unix.
             }
-            swap_edition(addons, &stage, editor_version)
+            swap_edition(addons, &stage, editor_version, approved)
         })();
         let _ = fs::remove_dir_all(&stage);
         result.map(|()| installed(&package))
@@ -476,10 +532,10 @@ fn edition_info(root: &Path, editor_version: &str, included: bool) -> EditionInf
 
 /// Route a chosen folder by its manifest: schema 1 is the full edition
 /// package, schemas 2-4 are independent packages.
-fn install_folder_at(data: &Path, source: &Path, editor_version: &str) -> Result<InstalledAddon, String> {
+fn install_folder_at(data: &Path, source: &Path, editor_version: &str, approved: &[Candidate]) -> Result<InstalledAddon, String> {
     let package = manifest(source)?;
-    if package.schema_version == 1 { return install_edition_at(data, source, editor_version); }
-    install_at(data, source, editor_version)?;
+    if package.schema_version == 1 { return install_edition_at(data, source, editor_version, approved); }
+    install_at(data, source, editor_version, approved)?;
     Ok(installed(&package))
 }
 
@@ -532,7 +588,7 @@ fn extract_archive(archive_path: &Path, stage: &Path) -> Result<BTreeSet<String>
     for index in 0..archive.len() {
         let entry = archive.by_index(index).map_err(|_| "The add-on file is damaged.".to_string())?;
         let is_dir = entry.is_dir();
-        let name = archive_entry_name(entry.name(), is_dir)?;
+        let name = archive_entry_name(&entry.name().map_err(invalid)?, is_dir)?;
         if entry.enclosed_name().is_none() { return Err("The add-on file contains an unsafe path.".into()); }
         if entry.encrypted() { return Err("The add-on file contains an encrypted entry.".into()); }
         let mode = entry.unix_mode().unwrap_or(0);
@@ -585,51 +641,88 @@ fn archive_packages(stage: &Path, files: &BTreeSet<String>) -> Result<Vec<(PathB
     }).collect()
 }
 
+/// The verified packages of an extracted add-on file.
+struct ArchivePlan {
+    independent: Vec<(PathBuf, AddonManifest)>,
+    edition: Option<(PathBuf, AddonManifest)>,
+}
+
+fn plan_archive(archive: &Path, stage: &Path, editor_version: &str) -> Result<ArchivePlan, String> {
+    let files = extract_archive(archive, stage)?;
+    let mut independent = Vec::new();
+    let mut ids = HashSet::new();
+    let mut edition = None;
+    for (root, found) in archive_packages(stage, &files)? {
+        let package = manifest(&root)?;
+        let listed: BTreeSet<String> = std::iter::once("manifest.json".to_string())
+            .chain(package.files.keys().cloned()).collect();
+        if found != listed {
+            return Err(format!("{} has files its manifest does not list, or lacks listed files.",
+                if valid_addon_id(&package.id) { package.id.as_str() } else { "A package" }));
+        }
+        let verified = if package.schema_version == 1 {
+            verified_edition_package(&root, editor_version).is_some()
+        } else {
+            valid_addon_id(&package.id) && verified_package(&root, &package.id, editor_version).is_some()
+        };
+        if !verified { return Err(incompatibility(&package, editor_version)); }
+        if !ids.insert(package.id.clone()) { return Err(format!("The add-on file contains {} twice.", package.id)); }
+        if package.schema_version == 1 {
+            if edition.is_some() { return Err("The add-on file contains more than one edition package.".into()); }
+            edition = Some((root, package));
+        } else {
+            independent.push((root, package));
+        }
+    }
+    Ok(ArchivePlan { independent, edition })
+}
+
+/// Read and verify an add-on file for the question; installs nothing.
+fn inspect_file_at(data: &Path, archive: &Path, editor_version: &str) -> Result<Vec<Candidate>, String> {
+    with_lock(data, |addons, _| {
+        outside_addons(archive, addons)?;
+        let stage = stage_dir(addons, FILE_STAGE_PREFIX)?;
+        let result = plan_archive(archive, &stage, editor_version)
+            .and_then(|plan| plan.independent.iter().chain(plan.edition.iter())
+                .map(|(root, package)| candidate(root, package)).collect());
+        let _ = fs::remove_dir_all(&stage);
+        result
+    })
+}
+
+/// Read and verify a package folder for the question; installs nothing.
+fn inspect_folder_at(source: &Path, editor_version: &str) -> Result<Vec<Candidate>, String> {
+    let package = manifest(source)?;
+    let verified = if package.schema_version == 1 {
+        verified_edition_package(source, editor_version).is_some()
+    } else {
+        valid_addon_id(&package.id) && verified_package(source, &package.id, editor_version).is_some()
+    };
+    if !verified { return Err(incompatibility(&package, editor_version)); }
+    Ok(vec![candidate(source, &package)?])
+}
+
 /// Install every package in one add-on file. Everything is extracted and
-/// verified before anything is installed; independent packages go first and
-/// the full edition package last.
-fn install_file_at(data: &Path, archive: &Path, editor_version: &str) -> Result<Vec<InstalledAddon>, String> {
+/// verified, and must be what the user allowed, before anything is
+/// installed; independent packages go first and the full edition last.
+fn install_file_at(data: &Path, archive: &Path, editor_version: &str, approved: &[Candidate]) -> Result<Vec<InstalledAddon>, String> {
     with_lock(data, |addons, packages| {
         outside_addons(archive, addons)?;
         let stage = stage_dir(addons, FILE_STAGE_PREFIX)?;
         let result = (|| {
-            let files = extract_archive(archive, &stage)?;
-            let mut plan = Vec::new();
-            let mut ids = HashSet::new();
-            let mut edition = None;
-            for (root, found) in archive_packages(&stage, &files)? {
-                let package = manifest(&root)?;
-                let listed: BTreeSet<String> = std::iter::once("manifest.json".to_string())
-                    .chain(package.files.keys().cloned()).collect();
-                if found != listed {
-                    return Err(format!("{} has files its manifest does not list, or lacks listed files.",
-                        if valid_addon_id(&package.id) { package.id.as_str() } else { "A package" }));
-                }
-                let verified = if package.schema_version == 1 {
-                    verified_edition_package(&root, editor_version).is_some()
-                } else {
-                    valid_addon_id(&package.id) && verified_package(&root, &package.id, editor_version).is_some()
-                };
-                if !verified { return Err(incompatibility(&package, editor_version)); }
-                if !ids.insert(package.id.clone()) { return Err(format!("The add-on file contains {} twice.", package.id)); }
-                if package.schema_version == 1 {
-                    if edition.is_some() { return Err("The add-on file contains more than one edition package.".into()); }
-                    edition = Some((root, package));
-                } else {
-                    plan.push((root, package));
-                }
-            }
+            let plan = plan_archive(archive, &stage, editor_version)?;
+            for (root, _) in plan.independent.iter().chain(plan.edition.iter()) { require_approved(root, approved)?; }
             let index = read_index(addons)?;
-            let added = plan.iter().filter(|(_, package)| !index.contains(&package.id)).count();
+            let added = plan.independent.iter().filter(|(_, package)| !index.contains(&package.id)).count();
             if index.len() + added > MAX_ENABLED_PACKAGES { return Err("Too many enabled add-ons.".into()); }
             let mut done = Vec::new();
-            for (root, package) in &plan {
-                install_package_locked(addons, packages, root, package, editor_version)
+            for (root, package) in &plan.independent {
+                install_package_locked(addons, packages, root, package, editor_version, approved)
                     .map_err(|error| partial(error, &done))?;
                 done.push(installed(package));
             }
-            if let Some((root, package)) = edition {
-                swap_edition(addons, &root, editor_version).map_err(|error| partial(error, &done))?;
+            if let Some((root, package)) = plan.edition {
+                swap_edition(addons, &root, editor_version, approved).map_err(|error| partial(error, &done))?;
                 done.push(installed(&package));
             }
             Ok(done)
@@ -693,19 +786,39 @@ pub fn addon_packages_list(app: tauri::AppHandle) -> Result<Vec<PackageInfo>, St
     list_at(&app_data(&app)?, &app.package_info().version.to_string())
 }
 
-#[tauri::command(async)]
-pub fn addon_package_install(app: tauri::AppHandle, source: String) -> Result<String, String> {
-    install_at(&app_data(&app)?, Path::new(&source), &app.package_info().version.to_string())
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())?
 }
 
-#[tauri::command(async)]
-pub fn addon_install_folder(app: tauri::AppHandle, source: String) -> Result<InstalledAddon, String> {
-    install_folder_at(&app_data(&app)?, Path::new(&source), &app.package_info().version.to_string())
+/// The page names the source, so it must be a place the user picked or
+/// opened, and the user allows the install in a native box: the page cannot
+/// install code on its own.
+async fn ask_install(window: &tauri::WebviewWindow, items: &[Candidate], source: &Path) -> Result<(), String> {
+    if fs_authority::confirm(window, "Install add-on", install_question(items, source)).await { return Ok(()); }
+    Err(CANCELLED.into())
 }
 
-#[tauri::command(async)]
-pub fn addon_file_install(app: tauri::AppHandle, source: String) -> Result<Vec<InstalledAddon>, String> {
-    install_file_at(&app_data(&app)?, Path::new(&source), &app.package_info().version.to_string())
+#[tauri::command]
+pub async fn addon_install_folder(app: tauri::AppHandle, window: tauri::WebviewWindow, source: String) -> Result<InstalledAddon, String> {
+    let source = PathBuf::from(source);
+    fs_authority::native_path_allowed(&app, &source)?;
+    let (data, version) = (app_data(&app)?, app.package_info().version.to_string());
+    let items = { let (source, version) = (source.clone(), version.clone()); blocking(move || inspect_folder_at(&source, &version)).await? };
+    ask_install(&window, &items, &source).await?;
+    blocking(move || install_folder_at(&data, &source, &version, &items)).await
+}
+
+#[tauri::command]
+pub async fn addon_file_install(app: tauri::AppHandle, window: tauri::WebviewWindow, source: String) -> Result<Vec<InstalledAddon>, String> {
+    let source = PathBuf::from(source);
+    fs_authority::native_path_allowed(&app, &source)?;
+    let (data, version) = (app_data(&app)?, app.package_info().version.to_string());
+    let items = {
+        let (data, source, version) = (data.clone(), source.clone(), version.clone());
+        blocking(move || inspect_file_at(&data, &source, &version)).await?
+    };
+    ask_install(&window, &items, &source).await?;
+    blocking(move || install_file_at(&data, &source, &version, &items)).await
 }
 
 #[tauri::command(async)]
@@ -723,9 +836,17 @@ pub fn addon_edition_remove(app: tauri::AppHandle) -> Result<bool, String> {
     remove_edition_at(&app_data(&app)?)
 }
 
-#[tauri::command(async)]
-pub fn addon_package_set_enabled(app: tauri::AppHandle, id: String, enabled: bool) -> Result<(), String> {
-    set_enabled_at(&app_data(&app)?, &id, enabled, &app.package_info().version.to_string())
+/// Turning an add-on on lets it run at the next start, so the user allows it
+/// natively; turning one off needs no question.
+#[tauri::command]
+pub async fn addon_package_set_enabled(app: tauri::AppHandle, window: tauri::WebviewWindow, id: String, enabled: bool) -> Result<(), String> {
+    if !valid_addon_id(&id) { return Err("Invalid add-on ID.".into()); }
+    if enabled && !fs_authority::confirm(&window, "Turn on add-on",
+        format!("Turn on the add-on {id}?\n\nIt has the app's access to your files. Allow only add-ons you trust.")).await {
+        return Err(CANCELLED.into());
+    }
+    let (data, version) = (app_data(&app)?, app.package_info().version.to_string());
+    blocking(move || set_enabled_at(&data, &id, enabled, &version)).await
 }
 
 #[tauri::command(async)]
@@ -738,6 +859,64 @@ mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
     use std::io::Write;
+
+    // Installs of exactly what is there, as if the user had just allowed it.
+    fn allowed(source: &Path) -> Vec<Candidate> {
+        manifest(source).and_then(|package| candidate(source, &package)).into_iter().collect()
+    }
+    fn install_at_ok(data: &Path, source: &Path, version: &str) -> Result<String, String> {
+        install_at(data, source, version, &allowed(source))
+    }
+    fn install_edition_at_ok(data: &Path, source: &Path, version: &str) -> Result<InstalledAddon, String> {
+        install_edition_at(data, source, version, &allowed(source))
+    }
+    fn install_folder_at_ok(data: &Path, source: &Path, version: &str) -> Result<InstalledAddon, String> {
+        install_folder_at(data, source, version, &allowed(source))
+    }
+    fn install_file_ok(data: &Path, archive: &Path, version: &str) -> Result<Vec<InstalledAddon>, String> {
+        let items = inspect_file_at(data, archive, version)?;
+        install_file_at(data, archive, version, &items)
+    }
+
+    #[test]
+    fn only_the_package_the_user_allowed_is_installed() {
+        let (data, source) = fixture();
+        let root = data.parent().unwrap().to_path_buf();
+        // Nothing allowed, nothing installed: folder, edition and file alike.
+        let edition = edition_fixture(&root, "edition", "1.0.0");
+        assert!(install_folder_at(&data, &source, "2026.68.0", &[]).unwrap_err().contains("changed after"));
+        assert!(install_folder_at(&data, &edition, "2026.68.0", &[]).unwrap_err().contains("changed after"));
+        let file = root.join("both.ocaddon");
+        archive_of(&file, &[(source.as_path(), "a/"), (edition.as_path(), "b/")], &[]);
+        assert!(install_file_at(&data, &file, "2026.68.0", &[]).unwrap_err().contains("changed after"));
+
+        // The file is swapped for another valid one after the question.
+        let shown = inspect_file_at(&data, &file, "2026.68.0").unwrap();
+        assert_eq!(shown.len(), 2);
+        let other = edition_fixture(&root, "other", "3.0.0");
+        archive_of(&file, &[(source.as_path(), "a/"), (other.as_path(), "b/")], &[]);
+        assert!(install_file_at(&data, &file, "2026.68.0", &shown).unwrap_err().contains("changed after"));
+
+        assert!(list_at(&data, "2026.68.0").unwrap().is_empty(), "no part of a refused file is installed");
+        assert!(edition_at(&data, "2026.68.0").unwrap().is_none());
+        assert!(addons_residue(&data).is_empty(), "{:?}", addons_residue(&data));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_question_names_every_package_and_its_program() {
+        let (data, source) = fixture();
+        let root = data.parent().unwrap().to_path_buf();
+        let mut items = inspect_folder_at(&source, "2026.68.0").unwrap();
+        items.extend(inspect_folder_at(&edition_fixture(&root, "edition", "1.0.0"), "2026.68.0").unwrap());
+        let text = install_question(&items, Path::new("/picked/a\nb.ocaddon"));
+        assert!(text.contains("example.tools 1.0.0\n"), "{text}");
+        assert!(text.contains("Edition package example.edition 1.0.0 (includes a program"), "{text}");
+        assert!(text.contains("From: /picked/ab.ocaddon\n"), "a file name cannot add lines: {text}");
+        // Looking installs nothing.
+        assert!(list_at(&data, "2026.68.0").unwrap().is_empty());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     fn fixture() -> (PathBuf, PathBuf) {
         let root = std::env::temp_dir().join(format!("addon-manager-{}-{}", std::process::id(), STAGE_ID.fetch_add(1, Ordering::Relaxed)));
@@ -769,14 +948,14 @@ mod tests {
     fn install_toggle_remove_preserves_other_packages_and_refuses_tampering() {
         let (data, source) = fixture();
         let root = data.parent().unwrap();
-        assert_eq!(install_at(&data, &source, "2026.68.0").unwrap(), "example.tools");
+        assert_eq!(install_at_ok(&data, &source, "2026.68.0").unwrap(), "example.tools");
         assert_eq!(list_at(&data, "2026.68.0").unwrap().len(), 1);
         assert!(list_at(&data, "2026.68.0").unwrap()[0].enabled);
         set_enabled_at(&data, "example.tools", false, "2026.68.0").unwrap();
         assert!(!list_at(&data, "2026.68.0").unwrap()[0].enabled);
         set_enabled_at(&data, "example.tools", true, "2026.68.0").unwrap();
         fs::write(source.join("plugin.js"), b"tampered").unwrap();
-        assert!(install_at(&data, &source, "2026.68.0").is_err());
+        assert!(install_at_ok(&data, &source, "2026.68.0").is_err());
         assert!(list_at(&data, "2026.68.0").unwrap()[0].valid);
         remove_at(&data, "example.tools").unwrap();
         assert!(list_at(&data, "2026.68.0").unwrap().is_empty());
@@ -789,14 +968,14 @@ mod tests {
         let root = data.parent().unwrap();
         let (addons, _) = checked_paths(&data).unwrap();
         fs::write(addons.join("enabled.json"), b"broken").unwrap();
-        assert!(install_at(&data, &source, "2026.68.0").is_err());
+        assert!(install_at_ok(&data, &source, "2026.68.0").is_err());
         assert!(source.join("plugin.js").is_file());
         fs::remove_file(addons.join("enabled.json")).unwrap();
         #[cfg(unix)] {
             use std::os::unix::fs::symlink;
             fs::remove_file(source.join("plugin.js")).unwrap();
             symlink(root.join("elsewhere.js"), source.join("plugin.js")).unwrap();
-            assert!(install_at(&data, &source, "2026.68.0").is_err());
+            assert!(install_at_ok(&data, &source, "2026.68.0").is_err());
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -805,7 +984,7 @@ mod tests {
     fn replacement_recovery_keeps_committed_package_and_restores_interrupted_move() {
         let (data, source) = fixture();
         let root = data.parent().unwrap();
-        install_at(&data, &source, "2026.68.0").unwrap();
+        install_at_ok(&data, &source, "2026.68.0").unwrap();
         let (addons, packages) = checked_paths(&data).unwrap();
         let destination = packages.join("example.tools");
         let backup = packages.join(".previous-example.tools");
@@ -902,7 +1081,7 @@ mod tests {
         let (data, _) = fixture();
         let root = data.parent().unwrap().to_path_buf();
         let first = edition_fixture(&root, "edition-1", "1.0.0");
-        let installed = install_edition_at(&data, &first, "2026.68.0").unwrap();
+        let installed = install_edition_at_ok(&data, &first, "2026.68.0").unwrap();
         assert_eq!(installed, InstalledAddon { id: "example.edition".into(), version: "1.0.0".into(), kind: "edition" });
         let active = data.join("addons").join("active");
         assert!(verified_edition_package(&active, "2026.68.0").is_some());
@@ -915,16 +1094,16 @@ mod tests {
         assert!(!edition_at(&data, "2026.69.0").unwrap().unwrap().valid);
 
         let second = edition_fixture(&root, "edition-2", "2.0.0");
-        install_folder_at(&data, &second, "2026.68.0").unwrap();
+        install_folder_at_ok(&data, &second, "2026.68.0").unwrap();
         assert_eq!(edition_at(&data, "2026.68.0").unwrap().unwrap().version, "2.0.0");
         assert!(addons_residue(&data).is_empty(), "{:?}", addons_residue(&data));
 
         // A changed file or another editor version never replaces the working package.
         fs::write(first.join("plugin.js"), b"tampered").unwrap();
-        assert!(install_edition_at(&data, &first, "2026.68.0").is_err());
-        let error = install_edition_at(&data, &second, "2026.69.0").unwrap_err();
+        assert!(install_edition_at_ok(&data, &first, "2026.68.0").is_err());
+        let error = install_edition_at_ok(&data, &second, "2026.69.0").unwrap_err();
         assert!(error.contains("built for editor 2026.68.0"), "{error}");
-        assert!(install_edition_at(&data, &active, "2026.68.0").is_err(), "installed copy is not a source");
+        assert!(install_edition_at_ok(&data, &active, "2026.68.0").is_err(), "installed copy is not a source");
         assert_eq!(edition_at(&data, "2026.68.0").unwrap().unwrap().version, "2.0.0");
 
         assert!(remove_edition_at(&data).unwrap());
@@ -938,7 +1117,7 @@ mod tests {
     fn edition_recovery_restores_interrupted_swap_and_clears_stale_stages() {
         let (data, _) = fixture();
         let root = data.parent().unwrap().to_path_buf();
-        install_edition_at(&data, &edition_fixture(&root, "edition", "1.0.0"), "2026.68.0").unwrap();
+        install_edition_at_ok(&data, &edition_fixture(&root, "edition", "1.0.0"), "2026.68.0").unwrap();
         let addons = data.join("addons");
         fs::rename(addons.join("active"), addons.join(EDITION_BACKUP)).unwrap();
         fs::create_dir(addons.join(".file-stage-1-1")).unwrap();
@@ -990,9 +1169,9 @@ mod tests {
     fn folder_install_routes_by_schema() {
         let (data, source) = fixture();
         let root = data.parent().unwrap().to_path_buf();
-        let package = install_folder_at(&data, &source, "2026.68.0").unwrap();
+        let package = install_folder_at_ok(&data, &source, "2026.68.0").unwrap();
         assert_eq!(package.kind, "package");
-        let edition = install_folder_at(&data, &edition_fixture(&root, "edition", "1.0.0"), "2026.68.0").unwrap();
+        let edition = install_folder_at_ok(&data, &edition_fixture(&root, "edition", "1.0.0"), "2026.68.0").unwrap();
         assert_eq!(edition.kind, "edition");
         assert_eq!(list_at(&data, "2026.68.0").unwrap().len(), 1);
         fs::remove_dir_all(root).unwrap();
@@ -1005,7 +1184,7 @@ mod tests {
         let edition = edition_fixture(&root, "edition", "1.0.0");
         let single = root.join("single.ocaddon");
         archive_of(&single, &[(edition.as_path(), "")], &[]);
-        let summary = install_file_at(&data, &single, "2026.68.0").unwrap();
+        let summary = install_file_ok(&data, &single, "2026.68.0").unwrap();
         assert_eq!(summary, vec![InstalledAddon { id: "example.edition".into(), version: "1.0.0".into(), kind: "edition" }]);
         #[cfg(unix)] {
             use std::os::unix::fs::PermissionsExt;
@@ -1016,7 +1195,7 @@ mod tests {
         let edition2 = edition_fixture(&root, "edition-2", "2.0.0");
         let several = root.join("several.zip");
         archive_of(&several, &[(edition2.as_path(), "example.edition/"), (source.as_path(), "example.tools/")], &[]);
-        let summary = install_file_at(&data, &several, "2026.68.0").unwrap();
+        let summary = install_file_ok(&data, &several, "2026.68.0").unwrap();
         assert_eq!(summary.iter().map(|item| (item.id.as_str(), item.kind)).collect::<Vec<_>>(),
             [("example.tools", "package"), ("example.edition", "edition")]);
         assert_eq!(edition_at(&data, "2026.68.0").unwrap().unwrap().version, "2.0.0");
@@ -1030,7 +1209,7 @@ mod tests {
         let (data, source) = fixture();
         let root = data.parent().unwrap().to_path_buf();
         let edition = edition_fixture(&root, "edition", "1.0.0");
-        install_edition_at(&data, &edition, "2026.68.0").unwrap();
+        install_edition_at_ok(&data, &edition, "2026.68.0").unwrap();
         let options = zip::write::SimpleFileOptions::default();
         let cases: Vec<(&str, Box<dyn Fn(&Path)>)> = vec![
             ("parent path", Box::new(|path: &Path| archive_of(path, &[(source.as_path(), "")], &[("../escape.txt", b"x")]))),
@@ -1075,7 +1254,7 @@ mod tests {
                 "oversized manifest" => "too large",
                 _ => "not a valid archive",
             };
-            let error = install_file_at(&data, &path, "2026.68.0").expect_err(label);
+            let error = install_file_ok(&data, &path, "2026.68.0").expect_err(label);
             assert!(error.contains(expected), "{label}: {error}");
             assert!(list_at(&data, "2026.68.0").unwrap().is_empty(), "{label} installed a package");
             assert!(edition_at(&data, "2026.68.0").unwrap().unwrap().valid, "{label} changed the edition package");
@@ -1099,7 +1278,7 @@ mod tests {
         }
         assert!(replaced >= 2);
         fs::write(&path, bytes).unwrap();
-        let error = install_file_at(&data, &path, "2026.68.0").unwrap_err();
+        let error = install_file_ok(&data, &path, "2026.68.0").unwrap_err();
         assert!(error.contains("duplicate"), "{error}");
         assert!(addons_residue(&data).is_empty());
         fs::remove_dir_all(root).unwrap();
@@ -1114,13 +1293,13 @@ mod tests {
         let version = std::env::var("ADDON_FILE_E2E_EDITOR").unwrap_or_else(|_| "2026.68.0".into());
         let data = std::env::temp_dir().join(format!("addon-file-e2e-{}", std::process::id()));
         fs::create_dir_all(&data).unwrap();
-        let summary = install_file_at(&data, &archive, &version).unwrap();
+        let summary = install_file_ok(&data, &archive, &version).unwrap();
         eprintln!("installed: {summary:?}");
         let edition = edition_at(&data, &version).unwrap();
         if let Some(info) = &edition { eprintln!("edition: {} {} valid={}", info.id, info.version, info.valid); assert!(info.valid); }
         assert!(addons_residue(&data).is_empty());
         // Installing the same file again replaces it cleanly.
-        assert_eq!(install_file_at(&data, &archive, &version).unwrap(), summary);
+        assert_eq!(install_file_ok(&data, &archive, &version).unwrap(), summary);
         if edition.is_some() { assert!(remove_edition_at(&data).unwrap()); }
         fs::remove_dir_all(data).unwrap();
     }
@@ -1129,7 +1308,7 @@ mod tests {
     fn redundant_enable_preserves_package_order() {
         let (data, source) = fixture();
         let root = data.parent().unwrap();
-        install_at(&data, &source, "2026.68.0").unwrap();
+        install_at_ok(&data, &source, "2026.68.0").unwrap();
         let second = root.join("second");
         fs::create_dir(&second).unwrap();
         fs::copy(source.join("plugin.js"), second.join("plugin.js")).unwrap();
@@ -1137,7 +1316,7 @@ mod tests {
             serde_json::from_slice(&fs::read(source.join("manifest.json")).unwrap()).unwrap();
         second_manifest["id"] = "second.tools".into();
         fs::write(second.join("manifest.json"), serde_json::to_vec(&second_manifest).unwrap()).unwrap();
-        install_at(&data, &second, "2026.68.0").unwrap();
+        install_at_ok(&data, &second, "2026.68.0").unwrap();
         let (addons, _) = checked_paths(&data).unwrap();
         let original = read_index(&addons).unwrap();
         assert_eq!(original, ["example.tools", "second.tools"]);

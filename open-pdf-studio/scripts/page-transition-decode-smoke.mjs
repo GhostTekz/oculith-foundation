@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,11 +12,11 @@ const png = Buffer.from(
 );
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-page-transition-'));
 const server = await createServer({ cacheDir: join(directory, '.vite-cache'),
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true, executablePath: '/usr/bin/chromium' });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage();
   const pending = [];
   await page.route('**/delayed-placeholder-*.png', route => { pending.push(route); });

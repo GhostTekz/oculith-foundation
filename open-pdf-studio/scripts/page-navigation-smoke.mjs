@@ -13,6 +13,7 @@
 //
 // Synthetic PDFs only. SMOKE_REPORT=1 prints the measurements without
 // asserting (used to measure the behaviour before a change).
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -56,7 +57,7 @@ const labelled = await makePdf('labelled.pdf', 12, (n) => (n % 3 === 0
   : `E-${n}`));
 
 const server = await createServer({ cacheDir: join(directory, '.vite-cache'),
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 let browser;
 const report = {};
 try {

@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,11 +19,11 @@ const file = join(directory, `${pageCount}-mixed-pages.pdf`);
 await writeFile(file, await pdf.save());
 const server = await createServer({ root: process.env.OCUDRAW_VITE_ROOT || process.cwd(),
   cacheDir: join(directory, '.vite-cache'),
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch({ headless: true, executablePath: '/usr/bin/chromium' });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   page.on('pageerror', error => console.log('pageerror', error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'domcontentloaded' });

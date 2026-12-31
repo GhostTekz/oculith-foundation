@@ -35,7 +35,7 @@ for (const workflow of ['ci.yml', 'nightly.yml', 'release.yml']) {
     const source = readFileSync(new URL(`../../.github/workflows/${workflow}`, import.meta.url), 'utf8');
     const step = source.match(/- name: Fetch libpdfium\.so \(Linux\)\n(?<body>[\s\S]*?)(?=\n      - name:|$)/)?.groups?.body;
     assert.ok(step, 'Linux PDFium fetch step must exist');
-    const download = step.indexOf('pdfium-binaries/releases/download/chromium%2F8076/pdfium-linux-x64.tgz');
+    const download = step.indexOf('pdfium-binaries/releases/download/chromium%2F8218/pdfium-linux-x64.tgz');
     const verify = step.indexOf('bash scripts/verify-linux-pdfium.sh /tmp/pdfium-linux.tgz');
     const extract = step.indexOf('tar xzf /tmp/pdfium-linux.tgz');
     assert.ok(download >= 0 && download < verify && verify < extract,

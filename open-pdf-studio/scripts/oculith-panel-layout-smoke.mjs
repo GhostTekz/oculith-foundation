@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -5,7 +6,7 @@ import { createServer } from 'vite';
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort() }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({
     headless: true,
@@ -89,7 +90,9 @@ try {
   await page.waitForTimeout(220);
   assert.ok(Math.abs(await width(panel('left')) - leftOpen) < 2, 'expands to the same size');
 
-  // Bottom host (Markups List): drag the edge up.
+  // Bottom host (Markups List), folded until its tab is clicked: drag the edge up.
+  await page.locator('.ws-access-bottom .ws-access-tab[data-panel="markupsList"]').click();
+  await page.waitForTimeout(220);
   const dockBefore = await height('.markups-dock');
   await drag('.ws-host-edge-bottom', 0, -60);
   assert.ok(await height('.markups-dock') > dockBefore + 45, 'dragging the bottom edge grows the Markups List');
@@ -107,6 +110,8 @@ try {
   assert.ok(await width(panel('right')) > inspectorBefore + 10, 'right size restored after reload');
   await chooseProfile('Oculith');
   assert.ok(await width(panel('left')) > leftBefore + 70, 'Oculith profile keeps its own left size');
+  await page.locator('.ws-access-bottom .ws-access-tab[data-panel="markupsList"]').click();
+  await page.waitForTimeout(220);
   assert.ok(await height('.markups-dock') > dockBefore + 45, 'and its bottom size');
 
   // Narrow window: the canvas column keeps room and nothing scrolls sideways.

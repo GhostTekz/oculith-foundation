@@ -1,7 +1,7 @@
 import { createSignal, For, Show, onCleanup, onMount } from 'solid-js';
 import { isTauri } from '../../../core/platform.js';
 import {
-  ADDON_FILE_EXTENSIONS, ADDONS_CHANGED_EVENT, describeInstalled, errorText, installAddonFile, restartEditor,
+  ADDON_FILE_EXTENSIONS, ADDONS_CHANGED_EVENT, describeInstalled, errorText, installAddonFile, installCancelled, restartEditor,
 } from '../../../core/addon-file-install.js';
 
 // Local packages and the optional full edition package are selected at
@@ -41,7 +41,7 @@ export default function AddonPackagesSection() {
       setRestart(true);
       setMessage(typeof success === 'function' ? success(result) : success);
     } catch (error) {
-      setMessage(errorText(error));
+      setMessage(installCancelled(error) ? '' : errorText(error));
     } finally { setBusy(false); }
   }
 

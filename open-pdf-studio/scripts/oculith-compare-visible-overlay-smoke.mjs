@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { join } from 'node:path';
@@ -16,7 +17,7 @@ const oldBytes = Array.from(await oldPdf.save());
 const newBytes = Array.from(await newPdf.save());
 const cacheDir = join(tmpdir(), 'compare-visible-overlay-vite');
 const server = await createServer({ cacheDir,
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 let browser;
 try {
   await server.listen();
@@ -39,6 +40,9 @@ try {
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath,
       mode: 'overlay' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
   }, { oldBytes, newBytes });
   const oldCanvas = page.locator('.compare-old-layer canvas');
   await page.waitForFunction(() => {

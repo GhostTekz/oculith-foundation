@@ -105,6 +105,10 @@ await writeFile(pdfPath, source);
 const debugWorker = resolve('../target/debug/pdfium-worker');
 const workerBinary = resolve(process.env.OCUDRAW_WORKER_BINARY
   || (existsSync(debugWorker) ? debugWorker : '../target/release/pdfium-worker'));
+// A thumbnail is kept as JPEG: a level or two off is the same colour.
+const sameColour = (actual, expected, what) => assert.ok(
+  actual.every((level, i) => Math.abs(level - expected[i]) <= 4), `${what}: ${actual} instead of ${expected}`);
+
 let server;
 let browser;
 try {
@@ -180,10 +184,6 @@ try {
         }
         return variant.region;
       }
-      if (command === 'render_thumbnail') {
-        const canvas = canvasFor(variant.full);
-        return JSON.stringify({ dataURL: canvas.toDataURL('image/png'), width: canvas.width, height: canvas.height });
-      }
       if (command === 'page_content_size') return 0;
       throw new Error(`Unexpected native invoke: ${command}`);
     } } };
@@ -211,7 +211,9 @@ try {
   assert.deepEqual(result.hidden, [255, 255, 255]);
   assert.ok(result.calls.includes('extract_draw_commands'));
   assert.ok(result.calls.includes('render_pdf_page'));
-  await page.waitForFunction(() => window.__nativeCalls.some(call => call.command === 'render_thumbnail'));
+  // Thumbnails are drawn once their panel is open.
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
+  await page.waitForFunction(() => window.__nativeCalls.some(call => call.command === 'render_pdf_page' && call.args.workerOnly));
   const thumb = page.locator('.thumbnail-item[data-page="1"] img');
   await thumb.waitFor({ state: 'attached' });
   const thumbPixels = await thumb.evaluate(async image => {
@@ -224,8 +226,8 @@ try {
     return { red: pixel(Math.round(canvas.width * 0.25), Math.round(canvas.height * 0.75)),
       hidden: pixel(Math.round(canvas.width * 0.75), Math.round(canvas.height * 0.75)) };
   });
-  assert.deepEqual(thumbPixels.red, [255, 0, 0]);
-  assert.deepEqual(thumbPixels.hidden, [255, 255, 255]);
+  sameColour(thumbPixels.red, [255, 0, 0], 'thumbnail layer');
+  sameColour(thumbPixels.hidden, [255, 255, 255], 'hidden layer in the thumbnail');
   for (const [visible, expectedBlue] of [[true, [0, 0, 255]], [false, [255, 255, 255]]]) {
     const selection = await page.evaluate(async selected => {
       const { getActiveDocument } = await import('/js/core/state.ts');
@@ -285,10 +287,10 @@ try {
       const canvas = document.createElement('canvas'); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
       const ctx = canvas.getContext('2d'); ctx.drawImage(image, 0, 0);
       const pixel = [...ctx.getImageData(Math.round(canvas.width * 0.75), Math.round(canvas.height * 0.75), 1, 1).data].slice(0, 3);
-      return pixel.every((channel, i) => channel === blue[i]);
+      return pixel.every((channel, i) => Math.abs(channel - blue[i]) <= 4);
     }, expectedBlue);
     assert.ok(await page.evaluate(expected => window.__nativeCalls.some(call =>
-      call.command === 'render_thumbnail'
+      call.command === 'render_pdf_page' && call.args.workerOnly
       && JSON.stringify(call.args.ocgVisibility) === JSON.stringify(expected)
     ), selection.ocgVisibility), 'thumbnail command omitted selected OCG state');
     assert.deepEqual(await page.evaluate(async () => {

@@ -71,6 +71,10 @@ const source = ocgFixture();
 const pdfPath = join(work, 'layers.pdf');
 await writeFile(pdfPath, source);
 const workerBinary = resolve(process.env.OCUDRAW_WORKER_BINARY || '../target/debug/pdfium-worker');
+// A thumbnail is kept as JPEG: a level or two off is the same colour.
+const sameColour = (actual, expected, what) => assert.ok(
+  actual.every((level, i) => Math.abs(level - expected[i]) <= 4), `${what}: ${actual} instead of ${expected}`);
+
 let server;
 let browser;
 try {
@@ -97,17 +101,12 @@ try {
     const wireBytes = Uint8Array.from(nativeWire);
     const width = new DataView(wireBytes.buffer).getUint32(0, true);
     const height = new DataView(wireBytes.buffer).getUint32(4, true);
-    const nativeCanvas = document.createElement('canvas');
-    nativeCanvas.width = width;
-    nativeCanvas.height = height;
-    nativeCanvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(wireBytes.buffer, 8), width, height), 0, 0);
     window.__nativeCalls = [];
     window.__TAURI__ = { core: { invoke: async (command, args) => {
-      window.__nativeCalls.push(command);
+      window.__nativeCalls.push(command === 'render_pdf_page' && args.workerOnly ? 'thumbnail' : command);
       if (command === 'analyze_page_type') return 'vector';
       if (command === 'extract_draw_commands') throw 'OCG content requires PDFium renderer';
       if (command === 'render_pdf_page') return wireBytes;
-      if (command === 'render_thumbnail') return JSON.stringify({ dataURL: nativeCanvas.toDataURL('image/png'), width, height });
       if (command === 'page_content_size') return 0;
       throw new Error(`Unexpected native invoke: ${command}`);
     } } };
@@ -135,7 +134,9 @@ try {
   assert.deepEqual(result.hidden, [255, 255, 255]);
   assert.ok(result.calls.includes('extract_draw_commands'));
   assert.ok(result.calls.includes('render_pdf_page'));
-  await page.waitForFunction(() => window.__nativeCalls.includes('render_thumbnail'));
+  // Thumbnails are drawn once their panel is open.
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
+  await page.waitForFunction(() => window.__nativeCalls.includes('thumbnail'));
   const thumb = page.locator('.thumbnail-item[data-page="1"] img');
   await thumb.waitFor({ state: 'attached' });
   const thumbPixels = await thumb.evaluate(async image => {
@@ -148,8 +149,8 @@ try {
     return { red: pixel(Math.round(canvas.width * 0.25), Math.round(canvas.height * 0.75)),
       hidden: pixel(Math.round(canvas.width * 0.75), Math.round(canvas.height * 0.75)) };
   });
-  assert.deepEqual(thumbPixels.red, [255, 0, 0]);
-  assert.deepEqual(thumbPixels.hidden, [255, 255, 255]);
+  sameColour(thumbPixels.red, [255, 0, 0], 'thumbnail layer');
+  sameColour(thumbPixels.hidden, [255, 255, 255], 'hidden layer in the thumbnail');
   assert.deepEqual(pageErrors, []);
   console.log('OCG diagnostic fallback passed: native red/white pixels, rejected vector extraction, PDFium raster and thumbnail');
 } finally {

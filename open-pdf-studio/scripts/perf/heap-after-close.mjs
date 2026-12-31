@@ -57,7 +57,8 @@ try {
     for (let i = 0; i < n.length; i += stride) { const size = n[i + 1], cls = names[n[i + 2]]; total += size; const e = by.get(cls) || { size: 0, count: 0 }; e.size += size; e.count++; by.set(cls, e); }
     console.log('heap total MB', (total / 1048576).toFixed(1), 'nodes', n.length / stride);
     for (const [cls, e] of [...by].sort((a, b) => b[1].size - a[1].size).slice(0, 35)) console.log(String((e.size / 1048576).toFixed(1)).padStart(8), 'MB', String(e.count).padStart(9), cls);
-    require_fs: { const fs = await import('node:fs'); fs.writeFileSync('heap-' + Date.now() + '.json', snap.result.snapshotData); }
+    const fs = await import('node:fs');
+    fs.writeFileSync('heap-' + Date.now() + '.json', snap.result.snapshotData);
   }
   ws.close();
 } finally { stop(); await sleep(2000); (await import("node:fs/promises")).rm(temp, { recursive: true, force: true }).catch(() => {}); }

@@ -12,17 +12,15 @@
 
 export const WHATS_NEW = Object.freeze({
   en: Object.freeze([
-    'Searching a very large set shows the first matches at once, marks the exact letters and lists what was found.',
-    'Clear All Markups now also clears pages you have not opened yet, and one Undo brings the markups back.',
-    'A page with a damaged size no longer stops the page reader.',
-    'On the desktop, page readers that are not in use give their memory back after one minute.',
-    'On the desktop, Help, Problem Report counts what went wrong on this computer. Nothing is sent; you choose whether to pass it on.',
+    'On the desktop, PDF pages are drawn by a newer engine with the latest security fixes.',
+    'Very deeply nested PDF files no longer close the app.',
+    'On the desktop, the app asks in its own box before it installs an add-on or turns one on, and shows what is in it.',
+    'On the desktop, the app asks before it changes the settings of an AI app, and changes only its own part of them.',
   ]),
   nl: Object.freeze([
-    'Zoeken in een zeer grote set toont de eerste treffers meteen, markeert de juiste letters en geeft een lijst van wat is gevonden.',
-    'Alle markeringen wissen wist nu ook bladen die je nog niet hebt geopend, en met één keer Ongedaan maken zijn ze terug.',
-    'Een blad met een beschadigde maat laat de paginalezer niet meer stoppen.',
-    'Op de desktop geven paginalezers die niet in gebruik zijn hun geheugen na één minuut vrij.',
-    'Op de desktop telt Help, Probleemrapport wat er op deze computer misging. Er wordt niets verstuurd; je kiest zelf of je het doorgeeft.',
+    'Op de desktop tekent een nieuwere engine met de laatste beveiligingsupdates de PDF-bladen.',
+    'Zeer diep geneste PDF-bestanden sluiten de app niet meer af.',
+    'Op de desktop vraagt de app in een eigen venster voordat ze een add-on installeert of aanzet, en toont wat erin zit.',
+    'Op de desktop vraagt de app voordat ze de instellingen van een AI-app wijzigt, en wijzigt alleen haar eigen deel daarvan.',
   ]),
 });

@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -15,7 +16,7 @@ sheet.setRotation(degrees(90));
 const input = new Uint8Array(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-durable-circle-id-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true,
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });

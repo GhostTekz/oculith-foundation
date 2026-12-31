@@ -27,7 +27,7 @@ const bron = (() => {
 
 /** De JSON-tekst uit `const VOORBEELD_JSON: &str = r#"…"#;` in print_lijst.rs. */
 function voorbeeldJson() {
-  const m = /const VOORBEELD_JSON: &str = r#"([^]*?)"#;/.exec(bron);
+  const m = /const VOORBEELD_JSON: &str = r#"([\s\S]*?)"#;/.exec(bron);
   assert.ok(m, 'VOORBEELD_JSON niet gevonden in print_lijst.rs');
   return m[1];
 }

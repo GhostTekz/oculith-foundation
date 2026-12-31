@@ -18,8 +18,8 @@ test('native runtime preparation is a no-op outside macOS', () => {
 test('macOS uses the pinned universal PDFium runtime and checksum', () => {
   const plan = nativeRuntimePlan({ platform: 'darwin', projectDir: '/app' });
 
-  assert.equal(plan.version, '8076');
-  assert.equal(plan.sha256, '3bdb93e229298dfdf083dc8ccc7d1a8cf87790b6917e5073335504fe2ff0bdc1');
+  assert.equal(plan.version, '8218');
+  assert.equal(plan.sha256, 'e024ecf4dbfaaee032266bfafd58fdc297a972e57968e3f89e60ba73e607d497');
   assert.equal(plan.libraryPath, path.join('/app', 'src-tauri', 'binaries', 'macos-universal', 'libpdfium.dylib'));
   assert.equal(plan.metadataPath, `${plan.libraryPath}.runtime.json`);
   assert.equal(plan.url, PDFIUM_RUNTIME.url);

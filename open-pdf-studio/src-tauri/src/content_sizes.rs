@@ -21,7 +21,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use lopdf::xref::{Xref, XrefEntry, XrefType};
-use lopdf::{Dictionary, Document, Object, ObjectId, Reader, Stream};
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 
 /// Nesting of page tree nodes followed at most (as lopdf's page iterator).
 const PAGE_TREE_DEPTH_LIMIT: usize = 256;
@@ -39,7 +39,7 @@ pub fn page_content_size(bytes: &[u8], page_index: usize) -> Option<u64> {
     let limit = xref.entries.len();
     let mut document = Document::new();
     document.reference_table = xref;
-    let reader = Reader { buffer: bytes, document };
+    let reader = crate::pdf_reader::reader(bytes, document);
     let get = |id: ObjectId| -> Option<Object> {
         let mut id = id;
         for _ in 0..MAX_DEREFERENCE {
@@ -249,14 +249,14 @@ fn nth_page(get: &dyn Fn(ObjectId) -> Option<Object>, root: ObjectId, n: usize, 
         let Ok(kid_id) = kid.as_reference() else { continue };
         let Some(node) = get(kid_id) else { continue };
         let Ok(dict) = node.as_dict() else { continue };
-        match dict.type_name() {
-            Ok("Page") => {
+        match dict.get_type() {
+            Ok(b"Page") => {
                 if seen == n {
                     return Some(kid_id);
                 }
                 seen += 1;
             }
-            Ok("Pages") => {
+            Ok(b"Pages") => {
                 if stack.len() < PAGE_TREE_DEPTH_LIMIT {
                     stack.push((kids_of(kid_id), 0));
                 }

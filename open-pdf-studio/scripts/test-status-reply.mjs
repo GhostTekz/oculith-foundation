@@ -126,7 +126,7 @@ const multiTarget = { type: 'box' };
 applyStatusReplies([multi[1], multi[0]], new Map([['y1', multiTarget]])); // bewust in omgekeerde volgorde
 assert(multiTarget.status === 'accepted', `laatste status (op datum) wint (was '${multiTarget.status}')`);
 
-await pdf.destroy();
+await loadingTask.destroy();
 
 if (failures > 0) {
   console.error(`\n${failures} assertie(s) gefaald`);

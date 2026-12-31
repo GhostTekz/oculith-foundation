@@ -12,53 +12,17 @@
 //               laden als visueel-onberoteerd behandeld.
 //
 // De saver/loader draaien als ECHTE app-code in de browser (web-modus) via
-// playwright, net als scripts/test-pdf-text-native-editing.mjs; de
+// playwright, net als scripts/pdf-text-editing-smoke.mjs; de
 // PDF-inspectie gebeurt in node met pdf-lib + pdfjs-dist (zoals
 // scripts/test-status-reply.mjs).
 //
-// Het script start zijn EIGEN Vite dev-server op poort 3199 (een gedeelde
-// server met openstaande HMR-invalidaties geeft dubbele module-instanties
-// bij import() vanuit evaluate, waardoor de bytes-cache van de saver leeg
-// lijkt).
-// Draaien: node scripts/test-freetext-rotation.mjs   (vanuit open-pdf-studio/)
+// Draaien: node scripts/freetext-rotation-smoke.mjs
 
-import { spawn, execSync } from 'node:child_process';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { PDFDocument, PDFName, PDFString, degrees } from 'pdf-lib';
-import { chromium } from 'playwright';
-
-const PORT = 3199;
-const BASE = `http://127.0.0.1:${PORT}`;
-const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-
-async function startVite() {
-  const proc = spawn(process.execPath, [
-    join(projectRoot, 'node_modules', 'vite', 'bin', 'vite.js'),
-    '--port', String(PORT), '--strictPort',
-  ], { cwd: projectRoot, stdio: 'ignore' });
-  for (let i = 0; i < 100; i++) {
-    try {
-      const res = await fetch(BASE + '/');
-      if (res.ok) return proc;
-    } catch { /* nog niet klaar */ }
-    await new Promise(r => setTimeout(r, 300));
-  }
-  throw new Error(`Vite dev-server kwam niet op binnen 30s op poort ${PORT}`);
-}
-
-function stopVite(proc) {
-  if (!proc) return;
-  try {
-    if (process.platform === 'win32') {
-      execSync(`taskkill /pid ${proc.pid} /T /F`, { stdio: 'ignore' });
-    } else {
-      proc.kill('SIGTERM');
-    }
-  } catch { /* al gestopt */ }
-}
+import { openEditor } from './open-editor.mjs';
 
 let failures = 0;
 function assert(cond, msg) {
@@ -188,15 +152,15 @@ console.log(`Invoer-PDF: ${inputBytes.length} bytes (p1 /Rotate 90, p2 recht)`);
 console.log(`Legacy-PDF: ${legacyBytes.length} bytes (beschadigd patroon)`);
 
 const tmpDir = mkdtempSync(join(tmpdir(), 'opds-ftrot-'));
-const viteProc = await startVite();
-const browser = await chromium.launch({ headless: true });
+const editor = await openEditor();
+const { browser } = editor;
 let savedBytes;
 try {
   const page = await browser.newPage({ acceptDownloads: true, viewport: { width: 1400, height: 900 } });
   page.on('console', msg => {
     if (msg.type() === 'error') console.error('  [browser]', msg.text());
   });
-  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(1500);
 
   // 2a. Openen + 2 textbox-annotaties toevoegen + opslaan (echte savePDF)
@@ -251,12 +215,13 @@ try {
 
   // Sanity via pdfjs: /Rotate 90 behouden, annotaties zichtbaar voor PDF.js
   const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const pdf = await pdfjsLib.getDocument({ data: savedBytes.slice(), isEvalSupported: false, verbosity: 0 }).promise;
+  const loading = pdfjsLib.getDocument({ data: savedBytes.slice(), isEvalSupported: false, verbosity: 0 });
+  const pdf = await loading.promise;
   const pjPage1 = await pdf.getPage(1);
   assert(pjPage1.rotate === 90, `pdfjs: pagina 1 heeft /Rotate 90 (was ${pjPage1.rotate})`);
   const pjAnnots = await pjPage1.getAnnotations();
   assert(pjAnnots.some(a => a.subtype === 'FreeText'), 'pdfjs: FreeText-annotatie zichtbaar op p1');
-  await pdf.destroy();
+  await loading.destroy();
 
   // ---------------------------------------------------------------------------
   // 4. Heropenen door de ECHTE loader/converter: visuele rotatie 0
@@ -314,8 +279,7 @@ try {
   assert(healed[0] && healed[0].rotation === 0,
     `zelfheling: visuele rotatie 0 i.p.v. paginarotatie (was ${healed[0]?.rotation})`);
 } finally {
-  await browser.close();
-  stopVite(viteProc);
+  await editor.close();
 }
 
 if (failures > 0) {

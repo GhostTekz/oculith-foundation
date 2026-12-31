@@ -101,7 +101,7 @@ const maatWoordenboek = (m) => (ctx) => ctx.obj({
   F: 516, IT: PDFName.of('LineDimension'), L: m.L, LE: [PDFName.of('ClosedArrow'), PDFName.of('ClosedArrow')],
   LL: 9.729187, LLE: 5, M: PDFString.of("D:20230603131610+02'00'"), Measure: meetwoordenboek(ctx),
   NM: PDFString.of(m.NM), RC: PDFString.of(RC(m.tekst)), Rect: m.Rect,
-  Subj: PDFString.of('Dimension Line'), T: PDFString.of('tekenaar'), Type: 'Annot',
+  Subj: PDFString.of('Dimension Line'), T: PDFString.of('tekenaar'),
 });
 
 const grijzeLijn = (ctx) => ctx.obj({

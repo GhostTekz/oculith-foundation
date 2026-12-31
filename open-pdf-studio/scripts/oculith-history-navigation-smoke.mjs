@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -22,7 +23,7 @@ const otherPath = await makePdf('other.pdf', 1);
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -51,7 +52,7 @@ try {
     }
     throw new Error('PDFs did not finish loading');
   });
-  await page.locator('#left-panel .left-panel-tab[data-panel="sheets"]').click();
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="sheets"]').click();
   await page.locator('#sheets-panel .sheets-row').first().click();
 
   async function active() {
@@ -66,12 +67,12 @@ try {
   await page.locator('#sheets-panel .sheets-navigation[aria-busy="false"]').waitFor();
   assert.deepEqual(await active(), { path: 'current.pdf', page: 3 });
   await page.getByRole('button', { name: 'Open A-1 earlier revision A' }).click();
-  await page.getByRole('status').getByText(/Viewing earlier revision A of A-1/).waitFor();
+  await page.locator('#sheets-panel .sheets-message').getByText(/Viewing earlier revision A of A-1/).waitFor();
   assert.deepEqual(await active(), { path: 'old.pdf', page: 2 });
-  assert.match(await page.getByRole('status').innerText(), /Current source remains revision C/);
+  assert.match(await page.locator('#sheets-panel .sheets-message').innerText(), /Current source remains revision C/);
   await page.getByRole('button', { name: 'Open A-1 earlier revision B' }).click();
-  await page.getByRole('status').getByText(/Cannot open earlier revision B of A-1: PDF unavailable/).waitFor();
-  assert.match(await page.getByRole('status').innerText(), /Relink changes only the current revision/);
+  await page.locator('#sheets-panel .sheets-message').getByText(/Cannot open earlier revision B of A-1: PDF unavailable/).waitFor();
+  assert.match(await page.locator('#sheets-panel .sheets-message').innerText(), /Use Relink on this earlier revision/);
   assert.match(await page.locator('.sheets-history-item').first().innerText(), /Missing file/);
   assert.deepEqual(await active(), { path: 'old.pdf', page: 2 });
   assert.equal(await page.evaluate(() => localStorage.getItem('oculithDraw.sheetRegister.v1')), originalManifest);

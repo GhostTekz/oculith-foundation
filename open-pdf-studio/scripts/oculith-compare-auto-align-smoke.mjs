@@ -1,6 +1,7 @@
 // Automatic alignment in the Compare view, on real PDFs: page 1 moved on its
 // sheet, page 2 is another drawing. The shift, the change list, the note, the
 // batch and the return to a typed shift.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { join } from 'node:path';
@@ -27,7 +28,7 @@ const newBytes = await make(page => {
 }, page => drawRooms(page, other, 0, 0));
 
 const server = await createServer({ cacheDir: join(tmpdir(), 'compare-auto-align-vite'),
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 let browser;
 try {
   await server.listen();

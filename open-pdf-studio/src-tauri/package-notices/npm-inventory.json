@@ -3,7 +3,7 @@
   "packages": [
     {
       "name": "@babel/runtime",
-      "version": "7.28.6",
+      "version": "7.29.20",
       "licenseFromLockfile": "MIT",
       "noticeFile": "npm/@babel/runtime/LICENSE"
     },
@@ -113,7 +113,7 @@
       "name": "@tauri-apps/api",
       "version": "2.11.0",
       "licenseFromLockfile": "Apache-2.0 OR MIT",
-      "noticeFile": null
+      "noticeFile": "npm/@tauri-apps/api/LICENSE_MIT"
     },
     {
       "name": "@tauri-apps/plugin-dialog",
@@ -159,7 +159,7 @@
     },
     {
       "name": "i18next",
-      "version": "25.8.13",
+      "version": "26.7.2",
       "licenseFromLockfile": "MIT",
       "noticeFile": "npm/i18next/LICENSE"
     },
@@ -201,19 +201,19 @@
     },
     {
       "name": "seroval",
-      "version": "1.5.0",
+      "version": "1.6.12",
       "licenseFromLockfile": "MIT",
       "noticeFile": "npm/seroval/LICENSE"
     },
     {
       "name": "seroval-plugins",
-      "version": "1.5.0",
+      "version": "1.6.12",
       "licenseFromLockfile": "MIT",
       "noticeFile": "npm/seroval-plugins/LICENSE"
     },
     {
       "name": "solid-js",
-      "version": "1.9.11",
+      "version": "1.9.21",
       "licenseFromLockfile": "MIT",
       "noticeFile": "npm/solid-js/LICENSE"
     },

@@ -1,14 +1,11 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { openEditor } from './open-editor.mjs';
 
-const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+const editor = await openEditor();
 let page;
 
 try {
-  const context = browser.contexts()[0];
-  assert.ok(context, 'Open PDF Studio browser context is not available on CDP port 9222');
-  page = await context.newPage();
-  await page.goto('http://localhost:3041');
+  ({ page } = editor);
   await page.waitForSelector('#annotation-canvas', { state: 'attached' });
 
   const result = await page.evaluate(async () => {
@@ -300,6 +297,5 @@ try {
 
   console.log('annotation edit undo coverage test passed');
 } finally {
-  if (page) await page.close();
-  await browser.close();
+  await editor.close();
 }

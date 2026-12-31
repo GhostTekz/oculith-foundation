@@ -3,6 +3,7 @@ name = "pdfium-worker"
 version = "0.1.0"
 edition = "2021"
 license = "LGPL-3.0-or-later"
+publish = false
 
 [[bin]]
 name = "pdfium-worker"
@@ -21,4 +22,4 @@ ocg-render-copy = { path = "../ocg-render-copy" }
 libc = "0.2"
 
 [dev-dependencies]
-lopdf = "0.34"
+lopdf = "0.42"

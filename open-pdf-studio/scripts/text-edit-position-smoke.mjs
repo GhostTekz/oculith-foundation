@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { openEditor } from './open-editor.mjs';
 import sharp from 'sharp';
 
 async function darkPixelBounds(image) {
@@ -36,7 +36,7 @@ async function measureCase(browser, { fontFamily, fontSize, scale }) {
   });
 
   try {
-    await page.goto('http://127.0.0.1:3041', { waitUntil: 'domcontentloaded' });
+    await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(400);
 
     const setup = await page.evaluate(async ({ fontFamily, fontSize, scale }) => {
@@ -124,7 +124,7 @@ async function measureCase(browser, { fontFamily, fontSize, scale }) {
       startTextEditing(state.documents[0].annotations[0]);
     });
     await page.waitForSelector('.inline-text-editor');
-    await page.locator('.inline-text-editor').evaluate(editor => editor.setSelectionRange(0, 0));
+    await page.locator('.inline-text-editor').evaluate(editor => getSelection().collapse(editor, 0));
     await page.waitForTimeout(50);
 
     const editImage = await page.screenshot({ clip: setup.clip });
@@ -143,7 +143,8 @@ async function measureCase(browser, { fontFamily, fontSize, scale }) {
   }
 }
 
-const browser = await chromium.launch({ headless: true });
+const editor = await openEditor();
+const { browser } = editor;
 
 try {
   const cases = [
@@ -162,5 +163,5 @@ try {
 
   console.log('Text edit position test passed');
 } finally {
-  await browser.close();
+  await editor.close();
 }

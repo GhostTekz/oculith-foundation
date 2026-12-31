@@ -2,6 +2,7 @@
 // menus and workflow tabs: one name per tool, and never the internal tool id.
 //
 //   node scripts/oculith-status-tool-names-smoke.mjs      (from open-pdf-studio/)
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const input = Array.from(await fixture.save());
 
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-status-names-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {

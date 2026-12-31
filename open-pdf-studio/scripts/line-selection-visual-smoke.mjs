@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { openEditor } from './open-editor.mjs';
 
-const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+const editor = await openEditor();
 
 try {
-  const page = browser.contexts()
-    .flatMap(context => context.pages())
-    .find(candidate => candidate.url().startsWith('http://localhost:3041'));
-
-  assert.ok(page, 'Open PDF Studio dev page is not available on CDP port 9222');
+  const { page } = editor;
 
   const result = await page.evaluate(async () => {
     const { state } = await import('/js/core/state.ts');
@@ -73,5 +69,5 @@ try {
 
   console.log('line selection visual test passed');
 } finally {
-  await browser.close();
+  await editor.close();
 }

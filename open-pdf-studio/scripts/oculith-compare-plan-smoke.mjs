@@ -47,6 +47,9 @@ try {
     const compare = await import('/js/compare/compare-store.js');
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
     compare.setPagePair(1, 2);
     compare.confirmCurrentPagePair();
     compare.setPagePair(2, 1);
@@ -69,6 +72,9 @@ try {
   await page.evaluate(async () => {
     const compare = await import('/js/compare/compare-store.js');
     compare.startCompare({ oldFilePath: 'issued.pdf', newFilePath: 'revised.pdf', mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
     compare.confirmCurrentPagePair();
   });
   const badPlan = Buffer.from(JSON.stringify({
@@ -177,6 +183,9 @@ try {
     const compare = await import('/js/compare/compare-store.js');
     setCachedPdfBytes('revised.pdf', Uint8Array.from(content));
     compare.startCompare({ oldFilePath: 'issued.pdf', newFilePath: 'revised.pdf', mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
     compare.confirmCurrentPagePair();
   }, restartedBytes);
   const restartedDownload = page.waitForEvent('download');

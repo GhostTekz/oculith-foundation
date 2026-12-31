@@ -147,7 +147,7 @@ const rendering = readFileSync(join(appRoot, 'js/annotations/rendering.js'), 'ut
 ok(registry.includes('register(stenenrijTemplate)'), 'template is geregistreerd');
 ok(palette.includes("parametricId: 'stenenrij'"), 'component staat in NL IFC Bouw');
 ok(ifc.includes("'stenenrij': 'IfcWall'"), 'stenenrij heeft IFC-wandclassificatie');
-ok(rendering.includes('c.lineWidth ?? lw'),
+ok(rendering.includes('if (c.lineWidth != null) return c.lineWidth;'),
   'parametrische renderer respecteert command-specifieke lijndikte');
 
 if (failures) {

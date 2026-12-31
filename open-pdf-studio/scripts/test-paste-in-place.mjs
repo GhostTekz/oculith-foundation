@@ -1,6 +1,6 @@
 // Node-test voor de pure "Plakken op plaats"-logica (GitHub issue #269).
-// Draaien: node test-paste-in-place.mjs
-import { cloneAnnotationsInPlace, defaultIdGenerator } from './js/annotations/paste-in-place.js';
+// Draaien: node scripts/test-paste-in-place.mjs
+import { cloneAnnotationsInPlace, defaultIdGenerator } from '../js/annotations/paste-in-place.js';
 
 let failures = 0;
 function assert(cond, msg) {

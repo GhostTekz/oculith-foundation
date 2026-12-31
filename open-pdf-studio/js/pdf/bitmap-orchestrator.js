@@ -733,13 +733,14 @@ export async function prefetchNeighborWhileCovered(canvas) {
         if (!isRenderSuperseded(e)) console.warn('[tile-orch] prefetch faalde:', e);
     } finally {
         const afgerond = _tileRequests.finish(requestToken);
-        if (!afgerond || !canvas) return;
-        const dprNu = window.devicePixelRatio || 1;
-        const cssNuW = canvas.width / dprNu;
-        const cssNuH = canvas.height / dprNu;
-        if (cssNuW >= 1 && cssNuH >= 1
-            && !tileCoversViewport(viewport.currentTileMeta, viewport, cssNuW, cssNuH, dprNu)) {
-            void ensureTileForCurrentView(canvas, { motion: true });
+        if (afgerond && canvas) {
+            const dprNu = window.devicePixelRatio || 1;
+            const cssNuW = canvas.width / dprNu;
+            const cssNuH = canvas.height / dprNu;
+            if (cssNuW >= 1 && cssNuH >= 1
+                && !tileCoversViewport(viewport.currentTileMeta, viewport, cssNuW, cssNuH, dprNu)) {
+                void ensureTileForCurrentView(canvas, { motion: true });
+            }
         }
     }
 }

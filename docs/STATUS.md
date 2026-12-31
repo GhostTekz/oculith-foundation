@@ -1,6 +1,6 @@
 # Status
 
-Checked at public `main` `dd4a4a5`, 29 December 2026. This page lists what
+Last checked: 2026-12-29, at public `main` `dd4a4a5`. This page lists what
 has been published from this repository and what the published evidence does
 and does not show. A continuous-integration result is evidence only for the
 commit it ran on.

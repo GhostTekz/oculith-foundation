@@ -21,6 +21,12 @@ export function errorText(error, fallback = 'The add-on operation failed.') {
   return typeof error === 'string' ? error : error?.message || fallback;
 }
 
+/** The user said no in the app's own box (addon_management.rs): not a failure. */
+export function installCancelled(error) {
+  return errorText(error, '') === 'Install cancelled';
+}
+
+/** The native side shows what the file holds and asks before it installs. */
 export async function installAddonFile(source) {
   const installed = await invoke('addon_file_install', { source });
   window.dispatchEvent(new CustomEvent(ADDONS_CHANGED_EVENT));
@@ -29,10 +35,6 @@ export async function installAddonFile(source) {
 
 export async function restartEditor() {
   await relaunch();
-}
-
-function fileName(filePath) {
-  return String(filePath).split(/[\\/]/).pop() || String(filePath);
 }
 
 async function ask(text, title, kind = 'warning') {
@@ -47,7 +49,8 @@ async function tell(text, title, kind = 'info') {
 }
 
 /**
- * Ask before installing each add-on file opened with the app, one at a time.
+ * Install each add-on file opened with the app, one at a time; the native
+ * side asks first.
  * Paths come from the launch arguments (buffered natively) and from later
  * `open-addon-files` events; a path already waiting is not asked twice.
  */
@@ -58,13 +61,13 @@ export function setupAddonFileOpen() {
 
   const handle = async (filePath) => {
     try {
-      const confirmed = await ask(
-        `Install the add-on file "${fileName(filePath)}"? Add-ons run with the editor's access to local files. Install only add-ons from a source you trust.`,
-        'Install add-on');
-      if (!confirmed) return;
       let installed;
       try { installed = await installAddonFile(filePath); }
-      catch (error) { await tell(errorText(error, 'The add-on file could not be installed.'), 'Add-on not installed', 'error'); return; }
+      catch (error) {
+        if (installCancelled(error)) return;
+        await tell(errorText(error, 'The add-on file could not be installed.'), 'Add-on not installed', 'error');
+        return;
+      }
       if (await ask(`Installed ${describeInstalled(installed)}. Restart the editor now to load it?`, 'Add-on installed', 'info')) {
         await restartEditor();
       }

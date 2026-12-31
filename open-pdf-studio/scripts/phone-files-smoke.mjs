@@ -1,5 +1,6 @@
 // Small Android viewer, with real touch input, real PDFs and a simulated
 // document provider. From the editor run node scripts/phone-files-smoke.mjs.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { PDFDocument, rgb } from 'pdf-lib';
@@ -17,7 +18,7 @@ for (const color of [rgb(1, 0, 0), rgb(0, 0, 1)]) {
     writable: true, size: bytes.length, data: Buffer.from(bytes).toString('base64') });
 }
 const server = await createServer({
-  server: { port: 0, host: '127.0.0.1', hmr: false, watch: null,
+  server: { port: await freePort(), host: '127.0.0.1', hmr: false, watch: null,
     fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
   logLevel: 'error',
 });

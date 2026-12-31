@@ -1,6 +1,7 @@
 // Run from the editor with node scripts/tablet-markup-touch-smoke.mjs.
 // A finger on the page starts a markup. A second finger can still turn
 // that contact into navigation, including over ink with Eraser selected.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, realpathSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -11,7 +12,7 @@ const pdf = await PDFDocument.create();
 pdf.addPage([900, 600]);
 const server = await createServer({
   cacheDir: process.env.VITE_CACHE_DIR,
-  server: { host: '127.0.0.1', port: 0, hmr: false, watch: null,
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false, watch: null,
     fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
   logLevel: 'error',
 });

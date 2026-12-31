@@ -1,5 +1,6 @@
 // Scroll an annotation to the centre of the editor, including the second
 // page of a spread and narrower sheets centred under a wider one.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ for (const size of [[1400, 900], [1180, 820], [1224, 792], [1760, 1040]]) {
 const file = join(directory, 'mixed.pdf');
 await writeFile(file, await pdf.save());
 const server = await createServer({ cacheDir: join(directory, 'cache'), logLevel: 'error',
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false,
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false,
     fs: { allow: [process.cwd(), await realpath('node_modules')] } } });
 let browser;
 try {

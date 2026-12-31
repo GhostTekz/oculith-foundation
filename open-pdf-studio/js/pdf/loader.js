@@ -56,6 +56,7 @@ import { ownCatalogAnswers, loadOwnCatalog } from './own-catalog.js';
 import { FileRangeSource, createRangeTransport, onRangeSourceFailed, RANGE_CHUNK_BYTES } from './file-range.js';
 import { rememberDiskIdentity, forgetDiskIdentity, forgetAllDiskIdentities, moveDiskIdentity } from './disk-identity.js';
 import { documentName } from '../core/document-name.js';
+import { noteFileFailure } from '../core/problem-log.js';
 import { noteUnreadSheet, forgetUnreadSheet, forgetUnreadSheets, unreadMarkupSheets, UNREAD_FAILED, UNREAD_TOO_LARGE } from './unread-markups.js';
 import { unreadDrawingNotice } from './unread-markups-words.js';
 
@@ -1395,6 +1396,7 @@ export async function loadPDF(filePath, docIndex, preloadedData = null, { exactS
     // Suppress errors from document being closed during background loading
     if (isClosed()) return;
     console.error('Error loading PDF:', error);
+    noteFileFailure('file.open-failed', error);
     // A document whose save was interrupted and that does not open: never the
     // reader's error. The restore question (or, when it was just answered, a
     // plain line), and after a restore the document is opened again.

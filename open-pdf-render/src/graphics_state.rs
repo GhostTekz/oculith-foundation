@@ -76,14 +76,35 @@ impl Default for GraphicsState {
 pub struct GraphicsStateStack {
     stack: Vec<GraphicsState>,
     pub current: GraphicsState,
+    forms: Vec<lopdf::ObjectId>,
 }
+
+/// Forms inside forms. Real drawings stay far below it; past it the thread's
+/// stack is at risk.
+const MAX_FORM_DEPTH: usize = 24;
 
 impl GraphicsStateStack {
     pub fn new() -> Self {
         GraphicsStateStack {
             stack: Vec::new(),
             current: GraphicsState::default(),
+            forms: Vec::new(),
         }
+    }
+
+    /// Before drawing a form's content. False for a form that is being drawn
+    /// already (it would draw itself without end) or that is nested too deep.
+    #[must_use]
+    pub fn enter_form(&mut self, id: lopdf::ObjectId) -> bool {
+        let fine = self.forms.len() < MAX_FORM_DEPTH && !self.forms.contains(&id);
+        if fine {
+            self.forms.push(id);
+        }
+        fine
+    }
+
+    pub fn leave_form(&mut self) {
+        self.forms.pop();
     }
 
     pub fn save(&mut self) {

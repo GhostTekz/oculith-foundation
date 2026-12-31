@@ -1,5 +1,6 @@
 // Real PDF.js/PDFium WASM pixel comparison on synthetic cropped and rotated
 // pages. No renderer, worker or page metadata is mocked.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +11,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const server = await createServer({ root, configFile: false, logLevel: 'error',
   // A dependency refresh during the WASM load must not navigate away
   // from the page doing the full series of pixel comparisons.
-  server: { host: '127.0.0.1', port: 0, hmr: false },
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false },
   plugins: [{ name: 'pixel-test-page', configureServer(s) {
     s.middlewares.use((req, res, next) => {
       if (req.url !== '/__pixel-test') return next();

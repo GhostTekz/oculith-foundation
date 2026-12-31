@@ -1,3 +1,5 @@
+import { cellTexts } from './cell-texts.mjs';
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -16,7 +18,7 @@ sheet.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-custom-choice-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
@@ -102,7 +104,7 @@ try {
       && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2 && ann.markupChoiceValue).length === 2;
   });
-  assert.equal(await page.locator('.annotation-cell-customChoice').filter({ hasText: 'Review' }).count() > 0, true);
+  assert.ok((await cellTexts(page, '.annotation-cell-customChoice')).includes('Review'));
   // Simulate a save while the asynchronous catalog callback has not yet
   // populated the document field. The saver must recover it from source PDF.
   await page.evaluate(async () => {
@@ -127,7 +129,8 @@ try {
   // between annotation loading and the asynchronous catalog callback.
   const holdCatalog = async () => page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
-    const source = doc._sharedPdfLibDoc;
+    const { getSharedPdfLibDoc } = await import('/js/pdf/loader.js');
+    const source = await getSharedPdfLibDoc(doc);
     if (!source) throw new Error('Expected parsed source PDF for the catalog race fixture.');
     doc.markupTextColumnName = '';
     doc.markupChoiceColumn = null;
@@ -166,10 +169,10 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
 
   await holdCatalog();
-  const menu = page.locator('#annotations-panel .annotations-toolbar-btn').first();
+  const menu = page.getByRole('button', { name: 'Export and summary', exact: true });
   await menu.click();
   const csvPromise = page.waitForEvent('download');
-  await page.getByText('Export Comments to Data File... (CSV)').click();
+  await page.getByText('Export markups (CSV)…', { exact: true }).click();
   await releaseCatalog();
   const csv = (await readFile(await (await csvPromise).path())).toString('utf8');
   assert.match(csv, /"Reviewer note","Disposition"/u);
@@ -199,8 +202,7 @@ try {
     (await import('/js/ui/panels/annotations-list.js')).updateAnnotationsList();
   });
   await page.getByRole('button', { name: /Sort Disposition ascending/u }).click();
-  assert.deepEqual((await page.locator('.annotation-list-item .annotation-cell-customChoice').allTextContents())
-    .map(value => value.trim()), ['', 'Approved'], 'sorting uses the blank shown for an invalid PDF value');
+  assert.deepEqual(await cellTexts(page, '.annotation-list-item .annotation-cell-customChoice'), ['', 'Approved'], 'sorting uses the blank shown for an invalid PDF value');
   assert.deepEqual(errors, []);
   console.log('Custom Choice column smoke passed: two rotated CropBox PDF save/reopen cycles, Text preservation and CSV/PDF summaries');
 } finally {

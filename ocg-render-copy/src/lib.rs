@@ -43,7 +43,8 @@ pub fn render_copy(source: &[u8], visibility: &[LayerVisibility]) -> Result<Vec<
         bail!("an empty selection should render the original bytes");
     }
     let mut pdf = Document::load_mem(source).context("parse PDF for OCG render copy")?;
-    if pdf.trailer.get(b"Encrypt").is_ok() {
+    // lopdf decrypts what opens without a password, and then drops /Encrypt.
+    if pdf.is_encrypted() || pdf.was_encrypted() {
         bail!("encrypted PDFs do not support OCG render copies");
     }
     let root = pdf.trailer.get(b"Root")?.as_reference()?;

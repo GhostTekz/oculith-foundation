@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -12,7 +13,7 @@ const bytes = Array.from(await fixture.save());
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort() }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });
@@ -30,6 +31,9 @@ try {
     const compare = await import('/js/compare/compare-store.js');
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
     compare.confirmCurrentPagePair();
     compare.setPagePair(2, 2);
     compare.confirmCurrentPagePair();

@@ -1,14 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { openEditor } from './open-editor.mjs';
 
-const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+const editor = await openEditor();
 
 try {
-  const page = browser.contexts()
-    .flatMap(context => context.pages())
-    .find(candidate => candidate.url().startsWith('http://localhost:3041'));
-
-  assert.ok(page, 'Open PDF Studio dev page is not available on CDP port 9222');
+  const { page } = editor;
 
   const result = await page.evaluate(async () => {
     const { state } = await import('/js/core/state.ts');
@@ -135,13 +131,13 @@ try {
   assert.equal(result.annotationCount, 2, 'Ctrl+V must paste the internal line without waiting for native clipboard permission');
   assert.deepEqual(result.pasted, [{
     type: 'line',
-    startX: 120,
-    startY: 140,
-    endX: 260,
-    endY: 140,
-  }]);
+    startX: 100 + 20 / 1.5,
+    startY: 120 + 20 / 1.5,
+    endX: 240 + 20 / 1.5,
+    endY: 120 + 20 / 1.5,
+  }], 'pasted 20 screen pixels away, at a zoom of 1.5');
 
   console.log('line clipboard shortcut test passed');
 } finally {
-  await browser.close();
+  await editor.close();
 }

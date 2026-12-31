@@ -8,6 +8,7 @@
 // another program asks what to do (changed-on-disk.js) and waits for the
 // answer. A viewer that does not show the question leaves the save waiting
 // for ever, and with it the close that asked for the save.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ const fixtureBytes = await fixture.save();
 
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-phone-dialogs-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 

@@ -1,3 +1,5 @@
+import { cellTexts, waitForCellTexts } from './cell-texts.mjs';
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -16,7 +18,7 @@ sheet.setRotation(degrees(90));
 const input = Array.from(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-custom-number-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {
@@ -125,7 +127,7 @@ try {
       && doc?._annotationPagesReady?.has(2)
       && doc.annotations.filter(ann => ann.page === 2 && ann.markupNumberValue !== undefined).length === 2;
   });
-  assert.equal(await page.locator('.annotation-cell-customChoice').filter({ hasText: 'Review' }).count() > 0, true);
+  assert.ok((await cellTexts(page, '.annotation-cell-customChoice')).includes('Review'));
   await page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     const selected = doc.annotations.find(ann => ann.markupNumberValue === 0);
@@ -165,7 +167,8 @@ try {
   // between annotation loading and the asynchronous catalog callback.
   const holdCatalog = async () => page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
-    const source = doc._sharedPdfLibDoc;
+    const { getSharedPdfLibDoc } = await import('/js/pdf/loader.js');
+    const source = await getSharedPdfLibDoc(doc);
     if (!source) throw new Error('Expected parsed source PDF for the catalog race fixture.');
     doc.markupTextColumnName = '';
     doc.markupChoiceColumn = null;
@@ -212,10 +215,10 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
 
   await holdCatalog();
-  const menu = page.locator('#annotations-panel .annotations-toolbar-btn').first();
+  const menu = page.getByRole('button', { name: 'Export and summary', exact: true });
   await menu.click();
   const csvPromise = page.waitForEvent('download');
-  await page.getByText('Export Comments to Data File... (CSV)').click();
+  await page.getByText('Export markups (CSV)…', { exact: true }).click();
   await releaseCatalog();
   const csv = (await readFile(await (await csvPromise).path())).toString('utf8');
   assert.match(csv, /"Reviewer note","Disposition","Quantity"/u);
@@ -251,7 +254,7 @@ try {
   });
   await menu.click();
   const selectedCsvPromise = page.waitForEvent('download');
-  await page.getByText('Export Selected Comments to Data File... (CSV)').click();
+  await page.getByText('Export selected markups (CSV)…', { exact: true }).click();
   const selectedCsv = (await readFile(await (await selectedCsvPromise).path())).toString('utf8');
   assert.match(selectedCsv, /"-7\.25"/u);
   assert.doesNotMatch(selectedCsv, /"12\.5"/u);
@@ -270,24 +273,24 @@ try {
   assert.match(selectedText, /Quantity: -7\.25/u);
   assert.doesNotMatch(selectedText, /Quantity: 12\.5/u);
   await selectedPdf.destroy();
+  // One group, so that a sort by column covers every row.
+  await page.evaluate(async () => {
+    (await import('/js/solid/stores/panels/annotationsStore.js')).setSortMode('page');
+    (await import('/js/ui/panels/annotations-list.js')).updateAnnotationsList();
+  });
   await page.getByRole('button', { name: /Sort Quantity ascending/u }).click();
-  assert.deepEqual((await page.locator('.annotation-list-item .annotation-cell-customNumber').allTextContents())
-    .map(value => value.trim()), ['-7.25', '12.5']);
+  assert.deepEqual(await cellTexts(page, '.annotation-list-item .annotation-cell-customNumber'), ['-7.25', '12.5']);
   await page.getByRole('button', { name: /Sort Quantity descending/u }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.annotation-list-item .annotation-cell-customNumber')]
-    .map(cell => cell.textContent.trim()).join(',') === '12.5,-7.25');
-  assert.deepEqual((await page.locator('.annotation-list-item .annotation-cell-customNumber').allTextContents())
-    .map(value => value.trim()), ['12.5', '-7.25']);
+  await waitForCellTexts(page, '.annotation-list-item .annotation-cell-customNumber', ['12.5', '-7.25']);
+  assert.deepEqual(await cellTexts(page, '.annotation-list-item .annotation-cell-customNumber'), ['12.5', '-7.25']);
   await page.evaluate(async () => {
     const doc = (await import('/js/core/state.ts')).getActiveDocument();
     doc.annotations.find(ann => ann.markupChoiceValue === 'Review').markupChoiceValue = 'Unlisted';
     (await import('/js/ui/panels/annotations-list.js')).updateAnnotationsList();
   });
   await page.getByRole('button', { name: /Sort Disposition ascending/u }).click();
-  await page.waitForFunction(() => [...document.querySelectorAll('.annotation-list-item .annotation-cell-customChoice')]
-    .map(cell => cell.textContent.trim()).join(',') === ',Approved');
-  assert.deepEqual((await page.locator('.annotation-list-item .annotation-cell-customChoice').allTextContents())
-    .map(value => value.trim()), ['', 'Approved'], 'sorting uses the blank shown for an invalid PDF value');
+  await waitForCellTexts(page, '.annotation-list-item .annotation-cell-customChoice', ['', 'Approved']);
+  assert.deepEqual(await cellTexts(page, '.annotation-list-item .annotation-cell-customChoice'), ['', 'Approved'], 'sorting uses the blank shown for an invalid PDF value');
   assert.deepEqual(errors, []);
   console.log('Custom Number column smoke passed: two rotated CropBox PDF save/reopen cycles, all/selected CSV and PDF summaries');
 } finally {

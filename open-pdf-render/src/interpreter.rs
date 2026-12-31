@@ -582,7 +582,7 @@ impl Interpreter {
             Self::handle_image_execute(stream, renderer, state, doc, max_image_pixels, resolved_id, img_cache);
             return;
         }
-        if subtype != Some(b"Form" as &[u8]) {
+        if subtype != Some(b"Form" as &[u8]) || !state.enter_form(resolved_id) {
             return;
         }
         // Detect transparency group BEFORE saving graphics state — we need
@@ -712,6 +712,7 @@ impl Interpreter {
             }
         }
         state.restore();
+        state.leave_form();
     }
 
     /// Server-side text-show for the Tj operator. Resolves the current font
@@ -1469,9 +1470,7 @@ impl Interpreter {
             Self::resolve_color_space(dict, doc);
         let components: usize = output_components;
 
-        // lopdf 0.34's decompressed_content() returns Err(Type) for /Image
-        // streams, so we go through our own decompress_image_stream helper
-        // (handles FlateDecode + PNG predictor, raw passthrough otherwise).
+        // Our own helper: FlateDecode with a PNG predictor, else the raw bytes.
         let raw_pixels = Self::decompress_image_stream(stream)?;
         let expected = width as usize * height as usize * stream_components;
         if raw_pixels.len() < expected { return None; }
@@ -2646,7 +2645,7 @@ impl Interpreter {
             return;
         }
 
-        if subtype != Some(b"Form" as &[u8]) {
+        if subtype != Some(b"Form" as &[u8]) || !state.enter_form(resolved_id) {
             return;
         }
         buf.save_state();
@@ -2685,15 +2684,11 @@ impl Interpreter {
         }
         state.restore();
         buf.restore_state();
+        state.leave_form();
     }
 
-    /// Decompress an Image XObject stream's content. lopdf 0.34's
-    /// `decompressed_content()` deliberately returns `Err(Type)` when the stream's
-    /// `/Subtype` is `/Image` (it expects Image streams to be passed through a
-    /// dedicated image-decoding pipeline). For our purposes we just need the
-    /// raw decoded pixel bytes, so we replicate FlateDecode + PNG-predictor 15
-    /// (and the no-filter passthrough) ourselves. JPEG/JPX images are handled
-    /// separately by the callers — this helper is only for raw/Flate streams.
+    /// The decoded pixel bytes of an Image XObject: FlateDecode with PNG
+    /// predictor 15, or no filter. JPEG and JPX are the callers' job.
     fn decompress_image_stream(stream: &lopdf::Stream) -> Option<Vec<u8>> {
         use std::io::Read;
         let prof = profile_enabled();
@@ -2986,11 +2981,6 @@ impl Interpreter {
         let stream_components: u8 = stream_components_us as u8;
         let components: u8 = output_components_us as u8;
 
-        // NOTE: must NOT call stream.decompressed_content() here — lopdf 0.34
-        // explicitly returns Err(Type) for streams whose Subtype is /Image,
-        // which previously caused every FlateDecode raster image to be
-        // silently dropped from the draw-command buffer (visible symptom:
-        // missing rasters on CAD-exported PDFs).
         if let Some(raw_pixels) = Self::decompress_image_stream(stream) {
             if bits == 8 {
                 // Convert raw pixels to RGBA and encode as simple bitmap
@@ -3136,7 +3126,7 @@ impl Interpreter {
                 let resolved = doc.get_object(*id)?;
                 resolved.as_dict()
             }
-            _ => Err(lopdf::Error::Type),
+            other => other.as_dict(),
         }
     }
 
@@ -3283,10 +3273,8 @@ impl Interpreter {
             }
         };
 
-        // Execute the appearance content stream. lopdf 0.34's
-        // `decompressed_content()` rejects Form XObjects with a `DictKey`
-        // error in some versions, so we try it first and fall back to
-        // raw `stream.content` (uncompressed) or manual flate-decode.
+        // Execute the appearance content stream. Our own decoder is the
+        // fallback for a stream lopdf refuses.
         let content_bytes = match ap_stream.decompressed_content() {
             Ok(b) => Some(b),
             Err(_) => Self::decode_appearance_stream(ap_stream),
@@ -3635,7 +3623,7 @@ impl Interpreter {
             _ => return,
         };
         let subtype = stream.dict.get(b"Subtype").ok().and_then(|s| s.as_name().ok());
-        if subtype != Some(b"Form" as &[u8]) {
+        if subtype != Some(b"Form" as &[u8]) || !state.enter_form(resolved_id) {
             return;
         }
         state.save();
@@ -3656,6 +3644,7 @@ impl Interpreter {
             let _ = Self::extract_text_only(&content_bytes, spans, state, doc, res, font_registry);
         }
         state.restore();
+        state.leave_form();
     }
 }
 

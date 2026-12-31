@@ -1,12 +1,9 @@
 // Gerichte regressietest voor de parametrische constructiesymbolen in
 // NL IFC Bouw. Draaien: node scripts/test-nl-ifc-parametric-components.mjs
 
-import {
-  existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
@@ -24,23 +21,13 @@ for (const rel of required) {
   }
 }
 
-const tmp = mkdtempSync(join(tmpdir(), 'opds-nl-ifc-'));
-function stageMjs(relPath) {
-  const src = readFileSync(join(appRoot, relPath), 'utf8')
-    .replace(/(from\s*['"])(\.{1,2}\/[^'"]+)\.js(['"])/g, '$1$2.mjs$3');
-  const target = join(tmp, relPath).replace(/\.js$/, '.mjs');
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, src);
-  return target;
-}
 
-stageMjs('js/annotations/stavenreeks.js');
-const staven = await import(pathToFileURL(join(tmp, 'js/annotations/stavenreeks.mjs')).href);
-const wapening = await import(pathToFileURL(stageMjs(required[0])).href);
-const sondering = await import(pathToFileURL(stageMjs(required[1])).href);
-const paalpunt = await import(pathToFileURL(stageMjs(required[2])).href);
-const overspanning = await import(pathToFileURL(stageMjs(required[3])).href);
-const ifc = await import(pathToFileURL(stageMjs('js/solid/data/ifcCategoryMap.js')).href);
+const staven = await import(pathToFileURL(join(appRoot, 'js/annotations/stavenreeks.js')).href);
+const wapening = await import(pathToFileURL(join(appRoot, required[0])).href);
+const sondering = await import(pathToFileURL(join(appRoot, required[1])).href);
+const paalpunt = await import(pathToFileURL(join(appRoot, required[2])).href);
+const overspanning = await import(pathToFileURL(join(appRoot, required[3])).href);
+const ifc = await import(pathToFileURL(join(appRoot, 'js/solid/data/ifcCategoryMap.js')).href);
 
 let failures = 0;
 let checks = 0;

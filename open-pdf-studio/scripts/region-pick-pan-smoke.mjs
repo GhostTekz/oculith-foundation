@@ -4,6 +4,7 @@
 // between them, in page points. The sheet is drawn by PDF.js in place of the
 // native renderer, so the single-page view pans it as the app does.
 //   node scripts/region-pick-pan-smoke.mjs
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ import { createServer } from 'vite';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const temp = await mkdtemp(path.join(tmpdir(), 'region-pick-pan-'));
 const server = await createServer({ root: app, cacheDir: temp,
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-proxy-server'] });
 try {

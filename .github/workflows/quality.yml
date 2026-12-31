@@ -1,0 +1,87 @@
+name: Quality
+
+# The quality standard (docs/QUALITY.md) on every change, documents included,
+# and once a week for security holes published while nothing here changes.
+# Tests are in ci.yml.
+on:
+  pull_request:
+  schedule:
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Newer tools bring new rules. Raise these in a pull request of their own.
+  BIOME: "2.6.12"
+  CARGO_DENY: "0.22.3"
+  GITLEAKS: "v8.30.1"
+
+jobs:
+  quality:
+    name: Quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A secret taken out again in a later commit is still in the history.
+          fetch-depth: 0
+
+      - name: Dead links, file sizes, stray data files, npm licences
+        run: |
+          python3 -m unittest scripts/quality/test_check_repo.py
+          python3 scripts/quality/check_repo.py
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: always()
+        with:
+          node-version: 26
+
+      - name: JavaScript mistakes
+        if: always()
+        run: npx --yes "@biomejs/biome@$BIOME" lint --error-on-warnings .
+
+      - name: Known security holes of the npm packages
+        if: always()
+        run: npm --prefix open-pdf-studio audit --package-lock-only
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: always()
+        with:
+          go-version: "1.27"
+          cache: false
+
+      # Built from source: Go checks it against its public checksum record.
+      - name: Secrets
+        if: always()
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          go install "github.com/zricethezav/gitleaks/v8@$GITLEAKS"
+          gitleaks="$(go env GOPATH)/bin/gitleaks"
+          if [ -n "$BASE" ]; then
+            "$gitleaks" git --no-banner --redact -v -c scripts/quality/gitleaks.toml --log-opts="$BASE..$HEAD" .
+          else
+            "$gitleaks" dir --no-banner --redact -v -c scripts/quality/gitleaks.toml .
+          fi
+
+      - name: Install Rust stable
+        if: always()
+        run: bash open-pdf-studio/scripts/install-rust-toolchain.sh stable
+
+      - uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2.87.27
+        if: always()
+        with:
+          tool: cargo-deny@${{ env.CARGO_DENY }}
+
+      - name: Licences and known security holes of the Rust packages
+        if: always()
+        run: cargo deny --locked check
