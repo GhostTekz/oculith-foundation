@@ -1026,7 +1026,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       break;
     }
 
-    case 'circle':
+    case 'circle': {
       // Draw ellipse that fits in bounding box
       const ellipseX = annotation.x;
       const ellipseY = annotation.y;
@@ -1079,6 +1079,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       edition.rendering?.drawCaption?.(ctx, annotation);
       ctx.restore();
       break;
+    }
 
     case 'mask': {
       // Maskeer (wipeout): ALWAYS fully opaque white — its whole purpose is
@@ -1115,7 +1116,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       break;
     }
 
-    case 'box':
+    case 'box': {
       ctx.save();
       if (annotation.rotation || annotation.flipX || annotation.flipY) {
         const boxCenterX = annotation.x + annotation.width / 2;
@@ -1165,8 +1166,9 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       edition.rendering?.drawCaption?.(ctx, annotation);
       ctx.restore();
       break;
+    }
 
-    case 'polygon':
+    case 'polygon': {
       ctx.save();
       if (annotation.rotation || annotation.flipX || annotation.flipY) {
         const polyCX = annotation.x + annotation.width / 2;
@@ -1211,6 +1213,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       ctx.restore();
       drawValueChangeNote(ctx, annotation);
       break;
+    }
 
     case 'cloud': {
       ctx.save();
@@ -1428,7 +1431,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       break;
     }
 
-    case 'textbox':
+    case 'textbox': {
       // Draw text box with border and optional fill
       const tbWidth = annotation.width || 150;
       const tbHeight = annotation.height || 50;
@@ -1494,13 +1497,14 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
         }
       }
       break;
+    }
 
     case 'photoCallout':
       // A framed photo with a leader to its point (photo-callout.js).
       drawPhotoCallout(ctx, annotation);
       break;
 
-    case 'callout':
+    case 'callout': {
       // Draw callout annotation (text box with two-segment leader line)
       const coWidth = annotation.width || 150;
       const coHeight = annotation.height || 50;
@@ -1605,6 +1609,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       drawTextboxContent(ctx, annotation);
       ctx.restore();
       break;
+    }
 
     // Vectorknipsel: in het bestand vector, op het scherm raster — net als de
     // paginaweergave zelf. bitmapVoor levert het scherpste niveau dat er nu is
@@ -1648,7 +1653,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
       break;
     }
 
-    case 'image':
+    case 'image': {
       // Draw image with rotation and flip
       const img = imageCache.get(annotation.imageId);
       if (img && img.complete) {
@@ -1740,6 +1745,7 @@ export function drawAnnotation(ctx, annotation, snippetBitmaps = null) {
         ctx.textAlign = 'left';
       }
       break;
+    }
 
     case 'textHighlight':
       // Draw text highlight as a solid fill. The actual blending with the

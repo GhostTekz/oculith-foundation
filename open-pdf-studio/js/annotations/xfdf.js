@@ -383,13 +383,14 @@ function annotationToXFDF(ann, doc = getActiveDocument()) {
              `    </${tag}>\n`;
     }
 
-    case 'draw':
+    case 'draw': {
       if (!ann.path || ann.path.length < 2) return '';
       const inkPoints = ann.path.map(p => `${p.x},${p.y}`).join(';');
       return `    <ink ${attrs} color="${colorToXFDF(ann.strokeColor || ann.color)}" width="${ann.lineWidth ?? 2}">\n` +
              `      <inklist><gesture>${inkPoints}</gesture></inklist>\n` +
              `      <contents>${escapeXml(ann.subject || '')}</contents>\n` +
              `    </ink>\n`;
+    }
 
     case 'comment':
       return `    <text ${attrs} color="${colorToXFDF(ann.color)}" icon="${ann.icon || 'comment'}"`

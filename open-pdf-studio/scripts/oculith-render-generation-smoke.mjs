@@ -95,7 +95,17 @@ try {
 
     const firstPage = await originalGetPage(1);
     const originalAnnotations = firstPage.getAnnotations.bind(firstPage);
+    // PDF.js is asked for a page's annotations once: forget them, so that
+    // each race below asks again and can be held up.
+    const { forgetPageAnnotations } = await import('/js/pdf/page-annotations.js');
+    // The shown page's own layer may arrive after its render.
+    async function ownLayer(selector) {
+      for (let waited = 0; waited < 10000 && !document.querySelector(`#canvas-container ${selector}`); waited += 50) {
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+    }
     async function raceOverlay(delayCall, selector) {
+      forgetPageAnnotations(doc.pdfDoc);
       let release;
       let reached;
       const reachedGate = new Promise(resolve => { reached = resolve; });
@@ -113,13 +123,14 @@ try {
       await renderPage(2);
       release();
       await stale;
+      await ownLayer(selector);
       const result = [...document.querySelectorAll(`#canvas-container ${selector}`)]
         .map(layer => layer.dataset.page);
       firstPage.getAnnotations = originalAnnotations;
       return result;
     }
     const linkPages = await raceOverlay(1, '.linkLayer');
-    const formPages = await raceOverlay(2, '.formLayer');
+    const formPages = await raceOverlay(1, '.formLayer');
 
     // A destroyed PDF task may reject while its form layer is waiting for
     // document actions. Its catch path must still discard the stale layer.
@@ -141,6 +152,7 @@ try {
     rejectActions(new Error('old PDF task closed'));
     await staleActions;
     doc.pdfDoc.getJSActions = originalActions;
+    await ownLayer('.formLayer');
     const actionPages = [...document.querySelectorAll('#canvas-container .formLayer')]
       .map(layer => layer.dataset.page);
 

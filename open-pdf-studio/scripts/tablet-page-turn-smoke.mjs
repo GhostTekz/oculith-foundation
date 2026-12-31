@@ -1,5 +1,6 @@
 // Run from the editor with node scripts/tablet-page-turn-smoke.mjs.
 // Delay and fail real sheet turns without needing a broken PDF or tablet.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
 import { chromium } from 'playwright';
@@ -13,7 +14,7 @@ for (let n = 1; n <= 10; n++) {
 }
 const server = await createServer({
   cacheDir: process.env.VITE_CACHE_DIR,
-  server: { host: '127.0.0.1', port: 0, hmr: false, watch: null,
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false, watch: null,
     fs: { allow: [process.cwd(), realpathSync('node_modules')] } },
   logLevel: 'error',
 });

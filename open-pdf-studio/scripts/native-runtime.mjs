@@ -7,9 +7,9 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const PDFIUM_RUNTIME = Object.freeze({
-  version: '8076',
-  url: 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8076/pdfium-mac-univ.tgz',
-  sha256: '3bdb93e229298dfdf083dc8ccc7d1a8cf87790b6917e5073335504fe2ff0bdc1',
+  version: '8218',
+  url: 'https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8218/pdfium-mac-univ.tgz',
+  sha256: 'e024ecf4dbfaaee032266bfafd58fdc297a972e57968e3f89e60ba73e607d497',
 });
 
 export function nativeRuntimePlan({

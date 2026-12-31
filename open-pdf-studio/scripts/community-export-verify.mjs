@@ -12,7 +12,9 @@ const sourceRoots = ['.cargo/', '.github/', 'open-pdf-studio/', 'open-pdf-render
   'scripts/rust-spdx-texts/', 'scripts/rust-upstream-notices/'];
 const rootFiles = new Set(['Cargo.toml', 'Cargo.lock', 'LICENSE.md', '.gitignore', '.gitattributes',
   'README.md', 'CONTRIBUTING.md', 'CLAUDE.md', 'SOURCE-STATE.json', 'SBOM.cdx.json',
-  'scripts/rust-license-inventory.py', 'scripts/rust-notice-bundle.py']);
+  'scripts/rust-license-inventory.py', 'scripts/rust-notice-bundle.py',
+  'biome.json', 'deny.toml', 'scripts/quality/check_repo.py', 'scripts/quality/test_check_repo.py',
+  'scripts/quality/quality.json', 'scripts/quality/gitleaks.toml']);
 const generatedFiles = new Set(['README.md', 'CONTRIBUTING.md', 'CLAUDE.md', 'SOURCE-STATE.json', 'SBOM.cdx.json']);
 const traceExempt = /(?:^|\/)(?:LICENSE[^/]*|LGPL[^/]*|[^/]*notices?[^/]*\.txt)$/i;
 // The names the public tree may not contain (private paths, product and
@@ -224,7 +226,8 @@ export function personalTrace(text) {
 // ----- What a line-by-line read of the raw text does not see -----
 
 // Characters that show nothing, or only change the direction of the text.
-const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠋-᠏​-‏‪-‮⁠-⁯︀-️﻿]/g;
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: each character is meant on its own
+const INVISIBLE = /[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufe00-\ufe0f\ufeff]/g;
 // Cyrillic and Greek letters drawn like Latin ones.
 const LOOKALIKES = new Map([...'аaвbеeкkмmнhоoрpсcтtуyхxіiјjѕsһhԁdӏlԛqԝwαaβbεeιiκkνvοoρpτtυuχxΑaΒbΕeΖzΗhΙiΚkΜmΝnΟoΡpΤtΥyΧxАaВbЕeКkМmНhОoРpСcТtХxІiЈjЅs']
   .reduce((pairs, c, i, all) => (i % 2 ? pairs : [...pairs, [c, all[i + 1]]]), []));
@@ -386,6 +389,31 @@ export function secretTrace(text) {
 /** Whether `relative` names a credential or key store file. */
 export const secretFile = (relative) => SECRET_FILE.test(relative) || (KEY_STORE.test(relative) && !TEST_FIXTURE.test(relative));
 
+// The fixed word list every Brotli decoder carries (RFC 7932, appendix A),
+// also inside the PDF engine. It is ordinary web text with some of the guarded
+// words, and it is known by its bytes: one changed byte and it is read again.
+const BROTLI_WORDS = {
+  start: Buffer.from('timedownlifeleftback'),
+  length: 122784,
+  sha256: '20e42eb1b511c21806d4d227d07e5dd06877d8ce7b3a817f378f313653f35c70',
+};
+
+/** `bytes` with each exact copy of the Brotli word list blanked; the same buffer when it holds none. */
+export function withoutBrotliWords(bytes) {
+  const { start, length, sha256 } = BROTLI_WORDS;
+  let out = bytes;
+  let at = bytes.indexOf(start);
+  while (at >= 0 && at + length <= bytes.length) {
+    const exact = createHash('sha256').update(bytes.subarray(at, at + length)).digest('hex') === sha256;
+    if (exact) {
+      if (out === bytes) out = Buffer.from(bytes);
+      out.fill(0, at, at + length);
+    }
+    at = bytes.indexOf(start, at + (exact ? length : 1));
+  }
+  return out;
+}
+
 /**
  * Every private trace in one file, in any form it can take: lines, the text
  * as one line, lookalike letters, escapes, base64 and hex runs, and binary
@@ -395,8 +423,8 @@ export const secretFile = (relative) => SECRET_FILE.test(relative) || (KEY_STORE
 export function fileTraces(relative, bytes, { exempt = false, depth = 0, builtCode = false, homeFolders = true, secrets = true } = {}) {
   const found = { product: [], personal: [], secret: [] };
   const add = (kind, where) => { if (!found[kind].includes(where)) found[kind].push(where); };
-  const check = (text, where, binary) => {
-    if (!exempt && productTrace(text)) add('product', where);
+  const check = (text, where, binary, productText = text) => {
+    if (!exempt && productTrace(productText)) add('product', where);
     const personal = binary || builtCode || !homeFolders ? personalInBinary(text, homeFolders) : personalTrace(text);
     if (personal) add('personal', `${where}: ${personal}`);
     const secret = secrets ? secretTrace(text) : '';
@@ -410,7 +438,11 @@ export function fileTraces(relative, bytes, { exempt = false, depth = 0, builtCo
     // The strings a binary holds: runs of readable bytes, as single-byte
     // text and as UTF-16 (either byte order).
     const latin = bytes.toString('latin1');
-    check((latin.match(PRINTABLE_RUN) || []).join('\n'), `${relative} (binary)`, true);
+    const readable = (text) => (text.match(PRINTABLE_RUN) || []).join('\n');
+    const text = readable(latin);
+    // Only the product words skip the Brotli list; names and credentials are looked for in every byte.
+    const rest = withoutBrotliWords(bytes);
+    check(text, `${relative} (binary)`, true, rest === bytes ? text : readable(rest.toString('latin1')));
     const wide = (latin.match(WIDE_RUN) || []).map((run) => run.replaceAll('\0', '')).join('\n');
     if (wide) check(wide, `${relative} (binary, UTF-16)`, true);
   } else {
@@ -684,7 +716,8 @@ export async function verifyCommunityExport({ bundle = false, published = false 
     || state.version !== pkg.version || manifest.version !== pkg.version
     || state.files !== manifest.files.filter((item) =>
       !item.path.startsWith('docs/') && !['.github/workflows/ci.yml',
-        '.github/workflows/installers.yml', '.github/workflows/update-rollout.yml'].includes(item.path)
+        '.github/workflows/installers.yml', '.github/workflows/quality.yml',
+        '.github/workflows/update-rollout.yml'].includes(item.path)
       && !generatedFiles.has(item.path)).length) {
     throw new Error('Invalid Community source identity.');
   }

@@ -42,6 +42,9 @@ try {
     const compare = await import('/js/compare/compare-store.js');
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
   }, content);
 
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
@@ -98,7 +101,7 @@ try {
     setCachedPdfBytes('revised.pdf', Uint8Array.from(content));
   }, replacedBytes);
   await page.getByRole('button', { name: 'Replace 1 current matches with plan' }).click();
-  await page.locator('.compare-plan [role="alert"]').getByText(/PDF contents differ from this saved session/u).waitFor();
+  await page.locator('.compare-plan [role="alert"]').getByText(/PDF contents changed since comparison began/u).waitFor();
   assert.deepEqual(await page.evaluate(async () => {
     const compare = await import('/js/compare/compare-store.js');
     return compare.compareConfirmedPairs().map(pair => [pair.oldPage, pair.newPage]);

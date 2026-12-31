@@ -1480,6 +1480,7 @@ export default function AnnotationsPanel() {
         layerName: annotation => list.markupLayerName(doc, annotation),
         pageLabel: annotation => fileLabel(annotation.page),
         spaceOf: await markupSpaceNamer(doc) };
+      const sourcePath = doc.filePath || doc.currentPdfPath || '';
       const base = exportBaseName(doc);
       const sink = await exportSink(markupExportPath(doc, `${base}-markups-summary.${format}`),
         [{ name: format.toUpperCase(), extensions: [format] }]);
@@ -1901,7 +1902,7 @@ export default function AnnotationsPanel() {
           >
           </button>
           <Show when={menuOpen()}>
-            <div class={`annotations-menu${menuPos().bottom !== undefined ? ' opens-up' : ''}`} ref={menuRef}
+            <div class={`annotations-menu${menuPos().bottom !== undefined ? ' opens-up' : ''}${menuPos().right !== undefined ? ' opens-left' : ''}`} ref={menuRef}
               on:mousedown={(event) => event.stopPropagation()}
               style={{
               ...(menuPos().bottom !== undefined ? { bottom: `${menuPos().bottom}px` } : { top: `${menuPos().top}px` }),

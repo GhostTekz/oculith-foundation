@@ -134,7 +134,7 @@ test('virtuele printer: dezelfde namen en hetzelfde spoolbestand als installeren
   assert.doesNotMatch(opvang, /OUDE_PRINTERNAAM/);
   assert.match(opvang, /vp_spool_dir\(\)/);
   assert.match(opvang, /\.join\("latest\.pdf"\)/);
-  assert.match(zonderCommentaar(functie(lib, 'virtual_printer_enable_catch')), /vp_spool_dir\(\)[^]*\.join\("latest\.pdf"\)/);
+  assert.match(zonderCommentaar(functie(lib, 'virtual_printer_enable_catch')), /vp_spool_dir\(\)[\s\S]*\.join\("latest\.pdf"\)/);
   const formulieren = lees('print_formulieren.rs');
   assert.match(formulieren, /pub const PRINTERNAAM: &str = "Open PDF Printer";/);
   assert.match(formulieren, /pub const OUDE_PRINTERNAAM: &str = "Open PDF Studio";/);
@@ -297,11 +297,11 @@ test('JSON-regel: dezelfde velden in dezelfde volgorde als Win32_Printer', () =>
 });
 
 test('namen en poort: zonder onderscheid in hoofdletters, zoals Windows printernamen en paden vergelijkt', () => {
-  assert.match(functie(lijst, 'zelfde_naam'), /to_lowercase\(\)[^]*==[^]*to_lowercase\(\)/);
+  assert.match(functie(lijst, 'zelfde_naam'), /to_lowercase\(\)[\s\S]*==[\s\S]*to_lowercase\(\)/);
   const poort = zonderCommentaar(functie(lijst, 'vangt_in_spoolbestand'));
   assert.match(poort, /trim\(\)/);
   assert.match(poort, /is_empty\(\)/);
-  assert.match(poort, /to_lowercase\(\)[^]*==[^]*to_lowercase\(\)/);
+  assert.match(poort, /to_lowercase\(\)[\s\S]*==[\s\S]*to_lowercase\(\)/);
   // De standaardprinter en de virtuele printer gaan langs dezelfde vergelijking.
   assert.match(zonderCommentaar(functie(lijst, 'printers_json')), /zelfde_naam\(/);
   assert.match(zonderCommentaar(functie(lijst, 'heeft_printer')), /zelfde_naam\(/);

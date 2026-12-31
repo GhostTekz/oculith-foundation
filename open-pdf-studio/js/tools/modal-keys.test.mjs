@@ -139,22 +139,22 @@ test('rapid nudges paint once per frame and settle only in their own document', 
   assert.equal(first.undoStack.length, 10);
   assert.equal(frames.length, 1);
   frames.shift()();
-  assert.equal(__stubCalls.redrawAnnotations, 1);
+  assert.equal(globalThis.__stubCalls.redrawAnnotations, 1);
   t.mock.timers.tick(200);
-  assert.equal(__stubCalls.redrawAnnotations, 2, 'the final full paint updates panels once');
+  assert.equal(globalThis.__stubCalls.redrawAnnotations, 2, 'the final full paint updates panels once');
 
   await handleKeydown(key('ArrowDown'));
   state.activeDocumentIndex = 1;
   frames.shift()();
   t.mock.timers.tick(200);
-  assert.equal(__stubCalls.redrawAnnotations, 2);
-  assert.equal(__stubCalls.redrawContinuous, undefined, 'old tab never paints over the new one');
+  assert.equal(globalThis.__stubCalls.redrawAnnotations, 2);
+  assert.equal(globalThis.__stubCalls.redrawContinuous, undefined, 'old tab never paints over the new one');
   await handleKeydown(key('ArrowUp'));
   await handleKeydown(key('ArrowUp', { repeat: true }));
   frames.shift()();
-  assert.equal(__stubCalls.redrawContinuous, 1);
+  assert.equal(globalThis.__stubCalls.redrawContinuous, 1);
   t.mock.timers.tick(200);
-  assert.equal(__stubCalls.redrawContinuous, 2);
+  assert.equal(globalThis.__stubCalls.redrawContinuous, 2);
   assert.equal(second.annotations[0].y, 8);
 });
 

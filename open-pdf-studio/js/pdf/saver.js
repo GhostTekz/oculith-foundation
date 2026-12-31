@@ -69,6 +69,7 @@ import { getAnnotationType } from '../plugins/annotation-type-registry.js';
 import { createPluginPdfAnnotation, renderPluginAnnotationPng, readPluginPdfAnnotation } from '../plugins/plugin-pdf.js';
 import i18next from '../i18n/config.js';
 import { showMessage } from '../bridge.js';
+import { noteFileFailure } from '../core/problem-log.js';
 
 // Sub-modules
 import { hexToRgb, buildBorderStyle, computeAnnotFlags, mapFontToPdfName,
@@ -4589,6 +4590,7 @@ async function _savePDFNu(saveAsPath, activeDoc, alleenBytes = null, { nativeOcg
       return false;
     }
     console.error('Error saving PDF:', error);
+    noteFileFailure('file.save-failed', error);
     // The provider refused to write the drawing (read-only here): a copy is
     // offered instead of the raw words, once this save has ended.
     if (isMobilePlatform() && !saveAsPath) {

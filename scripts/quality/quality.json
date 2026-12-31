@@ -1,0 +1,69 @@
+{
+  "code": [
+    ".js",
+    ".mjs",
+    ".ts",
+    ".tsx",
+    ".jsx",
+    ".rs",
+    ".py"
+  ],
+  "size_limit": 2000,
+  "size_skipped": "(^|/)(tests?|vendor|test-support|bundles)/|[._]tests?\\.|(^|/)tests\\.rs$|\\.min\\.m?js$|^open-pdf-studio/public/",
+  "size_caps": {
+    "open-pdf-cad/src/import/walk.rs": 2950,
+    "open-pdf-render/src/interpreter.rs": 3800,
+    "open-pdf-studio/js/annotations/rendering.js": 4150,
+    "open-pdf-studio/js/mcp-bridge.js": 3350,
+    "open-pdf-studio/js/pdf/loader.js": 3150,
+    "open-pdf-studio/js/pdf/loader/color-extraction.js": 2100,
+    "open-pdf-studio/js/pdf/renderer.js": 3750,
+    "open-pdf-studio/js/pdf/saver.js": 4700,
+    "open-pdf-studio/js/solid/components/compare/CompareView.jsx": 2050,
+    "open-pdf-studio/js/solid/components/left-panel/panels/AnnotationsPanel.jsx": 2550,
+    "open-pdf-studio/js/solid/stores/propertiesStore.js": 2600,
+    "open-pdf-studio/js/tools/text-edit-tool.js": 2400,
+    "open-pdf-studio/src-tauri/src/lib.rs": 6600,
+    "open-pdf-studio/src-tauri/src/mcp_server.rs": 3600
+  },
+  "dutch_comments": 7395,
+  "links_skipped": [
+    "open-pdf-studio/src-tauri/pdfium-extract/licenses/"
+  ],
+  "data": [
+    ".pdf",
+    ".dwg",
+    ".dxf",
+    ".rvt",
+    ".ifc",
+    ".xlsx",
+    ".xlsm",
+    ".xls",
+    ".csv",
+    ".docx",
+    ".sqlite",
+    ".sqlite3",
+    ".db",
+    ".dump"
+  ],
+  "allowed_data": [
+    "open-pdf-studio/js/pdf/fixtures/",
+    "open-pdf-studio/public/pdfjs/web/",
+    "open-pdf-studio/src-tauri/resources/kaders/"
+  ],
+  "dated": {},
+  "npm_lock": "open-pdf-studio/package-lock.json",
+  "npm_licences": [
+    "MIT",
+    "Apache-2.0",
+    "0BSD",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense"
+  ],
+  "npm_licences_known": {
+    "@crabnebula/tauri-plugin-drag": "Apache-2.0 OR MIT"
+  }
+}

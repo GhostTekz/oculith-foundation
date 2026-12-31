@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -24,7 +25,7 @@ const manifest = { version: 1, name: 'Reviewed comparison', sheets: [{
     replacedAt: '2026-10-30T00:00:00Z', sourceSha256: old.fingerprint }],
 }] };
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {

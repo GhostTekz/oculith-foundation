@@ -3,7 +3,7 @@
 // De rekenregels staan in cad-import-logica.js (unit-getest), het venster in
 // CadImportDialog.jsx.
 
-import { invoke, isTauri, openFileDialog, openFolderDialog, authorizePath } from '../core/platform.js';
+import { invoke, isTauri, readBinaryFile, openFileDialog, openFolderDialog, authorizePath } from '../core/platform.js';
 import { state, getNextUntitledName, getActiveDocument } from '../core/state.js';
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import { loadPDF } from './loader.js';
@@ -188,6 +188,23 @@ export async function luisterImportVoortgang(cb) {
   return () => { try { stop(); } catch { /* al gestopt */ } };
 }
 
+// A progress subscription must never hold up the job or its Stop button.
+// The desktop event channel can finish connecting after the dialog closes.
+export function watchCadProgress(callback) {
+  let disposed = false;
+  let release;
+  void luisterImportVoortgang((p) => { if (!disposed) callback(p); })
+    .then((stop) => {
+      if (disposed) stop();
+      else release = stop;
+    }).catch(() => {});
+  return () => {
+    disposed = true;
+    release?.();
+    release = null;
+  };
+}
+
 /** Een map met scheidingsteken aan het eind. */
 const metScheiding = (map) => (map.endsWith('\\') || map.endsWith('/') ? map : `${map}/`);
 
@@ -228,8 +245,15 @@ export async function tijdelijkPdfPad(bron) {
  * @param {string} pad        pad van de gemaakte PDF
  * @param {string} tekening   pad van de tekening (voor de naam op de tab)
  */
-export async function openImportAlsNieuwDocument(pad, tekening) {
-  await authorizePath(pad);
+export async function openImportAlsNieuwDocument(pad, tekening, size = 0) {
+  const granted = await authorizePath(pad);
+  // Small private import files are already complete. Use the generated-document
+  // path so the loading overlay never waits for a file lock or a range probe.
+  let data = null;
+  if (granted && size > 0 && size <= 8 * 1024 * 1024) {
+    const bytes = await readBinaryFile(pad);
+    if (bytes?.byteLength === size) data = bytes;
+  }
   const { index } = createTab(pad);
   const doc = state.documents[index];
   if (doc) doc.isUntitled = true;
@@ -237,14 +261,17 @@ export async function openImportAlsNieuwDocument(pad, tekening) {
   // naar verwijst (paginabewerking, opslaan onder een naam) of het tabblad
   // sluit, gaat hij weg (document-release.js).
   onthoudWerkbestand(doc, pad);
-  await loadPDF(pad, index);
-  if (doc) {
-    doc.fileName = pdfNaamVoor(tekening) || getNextUntitledName();
-    doc.importedFrom = tekening;
+  await loadPDF(pad, index, data, { exactScopeGranted: !!granted });
+  // A failed load reports its own error and resolves. It may already have
+  // closed this tab, or another tab may have become active while loading.
+  if (!doc?.pdfDoc || !state.documents.includes(doc)) throw new Error('IMPORT_READ:' + tekening);
+  doc.fileName = pdfNaamVoor(tekening) || getNextUntitledName();
+  doc.importedFrom = tekening;
+  markDocumentModified(doc);
+  if (getActiveDocument() === doc) {
+    try { await fitPage(); } catch { /* past zich later vanzelf */ }
+    updateWindowTitle();
   }
-  markDocumentModified();
-  try { await fitPage(); } catch { /* past zich later vanzelf */ }
-  updateWindowTitle();
   return doc;
 }
 

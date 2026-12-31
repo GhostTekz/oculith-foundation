@@ -7,6 +7,7 @@ license = "LGPL-3.0-or-later"
 repository = "https://github.com/GhostTekz/oculith-foundation"
 edition = "2021"
 rust-version = "1.77.2"
+publish = false
 
 [lib]
 name = "app_lib"
@@ -43,7 +44,8 @@ toml = "0.9"
 whoami = "1"
 base64 = "0.22"
 open = "5"
-zip = "2"
+zip = "9"
+memchr = "2"
 # Calls the GEOS shared library, which the app loads from its geos/ folder at
 # start. Without that folder the commands report that the engine is absent.
 # See docs/developer/geos.md.
@@ -104,7 +106,7 @@ axum = "0.8"
 # Direct dep for MCP tool handlers that need to inspect PDF structure (page
 # count, etc). Pinned to match `open-pdf-render`'s transitive version so the
 # resolver picks a single lopdf in Cargo.lock.
-lopdf = "0.34"
+lopdf = "0.42"
 # Begrensd uitpakken van objectstromen bij het lezen van handtekeningen; zelfde
 # versie als die lopdf al gebruikt.
 flate2 = "1"

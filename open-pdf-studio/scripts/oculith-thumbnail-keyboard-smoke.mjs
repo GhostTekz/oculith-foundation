@@ -1,3 +1,4 @@
+import { tokenColours } from './token-colours.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,7 +33,7 @@ try {
   await page.locator('.draw-open-button').click();
   await (await chooser).setFiles(path);
   await page.locator('#pdf-container.visible').waitFor();
-  await page.locator('#left-panel .left-panel-tab[data-panel="thumbnails"]').click();
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="thumbnails"]').click();
   const items = page.locator('#thumbnails-panel .thumbnail-item[data-page]');
   await items.nth(2).waitFor();
   assert.equal(await page.locator('#thumbnails-panel [role="listbox"]').getAttribute('aria-multiselectable'), 'true');
@@ -77,8 +78,9 @@ try {
     document.documentElement.dataset.theme = 'light';
     return getComputedStyle(el).backgroundColor;
   });
-  assert.equal(darkMenu, 'rgb(17, 17, 21)');
-  assert.equal(lightMenu, 'rgb(251, 250, 249)');
+  assert.equal(lightMenu, (await tokenColours(page, ['surface-2']))['surface-2']);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'default'; });
+  assert.equal(darkMenu, (await tokenColours(page, ['surface-2']))['surface-2']);
   await page.keyboard.press('Escape');
   assert.equal(await items.nth(2).evaluate(el => document.activeElement === el), true);
   await page.keyboard.press('Shift+F10');
@@ -118,10 +120,10 @@ try {
   assert.equal(await confirmDialog.evaluate(el => el.contains(document.activeElement)), true);
   await confirmDialog.focus();
   await page.keyboard.press('Shift+Tab');
-  assert.equal(await confirmDialog.getByRole('button', { name: 'No' }).evaluate(el => document.activeElement === el), true);
+  assert.equal(await confirmDialog.locator('.confirm-dialog-btn-no').evaluate(el => document.activeElement === el), true);
   await page.keyboard.press('Tab');
   assert.equal(await confirmDialog.locator('.modal-close-btn').evaluate(el => document.activeElement === el), true);
-  await confirmDialog.getByRole('button', { name: 'No' }).click();
+  await confirmDialog.locator('.confirm-dialog-btn-no').click();
   await addPage.focus();
   await page.evaluate(async () => (await import('/js/solid/stores/dialogStore.js')).openDialog('confirm', {
     title: 'Return focus', message: 'Return to the control that opened this dialog',
@@ -129,7 +131,7 @@ try {
   const returnDialog = page.getByRole('dialog', { name: 'Return focus' });
   await returnDialog.waitFor();
   assert.equal(await returnDialog.evaluate(el => el.contains(document.activeElement)), true);
-  await returnDialog.getByRole('button', { name: 'No' }).click();
+  await returnDialog.locator('.confirm-dialog-btn-no').click();
   await page.waitForFunction(() => document.activeElement === document.querySelector('#thumbnails-panel .thumbnail-add-page'));
   assert.deepEqual(errors, []);
   console.log('Thumbnail menu smoke passed: keyboard/pointer focus, modal handoff and return, submenu navigation, dark/light theme');

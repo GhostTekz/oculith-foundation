@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 const sent = [];
 globalThis.window = globalThis;
 globalThis.__TAURI__ = { core: { invoke: async (cmd, args) => { sent.push([cmd, args]); } } };
-const { defineProblems, kindOf, noteError, noteProblem, noteStall, noteTiming, placesOf, problemOf, watchErrors } = await import('./problem-log.js');
+const { defineProblems, kindOf, noteError, noteFileFailure, noteProblem, noteStall, noteTiming, placesOf, problemOf, watchErrors } = await import('./problem-log.js');
 const last = () => sent.at(-1)?.[1].problem;
 
 test('only defined codes, fields and words are passed on', () => {
@@ -31,6 +31,18 @@ paint@tauri://localhost/assets/index-9.js:1:2
   assert.deepEqual(kindOf(named), { type: 'error', like: 'other' });
   assert.deepEqual(kindOf(undefined), { type: 'error', like: 'other' });
   assert.deepEqual(placesOf(null), []);
+});
+
+test('a drawing that does not open or save is kept with a fixed reason, never its name', () => {
+  const why = (code, error) => { noteFileFailure(code, error); return [last().code, last().words.why]; };
+  const pdf = (name, message) => Object.assign(new Error(message), { name });
+  assert.deepEqual(why('file.open-failed', pdf('InvalidPDFException', 'Invalid PDF structure.')), ['file.open-failed', 'damaged']);
+  assert.deepEqual(why('file.open-failed', pdf('PasswordException', 'No password given')), ['file.open-failed', 'password']);
+  assert.deepEqual(why('file.open-failed', 'Smith Tower.pdf: The system cannot find the file specified. (os error 2)'), ['file.open-failed', 'not-found']);
+  assert.deepEqual(why('file.save-failed', 'Smith Tower.pdf: No space left on device (os error 28)'), ['file.save-failed', 'no-room']);
+  assert.deepEqual(why('file.save-failed', 'Access is denied. (os error 5)'), ['file.save-failed', 'refused']);
+  assert.deepEqual(why('file.save-failed', new Error('Smith Tower E-101')), ['file.save-failed', 'other']);
+  assert.doesNotMatch(JSON.stringify(sent), /Smith/u);
 });
 
 test('slow steps and a frozen window are kept, normal ones and a computer that slept are not', () => {

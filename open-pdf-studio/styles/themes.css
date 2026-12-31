@@ -175,7 +175,7 @@
   --theme-status-accent-ink: var(--ox-accent-ink);
   --theme-status-ok-ink: var(--ox-ok-ink);
   --theme-status-ok-soft: var(--ox-ok-soft);
-  --theme-status-info-ink: var(--ox-info);
+  --theme-status-info-ink: var(--ox-info-ink);
   --theme-status-info-soft: var(--ox-info-soft);
 
   /* Placeholder (no document open) */

@@ -1,15 +1,16 @@
-// Requires a running Vite app at OPDS_TEST_URL (default port 3087).
+// PDF.js draws a page, its text, a form field and a pasted snippet in the editor.
 // The snippet raster backend is mocked; PDF.js worker, text, forms and canvas are real.
 import { createRequire } from 'node:module';
+import { openEditor } from './open-editor.mjs';
 const req = createRequire(import.meta.url);
-const {chromium}=req('playwright');const {PDFDocument,rgb}=req('pdf-lib');
+const {PDFDocument,rgb}=req('pdf-lib');
 (async()=>{
  const source=await PDFDocument.create();const p=source.addPage([300,300]);p.drawText('PDF.js 6 smoke',{x:15,y:260,size:15});const f=source.getForm().createTextField('Customer');f.setText('Ada');f.addToPage(p,{x:20,y:190,width:150,height:30});
  const bytes=[...await source.save()];
- const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ const editor=await openEditor();
  try {
- const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto(process.env.OPDS_TEST_URL || 'http://127.0.0.1:3087/');await page.waitForTimeout(1000);
+ const page=await editor.browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(editor.url);await page.waitForTimeout(1000);
  const result=await page.evaluate(async(bytes)=>{
   const lib=await import('/node_modules/pdfjs-dist/build/pdf.mjs');lib.GlobalWorkerOptions.workerSrc='/node_modules/pdfjs-dist/build/pdf.worker.mjs';
   const task=lib.getDocument({data:new Uint8Array(bytes),standardFontDataUrl:'/pdfjs/web/standard_fonts/',wasmUrl:'/pdfjs/web/wasm/'});const pdf=await task.promise;const p=await pdf.getPage(1);const vp=p.getViewport({scale:1});
@@ -35,5 +36,5 @@ const {chromium}=req('playwright');const {PDFDocument,rgb}=req('pdf-lib');
  const relevantErrors = errors.filter(e => !e.startsWith('WebSocket closed without opened'));
  if (relevantErrors.length) throw new Error(relevantErrors.join('\n'));
  if(result.pixel.join(',')!=='255,0,0,255')throw new Error('Snippet output placeholder or blank');
- }finally{await browser.close()}
+ }finally{await editor.close()}
 })().catch(e=>{console.error(e);process.exit(1)});

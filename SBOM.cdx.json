@@ -16,11 +16,11 @@
       },
       {
         "name": "ocudraw:cargoLockSha256",
-        "value": "0f8253a184ed3e83c4e88ebe4d903e3a4466a49a3ffda2a47926934ff453bd34"
+        "value": "959ad150d1209afafbd7fc02ec9cbe10ba038a3af1c168e1d5d02e446eee4b46"
       },
       {
         "name": "ocudraw:npmLockSha256",
-        "value": "cb06a08b10e31806de75cba07c9915d7acebcc347a25792e9148da91d2f54e4e"
+        "value": "8764bf8c911825d77a50249dcf71d37240831840989837284d9de95864175bef"
       },
       {
         "name": "ocudraw:scope",
@@ -95,6 +95,34 @@
       "version": "0.8.4",
       "bom-ref": "pkg:cargo/aes@0.8.4",
       "purl": "pkg:cargo/aes@0.8.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "aes",
+      "version": "0.9.4",
+      "bom-ref": "pkg:cargo/aes@0.9.4",
+      "purl": "pkg:cargo/aes@0.9.4",
       "licenses": [
         {
           "license": {
@@ -484,9 +512,9 @@
     {
       "type": "library",
       "name": "anyhow",
-      "version": "1.0.102",
-      "bom-ref": "pkg:cargo/anyhow@1.0.102",
-      "purl": "pkg:cargo/anyhow@1.0.102",
+      "version": "1.0.105",
+      "bom-ref": "pkg:cargo/anyhow@1.0.105",
+      "purl": "pkg:cargo/anyhow@1.0.105",
       "licenses": [
         {
           "license": {
@@ -680,9 +708,9 @@
     {
       "type": "library",
       "name": "async-executor",
-      "version": "1.14.0",
-      "bom-ref": "pkg:cargo/async-executor@1.14.0",
-      "purl": "pkg:cargo/async-executor@1.14.0",
+      "version": "1.14.1",
+      "bom-ref": "pkg:cargo/async-executor@1.14.1",
+      "purl": "pkg:cargo/async-executor@1.14.1",
       "licenses": [
         {
           "license": {
@@ -1435,6 +1463,34 @@
     },
     {
       "type": "library",
+      "name": "block-buffer",
+      "version": "0.12.3",
+      "bom-ref": "pkg:cargo/block-buffer@0.12.3",
+      "purl": "pkg:cargo/block-buffer@0.12.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "block-padding",
       "version": "0.3.3",
       "bom-ref": "pkg:cargo/block-padding@0.3.3",
@@ -1883,38 +1939,10 @@
     },
     {
       "type": "library",
-      "name": "bzip2-sys",
-      "version": "0.1.13+1.0.8",
-      "bom-ref": "pkg:cargo/bzip2-sys@0.1.13+1.0.8",
-      "purl": "pkg:cargo/bzip2-sys@0.1.13+1.0.8",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT/Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "bzip2",
-      "version": "0.5.2",
-      "bom-ref": "pkg:cargo/bzip2@0.5.2",
-      "purl": "pkg:cargo/bzip2@0.5.2",
+      "version": "0.6.1",
+      "bom-ref": "pkg:cargo/bzip2@0.6.1",
+      "purl": "pkg:cargo/bzip2@0.6.1",
       "licenses": [
         {
           "license": {
@@ -2303,6 +2331,34 @@
     },
     {
       "type": "library",
+      "name": "chacha20",
+      "version": "0.10.2",
+      "bom-ref": "pkg:cargo/chacha20@0.10.2",
+      "purl": "pkg:cargo/chacha20@0.10.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "chrono",
       "version": "0.4.44",
       "bom-ref": "pkg:cargo/chrono@0.4.44",
@@ -2335,6 +2391,34 @@
       "version": "0.4.4",
       "bom-ref": "pkg:cargo/cipher@0.4.4",
       "purl": "pkg:cargo/cipher@0.4.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "cipher",
+      "version": "0.5.3",
+      "bom-ref": "pkg:cargo/cipher@0.5.3",
+      "purl": "pkg:cargo/cipher@0.5.3",
       "licenses": [
         {
           "license": {
@@ -2472,9 +2556,9 @@
     {
       "type": "library",
       "name": "clipboard-win",
-      "version": "5.4.1",
-      "bom-ref": "pkg:cargo/clipboard-win@5.4.1",
-      "purl": "pkg:cargo/clipboard-win@5.4.1",
+      "version": "5.5.1",
+      "bom-ref": "pkg:cargo/clipboard-win@5.5.1",
+      "purl": "pkg:cargo/clipboard-win@5.5.1",
       "licenses": [
         {
           "license": {
@@ -2507,6 +2591,34 @@
         {
           "license": {
             "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "cmov",
+      "version": "0.5.4",
+      "bom-ref": "pkg:cargo/cmov@0.5.4",
+      "purl": "pkg:cargo/cmov@0.5.4",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
           }
         }
       ],
@@ -2696,6 +2808,34 @@
     {
       "type": "library",
       "name": "const-oid",
+      "version": "0.10.3",
+      "bom-ref": "pkg:cargo/const-oid@0.10.3",
+      "purl": "pkg:cargo/const-oid@0.10.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "const-oid",
       "version": "0.9.6",
       "bom-ref": "pkg:cargo/const-oid@0.9.6",
       "purl": "pkg:cargo/const-oid@0.9.6",
@@ -2780,9 +2920,9 @@
     {
       "type": "library",
       "name": "constant_time_eq",
-      "version": "0.3.1",
-      "bom-ref": "pkg:cargo/constant_time_eq@0.3.1",
-      "purl": "pkg:cargo/constant_time_eq@0.3.1",
+      "version": "0.6.2",
+      "bom-ref": "pkg:cargo/constant_time_eq@0.6.2",
+      "purl": "pkg:cargo/constant_time_eq@0.6.2",
       "licenses": [
         {
           "license": {
@@ -2808,9 +2948,9 @@
     {
       "type": "library",
       "name": "cookie",
-      "version": "0.18.1",
-      "bom-ref": "pkg:cargo/cookie@0.18.1",
-      "purl": "pkg:cargo/cookie@0.18.1",
+      "version": "0.18.4",
+      "bom-ref": "pkg:cargo/cookie@0.18.4",
+      "purl": "pkg:cargo/cookie@0.18.4",
       "licenses": [
         {
           "license": {
@@ -3003,6 +3143,34 @@
     },
     {
       "type": "library",
+      "name": "cpubits",
+      "version": "0.1.1",
+      "bom-ref": "pkg:cargo/cpubits@0.1.1",
+      "purl": "pkg:cargo/cpubits@0.1.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "cpufeatures",
       "version": "0.2.17",
       "bom-ref": "pkg:cargo/cpufeatures@0.2.17",
@@ -3031,10 +3199,10 @@
     },
     {
       "type": "library",
-      "name": "crc-catalog",
-      "version": "2.5.0",
-      "bom-ref": "pkg:cargo/crc-catalog@2.5.0",
-      "purl": "pkg:cargo/crc-catalog@2.5.0",
+      "name": "cpufeatures",
+      "version": "0.3.2",
+      "bom-ref": "pkg:cargo/cpufeatures@0.3.2",
+      "purl": "pkg:cargo/cpufeatures@0.3.2",
       "licenses": [
         {
           "license": {
@@ -3063,34 +3231,6 @@
       "version": "1.5.0",
       "bom-ref": "pkg:cargo/crc32fast@1.5.0",
       "purl": "pkg:cargo/crc32fast@1.5.0",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT OR Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "crc",
-      "version": "3.4.0",
-      "bom-ref": "pkg:cargo/crc@3.4.0",
-      "purl": "pkg:cargo/crc@3.4.0",
       "licenses": [
         {
           "license": {
@@ -3172,9 +3312,9 @@
     {
       "type": "library",
       "name": "crossbeam-epoch",
-      "version": "0.9.18",
-      "bom-ref": "pkg:cargo/crossbeam-epoch@0.9.18",
-      "purl": "pkg:cargo/crossbeam-epoch@0.9.18",
+      "version": "0.9.21",
+      "bom-ref": "pkg:cargo/crossbeam-epoch@0.9.21",
+      "purl": "pkg:cargo/crossbeam-epoch@0.9.21",
       "licenses": [
         {
           "license": {
@@ -3311,6 +3451,34 @@
     },
     {
       "type": "library",
+      "name": "crypto-common",
+      "version": "0.2.2",
+      "bom-ref": "pkg:cargo/crypto-common@0.2.2",
+      "purl": "pkg:cargo/crypto-common@0.2.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "cssparser-macros",
       "version": "0.6.1",
       "bom-ref": "pkg:cargo/cssparser-macros@0.6.1",
@@ -3423,6 +3591,34 @@
     },
     {
       "type": "library",
+      "name": "ctutils",
+      "version": "0.4.9",
+      "bom-ref": "pkg:cargo/ctutils@0.4.9",
+      "purl": "pkg:cargo/ctutils@0.4.9",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "curve25519-dalek-derive",
       "version": "0.1.1",
       "bom-ref": "pkg:cargo/curve25519-dalek-derive@0.1.1",
@@ -3452,9 +3648,9 @@
     {
       "type": "library",
       "name": "curve25519-dalek",
-      "version": "4.1.3",
-      "bom-ref": "pkg:cargo/curve25519-dalek@4.1.3",
-      "purl": "pkg:cargo/curve25519-dalek@4.1.3",
+      "version": "4.1.4",
+      "bom-ref": "pkg:cargo/curve25519-dalek@4.1.4",
+      "purl": "pkg:cargo/curve25519-dalek@4.1.4",
       "licenses": [
         {
           "license": {
@@ -3819,6 +4015,34 @@
       "version": "0.10.7",
       "bom-ref": "pkg:cargo/digest@0.10.7",
       "purl": "pkg:cargo/digest@0.10.7",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "digest",
+      "version": "0.11.3",
+      "bom-ref": "pkg:cargo/digest@0.11.3",
+      "purl": "pkg:cargo/digest@0.11.3",
       "licenses": [
         {
           "license": {
@@ -4355,6 +4579,34 @@
         {
           "license": {
             "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ecb",
+      "version": "0.1.2",
+      "bom-ref": "pkg:cargo/ecb@0.1.2",
+      "purl": "pkg:cargo/ecb@0.1.2",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
           }
         }
       ],
@@ -5048,9 +5300,9 @@
     {
       "type": "library",
       "name": "field-offset",
-      "version": "0.3.6",
-      "bom-ref": "pkg:cargo/field-offset@0.3.6",
-      "purl": "pkg:cargo/field-offset@0.3.6",
+      "version": "0.3.8",
+      "bom-ref": "pkg:cargo/field-offset@0.3.8",
+      "purl": "pkg:cargo/field-offset@0.3.8",
       "licenses": [
         {
           "license": {
@@ -5384,9 +5636,9 @@
     {
       "type": "library",
       "name": "form_urlencoded",
-      "version": "1.2.2",
-      "bom-ref": "pkg:cargo/form_urlencoded@1.2.2",
-      "purl": "pkg:cargo/form_urlencoded@1.2.2",
+      "version": "1.2.3",
+      "bom-ref": "pkg:cargo/form_urlencoded@1.2.3",
+      "purl": "pkg:cargo/form_urlencoded@1.2.3",
       "licenses": [
         {
           "license": {
@@ -6755,6 +7007,34 @@
     },
     {
       "type": "library",
+      "name": "hmac",
+      "version": "0.13.0",
+      "bom-ref": "pkg:cargo/hmac@0.13.0",
+      "purl": "pkg:cargo/hmac@0.13.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "html5ever",
       "version": "0.38.0",
       "bom-ref": "pkg:cargo/html5ever@0.38.0",
@@ -6899,6 +7179,34 @@
       "version": "1.0.3",
       "bom-ref": "pkg:cargo/httpdate@1.0.3",
       "purl": "pkg:cargo/httpdate@1.0.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "hybrid-array",
+      "version": "0.4.16",
+      "bom-ref": "pkg:cargo/hybrid-array@0.4.16",
+      "purl": "pkg:cargo/hybrid-array@0.4.16",
       "licenses": [
         {
           "license": {
@@ -7539,6 +7847,34 @@
     },
     {
       "type": "library",
+      "name": "inout",
+      "version": "0.2.6",
+      "bom-ref": "pkg:cargo/inout@0.2.6",
+      "purl": "pkg:cargo/inout@0.2.6",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "ipnet",
       "version": "2.12.0",
       "bom-ref": "pkg:cargo/ipnet@2.12.0",
@@ -7743,6 +8079,146 @@
         {
           "license": {
             "name": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jiff-core",
+      "version": "0.1.8",
+      "bom-ref": "pkg:cargo/jiff-core@0.1.8",
+      "purl": "pkg:cargo/jiff-core@0.1.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "Unlicense OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jiff-static",
+      "version": "0.2.46",
+      "bom-ref": "pkg:cargo/jiff-static@0.2.46",
+      "purl": "pkg:cargo/jiff-static@0.2.46",
+      "licenses": [
+        {
+          "license": {
+            "name": "Unlicense OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jiff-tzdb-platform",
+      "version": "0.1.3",
+      "bom-ref": "pkg:cargo/jiff-tzdb-platform@0.1.3",
+      "purl": "pkg:cargo/jiff-tzdb-platform@0.1.3",
+      "licenses": [
+        {
+          "license": {
+            "name": "Unlicense OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jiff-tzdb",
+      "version": "0.1.10",
+      "bom-ref": "pkg:cargo/jiff-tzdb@0.1.10",
+      "purl": "pkg:cargo/jiff-tzdb@0.1.10",
+      "licenses": [
+        {
+          "license": {
+            "name": "Unlicense OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "jiff",
+      "version": "0.2.46",
+      "bom-ref": "pkg:cargo/jiff@0.2.46",
+      "purl": "pkg:cargo/jiff@0.2.46",
+      "licenses": [
+        {
+          "license": {
+            "name": "Unlicense OR MIT"
           }
         }
       ],
@@ -8183,6 +8659,34 @@
     },
     {
       "type": "library",
+      "name": "libbz2-rs-sys",
+      "version": "0.2.8",
+      "bom-ref": "pkg:cargo/libbz2-rs-sys@0.2.8",
+      "purl": "pkg:cargo/libbz2-rs-sys@0.2.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "bzip2-1.0.6"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "libc",
       "version": "0.2.186",
       "bom-ref": "pkg:cargo/libc@0.2.186",
@@ -8520,9 +9024,9 @@
     {
       "type": "library",
       "name": "lopdf",
-      "version": "0.34.0",
-      "bom-ref": "pkg:cargo/lopdf@0.34.0",
-      "purl": "pkg:cargo/lopdf@0.34.0",
+      "version": "0.42.0",
+      "bom-ref": "pkg:cargo/lopdf@0.42.0",
+      "purl": "pkg:cargo/lopdf@0.42.0",
       "licenses": [
         {
           "license": {
@@ -8575,42 +9079,14 @@
     },
     {
       "type": "library",
-      "name": "lzma-rs",
-      "version": "0.3.0",
-      "bom-ref": "pkg:cargo/lzma-rs@0.3.0",
-      "purl": "pkg:cargo/lzma-rs@0.3.0",
+      "name": "lzma-rust2",
+      "version": "0.23.0",
+      "bom-ref": "pkg:cargo/lzma-rust2@0.23.0",
+      "purl": "pkg:cargo/lzma-rust2@0.23.0",
       "licenses": [
         {
           "license": {
-            "name": "MIT"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "lzma-sys",
-      "version": "0.1.20",
-      "bom-ref": "pkg:cargo/lzma-sys@0.1.20",
-      "purl": "pkg:cargo/lzma-sys@0.1.20",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT/Apache-2.0"
+            "name": "Apache-2.0"
           }
         }
       ],
@@ -8772,9 +9248,9 @@
     {
       "type": "library",
       "name": "memmap2",
-      "version": "0.9.10",
-      "bom-ref": "pkg:cargo/memmap2@0.9.10",
-      "purl": "pkg:cargo/memmap2@0.9.10",
+      "version": "0.9.12",
+      "bom-ref": "pkg:cargo/memmap2@0.9.12",
+      "purl": "pkg:cargo/memmap2@0.9.12",
       "licenses": [
         {
           "license": {
@@ -9139,6 +9615,34 @@
       "version": "0.30.1",
       "bom-ref": "pkg:cargo/nix@0.30.1",
       "purl": "pkg:cargo/nix@0.30.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "nix",
+      "version": "0.31.3",
+      "bom-ref": "pkg:cargo/nix@0.31.3",
+      "purl": "pkg:cargo/nix@0.31.3",
       "licenses": [
         {
           "license": {
@@ -10507,6 +11011,34 @@
     },
     {
       "type": "library",
+      "name": "pbkdf2",
+      "version": "0.13.0",
+      "bom-ref": "pkg:cargo/pbkdf2@0.13.0",
+      "purl": "pkg:cargo/pbkdf2@0.13.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "pdfium-render",
       "version": "0.9.4",
       "bom-ref": "pkg:cargo/pdfium-render@0.9.4",
@@ -10760,9 +11292,9 @@
     {
       "type": "library",
       "name": "pin-project-lite",
-      "version": "0.2.17",
-      "bom-ref": "pkg:cargo/pin-project-lite@0.2.17",
-      "purl": "pkg:cargo/pin-project-lite@0.2.17",
+      "version": "0.2.19",
+      "bom-ref": "pkg:cargo/pin-project-lite@0.2.19",
+      "purl": "pkg:cargo/pin-project-lite@0.2.19",
       "licenses": [
         {
           "license": {
@@ -11012,9 +11544,9 @@
     {
       "type": "library",
       "name": "plist",
-      "version": "1.9.0",
-      "bom-ref": "pkg:cargo/plist@1.9.0",
-      "purl": "pkg:cargo/plist@1.9.0",
+      "version": "1.11.1",
+      "bom-ref": "pkg:cargo/plist@1.11.1",
+      "purl": "pkg:cargo/plist@1.11.1",
       "licenses": [
         {
           "license": {
@@ -11123,6 +11655,62 @@
     },
     {
       "type": "library",
+      "name": "portable-atomic-util",
+      "version": "0.2.8",
+      "bom-ref": "pkg:cargo/portable-atomic-util@0.2.8",
+      "purl": "pkg:cargo/portable-atomic-util@0.2.8",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "portable-atomic",
+      "version": "1.15.0",
+      "bom-ref": "pkg:cargo/portable-atomic@1.15.0",
+      "purl": "pkg:cargo/portable-atomic@1.15.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "Apache-2.0 OR MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "potential_utf",
       "version": "0.1.5",
       "bom-ref": "pkg:cargo/potential_utf@0.1.5",
@@ -11159,6 +11747,34 @@
         {
           "license": {
             "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ppmd-rust",
+      "version": "1.6.0",
+      "bom-ref": "pkg:cargo/ppmd-rust@1.6.0",
+      "purl": "pkg:cargo/ppmd-rust@1.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "CC0-1.0 OR MIT-0"
           }
         }
       ],
@@ -11572,9 +12188,37 @@
     {
       "type": "library",
       "name": "quick-xml",
-      "version": "0.39.4",
-      "bom-ref": "pkg:cargo/quick-xml@0.39.4",
-      "purl": "pkg:cargo/quick-xml@0.39.4",
+      "version": "0.41.0",
+      "bom-ref": "pkg:cargo/quick-xml@0.41.0",
+      "purl": "pkg:cargo/quick-xml@0.41.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "quick-xml",
+      "version": "0.43.0",
+      "bom-ref": "pkg:cargo/quick-xml@0.43.0",
+      "purl": "pkg:cargo/quick-xml@0.43.0",
       "licenses": [
         {
           "license": {
@@ -11796,6 +12440,34 @@
     {
       "type": "library",
       "name": "rand",
+      "version": "0.10.5",
+      "bom-ref": "pkg:cargo/rand@0.10.5",
+      "purl": "pkg:cargo/rand@0.10.5",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "rand",
       "version": "0.8.6",
       "bom-ref": "pkg:cargo/rand@0.8.6",
       "purl": "pkg:cargo/rand@0.8.6",
@@ -11883,6 +12555,34 @@
       "version": "0.9.0",
       "bom-ref": "pkg:cargo/rand_chacha@0.9.0",
       "purl": "pkg:cargo/rand_chacha@0.9.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "rand_core",
+      "version": "0.10.1",
+      "bom-ref": "pkg:cargo/rand_core@0.10.1",
+      "purl": "pkg:cargo/rand_core@0.10.1",
       "licenses": [
         {
           "license": {
@@ -12860,9 +13560,9 @@
     {
       "type": "library",
       "name": "rustls-webpki",
-      "version": "0.103.13",
-      "bom-ref": "pkg:cargo/rustls-webpki@0.103.13",
-      "purl": "pkg:cargo/rustls-webpki@0.103.13",
+      "version": "0.103.17",
+      "bom-ref": "pkg:cargo/rustls-webpki@0.103.17",
+      "purl": "pkg:cargo/rustls-webpki@0.103.17",
       "licenses": [
         {
           "license": {
@@ -12888,9 +13588,9 @@
     {
       "type": "library",
       "name": "rustls",
-      "version": "0.23.40",
-      "bom-ref": "pkg:cargo/rustls@0.23.40",
-      "purl": "pkg:cargo/rustls@0.23.40",
+      "version": "0.23.49",
+      "bom-ref": "pkg:cargo/rustls@0.23.49",
+      "purl": "pkg:cargo/rustls@0.23.49",
       "licenses": [
         {
           "license": {
@@ -13532,9 +14232,9 @@
     {
       "type": "library",
       "name": "serde_json",
-      "version": "1.0.149",
-      "bom-ref": "pkg:cargo/serde_json@1.0.149",
-      "purl": "pkg:cargo/serde_json@1.0.149",
+      "version": "1.0.157",
+      "bom-ref": "pkg:cargo/serde_json@1.0.157",
+      "purl": "pkg:cargo/serde_json@1.0.157",
       "licenses": [
         {
           "license": {
@@ -13867,10 +14567,66 @@
     },
     {
       "type": "library",
+      "name": "sha1",
+      "version": "0.11.0",
+      "bom-ref": "pkg:cargo/sha1@0.11.0",
+      "purl": "pkg:cargo/sha1@0.11.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "sha2",
       "version": "0.10.9",
       "bom-ref": "pkg:cargo/sha2@0.10.9",
       "purl": "pkg:cargo/sha2@0.10.9",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "sha2",
+      "version": "0.11.3",
+      "bom-ref": "pkg:cargo/sha2@0.11.3",
+      "purl": "pkg:cargo/sha2@0.11.3",
       "licenses": [
         {
           "license": {
@@ -14511,6 +15267,34 @@
     },
     {
       "type": "library",
+      "name": "stringprep",
+      "version": "0.1.5",
+      "bom-ref": "pkg:cargo/stringprep@0.1.5",
+      "purl": "pkg:cargo/stringprep@0.1.5",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT/Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "strsim",
       "version": "0.11.1",
       "bom-ref": "pkg:cargo/strsim@0.11.1",
@@ -14627,6 +15411,34 @@
       "version": "2.0.117",
       "bom-ref": "pkg:cargo/syn@2.0.117",
       "purl": "pkg:cargo/syn@2.0.117",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "syn",
+      "version": "3.0.12",
+      "bom-ref": "pkg:cargo/syn@3.0.12",
+      "purl": "pkg:cargo/syn@3.0.12",
       "licenses": [
         {
           "license": {
@@ -16192,9 +17004,9 @@
     {
       "type": "library",
       "name": "tokio",
-      "version": "1.52.3",
-      "bom-ref": "pkg:cargo/tokio@1.52.3",
-      "purl": "pkg:cargo/tokio@1.52.3",
+      "version": "1.54.2",
+      "bom-ref": "pkg:cargo/tokio@1.54.2",
+      "purl": "pkg:cargo/tokio@1.54.2",
       "licenses": [
         {
           "license": {
@@ -16919,6 +17731,34 @@
     },
     {
       "type": "library",
+      "name": "typed-path",
+      "version": "0.13.0",
+      "bom-ref": "pkg:cargo/typed-path@0.13.0",
+      "purl": "pkg:cargo/typed-path@0.13.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "typeid",
       "version": "1.0.3",
       "bom-ref": "pkg:cargo/typeid@1.0.3",
@@ -17143,10 +17983,94 @@
     },
     {
       "type": "library",
+      "name": "unicode-bidi",
+      "version": "0.3.18",
+      "bom-ref": "pkg:cargo/unicode-bidi@0.3.18",
+      "purl": "pkg:cargo/unicode-bidi@0.3.18",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT OR Apache-2.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "unicode-ident",
       "version": "1.0.24",
       "bom-ref": "pkg:cargo/unicode-ident@1.0.24",
       "purl": "pkg:cargo/unicode-ident@1.0.24",
+      "licenses": [
+        {
+          "license": {
+            "name": "(MIT OR Apache-2.0) AND Unicode-3.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unicode-normalization",
+      "version": "0.1.26",
+      "bom-ref": "pkg:cargo/unicode-normalization@0.1.26",
+      "purl": "pkg:cargo/unicode-normalization@0.1.26",
+      "licenses": [
+        {
+          "license": {
+            "name": "(MIT OR Apache-2.0) AND Unicode-3.0"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "unicode-properties",
+      "version": "0.1.5",
+      "bom-ref": "pkg:cargo/unicode-properties@0.1.5",
+      "purl": "pkg:cargo/unicode-properties@0.1.5",
       "licenses": [
         {
           "license": {
@@ -17256,9 +18180,9 @@
     {
       "type": "library",
       "name": "url",
-      "version": "2.5.8",
-      "bom-ref": "pkg:cargo/url@2.5.8",
-      "purl": "pkg:cargo/url@2.5.8",
+      "version": "2.5.9",
+      "bom-ref": "pkg:cargo/url@2.5.9",
+      "purl": "pkg:cargo/url@2.5.9",
       "licenses": [
         {
           "license": {
@@ -18124,9 +19048,9 @@
     {
       "type": "library",
       "name": "wayland-client",
-      "version": "0.31.14",
-      "bom-ref": "pkg:cargo/wayland-client@0.31.14",
-      "purl": "pkg:cargo/wayland-client@0.31.14",
+      "version": "0.31.15",
+      "bom-ref": "pkg:cargo/wayland-client@0.31.15",
+      "purl": "pkg:cargo/wayland-client@0.31.15",
       "licenses": [
         {
           "license": {
@@ -18208,9 +19132,9 @@
     {
       "type": "library",
       "name": "wayland-scanner",
-      "version": "0.31.10",
-      "bom-ref": "pkg:cargo/wayland-scanner@0.31.10",
-      "purl": "pkg:cargo/wayland-scanner@0.31.10",
+      "version": "0.31.11",
+      "bom-ref": "pkg:cargo/wayland-scanner@0.31.11",
+      "purl": "pkg:cargo/wayland-scanner@0.31.11",
       "licenses": [
         {
           "license": {
@@ -18432,9 +19356,9 @@
     {
       "type": "library",
       "name": "webpki-roots",
-      "version": "1.0.7",
-      "bom-ref": "pkg:cargo/webpki-roots@1.0.7",
-      "purl": "pkg:cargo/webpki-roots@1.0.7",
+      "version": "1.0.12",
+      "bom-ref": "pkg:cargo/webpki-roots@1.0.12",
+      "purl": "pkg:cargo/webpki-roots@1.0.12",
       "licenses": [
         {
           "license": {
@@ -18851,34 +19775,6 @@
     },
     {
       "type": "library",
-      "name": "windows-core",
-      "version": "0.62.2",
-      "bom-ref": "pkg:cargo/windows-core@0.62.2",
-      "purl": "pkg:cargo/windows-core@0.62.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT OR Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "windows-future",
       "version": "0.2.1",
       "bom-ref": "pkg:cargo/windows-future@0.2.1",
@@ -19243,34 +20139,6 @@
     },
     {
       "type": "library",
-      "name": "windows-result",
-      "version": "0.4.1",
-      "bom-ref": "pkg:cargo/windows-result@0.4.1",
-      "purl": "pkg:cargo/windows-result@0.4.1",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT OR Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "windows-strings",
       "version": "0.1.0",
       "bom-ref": "pkg:cargo/windows-strings@0.1.0",
@@ -19303,34 +20171,6 @@
       "version": "0.4.2",
       "bom-ref": "pkg:cargo/windows-strings@0.4.2",
       "purl": "pkg:cargo/windows-strings@0.4.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT OR Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "windows-strings",
-      "version": "0.5.1",
-      "bom-ref": "pkg:cargo/windows-strings@0.5.1",
-      "purl": "pkg:cargo/windows-strings@0.5.1",
       "licenses": [
         {
           "license": {
@@ -21203,34 +22043,6 @@
     },
     {
       "type": "library",
-      "name": "xz2",
-      "version": "0.1.7",
-      "bom-ref": "pkg:cargo/xz2@0.1.7",
-      "purl": "pkg:cargo/xz2@0.1.7",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT/Apache-2.0"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "yoke-derive",
       "version": "0.8.2",
       "bom-ref": "pkg:cargo/yoke-derive@0.8.2",
@@ -21288,9 +22100,9 @@
     {
       "type": "library",
       "name": "zbus",
-      "version": "5.15.0",
-      "bom-ref": "pkg:cargo/zbus@5.15.0",
-      "purl": "pkg:cargo/zbus@5.15.0",
+      "version": "5.19.2",
+      "bom-ref": "pkg:cargo/zbus@5.19.2",
+      "purl": "pkg:cargo/zbus@5.19.2",
       "licenses": [
         {
           "license": {
@@ -21316,9 +22128,9 @@
     {
       "type": "library",
       "name": "zbus_macros",
-      "version": "5.15.0",
-      "bom-ref": "pkg:cargo/zbus_macros@5.15.0",
-      "purl": "pkg:cargo/zbus_macros@5.15.0",
+      "version": "5.19.2",
+      "bom-ref": "pkg:cargo/zbus_macros@5.19.2",
+      "purl": "pkg:cargo/zbus_macros@5.19.2",
       "licenses": [
         {
           "license": {
@@ -21344,9 +22156,37 @@
     {
       "type": "library",
       "name": "zbus_names",
-      "version": "4.3.2",
-      "bom-ref": "pkg:cargo/zbus_names@4.3.2",
-      "purl": "pkg:cargo/zbus_names@4.3.2",
+      "version": "4.3.5",
+      "bom-ref": "pkg:cargo/zbus_names@4.3.5",
+      "purl": "pkg:cargo/zbus_names@4.3.5",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "zcheapstr",
+      "version": "1.4.0",
+      "bom-ref": "pkg:cargo/zcheapstr@1.4.0",
+      "purl": "pkg:cargo/zcheapstr@1.4.0",
       "licenses": [
         {
           "license": {
@@ -21624,34 +22464,6 @@
     {
       "type": "library",
       "name": "zip",
-      "version": "2.4.2",
-      "bom-ref": "pkg:cargo/zip@2.4.2",
-      "purl": "pkg:cargo/zip@2.4.2",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT"
-          }
-        }
-      ],
-      "properties": [
-        {
-          "name": "ocudraw:inventory",
-          "value": "Cargo.lock external package"
-        },
-        {
-          "name": "ocudraw:source",
-          "value": "registry+https://github.com/rust-lang/crates.io-index"
-        },
-        {
-          "name": "ocudraw:noticePath",
-          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "zip",
       "version": "4.6.1",
       "bom-ref": "pkg:cargo/zip@4.6.1",
       "purl": "pkg:cargo/zip@4.6.1",
@@ -21683,6 +22495,34 @@
       "version": "8.6.0",
       "bom-ref": "pkg:cargo/zip@8.6.0",
       "purl": "pkg:cargo/zip@8.6.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "ocudraw:inventory",
+          "value": "Cargo.lock external package"
+        },
+        {
+          "name": "ocudraw:source",
+          "value": "registry+https://github.com/rust-lang/crates.io-index"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/rust-third-party-notices.txt"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "zip",
+      "version": "9.1.2",
+      "bom-ref": "pkg:cargo/zip@9.1.2",
+      "purl": "pkg:cargo/zip@9.1.2",
       "licenses": [
         {
           "license": {
@@ -21792,13 +22632,13 @@
     {
       "type": "library",
       "name": "zstd-safe",
-      "version": "7.2.4",
-      "bom-ref": "pkg:cargo/zstd-safe@7.2.4",
-      "purl": "pkg:cargo/zstd-safe@7.2.4",
+      "version": "8.5.0",
+      "bom-ref": "pkg:cargo/zstd-safe@8.5.0",
+      "purl": "pkg:cargo/zstd-safe@8.5.0",
       "licenses": [
         {
           "license": {
-            "name": "MIT OR Apache-2.0"
+            "name": "BSD-3-Clause"
           }
         }
       ],
@@ -21820,13 +22660,13 @@
     {
       "type": "library",
       "name": "zstd-sys",
-      "version": "2.0.16+zstd.1.5.7",
-      "bom-ref": "pkg:cargo/zstd-sys@2.0.16+zstd.1.5.7",
-      "purl": "pkg:cargo/zstd-sys@2.0.16+zstd.1.5.7",
+      "version": "2.2.1+zstd.1.6.0",
+      "bom-ref": "pkg:cargo/zstd-sys@2.2.1+zstd.1.6.0",
+      "purl": "pkg:cargo/zstd-sys@2.2.1+zstd.1.6.0",
       "licenses": [
         {
           "license": {
-            "name": "MIT/Apache-2.0"
+            "name": "BSD-3-Clause AND BSD-2-Clause"
           }
         }
       ],
@@ -21848,13 +22688,13 @@
     {
       "type": "library",
       "name": "zstd",
-      "version": "0.13.3",
-      "bom-ref": "pkg:cargo/zstd@0.13.3",
-      "purl": "pkg:cargo/zstd@0.13.3",
+      "version": "0.14.6",
+      "bom-ref": "pkg:cargo/zstd@0.14.6",
+      "purl": "pkg:cargo/zstd@0.14.6",
       "licenses": [
         {
           "license": {
-            "name": "MIT"
+            "name": "BSD-3-Clause"
           }
         }
       ],
@@ -21932,9 +22772,9 @@
     {
       "type": "library",
       "name": "zvariant",
-      "version": "5.11.0",
-      "bom-ref": "pkg:cargo/zvariant@5.11.0",
-      "purl": "pkg:cargo/zvariant@5.11.0",
+      "version": "5.15.2",
+      "bom-ref": "pkg:cargo/zvariant@5.15.2",
+      "purl": "pkg:cargo/zvariant@5.15.2",
       "licenses": [
         {
           "license": {
@@ -21960,9 +22800,9 @@
     {
       "type": "library",
       "name": "zvariant_derive",
-      "version": "5.11.0",
-      "bom-ref": "pkg:cargo/zvariant_derive@5.11.0",
-      "purl": "pkg:cargo/zvariant_derive@5.11.0",
+      "version": "5.15.1",
+      "bom-ref": "pkg:cargo/zvariant_derive@5.15.1",
+      "purl": "pkg:cargo/zvariant_derive@5.15.1",
       "licenses": [
         {
           "license": {
@@ -21988,9 +22828,9 @@
     {
       "type": "library",
       "name": "zvariant_utils",
-      "version": "3.3.1",
-      "bom-ref": "pkg:cargo/zvariant_utils@3.3.1",
-      "purl": "pkg:cargo/zvariant_utils@3.3.1",
+      "version": "4.2.1",
+      "bom-ref": "pkg:cargo/zvariant_utils@4.2.1",
+      "purl": "pkg:cargo/zvariant_utils@4.2.1",
       "licenses": [
         {
           "license": {
@@ -22016,9 +22856,9 @@
     {
       "type": "library",
       "name": "@babel/runtime",
-      "version": "7.28.6",
-      "bom-ref": "pkg:npm/%40babel/runtime@7.28.6",
-      "purl": "pkg:npm/%40babel/runtime@7.28.6",
+      "version": "7.29.20",
+      "bom-ref": "pkg:npm/%40babel/runtime@7.29.20",
+      "purl": "pkg:npm/%40babel/runtime@7.29.20",
       "licenses": [
         {
           "license": {
@@ -22403,6 +23243,10 @@
         {
           "name": "ocudraw:inventory",
           "value": "npm production lockfile"
+        },
+        {
+          "name": "ocudraw:noticePath",
+          "value": "open-pdf-studio/src-tauri/package-notices/npm/@tauri-apps/api/LICENSE_MIT"
         }
       ]
     },
@@ -22601,9 +23445,9 @@
     {
       "type": "library",
       "name": "i18next",
-      "version": "25.8.13",
-      "bom-ref": "pkg:npm/i18next@25.8.13",
-      "purl": "pkg:npm/i18next@25.8.13",
+      "version": "26.7.2",
+      "bom-ref": "pkg:npm/i18next@26.7.2",
+      "purl": "pkg:npm/i18next@26.7.2",
       "licenses": [
         {
           "license": {
@@ -22745,9 +23589,9 @@
     {
       "type": "library",
       "name": "seroval-plugins",
-      "version": "1.5.0",
-      "bom-ref": "pkg:npm/seroval-plugins@1.5.0",
-      "purl": "pkg:npm/seroval-plugins@1.5.0",
+      "version": "1.6.12",
+      "bom-ref": "pkg:npm/seroval-plugins@1.6.12",
+      "purl": "pkg:npm/seroval-plugins@1.6.12",
       "licenses": [
         {
           "license": {
@@ -22769,9 +23613,9 @@
     {
       "type": "library",
       "name": "seroval",
-      "version": "1.5.0",
-      "bom-ref": "pkg:npm/seroval@1.5.0",
-      "purl": "pkg:npm/seroval@1.5.0",
+      "version": "1.6.12",
+      "bom-ref": "pkg:npm/seroval@1.6.12",
+      "purl": "pkg:npm/seroval@1.6.12",
       "licenses": [
         {
           "license": {
@@ -22793,9 +23637,9 @@
     {
       "type": "library",
       "name": "solid-js",
-      "version": "1.9.11",
-      "bom-ref": "pkg:npm/solid-js@1.9.11",
-      "purl": "pkg:npm/solid-js@1.9.11",
+      "version": "1.9.21",
+      "bom-ref": "pkg:npm/solid-js@1.9.21",
+      "purl": "pkg:npm/solid-js@1.9.21",
       "licenses": [
         {
           "license": {

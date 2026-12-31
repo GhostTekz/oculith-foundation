@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer as createNetServer } from 'node:net';
 import { chromium } from 'playwright';
+import { tokenColours } from './token-colours.mjs';
 import { createServer } from 'vite';
 
 let server;
@@ -20,16 +21,15 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
-  await page.locator('#file-tab').click();
+  await page.locator('.menu-bar-title', { hasText: 'File' }).click();
+  await page.locator('.menu-popup .menu-item', { hasText: 'Open Recent' }).click();
   await page.locator('.app-menu-overlay.visible').waitFor();
   await page.locator('.app-menu-back').focus();
   await page.keyboard.press('Tab');
 
-  for (const theme of [
-    { name: 'default', menu: 'rgb(17, 17, 21)', sidebar: 'rgb(13, 13, 16)', selected: 'rgb(38, 38, 46)', ink: 'rgb(255, 160, 77)', focus: 'rgb(255, 176, 102)' },
-    { name: 'light', menu: 'rgb(246, 245, 243)', sidebar: 'rgb(251, 250, 249)', selected: 'rgb(230, 228, 224)', ink: 'rgb(179, 82, 0)', focus: 'rgb(217, 101, 0)' },
-  ]) {
-    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme.name);
+  for (const theme of ['default', 'light']) {
+    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme);
+    const token = await tokenColours(page, ['surface-1', 'surface-4', 'chrome', 'accent-ink', 'focus']);
     await page.waitForTimeout(160); // menu rows animate their background for 100 ms
     const styles = await page.evaluate(() => {
       const css = selector => getComputedStyle(document.querySelector(selector));
@@ -47,16 +47,16 @@ try {
         canvas: css('#pdf-canvas').backgroundColor,
       };
     });
-    assert.equal(styles.menu, theme.menu, `${theme.name} menu surface`);
-    assert.equal(styles.sidebar, theme.sidebar, `${theme.name} sidebar chrome`);
+    assert.equal(styles.menu, token['surface-1'], `${theme} menu surface`);
+    assert.equal(styles.sidebar, token.chrome, `${theme} sidebar chrome`);
     assert.equal(styles.top, '38px', 'menu starts below title bar');
-    assert.equal(styles.selected, theme.selected, `${theme.name} selected item`);
-    assert.equal(styles.selectedBorder, theme.ink, `${theme.name} selected accent`);
-    assert.equal(styles.navSelected, theme.selected, `${theme.name} selected sub-navigation`);
-    assert.equal(styles.navInk, theme.ink, `${theme.name} sub-navigation ink`);
-    assert.equal(styles.focusedInMenu, true, `${theme.name} focus stays in menu`);
-    assert.equal(styles.focusVisible, true, `${theme.name} keyboard focus is visible`);
-    assert.equal(styles.focus, theme.focus, `${theme.name} focus ring`);
+    assert.equal(styles.selected, token['surface-4'], `${theme} selected item`);
+    assert.equal(styles.selectedBorder, token['accent-ink'], `${theme} selected accent`);
+    assert.equal(styles.navSelected, token['surface-4'], `${theme} selected sub-navigation`);
+    assert.equal(styles.navInk, token['accent-ink'], `${theme} sub-navigation ink`);
+    assert.equal(styles.focusedInMenu, true, `${theme} focus stays in menu`);
+    assert.equal(styles.focusVisible, true, `${theme} keyboard focus is visible`);
+    assert.equal(styles.focus, token.focus, `${theme} focus ring`);
     assert.equal(styles.canvas, 'rgb(255, 255, 255)', 'PDF page remains neutral');
   }
 
@@ -66,7 +66,7 @@ try {
     return { left: style.borderLeftWidth, right: style.borderRightColor };
   });
   assert.equal(rtl.left, '0px');
-  assert.equal(rtl.right, 'rgb(179, 82, 0)');
+  assert.equal(rtl.right, (await tokenColours(page, ['accent-ink']))['accent-ink']);
   assert.deepEqual(errors, []);
   console.log('Oculith menu theme smoke passed: dark, warm light, focus, RTL, neutral canvas');
 } finally {

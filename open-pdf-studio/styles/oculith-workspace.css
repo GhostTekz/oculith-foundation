@@ -594,6 +594,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 /* The Markups List menu opens upwards from the bottom dock; so do its submenus. */
 .annotations-menu.opens-up .annotations-submenu { top: auto; bottom: -2px; }
+.annotations-menu.opens-left .annotations-submenu { left: auto; right: 100%; }
 
 /* Column header filters (the external editor Filter List). */
 #annotations-panel .annotation-list-header .annotation-cell { display: flex; align-items: center; gap: 2px; font-size: inherit; }

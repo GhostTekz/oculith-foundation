@@ -39,6 +39,9 @@ try {
     const compare = await import('/js/compare/compare-store.js');
     const [oldDoc, newDoc] = state.documents.filter(doc => doc?.filePath && doc?.pdfDoc).slice(-2);
     compare.startCompare({ oldFilePath: oldDoc.filePath, newFilePath: newDoc.filePath, mode: 'side' });
+    // The review tools are folded away until asked for.
+    while (!document.querySelector('.compare-review-tools')) await new Promise(requestAnimationFrame);
+    document.querySelector('.compare-review-tools').open = true;
     for (let number = 1; number <= 12; number++) {
       compare.setPagePair(number, number);
       compare.confirmCurrentPagePair();

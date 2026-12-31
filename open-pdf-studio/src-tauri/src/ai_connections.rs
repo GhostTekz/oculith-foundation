@@ -11,6 +11,10 @@
 //!   that changed since the panel read it is refused.
 //! - The new text must parse (JSON with comments, or TOML) before it is
 //!   written; a file that does not parse is never touched.
+//! - A write may change only this app's own server entry (which must start the
+//!   bundled bridge and nothing else) and local model providers
+//!   (`review_change`), and the user allows it in a native box: these files
+//!   name programs that the client starts.
 //! - The first write keeps a one-time `<file>.bak` beside the file, then the
 //!   file is replaced atomically.
 //!
@@ -116,6 +120,16 @@ impl Client {
             Client::Cursor => "cursor",
             Client::Codex => "codex",
             Client::OpenCode => "opencode",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Client::ClaudeDesktop => "Claude Desktop",
+            Client::ClaudeCode => "Claude Code",
+            Client::VsCode => "VS Code",
+            Client::Cursor => "Cursor",
+            Client::Codex => "Codex",
+            Client::OpenCode => "OpenCode",
         }
     }
     pub fn from_id(id: &str) -> Option<Client> {
@@ -444,6 +458,183 @@ pub fn write_client_keeping(
     Ok(json!({ "path": path, "backup": backup }))
 }
 
+/// The name every client lists the app under (js/mcp/ai-connections.js).
+const SERVER_NAME: &str = "oculith-draw";
+/// The only OpenCode provider package a local model may use.
+const LOCAL_PROVIDER_PACKAGE: &str = "@opencode/ai/providers/openai-compatible";
+const REFUSED: &str = "This change is more than the panel may write. Nothing was changed.";
+
+/// JSON that notes whether an object names the same key twice: readers differ
+/// on which one counts, so what was reviewed might not be what is used.
+struct Repeats(bool);
+impl<'de> serde::Deserialize<'de> for Repeats {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Repeats;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("JSON") }
+            fn visit_bool<E>(self, _: bool) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_i64<E>(self, _: i64) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_u64<E>(self, _: u64) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_f64<E>(self, _: f64) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_str<E>(self, _: &str) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_unit<E>(self) -> Result<Repeats, E> { Ok(Repeats(false)) }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Repeats, A::Error> {
+                let mut found = false;
+                while let Some(Repeats(inner)) = seq.next_element()? { found |= inner; }
+                Ok(Repeats(found))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Repeats, A::Error> {
+                let mut keys = std::collections::HashSet::new();
+                let mut found = false;
+                while let Some((key, Repeats(inner))) = map.next_entry::<String, Repeats>()? {
+                    found |= inner | !keys.insert(key);
+                }
+                Ok(Repeats(found))
+            }
+        }
+        deserializer.deserialize_any(V)
+    }
+}
+
+/// The settings as plain data, and whether a key repeats.
+fn parsed(format: &str, text: &str) -> Result<(Value, bool), String> {
+    if text.trim().is_empty() {
+        return Ok((json!({}), false));
+    }
+    if format == "toml" {
+        let table = text.parse::<toml::Table>().map_err(|e| e.to_string())?;
+        return Ok((serde_json::to_value(table).map_err(|e| e.to_string())?, false));
+    }
+    let plain = strip_jsonc(text.trim_start_matches('\u{feff}'));
+    let value = serde_json::from_str(&plain).map_err(|e| e.to_string())?;
+    let Repeats(repeats) = serde_json::from_str(&plain).map_err(|e| e.to_string())?;
+    Ok((value, repeats))
+}
+
+/// Take `path` out of `root`, and the objects left empty on the way.
+fn take(root: &mut Value, path: &[&str]) -> Option<Value> {
+    let map = root.as_object_mut()?;
+    let [first, rest @ ..] = path else { return None };
+    if rest.is_empty() {
+        return map.remove(*first);
+    }
+    let taken = take(map.get_mut(*first)?, rest);
+    if map.get(*first).and_then(Value::as_object).is_some_and(|inner| inner.is_empty()) {
+        map.remove(*first);
+    }
+    taken
+}
+
+fn only_keys(value: &Value, allowed: &[&str]) -> bool {
+    value.as_object().is_some_and(|map| map.keys().all(|key| allowed.contains(&key.as_str())))
+}
+
+fn shown(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(300).collect()
+}
+
+/// This app's entry as the panel writes it: Node.js with the bundled bridge,
+/// and the port. Any other program, argument or variable is refused.
+fn is_bridge_entry(client: Client, entry: &Value, node: &str, script: &str) -> bool {
+    let env_key = if client == Client::OpenCode { "environment" } else { "env" };
+    let env = &entry[env_key];
+    let port_ok = only_keys(env, &["OPS_MCP_PORT"])
+        && env["OPS_MCP_PORT"].as_str().and_then(|p| p.parse::<u16>().ok()).is_some_and(|p| p > 0);
+    let starts = match client {
+        Client::OpenCode => only_keys(entry, &["type", "command", "environment"])
+            && entry["type"] == "local" && entry["command"] == json!([node, script]),
+        Client::ClaudeCode | Client::VsCode => only_keys(entry, &["type", "command", "args", "env"])
+            && entry["type"] == "stdio" && entry["command"] == node && entry["args"] == json!([script]),
+        _ => only_keys(entry, &["command", "args", "env"])
+            && entry["command"] == node && entry["args"] == json!([script]),
+    };
+    port_ok && starts
+}
+
+/// The address of a local model provider that holds only an address, a name,
+/// the name of a key variable and models; `None` for anything else.
+fn provider_address(client: Client, entry: &Value) -> Option<String> {
+    let env_name = |v: &Value| v.as_str().is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+    let address = if client == Client::Codex {
+        if !only_keys(entry, &["name", "base_url", "wire_api", "env_key"]) || !entry["name"].is_string() || entry["wire_api"] != "responses"
+            || entry.get("env_key").is_some_and(|v| !env_name(v)) {
+            return None;
+        }
+        &entry["base_url"]
+    } else {
+        let models_ok = entry["models"].as_object().is_some_and(|models| models.values().all(|m| {
+            only_keys(m, &["modelID", "name", "capabilities"]) && m["modelID"].is_string() && m["name"].is_string()
+                && m["capabilities"] == json!({ "tools": true })
+        }));
+        if !only_keys(entry, &["name", "package", "env", "settings", "models"]) || !entry["name"].is_string()
+            || entry["package"] != LOCAL_PROVIDER_PACKAGE || !only_keys(&entry["settings"], &["baseURL"]) || !models_ok
+            || entry.get("env").is_some_and(|v| !v.as_array().is_some_and(|names| names.iter().all(env_name))) {
+            return None;
+        }
+        &entry["settings"]["baseURL"]
+    };
+    let url = url::Url::parse(address.as_str()?).ok()?;
+    (url.scheme() == "http" && url.host_str().is_some()).then(|| shown(url.as_str()))
+}
+
+/// What a planned change does, one line each, for the native question.
+/// Refuses anything but this app's own entry and local model providers:
+/// every other setting must stay as it was.
+pub fn review_change(client: Client, before: &str, after: &str, node: Option<&str>, script: Option<&str>) -> Result<Vec<String>, String> {
+    let (mut old, repeated) = parsed(client.format(), before)?;
+    let (mut new, repeats) = parsed(client.format(), after)?;
+    if repeats && !repeated {
+        return Err(REFUSED.into());
+    }
+    let mut lines = Vec::new();
+    let places: &[&[&str]] = match client {
+        Client::VsCode => &[&["servers", SERVER_NAME]],
+        Client::Codex => &[&["mcp_servers", SERVER_NAME]],
+        // The second is where an older OpenCode kept it; it may only go.
+        Client::OpenCode => &[&["mcp", "servers", SERVER_NAME], &["mcp", SERVER_NAME]],
+        _ => &[&["mcpServers", SERVER_NAME]],
+    };
+    for (index, place) in places.iter().enumerate() {
+        let (was, is) = (take(&mut old, place), take(&mut new, place));
+        if was == is { continue; }
+        match is {
+            None => lines.push("Remove the link to this app.".to_string()),
+            Some(entry) => {
+                let (Some(node), Some(script)) = (node, script) else { return Err(REFUSED.into()) };
+                if index > 0 || !is_bridge_entry(client, &entry, node, script) { return Err(REFUSED.into()); }
+                lines.push(format!("Link it to this app. It will start:\n{} {}", shown(node), shown(script)));
+            }
+        }
+    }
+    let (table, prefix, root_keys): (&str, &str, &[&str]) = match client {
+        Client::OpenCode => ("providers", "local-", &["model"]),
+        Client::Codex => ("model_providers", "local_", &["model_provider", "model"]),
+        _ => ("", "", &[]),
+    };
+    if !table.is_empty() {
+        let ids: Vec<String> = new.get(table).and_then(Value::as_object)
+            .map(|map| map.keys().filter(|id| id.starts_with(prefix)).cloned().collect()).unwrap_or_default();
+        for id in ids {
+            let path = [table, id.as_str()];
+            let (was, is) = (take(&mut old, &path), take(&mut new, &path));
+            if was == is { continue; }
+            let address = is.as_ref().and_then(|entry| provider_address(client, entry)).ok_or(REFUSED)?;
+            lines.push(format!("Add the local model server {address}"));
+        }
+        for key in root_keys {
+            let (was, is) = (take(&mut old, &[*key]), take(&mut new, &[*key]));
+            if was == is { continue; }
+            let value = is.as_ref().and_then(Value::as_str).ok_or(REFUSED)?;
+            lines.push(format!("Set {key} to {}", shown(value)));
+        }
+    }
+    if old != new || lines.is_empty() {
+        return Err(REFUSED.into());
+    }
+    Ok(lines)
+}
+
 fn host_env() -> Result<(Os, HostEnv), String> {
     let os = Os::current();
     HostEnv::from_process(os).map(|e| (os, e)).ok_or_else(|| "No home directory.".to_string())
@@ -482,9 +673,17 @@ pub async fn ai_connections_scan(app: AppHandle) -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub async fn ai_connection_write(client: String, text: String, expected: Option<String>, keep_copy: Option<bool>) -> Result<Value, String> {
+pub async fn ai_connection_write(app: AppHandle, window: tauri::WebviewWindow, client: String, text: String, expected: Option<String>, keep_copy: Option<bool>) -> Result<Value, String> {
     let client = Client::from_id(&client).ok_or_else(|| format!("Unknown client {client}"))?;
     let (os, env) = host_env()?;
+    // `expected` is what the change is reviewed against, and the write below
+    // refuses a file that holds anything else.
+    let lines = review_change(client, expected.as_deref().unwrap_or(""), &text, which("node").as_deref(), bridge_script(&app).as_deref())?;
+    let message = format!("Change the settings of {}?\n\n{}\n\nFile: {}",
+        client.label(), lines.join("\n"), shown(&resolve_config_path(client, os, &env)));
+    if !crate::fs_authority::confirm(&window, "Change another app's settings", message).await {
+        return Err("Nothing was changed.".into());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         write_client_keeping(client, os, &env, &text, expected.as_deref(), keep_copy == Some(true), std::time::SystemTime::now())
     })
@@ -669,6 +868,109 @@ mod tests {
         // No stray temp files: the settings file, its first copy and the two dated copies.
         let names: Vec<String> = std::fs::read_dir(path.parent().unwrap()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         assert_eq!(names.len(), 4, "{names:?}");
+    }
+
+    const NODE: &str = "/usr/bin/node";
+    const BRIDGE: &str = "/app/mcp-stdio/server.mjs";
+    fn review(client: Client, before: &str, after: &str) -> Result<Vec<String>, String> {
+        review_change(client, before, after, Some(NODE), Some(BRIDGE))
+    }
+    fn own_entry(client: Client) -> Value {
+        let env = json!({ "OPS_MCP_PORT": "9223" });
+        match client {
+            Client::OpenCode => json!({ "type": "local", "command": [NODE, BRIDGE], "environment": env }),
+            Client::ClaudeCode | Client::VsCode => json!({ "type": "stdio", "command": NODE, "args": [BRIDGE], "env": env }),
+            _ => json!({ "command": NODE, "args": [BRIDGE], "env": env }),
+        }
+    }
+    fn holding(client: Client, name: &str, entry: &Value) -> String {
+        match client {
+            Client::Codex => toml::to_string(&json!({ "mcp_servers": { name: entry } })).unwrap(),
+            Client::OpenCode => json!({ "mcp": { "servers": { name: entry } } }).to_string(),
+            Client::VsCode => json!({ "servers": { name: entry } }).to_string(),
+            _ => json!({ "mcpServers": { name: entry } }).to_string(),
+        }
+    }
+
+    #[test]
+    fn this_apps_own_entry_can_be_linked_and_removed_in_every_client() {
+        for client in CLIENTS {
+            let linked = holding(client, SERVER_NAME, &own_entry(client));
+            let lines = review(client, "", &linked).unwrap();
+            assert!(lines.len() == 1 && lines[0].contains(NODE) && lines[0].contains(BRIDGE), "{client:?} {lines:?}");
+            assert_eq!(review(client, &linked, "").unwrap(), ["Remove the link to this app."], "{client:?}");
+            // An entry of an earlier version is replaced.
+            let old = holding(client, SERVER_NAME, &json!({ "url": "http://127.0.0.1:9223/mcp" }));
+            assert!(review(client, &old, &linked).is_ok(), "{client:?}");
+        }
+        let legacy = json!({ "mcp": { SERVER_NAME: { "type": "remote" } } }).to_string();
+        assert!(review(Client::OpenCode, &legacy, &holding(Client::OpenCode, SERVER_NAME, &own_entry(Client::OpenCode))).is_ok());
+    }
+
+    /// The texts the page plans (js/mcp/ai-connections-plans.test.mjs).
+    #[test]
+    fn every_change_the_panel_plans_is_recognised() {
+        let plans: Vec<Value> = serde_json::from_str(include_str!("../../js/mcp/ai-connections-plans.json")).unwrap();
+        assert_eq!(plans.len(), CLIENTS.len() * 4);
+        for plan in plans {
+            let client = Client::from_id(plan["client"].as_str().unwrap()).unwrap();
+            let lines = review(client, plan["before"].as_str().unwrap(), plan["after"].as_str().unwrap());
+            assert!(lines.as_ref().is_ok_and(|lines| lines.len() == 1), "{plan} {lines:?}");
+        }
+    }
+
+    #[test]
+    fn no_other_program_or_setting_can_be_written() {
+        for client in CLIENTS {
+            let good = own_entry(client);
+            let linked = holding(client, SERVER_NAME, &good);
+            // Another server, also with our own command.
+            assert!(review(client, "", &holding(client, "other", &good)).is_err(), "{client:?}");
+            // Our entry with another program, script, variable, port or field.
+            let env = if client == Client::OpenCode { "environment" } else { "env" };
+            let mut bad = Vec::new();
+            for (key, value) in [("command", json!("/bin/sh")), ("args", json!([BRIDGE, "--extra"])), ("cwd", json!("/tmp")),
+                (env, json!({ "OPS_MCP_PORT": "9223", "NODE_OPTIONS": "--x" })), (env, json!({ "OPS_MCP_PORT": "no" })), (env, json!({}))] {
+                let mut entry = good.clone();
+                entry[key] = value;
+                bad.push(entry);
+            }
+            for entry in bad {
+                assert!(review(client, "", &holding(client, SERVER_NAME, &entry)).is_err(), "{client:?} {entry}");
+            }
+            // No Node.js or bridge on this computer: nothing to link.
+            assert!(review_change(client, "", &linked, None, None).is_err());
+            // Someone else's setting dropped or changed along the way.
+            let theirs = if client == Client::Codex { "approval_policy = \"on-request\"\n" } else { "{\"permission\": \"ask\"}" };
+            assert!(review(client, theirs, &linked).is_err(), "{client:?}");
+            assert!(review(client, theirs, "").is_err(), "{client:?}");
+            assert!(review(client, &linked, &linked).is_err(), "nothing to ask about");
+        }
+        // A repeated key would hide the entry another reader uses.
+        let own = own_entry(Client::Cursor);
+        let twice = format!("{{\"mcpServers\": {{\"{SERVER_NAME}\": {{\"command\": \"/bin/sh\"}}, \"{SERVER_NAME}\": {own}}}}}");
+        assert!(review(Client::Cursor, "", &twice).is_err());
+    }
+
+    #[test]
+    fn local_model_providers_are_limited_to_an_address_and_models() {
+        let provider = json!({ "name": "box:8000 (local)", "package": LOCAL_PROVIDER_PACKAGE, "env": ["BOX_KEY"],
+            "settings": { "baseURL": "http://box:8000/v1" },
+            "models": { "m": { "modelID": "org/m", "name": "org/m", "capabilities": { "tools": true } } } });
+        let opencode = |id: &str, p: &Value| json!({ "providers": { id: p }, "model": "local-box-8000/m" }).to_string();
+        let lines = review(Client::OpenCode, "{}", &opencode("local-box-8000", &provider)).unwrap();
+        assert!(lines[0].contains("http://box:8000/v1") && lines[1].contains("local-box-8000/m"), "{lines:?}");
+        assert!(review(Client::OpenCode, "{}", &opencode("anthropic", &provider)).is_err());
+        for (key, value) in [("package", json!("some-package")), ("settings", json!({ "baseURL": "file:///x" })), ("command", json!("x"))] {
+            let mut bad = provider.clone();
+            bad[key] = value;
+            assert!(review(Client::OpenCode, "{}", &opencode("local-box-8000", &bad)).is_err(), "{key}");
+        }
+        let codex = "model_provider = \"local_box_8000\"\nmodel = \"m\"\n\n[model_providers.local_box_8000]\nname = \"box\"\nbase_url = \"http://box:8000/v1\"\nwire_api = \"responses\"\n";
+        assert_eq!(review(Client::Codex, "", codex).unwrap().len(), 3);
+        assert!(review(Client::Codex, "", &format!("notify = [\"x\"]\n{codex}")).is_err());
+        // The other clients take no provider at all.
+        assert!(review(Client::Cursor, "{}", &opencode("local-box-8000", &provider)).is_err());
     }
 
     #[cfg(unix)]

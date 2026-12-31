@@ -45,7 +45,7 @@ user-visible result, the PDF paths exercised, and the checks you ran.
 
 ## Build and check
 
-See [docs/BUILDING.md](docs/BUILDING.md). In short, from `open-pdf-studio/`:
+Every change meets the [quality standard](docs/QUALITY.md). To build, see [docs/BUILDING.md](docs/BUILDING.md). In short, from `open-pdf-studio/`:
 
 ```bash
 npm ci

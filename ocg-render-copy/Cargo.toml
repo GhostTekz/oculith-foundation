@@ -3,8 +3,9 @@ name = "ocg-render-copy"
 version = "0.1.0"
 edition = "2021"
 license = "LGPL-3.0-or-later"
+publish = false
 
 [dependencies]
 anyhow = "1"
-lopdf = "0.34"
+lopdf = "0.42"
 serde = { version = "1", features = ["derive"] }

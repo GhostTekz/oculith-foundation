@@ -3,9 +3,9 @@
 ## Provenance
 
 - **Source:** https://github.com/bblanchon/pdfium-binaries
-- **Release:** `chromium/8076`
-- **Download URL:** https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8076/pdfium-win-x64.tgz
-- **Date pulled:** 2026-09-30
+- **Release:** `chromium/8218`
+- **Download URL:** https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8218/pdfium-win-x64.tgz
+- **Date pulled:** 2026-12-31
 
 ## Files
 
@@ -15,7 +15,7 @@
 ## SHA-256
 
 ```
-69f1e860f6742fbaafcc4db80e785eec9a4ee0da36ea6d1dc0867ea0f18baea6  pdfium.dll
+11d98455fb929224ae006ee7ff4166acd8e251a76bd258938e8baf8a4458d710  pdfium.dll
 ```
 
 ## Hoe te updaten

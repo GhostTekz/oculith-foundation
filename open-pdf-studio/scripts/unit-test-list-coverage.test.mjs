@@ -7,7 +7,7 @@ import test from 'node:test';
 const app = fileURLToPath(new URL('..', import.meta.url));
 const manualOnly = new Set([
   'js/text/mcp-live.test.mjs',
-  'js/text/mcp-real-pdf.test.mjs',
+  'scripts/test-steel-catalog.mjs', // needs a checkout of the symbol library
 ]);
 
 async function testsUnder(directory) {
@@ -23,6 +23,7 @@ async function testsUnder(directory) {
 test('every self-contained JS workflow test runs in the unit suite', async () => {
   const manifest = await readFile(path.join(app, 'scripts/unit-testlijst.txt'), 'utf8');
   const listed = new Set(manifest.split(/\r?\n/u).map(line => line.trim()).filter(line => line && !line.startsWith('#')));
-  const missing = (await testsUnder(path.join(app, 'js'))).filter(file => !manualOnly.has(file) && !listed.has(file));
+  const scripts = (await readdir(path.join(app, 'scripts'))).filter((name) => /^test-.*\.mjs$/u.test(name));
+  const missing = [...await testsUnder(path.join(app, 'js')), ...scripts.map((name) => `scripts/${name}`)].filter(file => !manualOnly.has(file) && !listed.has(file));
   assert.deepEqual(missing, [], 'add new JS tests to scripts/unit-testlijst.txt or document a manual-only exception');
 });

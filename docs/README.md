@@ -12,7 +12,8 @@ Oculith Draw Foundation is made by [Oculith](https://oculith.io). The source is 
 4. To build the app yourself, follow [Building from source](BUILDING.md).
 5. To work on the code, read the [architecture](ARCHITECTURE.md), [add-on interface](ADDONS.md), and [file format](FILE-FORMAT.md).
 6. For the published releases and what has been verified, read [Status](STATUS.md). The [development baseline](DEVELOPMENT-BASELINE.md) is the 30 October check record.
-7. To report a security problem, read [Security](SECURITY.md).
+7. For the rules every change meets, read the [quality standard](QUALITY.md).
+8. To report a security problem, read [Security](SECURITY.md).
 
 ## Documents
 
@@ -67,6 +68,10 @@ The map of the window: menu bar, toolbars, panel hosts, profiles, and the Pages 
 ### [Building from source](BUILDING.md)
 
 How to build the app on Linux, Windows and macOS. It lists the tools and system libraries you need, the npm commands for a native build and a frontend-only build, the checks to run, the GEOS geometry library, and where the build outputs go.
+
+### [Quality standard](QUALITY.md)
+
+The twelve rules every change meets, what checks each one, and the commands to run them.
 
 ### [Releasing](RELEASING.md)
 

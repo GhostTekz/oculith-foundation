@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { PDFDocument } from 'pdf-lib';
@@ -8,7 +9,7 @@ const SETTINGS = 'Tool Chest settings…';
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort() }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({
     headless: true,

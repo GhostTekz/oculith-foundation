@@ -1,3 +1,5 @@
+import { cellTexts, waitForCellTexts } from './cell-texts.mjs';
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -16,7 +18,7 @@ sheet.setRotation(degrees(90));
 const input = new Uint8Array(await fixture.save());
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-second-number-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true,
   executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
@@ -49,6 +51,8 @@ try {
     const { switchLeftPanelTab } = await import('/js/ui/panels/left-panel.js');
     switchLeftPanelTab('annotations');
     const { updateAnnotationsList } = await import('/js/ui/panels/annotations-list.js');
+    // One group, so that a sort by column covers every row.
+    (await import('/js/solid/stores/panels/annotationsStore.js')).setSortMode('page');
     updateAnnotationsList();
   }, { bytes: Array.from(bytes), name, add });
   await load(input, 'second-number-source.pdf', true);
@@ -58,15 +62,13 @@ try {
   await page.getByRole('button', { name: 'Columns' }).click();
   await page.getByRole('textbox', { name: 'Unit cost · selected markup' }).fill('-7.25');
   await page.locator('form:has(#annotations-second-number-value) button[type="submit"]').click();
-  await page.locator('.annotation-list-item[data-annotation-id="number-A"] .annotation-cell-customNumber2')
-    .filter({ hasText: '-7.25' }).waitFor();
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id="number-A"] .annotation-cell-customNumber2', ['-7.25']);
   await page.locator('.annotation-list-item[data-annotation-id="number-B"]').click();
   await waitUntil(page, async () => (await import('/js/core/state.ts')).getActiveDocument()
     ?.selectedAnnotation?.id === 'number-B');
   await page.getByRole('textbox', { name: 'Unit cost · selected markup' }).fill('0');
   await page.locator('form:has(#annotations-second-number-value) button[type="submit"]').click();
-  await page.locator('.annotation-list-item[data-annotation-id="number-B"] .annotation-cell-customNumber2')
-    .filter({ hasText: '0' }).waitFor();
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id="number-B"] .annotation-cell-customNumber2', ['0']);
 
   const save = async () => {
     const promise = page.waitForEvent('download', { timeout: 60000 });
@@ -118,17 +120,14 @@ try {
   await assertLoaded();
 
   await page.getByRole('button', { name: /Sort Unit cost ascending/u }).click();
-  await page.waitForFunction(() => Array.from(document.querySelectorAll(
-    '.annotation-list-item[data-annotation-id] .annotation-cell-customNumber2'))
-    .map(node => node.textContent).join('|') === '|-7.25|0');
+  await waitForCellTexts(page, '.annotation-list-item[data-annotation-id] .annotation-cell-customNumber2', ['', '-7.25', '0']);
   await page.locator('.annotations-search').fill('-7.25');
   await page.waitForFunction(() => document.querySelectorAll('.annotation-list-item[data-annotation-id]').length === 1);
-  assert.equal(await page.locator('.annotation-list-item[data-annotation-id] .annotation-cell-customNumber2')
-    .first().textContent(), '-7.25');
+  assert.equal((await cellTexts(page, '.annotation-list-item[data-annotation-id] .annotation-cell-customNumber2'))[0], '-7.25');
   await page.locator('.annotations-search').fill('');
-  await page.locator('#annotations-panel .annotations-toolbar-btn').first().click();
+  await page.getByRole('button', { name: 'Export and summary', exact: true }).click();
   const csvPromise = page.waitForEvent('download');
-  await page.getByText('Export Comments to Data File... (CSV)').click();
+  await page.getByText('Export markups (CSV)…', { exact: true }).click();
   const csv = (await readFile(await (await csvPromise).path())).toString('utf8');
   assert.match(csv, /"Unit cost"/u);
   assert.match(csv, /"-7.25"/u);

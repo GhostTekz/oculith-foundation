@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -22,7 +23,7 @@ const tenPath = await makePdf('ten.pdf', 1);
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -37,7 +38,7 @@ try {
     ],
   })));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
-  await page.locator('#left-panel .left-panel-tab[data-panel="sheets"]').click();
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="sheets"]').click();
   const rows = page.locator('#sheets-panel .sheets-row');
   assert.deepEqual(await rows.locator('strong').allInnerTexts(), ['A-1', 'A-2', 'A-3', 'A-10']);
   const chooser = page.waitForEvent('filechooser');
@@ -93,7 +94,7 @@ try {
   await page.keyboard.press('ArrowDown');
   assert.equal(await rows.nth(1).getAttribute('aria-pressed'), 'true');
   await page.keyboard.press('End');
-  assert.equal(await rows.nth(3).getAttribute('aria-pressed'), 'true');
+  await page.waitForFunction(() => document.querySelectorAll('#sheets-panel .sheets-row')[3]?.getAttribute('aria-pressed') === 'true');
   assert.equal(await rows.nth(3).evaluate(el => document.activeElement === el), true);
   assert.deepEqual(await activeDocument(), { filePath: 'ten.pdf', page: 1, viewMode: 'single' },
     'list browsing does not open another PDF until the user chooses Open sheet');

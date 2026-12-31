@@ -291,7 +291,7 @@ test('an upload that fails leaves every published file in place', () => {
   const files = published(pem, { rollout: 10 });
   for (const failing of SIGNED) {
     const api = fakeRelease(files, { fail: (op, name) => op === 'upload' && name === `${failing}${NEXT}` });
-    assert.throws(() => change(api, pem, { rollout: 100 }, { attempts: 2 }), /is not as signed[^]*--repair --tag v2026\.69\.412/);
+    assert.throws(() => change(api, pem, { rollout: 100 }, { attempts: 2 }), /is not as signed[\s\S]*--repair --tag v2026\.69\.412/);
     for (const name of SIGNED) {
       // What is on the release is the old file or the new one, never nothing.
       assert.ok(api.names().includes(name), `${name} is still there after the upload of ${failing} failed`);
@@ -358,7 +358,7 @@ test('a run that cannot finish fails loudly with the command that repairs the re
   assert.ok(!api.names().includes('update-android.json'), 'the state this test is about: a published file is gone');
   api.mended = true;
   // The plain command does not guess: it says what is wrong and how to repair it.
-  assert.throws(() => change(api, pem, { rollout: 100 }), /update-android\.json: the file is missing[^]*--repair --tag v2026\.69\.412/);
+  assert.throws(() => change(api, pem, { rollout: 100 }), /update-android\.json: the file is missing[\s\S]*--repair --tag v2026\.69\.412/);
   // The command from the message.
   change(api, pem, { rollout: 10, hold: true }, { repair: true, versionCode: 2027484831 });
   for (const name of ['update-android.json', 'update-desktop.json']) {
@@ -378,7 +378,7 @@ test('a lost file is rebuilt from the release and the stated values, not dropped
     api.drop(lost);
     const name = lost.replace(/\.sig$/, '');
     // Before: a lost .json was left out without a word, a lost .sig stopped every run.
-    assert.throws(() => change(api, pem, { hold: true }), new RegExp(`${name.replace('.', '\\.')}: [^]*--repair`), lost);
+    assert.throws(() => change(api, pem, { hold: true }), new RegExp(`${name.replace('.', '\\.')}: [\\s\\S]*--repair`), lost);
     assert.throws(() => change(api, pem, { hold: true }, { repair: true }), /--repair needs both --rollout and --hold/);
     assert.deepEqual(api.log, [], 'nothing was changed by the refused runs');
     const lines = [];
@@ -399,7 +399,7 @@ test('a lost file is rebuilt from the release and the stated values, not dropped
   const other = pair();
   const foreign = published(other.pem);
   const api = fakeRelease({ ...files, 'update-desktop.json': Buffer.from(foreign['update-desktop.json'].toString().replace('"rollout": 100', '"rollout": 100,\n  "extra": "x"')) });
-  assert.throws(() => change(api, pem, { hold: true }), /do not fit this key[^]*--repair/);
+  assert.throws(() => change(api, pem, { hold: true }), /do not fit this key[\s\S]*--repair/);
   change(api, pem, { hold: false, rollout: 100 }, { repair: true });
   assert.ok(!('extra' in readPair(api, 'update-desktop.json').json));
 });
@@ -446,7 +446,7 @@ test('a file that was on the release before and is gone after is a failure', () 
   const lying = fakeRelease(published(pem));
   lying.rename = () => {};
   assert.throws(() => change(lying, pem, { hold: true }, { attempts: 1 }),
-    /update-android\.json is missing; update-android\.json\.next was left behind[^]*was on the release before and is gone/);
+    /update-android\.json is missing; update-android\.json\.next was left behind[\s\S]*was on the release before and is gone/);
 });
 
 test('a dry run uploads nothing and keeps no signed file; a real run keeps what it signed', () => {

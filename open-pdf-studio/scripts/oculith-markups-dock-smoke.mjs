@@ -16,6 +16,7 @@
 //
 // Run: node scripts/oculith-markups-dock-smoke.mjs   (from open-pdf-studio/)
 
+import { freePort } from './free-port.mjs';
 import { PDFDocument, PDFName, PDFString } from 'pdf-lib';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
@@ -140,7 +141,7 @@ async function buildFixturePdf() {
 const fixtureBytes = await buildFixturePdf();
 console.log(`Fixture PDF: ${fixtureBytes.length} bytes (p1: Alice FreeText + Bob Highlight/Rejected, p2: Carol Highlight/Accepted)`);
 
-const server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+const server = await createServer({ server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 try {

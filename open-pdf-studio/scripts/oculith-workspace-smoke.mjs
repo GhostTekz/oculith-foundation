@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -15,7 +16,7 @@ await writeFile(pdfPath, await pdf.save());
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort() }, logLevel: 'error' });
   await server.listen();
   const url = server.resolvedUrls.local[0];
   browser = await chromium.launch({
@@ -39,13 +40,17 @@ try {
   const activeTab = (host) => page.locator(`.ws-access-${host} .ws-access-tab.active`).getAttribute('data-panel');
   const hostClass = (host) => page.locator(`.ws-host-${host}`).getAttribute('class');
 
-  // Oculith (default): Tool Chest left, no Properties on the right, Markups List below.
+  // Oculith (default): Tool Chest left, no Properties on the right, the bottom
+  // area folded to its tab strip so the drawing gets the height.
   assert.equal(await activeTab('left'), 'toolChest');
   assert.match(await hostClass('right'), /collapsed/);
+  assert.match(await hostClass('bottom'), /collapsed/);
+  await page.locator('.ws-access-bottom .ws-access-tab[data-panel="markupsList"]').click();
   assert.equal(await activeTab('bottom'), 'markupsList');
   assert.match(await page.locator('.markups-dock').getAttribute('class'), /\bopen\b/);
-  assert.equal(await page.locator('.ws-vtoolbar .ox-toolbar-btn').count() > 0, true, 'right vertical toolbar');
+  assert.equal(await page.locator('.ws-vtoolbar').count(), 0, 'the markup tools are on the workflow row');
   await chooseProfile('Oculith Advanced');
+  assert.ok(await page.locator('.ws-vtoolbar .ox-toolbar-btn').count() > 0, 'vertical markup toolbar');
   assert.equal(await activeTab('left'), 'thumbnails');
   assert.equal(await activeTab('right'), 'properties');
   await chooseProfile('Quantity Takeoff');
@@ -74,7 +79,8 @@ try {
   assert.ok(workflowBar <= 66, `workflow toolbar is ${workflowBar} px`);
   assert.ok(canvasTop <= 101 + workflowBar, `canvas starts at y=${canvasTop}`);
 
-  await page.locator('.ws-host-left .sp-symbol-btn.sp-symbol-oculith').first().click();
+  await page.locator('.ws-host-left .tc-section-header', { hasText: 'Electrical: Receptacles' }).click();
+  await page.locator('.ws-host-left .tc-tools .tc-tool').first().click();
   const sheet = await page.locator('#pdf-canvas').boundingBox();
   assert.ok(sheet);
   const clickPoint = { x: sheet.x + 180, y: sheet.y + 160 };

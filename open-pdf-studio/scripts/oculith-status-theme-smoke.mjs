@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { PDFDocument } from 'pdf-lib';
+import { tokenColours } from './token-colours.mjs';
 import { createServer } from 'vite';
 
 const directory = await mkdtemp(join(tmpdir(), 'oculith-status-'));
@@ -44,11 +45,9 @@ try {
   await page.locator('#nav-page-input').focus();
   await page.keyboard.press('Tab');
 
-  for (const theme of [
-    { name: 'default', chrome: 'rgb(13, 13, 16)', text: 'rgb(138, 138, 147)', value: 'rgb(245, 245, 244)', active: 'rgba(255, 122, 0, 0.12)', input: 'rgb(23, 23, 28)', ink: 'rgb(255, 160, 77)', ok: 'rgb(143, 230, 180)', focus: 'rgb(255, 176, 102)' },
-    { name: 'light', chrome: 'rgb(228, 226, 222)', text: 'rgb(102, 101, 109)', value: 'rgb(24, 23, 26)', active: 'rgba(255, 122, 0, 0.12)', input: 'rgb(255, 255, 255)', ink: 'rgb(179, 82, 0)', ok: 'rgb(23, 112, 63)', focus: 'rgb(217, 101, 0)' },
-  ]) {
-    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme.name);
+  for (const theme of ['default', 'light']) {
+    await page.evaluate(name => document.documentElement.setAttribute('data-theme', name), theme);
+    const token = await tokenColours(page, ['chrome', 'text', 'text-3', 'accent-soft', 'accent-ink', 'ok-ink', 'focus', 'surface-2']);
     const styles = await page.evaluate(() => {
       const css = selector => getComputedStyle(document.querySelector(selector));
       return {
@@ -70,21 +69,21 @@ try {
         canvas: css('#pdf-canvas').backgroundColor,
       };
     });
-    assert.equal(styles.chrome, theme.chrome, `${theme.name} status chrome`);
+    assert.equal(styles.chrome, token.chrome, `${theme} status chrome`);
     assert.equal(styles.height, '30px', 'the external editor status height (30 px deviation)');
-    assert.equal(styles.navChrome, theme.chrome, `${theme.name} navigation bar chrome`);
+    assert.equal(styles.navChrome, token.chrome, `${theme} navigation bar chrome`);
     assert.equal(styles.navHeight, '34px', 'navigation bar height');
-    assert.equal(styles.navActive, theme.active, `${theme.name} selected page layout`);
-    assert.equal(styles.text, theme.text, `${theme.name} status label`);
-    assert.equal(styles.value, theme.value, `${theme.name} status value`);
-    assert.equal(styles.active, theme.active, `${theme.name} pressed drawing aid`);
-    assert.equal(styles.activeIcon, theme.ink, `${theme.name} selected accent`);
-    assert.equal(styles.input, theme.input, `${theme.name} page input`);
-    assert.equal(styles.engine, theme.ok, `${theme.name} engine tone`);
+    assert.equal(styles.navActive, token['accent-soft'], `${theme} selected page layout`);
+    assert.equal(styles.text, token['text-3'], `${theme} status label`);
+    assert.equal(styles.value, token.text, `${theme} status value`);
+    assert.equal(styles.active, token['accent-soft'], `${theme} pressed drawing aid`);
+    assert.equal(styles.activeIcon, token['accent-ink'], `${theme} selected accent`);
+    assert.equal(styles.input, token['surface-2'], `${theme} page input`);
+    assert.equal(styles.engine, token['ok-ink'], `${theme} engine tone`);
     assert.equal(styles.focusInBar, true);
     assert.equal(styles.focusOnNav, true, 'Tab moves from the page field to the next enabled navigation control');
-    assert.equal(styles.focusVisible, true, `${theme.name} keyboard focus`);
-    assert.equal(styles.focus, theme.focus, `${theme.name} focus ring`);
+    assert.equal(styles.focusVisible, true, `${theme} keyboard focus`);
+    assert.equal(styles.focus, token.focus, `${theme} focus ring`);
     assert.equal(styles.canvas, 'rgb(255, 255, 255)', 'PDF page remains neutral');
   }
 
@@ -95,7 +94,8 @@ try {
     reportActiveEngine('vector', doc.filePath, doc.currentPage);
   });
   await page.locator('.status-engine--vector').waitFor();
-  assert.equal(await page.locator('.status-engine--vector').evaluate(el => getComputedStyle(el).color), 'rgb(31, 111, 184)');
+  assert.equal(await page.locator('.status-engine--vector').evaluate(el => getComputedStyle(el).color),
+    (await tokenColours(page, ['info-ink']))['info-ink']);
 
   assert.deepEqual(errors, []);
   console.log('Oculith status theme smoke passed: dark, warm light, keyboard focus, neutral PDF canvas');

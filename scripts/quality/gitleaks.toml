@@ -1,0 +1,15 @@
+# The secret scan of every change: gitleaks' own rules, plus what is known here.
+# A real key found by it is replaced at its provider first; taking it out of the
+# code alone does not help, since the history keeps it.
+title = "Oculith secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Names of PDF entries, saved settings and licences, not keys to anything"
+regexes = ['''^OPS_[A-Za-z]+V\d$''', '''^[a-z]+([.-][A-Za-z]+)+[.-]v\d$''', '''^[a-zA-Z]+\.[A-Za-z]+\.v\d$''', '''^LGPL-2\.1-or-later$''']
+
+[[allowlists]]
+description = "Certificates made for the tests, with made-up names"
+paths = ['''open-pdf-studio/src-tauri/tests/fixtures/pkcs12/.*\.p12$''']

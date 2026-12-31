@@ -20,6 +20,8 @@ const PROBLEMS = new Map(Object.entries({
   'page.frozen': { ms: Number },
   'scale.mismatch': { did: ['shown', 'reviewed', 'dismissed'] },
   'command.failed': { id: ID, type: ID },
+  'file.open-failed': { type: ID, why: ['damaged', 'password', 'no-room', 'not-found', 'refused', 'memory', 'other'] },
+  'file.save-failed': { type: ID, why: ['damaged', 'password', 'no-room', 'not-found', 'refused', 'memory', 'other'] },
   'ai.tool-failed': { id: ID, how: ['threw', 'refused'] },
 }));
 
@@ -78,6 +80,21 @@ export function kindOf(error) {
   // The class of a thrown string or an unknown one says nothing: "error".
   const type = /^(?:type|range|reference|syntax|uri|eval|aggregate)-error$|^(?:abort|not-allowed|not-found|quota-exceeded|invalid-state|data-clone|security|timeout|network)-error$/u.test(name) ? name : 'error';
   return { type, like: LIKE.find(([, re]) => re.test(text))?.[0] || 'other' };
+}
+
+const WHY = [
+  ['password', /password|encrypted/iu],
+  ['no-room', /no space|disk full|not enough space|too little room|quota|os error (?:28|112)\b/iu],
+  ['not-found', /no such file|not found|cannot find the (?:file|path)|os error [23]\b/iu],
+  ['refused', /permission|access is denied|read-only|not allowed|forbidden|sharing violation|used by another process|os error (?:5|13|30|32)\b/iu],
+  ['memory', /out of memory|allocation/iu],
+  ['damaged', /invalid pdf|corrupt|damaged|malformed|xref|trailer|startxref|parse|header/iu],
+];
+
+/** Keep that a drawing did not open or was not saved, and why in fixed words. */
+export function noteFileFailure(code, error) {
+  const text = `${error?.name ?? ''} ${error?.message ?? error ?? ''}`;
+  noteError(code, error, { why: WHY.find(([, re]) => re.test(text))?.[0] || 'other' });
 }
 
 /** Keep an error under `code`, with its kind and places. */

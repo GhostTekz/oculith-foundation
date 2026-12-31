@@ -70,13 +70,14 @@ export function selectAllOnPage(): void {
 
 export function getAnnotationBounds(ann: Annotation): AnnotationBounds | null {
   switch (ann.type) {
-    case 'draw':
+    case 'draw': {
       if (!ann.path || ann.path.length === 0) return null;
       const drawMinX = Math.min(...ann.path.map(p => p.x));
       const drawMinY = Math.min(...ann.path.map(p => p.y));
       const drawMaxX = Math.max(...ann.path.map(p => p.x));
       const drawMaxY = Math.max(...ann.path.map(p => p.y));
       return { x: drawMinX, y: drawMinY, width: drawMaxX - drawMinX, height: drawMaxY - drawMinY };
+    }
     case 'arc': {
       const arcR = ann.radius || 0;
       const arcCX = ann.centerX || 0;
@@ -92,10 +93,11 @@ export function getAnnotationBounds(ann: Annotation): AnnotationBounds | null {
       return { x: spMinX, y: spMinY, width: spMaxX - spMinX || 1, height: spMaxY - spMinY || 1 };
     }
     case 'line':
-    case 'arrow':
+    case 'arrow': {
       const lx = Math.min(ann.startX!, ann.endX!);
       const ly = Math.min(ann.startY!, ann.endY!);
       return { x: lx, y: ly, width: Math.abs(ann.endX! - ann.startX!), height: Math.abs(ann.endY! - ann.startY!) };
+    }
     case 'polyline':
     case 'cloudPolyline':
     case 'measureArea':
@@ -112,7 +114,7 @@ export function getAnnotationBounds(ann: Annotation): AnnotationBounds | null {
       const srMaxY = Math.max(...srFlat.map((p: { y: number }) => p.y));
       return { x: srMinX, y: srMinY, width: srMaxX - srMinX, height: srMaxY - srMinY };
     }
-    case 'filledArea':
+    case 'filledArea': {
       // filledArea moves by shifting its points — bounds must derive from
       // the points too, NOT the static x/y/width/height captured at creation
       // (those don't update on move, leaving the selection box behind).
@@ -122,6 +124,7 @@ export function getAnnotationBounds(ann: Annotation): AnnotationBounds | null {
       const plMaxX = Math.max(...ann.points.map(p => p.x));
       const plMaxY = Math.max(...ann.points.map(p => p.y));
       return { x: plMinX, y: plMinY, width: plMaxX - plMinX, height: plMaxY - plMinY };
+    }
     case 'stavenreeks': {
       // Volledige omhullende: reekslijn + poten + punten + label. Dezelfde
       // AABB die straks de PDF-/Rect wordt (één bron van waarheid).

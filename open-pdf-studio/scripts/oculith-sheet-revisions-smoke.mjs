@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,13 +19,15 @@ async function makePdf(name, pageCount) {
 
 const oldPath = await makePdf('old.pdf', 1);
 const revisedPath = await makePdf('revised.pdf', 3);
-const movedPath = await makePdf('moved.pdf', 2);
+// Relink takes only the same PDF at another place.
+const movedPath = join(directory, 'moved.pdf');
+await copyFile(revisedPath, movedPath);
 const renamedPath = join(directory, 'moved-renamed.pdf');
 await copyFile(movedPath, renamedPath);
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
@@ -35,7 +38,7 @@ try {
       revision: 'A', filePath: 'old.pdf', page: 1, history: [], sourceAliases: [] }],
   })));
   await page.goto(server.resolvedUrls.local[0], { waitUntil: 'networkidle' });
-  await page.locator('#left-panel .left-panel-tab[data-panel="sheets"]').click();
+  await page.locator('.ws-host-left .ws-access-tab[data-panel="sheets"]').click();
   await page.locator('#sheets-panel .sheets-row').click();
   assert.match(await page.locator('#sheets-panel .sheets-source').innerText(), /old\.pdf · Page 1 · Revision A/);
 
@@ -45,6 +48,7 @@ try {
   await (await chooser).setFiles(revisedPath);
   await page.getByLabel('New source page').selectOption('3');
   await page.getByRole('button', { name: 'Record revision' }).click();
+  await page.locator('#sheets-panel .sheets-source').filter({ hasText: 'revised.pdf' }).waitFor();
   assert.match(await page.locator('#sheets-panel .sheets-source').innerText(), /revised\.pdf · Page 3 · Revision B/);
   assert.match(await page.locator('#sheets-panel .sheets-history-item').innerText(), /old\.pdf · Page 1/);
 
@@ -53,6 +57,7 @@ try {
   await (await chooser).setFiles(movedPath);
   await page.getByLabel('New source page').selectOption('2');
   await page.getByRole('button', { name: 'Confirm relink' }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('oculithDraw.sheetRegister.v1')).sheets[0].sourceAliases?.length);
   const register = await page.evaluate(() => JSON.parse(localStorage.getItem('oculithDraw.sheetRegister.v1')));
   assert.equal(register.sheets.length, 1);
   assert.equal(register.sheets[0].id, 'sheet-a101');
@@ -65,7 +70,7 @@ try {
   chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Add PDFs' }).click();
   await (await chooser).setFiles(oldPath);
-  await page.getByRole('status').waitFor();
+  await page.locator('#sheets-panel .sheets-message').waitFor();
   assert.equal(await page.locator('#sheets-panel .sheets-row').count(), 1);
 
   const dialogs = [];
@@ -73,12 +78,12 @@ try {
   chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Add PDFs' }).click();
   await (await chooser).setFiles(renamedPath);
-  await page.getByRole('status').filter({ hasText: 'relinked to the selected PDF' }).waitFor();
+  await page.locator('#sheets-panel .sheets-message').filter({ hasText: 'relinked to the selected PDF' }).waitFor();
   const renamed = await page.evaluate(() => JSON.parse(localStorage.getItem('oculithDraw.sheetRegister.v1')));
   assert.equal(dialogs.length, 1);
   assert.match(dialogs[0], /same contents/);
   const retained = renamed.sheets.find(sheet => sheet.id === 'sheet-a101');
-  assert.equal(renamed.sheets.length, 2); // The other page of the two-page PDF is newly registered.
+  assert.equal(renamed.sheets.length, 2); // Page 1 is new; page 3 is known as this sheet's earlier source.
   assert.equal(retained.filePath, 'moved-renamed.pdf');
   assert.equal(retained.history.length, 1);
   assert.ok(retained.sourceAliases.some(item => item.filePath === 'moved.pdf'));
@@ -90,7 +95,7 @@ try {
   chooser = page.waitForEvent('filechooser');
   await page.getByRole('button', { name: 'Add PDFs' }).click();
   await (await chooser).setFiles(renamedPath);
-  await page.getByRole('status').filter({ hasText: 'changed at a registered path' }).waitFor();
+  await page.locator('#sheets-panel .sheets-message').filter({ hasText: 'changed at a registered path' }).waitFor();
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('oculithDraw.sheetRegister.v1'))), renamed);
   assert.deepEqual(errors, []);
   console.log('Sheet revision smoke passed: page choice, history, relink, renamed copy, changed-path refusal');

@@ -6,6 +6,7 @@
 // Underline and Strikethrough mark it. The menu's Save writes the file once,
 // through the checked route, and the written file holds every markup.
 // Escape and Back leave a tool for Select; the drawing stays open.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,7 +28,7 @@ const fixtureBytes = await fixture.save();
 
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-phone-tools-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 

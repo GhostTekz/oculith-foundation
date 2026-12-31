@@ -4,6 +4,7 @@
 #![recursion_limit = "256"]
 
 mod atomic_file;
+mod pdf_reader;
 mod mobile_document;
 pub mod update_manifest;
 pub mod update_gate;
@@ -104,7 +105,7 @@ fn app_desktop_file(app: &tauri::AppHandle) -> String {
 // Store the file paths passed via command line
 struct OpenedFiles(Mutex<Vec<String>>);
 
-// Add-on files opened with the app; the frontend asks before installing them.
+// Add-on files opened with the app; the install itself asks, natively.
 struct OpenedAddonFiles(Mutex<Vec<String>>);
 
 fn is_addon_file_arg(arg: &str) -> bool {
@@ -5869,6 +5870,9 @@ pub fn run(opts: StartupOpts) {
                         let _ = app.emit("open-files", &files);
                     }
                     let addon_files: Vec<String> = argv.iter().skip(1).filter(|arg| is_addon_file_arg(arg)).cloned().collect();
+                    for path in &addon_files {
+                        fs_authority::admit_native_file(app, std::path::Path::new(path));
+                    }
                     if !addon_files.is_empty() {
                         let _ = app.emit("open-addon-files", &addon_files);
                     }
@@ -6007,6 +6011,9 @@ pub fn run(opts: StartupOpts) {
             // Grant FS plugin scope for command-line files (file association)
             fs_authority::attach(app.handle());
             for path in app.state::<OpenedFiles>().0.lock().unwrap().iter() {
+                fs_authority::admit_native_file(app.handle(), std::path::Path::new(path));
+            }
+            for path in app.state::<OpenedAddonFiles>().0.lock().unwrap().iter() {
                 fs_authority::admit_native_file(app.handle(), std::path::Path::new(path));
             }
 
@@ -6189,7 +6196,6 @@ pub fn run(opts: StartupOpts) {
             edition_plugin,
             edition_plugins,
             addon_management::addon_packages_list,
-            addon_management::addon_package_install,
             addon_management::addon_package_set_enabled,
             addon_management::addon_package_remove,
             addon_management::addon_install_folder,
@@ -6394,6 +6400,9 @@ pub fn run(opts: StartupOpts) {
                     .map(|p| p.to_string_lossy().to_string())
                     .filter(|p| is_addon_file_arg(p))
                     .collect();
+                for path in &addon_files {
+                    fs_authority::admit_native_file(_app, std::path::Path::new(path));
+                }
                 if !addon_files.is_empty() {
                     // Buffered for a cold start; the running frontend takes the event.
                     _app.state::<OpenedAddonFiles>().0.lock().unwrap().extend(addon_files.iter().cloned());

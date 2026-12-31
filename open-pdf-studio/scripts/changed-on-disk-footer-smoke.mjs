@@ -5,6 +5,7 @@
 // (dialog-footer.js). Wider (600, 800 and 1280 px, a tablet either way up),
 // the buttons sit in one row, each label on one line, inside the dialog, in
 // English and in Dutch, in each step of the dialog.
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ import { createServer } from 'vite';
 
 const directory = await mkdtemp(join(tmpdir(), 'ocudraw-changed-footer-'));
 const server = await createServer({ cacheDir: join(directory, 'vite-cache'),
-  server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false }, logLevel: 'error' });
+  server: { host: '127.0.0.1', port: await freePort(), strictPort: false, hmr: false }, logLevel: 'error' });
 await server.listen();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
 

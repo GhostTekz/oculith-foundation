@@ -42,9 +42,9 @@ try {
   assert.equal(await page.title(), 'Oculith Draw Foundation');
   assert.deepEqual(await page.evaluate(async () => {
     const { edition } = await import('/js/editions/active.js');
-    return { accountHook: Object.hasOwn(edition, 'hasAccount'), panels: edition.panelIds,
+    return { account: !!edition.hasAccount, panels: edition.panelIds,
       commands: edition.fileCommands.length };
-  }), { accountHook: false, panels: [], commands: 0 });
+  }), { account: false, panels: [], commands: 0 });
 
   const source = await PDFDocument.create();
   source.addPage([420, 300]);

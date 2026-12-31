@@ -111,7 +111,7 @@ test('XLSX contains numeric amounts, string identifiers, escaped text and usable
   const files = await entries(buildXlsx(pages, { title: 'Test & export', decimal: ',' }));
   const sheet = string(files.get('xl/worksheets/sheet1.xml'));
   assert.match(sheet, /r="C2" s="3"><v>12.5<\/v>/);
-  assert.match(sheet, /r="A2"[^>]+t="inlineStr"[^]*?0012/);
+  assert.match(sheet, /r="A2"[^>]+t="inlineStr"[\s\S]*?0012/);
   assert.match(sheet, /Room &lt;A&gt;/);
   assert.match(string(files.get('xl/styles.xml')), /numFmtId="165" formatCode="0.00"/);
   assert.match(sheet, /state="frozen"/);

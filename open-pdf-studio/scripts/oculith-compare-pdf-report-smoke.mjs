@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
@@ -11,7 +12,7 @@ const fixture = Array.from(await source.save());
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort() }, logLevel: 'error' });
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, acceptDownloads: true });

@@ -1409,7 +1409,6 @@ async function _buildCreateProps(type, page, props) {
       } };
     }
 
-    case 'comment':
     case 'text': {
       if (!(_isNum(p.x) && _isNum(p.y))) {
         return { error: `type '${type}' requires numeric props.x/y` };

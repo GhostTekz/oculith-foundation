@@ -2008,7 +2008,7 @@ async fn tool_screenshot_page(
 /// `lopdf`. Used by the regression harness to confirm the rendered output
 /// matches the source document's declared geometry.
 ///
-/// In lopdf 0.34 `Document.version` is a plain `String` (e.g. `"1.4"`), so it
+/// `Document.version` is a plain `String` (e.g. `"1.4"`), so it
 /// is returned verbatim as `pdf_version`. Producer/Creator are read from
 /// `/Info`, which may be either a direct dict or an indirect reference; both
 /// shapes are handled. MediaBox values may be PDF Integer or Real, and both
@@ -2028,7 +2028,7 @@ async fn tool_get_pdf_metadata(
         let bytes = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path))?;
         let doc = lopdf::Document::load_mem(&bytes).map_err(|e| format!("parse: {e}"))?;
 
-        // lopdf 0.34: `Document.version` is `pub version: String` (e.g. "1.4").
+        // `Document.version` is `pub version: String` (e.g. "1.4").
         let pdf_version = doc.version.clone();
 
         // Producer / Creator from /Info

@@ -1,55 +1,38 @@
 // Gerichte test voor bewerkbare labels van parametrische symbolen.
 // Draaien: node scripts/test-parametric-label-editing.mjs
 
-import {
-  existsSync, readFileSync, writeFileSync, mkdtempSync, mkdirSync,
-} from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { register, registerHooks } from 'node:module';
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
+import { installeerBrowserStubs } from '../js/core/app-test-hooks.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
-const tmp = mkdtempSync(join(tmpdir(), 'opds-parametric-label-'));
+// The real modules, without the browser. The bridge to the panels is the
+// test's own (globalThis.__bridge), so that it sees what the editor asks for.
+register('../js/core/app-test-hooks.mjs', import.meta.url);
+const ownBridge = new Set(['showParametricLabelInput', 'hideParametricLabelInput',
+  'parametricLabelInputActive', 'updateAnnotProp', 'validateSymbolParams']);
+registerHooks({
+  load(url, context, next) {
+    const loaded = next(url, context);
+    if (!url.endsWith('/js/bridge.ts')) return loaded;
+    return { ...loaded, source: String(loaded.source).replace(/export function (\w+)\(\) \{/g,
+      (stub, name) => (ownBridge.has(name) ? `export function ${name}(...args) {\n  return globalThis.__bridge.${name}(...args);` : stub)) };
+  },
+});
+installeerBrowserStubs();
 
-function stageMjs(relPath) {
-  const source = readFileSync(join(appRoot, relPath), 'utf8')
-    .replace(/(from\s*['"])(\.{1,2}\/[^'"]+)\.js(['"])/g, '$1$2.mjs$3')
-    .replace(/(import\(\s*['"])(\.{1,2}\/[^'"]+)\.js(['"]\s*\))/g, '$1$2.mjs$3');
-  const target = join(tmp, relPath).replace(/\.js$/, '.mjs');
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, source);
-  return target;
-}
-
-function writeStub(relPath, contents) {
-  const target = join(tmp, relPath);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, contents);
-  return target;
-}
-
-stageMjs('js/annotations/stavenreeks.js');
 const lineModule = await import(pathToFileURL(
-  stageMjs('js/symbols/templates/wapening-lijn.js'),
+  join(appRoot, 'js/symbols/templates/wapening-lijn.js'),
 ).href);
 const cageModule = await import(pathToFileURL(
-  stageMjs('js/symbols/templates/wapeningskorf.js'),
+  join(appRoot, 'js/symbols/templates/wapeningskorf.js'),
 ).href);
 
-const registryPath = join(tmp, 'js/symbols/registry.mjs');
-writeFileSync(registryPath, `
-import { wapeningsstaafTemplate, netwapeningTemplate } from './templates/wapening-lijn.mjs';
-import { wapeningskorfTemplate } from './templates/wapeningskorf.mjs';
-const templates = new Map([
-  ['wapeningsstaaf', wapeningsstaafTemplate],
-  ['netwapening', netwapeningTemplate],
-  ['wapeningskorf', wapeningskorfTemplate],
-]);
-export function getTemplate(id) { return templates.get(id) || null; }
-`);
 const editingModule = await import(pathToFileURL(
-  stageMjs('js/symbols/editable-labels.js'),
+  join(appRoot, 'js/symbols/editable-labels.js'),
 ).href);
 
 const {
@@ -154,17 +137,14 @@ ok(findEditableLabel({ ...annotation, type: 'line' }, rotated.x, rotated.y) === 
   'niet-parametrische annotatie levert null');
 
 console.log('\n== Paginawissel annuleert zonder commit');
-globalThis.__parametricTestCanvas = {
-  getBoundingClientRect() {
-    return { left: 20, top: 30, width: 800, height: 600 };
-  },
+const canvas = {
+  getBoundingClientRect: () => ({ left: 20, top: 30, width: 800, height: 600 }),
 };
-globalThis.document = {
-  querySelector: () => null,
-  getElementById: () => globalThis.__parametricTestCanvas,
-};
-writeStub('js/core/state.mjs', `
-export const documentState = {
+document.querySelector = () => null;
+document.getElementById = () => canvas;
+const { state } = await import('../js/core/state.js');
+const undoManager = await import('../js/core/undo-manager.js');
+state.documents = [{
   id: 'document-1',
   viewMode: 'single',
   currentPage: 1,
@@ -178,68 +158,25 @@ export const documentState = {
   redoStack: [],
   savedUndoStackLength: 0,
   modified: false,
+}];
+state.activeDocumentIndex = 0;
+const pageDocument = state.documents[0];
+const pageBridge = { active: false, lastInput: null, updateCount: 0 };
+globalThis.__bridge = {
+  showParametricLabelInput(options) { pageBridge.active = true; pageBridge.lastInput = options; },
+  hideParametricLabelInput() { pageBridge.active = false; },
+  parametricLabelInputActive: () => pageBridge.active,
+  updateAnnotProp(key, value) {
+    pageBridge.updateCount++;
+    const annotation = pageDocument.selectedAnnotation;
+    undoManager.recordPropertyChange(annotation);
+    annotation[key] = value;
+  },
+  validateSymbolParams: (_symbolId, params) => ({ ...params, aantal: Number(params.aantal) }),
 };
-export const state = {
-  documents: [documentState],
-  activeDocumentIndex: 0,
-  defaultAuthor: 'Test',
-};
-export function getActiveDocument() { return documentState; }
-export function getPageRotation() { return 0; }
-export function setPageRotation() {}
-`);
-writeStub('js/ui/dom-elements.mjs',
-  'export const annotationCanvas = globalThis.__parametricTestCanvas;\n');
-writeStub('js/pdf/pdf-viewport.mjs',
-  'export const viewport = { active: false, zoom: 1, offsetX: 0, offsetY: 0 };\n');
-stageMjs('js/annotations/factory.js');
-stageMjs('js/core/undo-manager.js');
-writeStub('js/ui/panels/left-panel.mjs',
-  'export function invalidateThumbnails() {}\n');
-writeStub('js/ui/panels/properties-panel.mjs', `
-export function showProperties() {}
-export function showMultiSelectionProperties() {}
-export function hideProperties() {}
-`);
-writeStub('js/annotations/rendering.mjs', `
-export function redrawAnnotations() {}
-export function redrawContinuous() {}
-export function updateQuickAccessButtons() {}
-`);
-writeStub('js/solid/stores/leftPanelStore.mjs',
-  "export function activeTab() { return 'none'; }\n");
-writeStub('js/ui/panels/bookmarks.mjs',
-  'export function updateBookmarksList() {}\n');
-writeStub('js/bridge.mjs', `
-import { recordPropertyChange } from './core/undo-manager.mjs';
-import { documentState } from './core/state.mjs';
-let active = false;
-export let lastInput = null;
-export let updateCount = 0;
-export function showParametricLabelInput(options) {
-  active = true;
-  lastInput = options;
-}
-export function hideParametricLabelInput() { active = false; }
-export function parametricLabelInputActive() { return active; }
-export function updateAnnotProp(key, value) {
-  updateCount++;
-  const annotation = documentState.selectedAnnotation;
-  recordPropertyChange(annotation);
-  annotation[key] = value;
-}
-export function validateSymbolParams(_symbolId, params) {
-  return {
-    ...params,
-    aantal: Number(params.aantal),
-  };
-}
-`);
 const pageEditing = await import(pathToFileURL(
-  stageMjs('js/tools/parametric-symbol-editing.js'),
+  join(appRoot, 'js/tools/parametric-symbol-editing.js'),
 ).href);
-const pageState = await import(pathToFileURL(join(tmp, 'js/core/state.mjs')).href);
-const pageBridge = await import(pathToFileURL(join(tmp, 'js/bridge.mjs')).href);
 const pageAnnotation = {
   id: 'staaf-op-pagina-1',
   type: 'parametricSymbol',
@@ -249,12 +186,14 @@ const pageAnnotation = {
   rotation: 0,
   ...lineBox,
 };
-pageState.documentState.annotations = [pageAnnotation];
-pageState.documentState.selectedAnnotation = pageAnnotation;
-pageState.documentState.selectedAnnotations = [pageAnnotation];
-pageEditing.startParametricSymbolInput(pageAnnotation, local.x, local.y);
+pageDocument.annotations = [pageAnnotation];
+pageDocument.selectedAnnotation = pageAnnotation;
+pageDocument.selectedAnnotations = [pageAnnotation];
+// The document's own view of it: what the app hands to the editor.
+const shown = pageDocument.annotations[0];
+pageEditing.startParametricSymbolInput(shown, local.x, local.y);
 ok(!!pageBridge.lastInput, 'labelinvoer opent op de actuele pagina');
-pageState.documentState.currentPage = 2;
+pageDocument.currentPage = 2;
 ok(pageBridge.lastInput?.locate() === null,
   'locator verdwijnt zodra enkelpaginaweergave naar een andere pagina wisselt');
 pageBridge.lastInput?.commit({ aantal: 9 });
@@ -264,18 +203,15 @@ ok(pageAnnotation.params.aantal === barParams.aantal,
   'paginawissel laat de bestaande labelparameters ongemoeid');
 
 console.log('\n== Undo, annuleren en redo');
-const undoManager = await import(pathToFileURL(
-  join(tmp, 'js/core/undo-manager.mjs'),
-).href);
-pageState.documentState.currentPage = 1;
-pageState.documentState.undoStack = [];
-pageState.documentState.redoStack = [];
+pageDocument.currentPage = 1;
+pageDocument.undoStack = [];
+pageDocument.redoStack = [];
 pageAnnotation.params = { ...barParams };
-pageEditing.startParametricSymbolInput(pageAnnotation, local.x, local.y);
+pageEditing.startParametricSymbolInput(shown, local.x, local.y);
 pageBridge.lastInput?.commit({ aantal: '9' });
 await Promise.resolve();
 undoManager.flushPropertyChange();
-ok(pageState.documentState.undoStack.length === 1,
+ok(pageDocument.undoStack.length === 1,
   'labelbevestiging maakt precies één undo-snapshot');
 ok(pageAnnotation.params.aantal === 9,
   'labelbevestiging schrijft de genormaliseerde parameter');
@@ -286,22 +222,22 @@ await undoManager.redo();
 ok(pageAnnotation.params.aantal === 9,
   'redo herstelt de bevestigde labelparameter');
 
-pageState.documentState.undoStack = [];
-pageState.documentState.redoStack = [];
+pageDocument.undoStack = [];
+pageDocument.redoStack = [];
 pageAnnotation.params = { ...barParams };
-pageEditing.startParametricSymbolInput(pageAnnotation, local.x, local.y);
+pageEditing.startParametricSymbolInput(shown, local.x, local.y);
 pageBridge.lastInput?.cancel();
-pageBridge.hideParametricLabelInput();
+globalThis.__bridge.hideParametricLabelInput();
 await Promise.resolve();
 undoManager.flushPropertyChange();
-ok(pageState.documentState.undoStack.length === 0,
+ok(pageDocument.undoStack.length === 0,
   'Escape-annulering maakt geen undo-snapshot');
 ok(pageAnnotation.params.aantal === barParams.aantal,
   'Escape-annulering laat de parameter ongemoeid');
 
 console.log('\n== Buitenklik- en toolwisseleventvolgorde');
 const { createOutsideCommitController } = await import(pathToFileURL(
-  stageMjs('js/solid/components/parametric-label-outside-events.js'),
+  join(appRoot, 'js/solid/components/parametric-label-outside-events.js'),
 ).href);
 let editorActive = true;
 let commitCount = 0;
@@ -342,7 +278,7 @@ const focusHelperPath = join(
 ok(existsSync(focusHelperPath), 'geteste focushulp bestaat');
 if (existsSync(focusHelperPath)) {
   const focusModule = await import(pathToFileURL(
-    stageMjs('js/solid/components/parametric-label-focus.js'),
+    join(appRoot, 'js/solid/components/parametric-label-focus.js'),
   ).href);
   let previousFocusCount = 0;
   const focusDocument = {

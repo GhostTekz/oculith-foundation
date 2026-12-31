@@ -390,7 +390,7 @@ test('every markup reopens with exactly the values it was saved with, by range a
   blank.getPage(0).setRotation(degrees(90));
   blank.getPage(0).setCropBox(13.5, 21.25, 1150, 800);
   const set = await blank.save();
-  const pts = [{ x: 120.7, y: 47.63819095477385 }, { x: 602.1356783919598, y: 120.7 }, { x: 602.1356783919598, y: 401.25628140703516 }];
+  const pts = [{ x: 120.7, y: 47.63819095477385 }, { x: 602.1356783919598, y: 120.7 }, { x: 602.1356783919598, y: 401.25628140703515 }];
   const make = () => {
     const run = createPolylengthMeasurement(structuredClone(pts));
     run.page = 1; run.subject = 'poly'; run.strokeColor = '#0000FF'; run.color = '#0000FF'; run.measurePrecision = 2;

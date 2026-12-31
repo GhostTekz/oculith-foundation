@@ -47,10 +47,10 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.10.0",
     "playwright": "^1.59.1",
-    "sharp": "^0.34.5",
+    "sharp": "^0.35.6",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
-    "vite-plugin-solid": "^2.11.10"
+    "vite-plugin-solid": "^2.11.17"
   },
   "dependencies": {
     "@crabnebula/tauri-plugin-drag": "^2.1.0",
@@ -63,12 +63,17 @@
     "@tauri-apps/plugin-process": "^2.3.1",
     "@tauri-apps/plugin-shell": "^2.3.5",
     "@tauri-apps/plugin-updater": "^2.10.0",
-    "i18next": "^25.8.13",
+    "i18next": "^26.7.2",
     "i18next-browser-languagedetector": "^8.2.1",
     "pako": "^1.0.11",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "6.3.289",
     "polygon-clipping": "0.15.7",
-    "solid-js": "^1.9.11"
+    "solid-js": "^1.9.21"
+  },
+  "overrides": {
+    "babel-plugin-jsx-dom-expressions": {
+      "parse5": "^8.1.1"
+    }
   }
 }

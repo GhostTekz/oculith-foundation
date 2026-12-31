@@ -130,7 +130,7 @@ fn by_hand(page: &str, content: &str, extra: &[&str]) -> Vec<u8> {
         out.extend_from_slice(format!("{id} 0 obj\n{text}\nendobj\n").as_bytes());
     }
     let start = out.len();
-    out.extend_from_slice(format!("{table}trailer\n<< /Size 40 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes());
+    out.extend_from_slice(format!("{table}trailer\n<< /Size 400 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes());
     out
 }
 
@@ -143,14 +143,20 @@ fn a_file_built_to_break_the_reader_does_not() {
         ("a plain page", by_hand(BOX, "0 0 m 9 9 l S", &[])),
         ("a form that draws itself", by_hand(&format!("{BOX} /Resources << /XObject << /X 10 0 R >> >>"), "/X Do",
             &[&format!("<< {form} /Resources << /XObject << /X 10 0 R >> >> /Length 5 >>\nstream\n/X Do\nendstream")])),
+        // Packed forms were drawn before plain ones were, so this one has to be tried as well.
+        ("a packed form that draws itself", by_hand(&format!("{BOX} /Resources << /XObject << /X 10 0 R >> >>"), "/X Do",
+            &[&format!("<< {form} /Filter /ASCII85Decode /Resources << /XObject << /X 10 0 R >> >> /Length 9 >>\nstream\n03B>bDZ~>\nendstream")])),
+        ("forms in forms in forms", {
+            let forms: Vec<String> = (0..200).map(|i| format!("<< {form} /Resources << /XObject << /X {} 0 R >> >> /Length 5 >>\nstream\n/X Do\nendstream", i + 11)).collect();
+            by_hand(&format!("{BOX} /Resources << /XObject << /X 10 0 R >> >>"), "/X Do", &forms.iter().map(String::as_str).collect::<Vec<_>>())
+        }),
         ("two forms that draw each other", by_hand(&format!("{BOX} /Resources << /XObject << /X 10 0 R >> >>"), "/X Do",
             &[&format!("<< {form} /Resources << /XObject << /X 11 0 R >> >> /Length 11 >>\nstream\n/X Do /X Do\nendstream"),
               &format!("<< {form} /Resources << /XObject << /X 10 0 R >> >> /Length 11 >>\nstream\n/X Do /X Do\nendstream")])),
         ("a page that is its own parent", by_hand("/Parent 3 0 R", "0 0 m 9 9 l S", &[])),
         ("references in a circle", by_hand("/MediaBox 10 0 R /Resources 10 0 R", "/F Tf", &["11 0 R", "10 0 R"])),
-        // Not deeper: lopdf reads these by recursion without a limit, and a few thousand levels overflow its stack.
-        ("arrays in arrays in the page", by_hand(&format!("{BOX} /Deep {}", deep("[", "]", 100)), "n", &[])),
-        ("dictionaries in dictionaries", by_hand(&format!("{BOX} /Deep {}", deep("<< /A ", " >>", 100)), "n", &[])),
+        ("arrays in arrays in the page", by_hand(&format!("{BOX} /Deep {}", deep("[", "]", 50_000)), "n", &[])),
+        ("dictionaries in dictionaries", by_hand(&format!("{BOX} /Deep {}", deep("<< /A ", " >>", 50_000)), "n", &[])),
         ("arrays in arrays in the drawing", by_hand(BOX, &format!("{} 0 d", deep("[", "]", 50_000)), &[])),
         ("saved states never restored", by_hand(BOX, &"q ".repeat(200_000), &[])),
         ("a sheet of no size", by_hand("/MediaBox [0 0 0 0]", "0 0 m 9 9 l S", &[])),

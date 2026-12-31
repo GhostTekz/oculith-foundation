@@ -1,21 +1,20 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
-
-const APP_URL = 'http://127.0.0.1:3041';
+import { openEditor } from './open-editor.mjs';
 
 async function openPage(browser) {
   const page = await browser.newPage({
     viewport: { width: 1400, height: 900 },
     deviceScaleFactor: 1,
   });
-  await page.goto(APP_URL, { waitUntil: 'domcontentloaded' });
+  await page.goto(editor.url, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(300);
   return page;
 }
 
 async function assertSelectAllStaysInEditor(page, selector, text, moveFocus = true) {
   await page.locator(selector).evaluate((editor, shouldMoveFocus) => {
-    editor.setSelectionRange(1, Math.min(3, editor.value.length));
+    getSelection().selectAllChildren(editor);
+    getSelection().collapseToStart();
     if (shouldMoveFocus) {
       document.body.tabIndex = -1;
       document.body.focus();
@@ -27,24 +26,26 @@ async function assertSelectAllStaysInEditor(page, selector, text, moveFocus = tr
   await page.keyboard.press('Control+A');
 
   const result = await page.evaluate((editorSelector) => {
+    const selection = getSelection();
     const editor = document.querySelector(editorSelector);
     const { state } = window.__textEditorTestModules;
     return {
       activeClass: document.activeElement?.className || '',
-      selectionStart: editor.selectionStart,
-      selectionEnd: editor.selectionEnd,
+      inEditor: editor.contains(selection.anchorNode) && editor.contains(selection.focusNode),
+      selected: selection.toString(),
       selectedAnnotations: state.documents[0].selectedAnnotations.length,
     };
   }, selector);
 
   assert.match(result.activeClass, new RegExp(selector.slice(1)));
-  assert.equal(result.selectionStart, 0);
-  assert.equal(result.selectionEnd, text.length);
+  assert.equal(result.inEditor, true, 'the selection stays in the editor');
+  assert.equal(result.selected, text);
   assert.equal(result.selectedAnnotations, 0,
     'Ctrl+A in an active text editor must not select page annotations');
 }
 
-const browser = await chromium.launch({ headless: true });
+const editor = await openEditor();
+const { browser } = editor;
 
 try {
   // The vector renderer does not call PDF.js page.render(). Embedded font
@@ -214,5 +215,5 @@ try {
 
   console.log('Text editor embedded-font and Ctrl+A tests passed');
 } finally {
-  await browser.close();
+  await editor.close();
 }

@@ -114,7 +114,7 @@ function getAnnotationCenter(annotation) {
         x: annotation.x + annotation.width / 2,
         y: annotation.y + annotation.height / 2
       };
-    case 'circle':
+    case 'circle': {
       const w = annotation.width || annotation.radius * 2;
       const h = annotation.height || annotation.radius * 2;
       const cx = annotation.x !== undefined ? annotation.x : annotation.centerX - annotation.radius;
@@ -123,15 +123,17 @@ function getAnnotationCenter(annotation) {
         x: cx + w / 2,
         y: cy + h / 2
       };
+    }
     case 'count':
       return { x: annotation.x, y: annotation.y };
-    case 'comment':
+    case 'comment': {
       const cw = annotation.width || 24;
       const ch = annotation.height || 24;
       return {
         x: annotation.x + cw / 2,
         y: annotation.y + ch / 2
       };
+    }
     case 'textHighlight':
     case 'textStrikethrough':
     case 'textUnderline':
@@ -263,7 +265,7 @@ export function getAnnotationHandles(annotation, scale = 1) {
       break;
     }
 
-    case 'callout':
+    case 'callout': {
       // Corner handles for the text box
       const coW = annotation.width || 150;
       const coH = annotation.height || 50;
@@ -282,8 +284,9 @@ export function getAnnotationHandles(annotation, scale = 1) {
       const kneeY = annotation.kneeY !== undefined ? annotation.kneeY : annotation.y + coH / 2;
       handles.push({ type: HANDLE_TYPES.CALLOUT_KNEE, x: kneeX - hs/2, y: kneeY - hs/2 });
       break;
+    }
 
-    case 'circle':
+    case 'circle': {
       // Ellipse uses same handles as box (corner and edge handles)
       const circW = annotation.width || annotation.radius * 2;
       const circH = annotation.height || annotation.radius * 2;
@@ -310,6 +313,7 @@ export function getAnnotationHandles(annotation, scale = 1) {
       // Rotation handle (above the shape)
       handles.push({ type: HANDLE_TYPES.ROTATE, x: circX + circW/2 - hs/2, y: circY - 25 / scale - hs/2 });
       break;
+    }
 
     case 'stavenreeks': {
       // De grijppunten zitten op de WAPENINGSPUNTEN (de staven), niet op de

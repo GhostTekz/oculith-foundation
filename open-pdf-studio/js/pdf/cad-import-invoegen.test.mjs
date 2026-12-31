@@ -196,7 +196,7 @@ test("after a page edit the document renders from a new working file and the old
 
 test("an imported drawing that opens as a new document is remembered as a working file of its tab", async () => {
   await opstelling();
-  const tabDoc = { id: "doc-2", annotations: [] };
+  const tabDoc = { id: "doc-2", annotations: [], pdfDoc: {} };
   globalThis.__pmTest.documents = [tabDoc];
   globalThis.__pmTest.impl.createTab = () => ({ index: 0 });
   let geladen = null;
@@ -272,4 +272,50 @@ test("the import writes into the app's private folder, not the shared temp folde
   // Zonder de map van de app (oudere schil): de tijdelijke map, zoals vroeger.
   globalThis.__pmTest.impl.invoke = async (naam) => { if (naam === 'cad_import_dir') throw new Error('onbekend commando'); return true; };
   assert.match(await cadImport.tijdelijkPdfPad('plan.dwg'), /^T:\/tmp\/opds-import-\d{13}-plan\.pdf$/);
+});
+
+test("small converted drawings open from the complete granted output", async () => {
+  const file = "T:/cache/cad-import/opds-import-1-test.pdf";
+  const bytes = await voorbeeldPdf({});
+  await opstelling({ [file]: bytes });
+  globalThis.__pmTest.documents = [{ id: "drawing", annotations: [], pdfDoc: {} }];
+  const impl = globalThis.__pmTest.impl;
+  impl.authorizePath = async (p) => p === file;
+  impl.createTab = () => ({ index: 0 });
+  let loaded;
+  impl.loadPDF = async (...args) => { loaded = args; };
+  await cadImport.openImportAlsNieuwDocument(file, "test.dxf", bytes.length);
+  assert.deepEqual(loaded, [file, 0, bytes, { exactScopeGranted: true }]);
+  await cadImport.openImportAlsNieuwDocument(file, "test.dxf", bytes.length + 1);
+  assert.equal(loaded[2], null);
+});
+
+test("late and unavailable progress listeners do not block CAD jobs", async () => {
+  await opstelling();
+  let ready, receive, released = 0, events = 0;
+  window.__TAURI__.event = { listen: (_, handler) => {
+    receive = handler;
+    return new Promise(resolve => { ready = resolve; });
+  } };
+  const stop = cadImport.watchCadProgress(() => { events++; });
+  stop();
+  receive({ payload: {} });
+  ready(() => { released++; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(released, 1);
+  assert.equal(events, 0);
+  window.__TAURI__.event.listen = async () => { throw new Error("progress offline"); };
+  cadImport.watchCadProgress(() => {})();
+});
+
+test("a failed new-document load cannot dirty or fit the tab behind it", async () => {
+  await opstelling();
+  const t = globalThis.__pmTest;
+  t.documents = [{ id: "empty", annotations: [] }];
+  t.impl.createTab = () => ({ index: 0 });
+  t.impl.loadPDF = async () => {};
+  let changed = false;
+  t.impl.markDocumentModified = t.impl.fitPage = () => { changed = true; };
+  await assert.rejects(cadImport.openImportAlsNieuwDocument("T:/cache/tmp.pdf", "broken.dxf"), /IMPORT_READ/);
+  assert.equal(changed, false);
 });

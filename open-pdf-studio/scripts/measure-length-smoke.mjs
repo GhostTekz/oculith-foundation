@@ -1,3 +1,4 @@
+import { freePort } from './free-port.mjs';
 import assert from 'node:assert/strict';
 import { waitUntil } from './wait-until.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -16,7 +17,7 @@ await writeFile(pdfPath, await pdf.save());
 let server;
 let browser;
 try {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0, strictPort: false }, logLevel: 'error' });
+  server = await createServer({ server: { host: '127.0.0.1', port: await freePort(), strictPort: false }, logLevel: 'error' });
   await server.listen();
   const url = server.resolvedUrls.local[0];
   browser = await chromium.launch({

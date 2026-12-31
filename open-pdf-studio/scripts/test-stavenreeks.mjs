@@ -10,29 +10,16 @@
 //
 // Draaien: node scripts/test-stavenreeks.mjs
 
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs';
+
 import { join, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const appRoot = join(here, '..');
 
-// ESM-bron via temp-.mjs (het package zelf is CJS) — zelfde patroon als
-// scripts/test-steel-catalog.mjs. De module is dependency-vrij.
-const tmp = mkdtempSync(join(tmpdir(), 'opds-stavenreeks-'));
-function stageMjs(relPath) {
-  const src = readFileSync(join(appRoot, relPath), 'utf8')
-    .replace(/(from\s*['"])(\.{1,2}\/[^'"]+)\.js(['"])/g, '$1$2.mjs$3');
-  const target = join(tmp, relPath).replace(/\.js$/, '.mjs');
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, src);
-  return target;
-}
-stageMjs('js/annotations/stavenreeks.js');
-const S = await import(pathToFileURL(join(tmp, 'js/annotations/stavenreeks.mjs')).href);
+const S = await import(pathToFileURL(join(appRoot, 'js/annotations/stavenreeks.js')).href);
 // categories.js is puur en importeert alleen stavenreeks.js → direct testbaar.
-const Q = await import(pathToFileURL(stageMjs('js/quantities/categories.js')).href);
+const Q = await import(pathToFileURL(join(appRoot, 'js/quantities/categories.js')).href);
 
 let failures = 0;
 let checks = 0;
@@ -813,8 +800,8 @@ console.log('\n17. Tekstgrootte');
   check('gewone tekstgrootte overgenomen', S.sanitizeFontSizeInput('20', 16) === 20);
   check('boven het bereik klemt op 72', S.sanitizeFontSizeInput('200', 16) === 72);
   check('onder het bereik klemt op 6', S.sanitizeFontSizeInput('3', 16) === 6);
-  check('afronding op hele punten', S.sanitizeFontSizeInput('14.6', 16) === 15);
-  check('komma-decimaal werkt', S.sanitizeFontSizeInput('11,2', 16) === 11);
+  check('een halve punt blijft zoals getypt', S.sanitizeFontSizeInput('14.6', 16) === 14.6);
+  check('komma-decimaal werkt', S.sanitizeFontSizeInput('11,2', 16) === 11.2);
   check('lege invoer valt terug op de huidige waarde', S.sanitizeFontSizeInput('', 18) === 18);
   check('onzin valt terug op de huidige waarde', S.sanitizeFontSizeInput('abc', 18) === 18);
   check('nul/negatief valt terug op de huidige waarde',

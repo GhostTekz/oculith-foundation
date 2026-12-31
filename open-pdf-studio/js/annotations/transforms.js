@@ -775,7 +775,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
     case 'measureArea':
     case 'measurePerimeter':
     case 'filledArea':
-    case 'systeemraster':
+    case 'systeemraster': {
       // Label drag for measureArea
       if (handleType === HANDLE_TYPES.LABEL_MOVE && annotation.type === 'measureArea') {
         // Compute centroid as default if no label position set
@@ -934,6 +934,7 @@ export function applyResize(annotation, handleType, deltaX, deltaY, originalAnn,
         }
       }
       break;
+    }
 
     case 'viewport':
     case 'scaleRegion': {

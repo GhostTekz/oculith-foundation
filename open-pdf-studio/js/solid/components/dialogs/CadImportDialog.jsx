@@ -1,5 +1,6 @@
 import { createSignal, createMemo, createEffect, on, onMount, onCleanup, Show, For } from 'solid-js';
 import { createStore } from 'solid-js/store';
+import { edition } from '../../../editions/active.js';
 import Dialog from '../Dialog.jsx';
 import { closeDialog } from '../../stores/dialogStore.js';
 import { useTranslation } from '../../../i18n/useTranslation.js';
@@ -19,7 +20,7 @@ import {
 } from '../../../pdf/cad-import-logica.js';
 import {
   aantalInWachtrij, annuleerImport, controleerZoekpaden, importeerTekening, importGrenzen, kiesPlotstijl, kiesTekening, kiesZoekpad,
-  laatTekeningLos, legTekeningOpPagina, luisterImportVoortgang, luisterWachtrij, meetschaalHuidigePagina, nieuwJobId,
+  laatTekeningLos, legTekeningOpPagina, watchCadProgress, luisterWachtrij, meetschaalHuidigePagina, nieuwJobId,
   openImportAlsNieuwDocument, ruimOp, ruimOudeImportsOp, tijdelijkPdfPad, verkenTekening, voegImportToeAanDocument,
   volgendeTekening, zoekBuitenBestanden, zoekPlotstijl,
 } from '../../../pdf/cad-import.js';
@@ -116,11 +117,11 @@ export default function CadImportDialog(props) {
     // staat anders seconden stil zonder dat er iets te zien is.
     let stopVerkennen = () => {};
     try {
-      stopVerkennen = await luisterImportVoortgang((p) => {
+      stopVerkennen = watchCadProgress((p) => {
         if (p.jobId === dezeJob && !gesloten) setVoortgang({ phase: p.phase, done: p.done, total: p.total });
       });
-      const uitkomst = await verkenTekening(job, bestand, zoekpaden);
-      if (gesloten) return;
+      const uitkomst = await verkenTekening(dezeJob, bestand, zoekpaden);
+      if (gesloten || afgebroken || dezeJob !== job) return;
       const ruimte = uitkomst.defaultSpace || 'model';
       setScan(uitkomst);
       setLayoutKeuze({ ...LAYOUT_PAPIER_STANDAARD });
@@ -356,11 +357,13 @@ export default function CadImportDialog(props) {
   function breekAf() {
     afgebroken = true;
     annuleerImport(job);
+    // A slow native reader may only see cancellation after a full block.
+    closeDialog('cad-import');
   }
 
   const sluit = () => {
     if (bezig()) breekAf();
-    closeDialog('cad-import');
+    else closeDialog('cad-import');
   };
 
   async function importeer() {
@@ -375,11 +378,12 @@ export default function CadImportDialog(props) {
     setBezigMet('import');
     job = nieuwJobId('import');
     const dezeJob = job;
-    stopLuisteren = await luisterImportVoortgang((p) => {
+    stopLuisteren = watchCadProgress((p) => {
       if (p.jobId === dezeJob) setVoortgang({ phase: p.phase, done: p.done, total: p.total });
     });
     try {
       const args = omzetArgumenten(await tijdelijkPdfPad(bestand));
+      if (afgebroken || gesloten) return;
       const verslag = await importeerTekening(dezeJob, args);
       if (afgebroken || gesloten) {
         // Net klaar toen er op Afbreken werd gedrukt: niets openen.
@@ -401,7 +405,7 @@ export default function CadImportDialog(props) {
           dpi: inst.underlayDpi,
         });
       } else if (doel() === 'append') await voegImportToeAanDocument(verslag.outputPath);
-      else await openImportAlsNieuwDocument(verslag.outputPath, bestand);
+      else await openImportAlsNieuwDocument(verslag.outputPath, bestand, verslag.fileSize);
 
       const extra = leesWaarschuwingen(verslag.warnings);
       // Als afbeelding met een verlaagde resolutie: dat hoort de gebruiker te zien.
@@ -501,6 +505,13 @@ export default function CadImportDialog(props) {
         <Show when={bezig()} fallback={
           <>
             <Show when={melding()?.soort !== 'ok'}>
+              <Show when={edition.cadWorkspace?.accepts(pad()) && !wachtend()}>
+                <button class="pref-btn" onClick={() => {
+                  const path = pad();
+                  sluit();
+                  edition.cadWorkspace.open(path);
+                }}>{edition.cadWorkspace?.label}</button>
+              </Show>
               <button class="pref-btn pref-btn-primary" disabled={!scan() || !vensterOk()} onClick={importeer}>{t('cadImport.import')}</button>
             </Show>
             <button class="pref-btn pref-btn-secondary" onClick={sluit}>{melding()?.soort === 'ok' ? tCommon('close') : tCommon('cancel')}</button>
