@@ -121,13 +121,17 @@ export async function scanPagina(jobId, args, doc = getActiveDocument()) {
   }
 }
 
-/** Exporteert één pagina; geeft het exportverslag terug. */
-export async function exporteerPagina(jobId, args, doc = getActiveDocument()) {
+/**
+ * Exports one page and returns the report. `gekozen` is the path as the user
+ * (or the command) picked it: the app writes only there, or one file per page
+ * beside it.
+ */
+export async function exporteerPagina(jobId, args, doc = getActiveDocument(), gekozen = null) {
   assertCadExportSource(doc, args);
   const finish = beginCadOperation(doc, () => annuleer(jobId));
   const finishJob = trackCadJob(jobId);
   try {
-    return await invoke('export_page_to_cad', { jobId, args });
+    return await invoke('export_page_to_cad', { jobId, args, picked: gekozen });
   } finally {
     finishJob();
     finish();

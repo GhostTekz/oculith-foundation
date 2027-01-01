@@ -116,6 +116,27 @@ fn library(app: &tauri::AppHandle) -> Result<&'static PdfiumLibrary, String> {
     Ok(LIBRARY.get_or_init(|| loaded))
 }
 
+/// Whether `output` is a file the export makes from the place the user picked:
+/// the same folder and name, as DXF or DWG, with `_p<page>` when several pages
+/// are written (`bestandenPerPagina` and `padMetFormaat` in cad-export-logica.js).
+fn names_output_of(picked: &std::path::Path, output: &std::path::Path) -> bool {
+    fn base(path: &std::path::Path) -> Option<(&str, bool)> {
+        let name = path.file_name()?.to_str()?.trim_end_matches('.');
+        Some(match name.rsplit_once('.') {
+            Some((stem, ext)) if !stem.is_empty() && ["dxf", "dwg"].iter().any(|cad| ext.eq_ignore_ascii_case(cad)) => (stem, true),
+            _ => (name, false),
+        })
+    }
+    if crate::fs_authority::plain_absolute(output).is_err() || picked.parent() != output.parent() {
+        return false;
+    }
+    let (Some((picked, _)), Some((output, true))) = (base(picked), base(output)) else { return false };
+    let Some(rest) = output.strip_prefix(picked) else { return false };
+    !picked.is_empty()
+        && (rest.is_empty()
+            || rest.strip_prefix("_p").is_some_and(|page| !page.is_empty() && page.bytes().all(|b| b.is_ascii_digit())))
+}
+
 /// Exporteert één pagina naar DXF of DWG en geeft het exportverslag terug.
 /// De argumenten (camelCase) staan beschreven bij `open_pdf_cad::ExportArgs`.
 #[tauri::command]
@@ -124,7 +145,15 @@ pub async fn export_page_to_cad(
     jobs: tauri::State<'_, CadExportJobs>,
     job_id: String,
     args: ExportArgs,
+    picked: Option<String>,
 ) -> Result<ExportReport, String> {
+    use tauri_plugin_fs::FsExt;
+    crate::fs_authority::require_readable(&app, &args.pdf_path)?;
+    let output = std::path::PathBuf::from(&args.output_path);
+    match picked.as_deref().map(std::path::Path::new) {
+        Some(picked) if names_output_of(picked, &output) => crate::fs_authority::native_path_allowed(&app, picked)?,
+        _ => crate::fs_authority::native_path_allowed(&app, &output)?,
+    }
     let mut request = args
         .request()
         .ok_or_else(|| "Uitvoerbestand moet op .dxf of .dwg eindigen".to_string())?;
@@ -185,7 +214,10 @@ pub async fn export_page_to_cad(
 
     let result = task.await.map_err(|e| format!("CAD export task panicked: {e}"));
     jobs.finish(&job_id);
-    result?
+    let report = result??;
+    // "Show in folder" names the file that was just written.
+    app.fs_scope().allow_file(&output).map_err(|e| e.to_string())?;
+    Ok(report)
 }
 
 /// Telt per laag wat de export van een pagina zou maken. Alleen `pdfPath`,
@@ -198,6 +230,7 @@ pub async fn scan_page_for_cad(
     job_id: String,
     args: ExportArgs,
 ) -> Result<PageScan, String> {
+    crate::fs_authority::require_readable(&app, &args.pdf_path)?;
     let options = args.options();
     let pdf_path = std::path::PathBuf::from(&args.pdf_path);
     let page_index = args.page_index;
@@ -225,6 +258,21 @@ pub fn cancel_cad_export(jobs: tauri::State<'_, CadExportJobs>, job_id: String) 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_export_writes_only_where_the_user_picked() {
+        use std::path::Path;
+        let dir = std::env::temp_dir();
+        let ok = |picked: &str, output: &str| super::names_output_of(&dir.join(picked), &dir.join(output));
+        for (picked, output) in [("a.dxf", "a.dxf"), ("a.dxf", "a.dwg"), ("a.DXF", "a_p12.dwg"), ("a", "a.dxf"), ("a.b", "a.b_p1.dxf")] {
+            assert!(ok(picked, output), "{picked} {output}");
+        }
+        for (picked, output) in [("a.dxf", "b.dxf"), ("a.dxf", "a_p.dxf"), ("a.dxf", "a_px.dxf"), ("a.dxf", "ab.dxf"), ("a.dxf", "a.pdf"),
+            ("a.dxf", "a_p1.dxf.exe"), ("a.dxf", "sub/a.dxf"), ("a.dxf", "../a.dxf"), (".dxf", "x.dxf")] {
+            assert!(!ok(picked, output), "{picked} {output}");
+        }
+        assert!(!super::names_output_of(Path::new("a.dxf"), Path::new("a.dxf")), "a relative path is refused");
+    }
+
     use super::*;
     use open_pdf_cad::{model::Drawing, writer::{build_document, write_document}, CadFormat, CadVersion, ExportError};
 

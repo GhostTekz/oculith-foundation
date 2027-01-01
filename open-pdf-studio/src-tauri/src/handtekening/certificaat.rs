@@ -149,7 +149,12 @@ pub fn info_uit_p12(bytes: &[u8], wachtwoord: &str) -> Result<CertificaatInfo, I
 /// Lezen en sleutelafleiding (tot miljoenen iteraties) lopen via `spawn_blocking`,
 /// zodat de hoofdthread niet blokkeert.
 #[tauri::command]
-pub async fn pdf_certificate_info(pad: String, wachtwoord: String) -> Result<CertificaatInfo, InfoFout> {
+pub async fn pdf_certificate_info(app: tauri::AppHandle, pad: String, wachtwoord: String) -> Result<CertificaatInfo, InfoFout> {
+    crate::fs_authority::require_readable(&app, &pad).map_err(onleesbaar)?;
+    gegevens_van(pad, wachtwoord).await
+}
+
+async fn gegevens_van(pad: String, wachtwoord: String) -> Result<CertificaatInfo, InfoFout> {
     let wachtwoord = zeroize::Zeroizing::new(wachtwoord);
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = std::fs::read(&pad).map_err(onleesbaar)?;
@@ -228,14 +233,14 @@ mod tests {
     #[test]
     fn commando_leest_van_schijf_en_meldt_ontbrekend_bestand() {
         let pad = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pkcs12/windows-export-3des.p12");
-        let info = tauri::async_runtime::block_on(pdf_certificate_info(
+        let info = tauri::async_runtime::block_on(gegevens_van(
             pad.to_string_lossy().into_owned(),
             "proef123".into(),
         ))
         .unwrap();
         assert_eq!(info.naam, "OPDS Test Ondertekenaar");
         assert!(matches!(
-            tauri::async_runtime::block_on(pdf_certificate_info("Z:/bestaat/niet.p12".into(), "x".into())),
+            tauri::async_runtime::block_on(gegevens_van("Z:/bestaat/niet.p12".into(), "x".into())),
             Err(InfoFout::Onleesbaar { .. })
         ));
     }

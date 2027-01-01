@@ -1,36 +1,64 @@
 // The company's own code tables (annotations/code-tables.js) kept on this
 // computer: in the preferences, read at start, and loaded, saved as a blank
 // file or removed from the Code tables dialog. Nothing is sent anywhere.
-// An add-on can supply the company's tables instead (supplyCodeTables): they
-// are used before the person's own file, which stays underneath.
+// Each set of tables has its own file and edition. An add-on can supply the
+// company's (supplyCodeTables): the sets it has are used before the person's
+// own, which stay underneath. Made-up test tables go before both, until they
+// are taken away or the program closes; they are never kept.
 import { createSignal } from 'solid-js';
 import { state } from '../../core/state.js';
 import { savePreferences } from '../../core/preferences.js';
 import { documentName, isContentUri, isTauri, openFileDialog, readBinaryFile, saveFileDialog, writeBinaryFile } from '../../core/platform.js';
-import { MAX_PACK_BYTES, blankPack, parsePack, readStored, setCodeTables } from '../../annotations/code-tables.js';
+import { MAX_PACK_BYTES, blankPack, parsePack, readStored, registerTableSet, setCodeTables, setsIn, splitPack } from '../../annotations/code-tables.js';
 
 const [revision, setRevision] = createSignal(0);
 /** Changes whenever other code tables are in use: read it where a figure depends on them. */
 export const codeTablesRevision = revision;
 
-let own = null;
+let own = {};
 let supplied = null;
+let trial = {};
 let restored;
+let isRestored = false;
 /** Settles once the preferences are read: before that, nothing kept can be read or changed. */
 const ready = new Promise((resolve) => { restored = resolve; });
-const refresh = () => { setCodeTables(supplied || own); setRevision((n) => n + 1); };
-const useOwn = (entry) => { own = entry; refresh(); };
+const refresh = () => {
+  setCodeTables([...Object.values(own), supplied, ...Object.values(trial)]);
+  setRevision((n) => n + 1);
+};
 
-/** Whether the tables in use are the ones an add-on supplied. */
-export const codeTablesSupplied = () => (revision(), !!supplied);
+/** Where the tables of a set in use come from: 'test', 'company', 'own' or ''. */
+export function tablesSource(set = 'code') {
+  revision();
+  if (trial[set]) return 'test';
+  if (supplied && setsIn(supplied.pack).includes(set)) return 'company';
+  return own[set] ? 'own' : '';
+}
+/** Whether the code tables in use are the ones an add-on supplied. */
+export const codeTablesSupplied = () => tablesSource() === 'company';
+/** Whether made-up tables are in use. */
+export const testTablesInUse = () => (revision(), Object.keys(trial).length > 0);
+
+/** The files kept in the preferences by set: the code's in `codeTables`, the others' in `tableSets`. */
+const keptFiles = () => ({ ...state.preferences.tableSets, code: state.preferences.codeTables });
 
 /** Use the tables kept in the preferences (once, after they are loaded). Damaged ones are not used. */
 export function restoreCodeTables() {
-  const kept = state.preferences.codeTables;
-  const entry = readStored(kept);
-  if (kept && !entry) console.warn('[code tables] the stored tables could not be read and are not used');
-  useOwn(entry);
+  own = {};
+  for (const [set, kept] of Object.entries(keptFiles())) {
+    const entry = readStored(kept);
+    if (kept && !entry) console.warn('[code tables] the stored tables could not be read and are not used:', set);
+    if (entry && setsIn(entry.pack).includes(set)) own[set] = entry;
+  }
+  isRestored = true;
+  refresh();
   restored();
+}
+
+/** Add a set of tables an add-on uses (registerTableSet), and use a file kept for it. */
+export function addTableSet(...spec) {
+  registerTableSet(...spec);
+  if (isRestored) restoreCodeTables();
 }
 
 /** The tables kept from an earlier start that were supplied for `holder`: { pack, loadedAt, id }, or null. */
@@ -53,7 +81,7 @@ export async function supplyCodeTables(entry) {
     state.preferences.suppliedCodeTables = entry;
     savePreferences();
   } else if (!!supplied === !!entry) return;
-  supplied = entry && { pack: entry.pack, loadedAt: entry.loadedAt };
+  supplied = entry && { pack: entry.pack, loadedAt: entry.loadedAt, ...(entry.by ? { by: entry.by } : {}), ...(entry.sets ? { sets: entry.sets } : {}) };
   refresh();
 }
 
@@ -73,21 +101,48 @@ export async function readCodeTables(path) {
   if (!bytes) return { name, errors: ['The file could not be read.'] };
   if (bytes.length > MAX_PACK_BYTES) return large;
   const r = parsePack(new TextDecoder().decode(bytes));
-  return r.ok ? { name, pack: r.pack } : { name, errors: r.errors };
+  return r.ok ? { name, pack: r.pack, skipped: r.skipped } : { name, errors: r.errors };
 }
 
-/** Use `pack` (checked) and keep it; the person has confirmed the company holds the code edition. */
+function keep(set, entry) {
+  if (set === 'code') state.preferences.codeTables = entry;
+  else {
+    const { [set]: _old, ...rest } = state.preferences.tableSets || {};
+    state.preferences.tableSets = entry ? { ...rest, [set]: entry } : rest;
+  }
+  if (entry) own[set] = entry; else delete own[set];
+}
+
+/**
+ * Use `pack` (checked) and keep it: it takes the place of the person's file for
+ * each set it has. The person has confirmed the company may use the values.
+ * Made-up tables are only used until they are taken away or the program closes.
+ */
 export function loadCodeTables(pack) {
   const now = new Date().toISOString();
-  state.preferences.codeTables = { pack, loadedAt: now, confirmedAt: now };
-  savePreferences();
-  useOwn({ pack, loadedAt: now });
+  const by = state.preferences.authorName || '';
+  for (const [set, part] of Object.entries(splitPack(pack))) {
+    const entry = { pack: part, loadedAt: now, ...(by ? { by } : {}) };
+    if (pack.test_data) trial[set] = entry;
+    else {
+      delete trial[set];
+      keep(set, { ...entry, confirmedAt: now });
+    }
+  }
+  if (!pack.test_data) savePreferences();
+  refresh();
 }
 
-export function removeCodeTables() {
-  state.preferences.codeTables = null;
+/** Take the made-up tables away; the ones from before are used again. */
+export function removeTestTables() {
+  trial = {};
+  refresh();
+}
+
+export function removeCodeTables(set = 'code') {
+  keep(set, null);
   savePreferences();
-  useOwn(null);
+  refresh();
 }
 
 /** Save the blank file to fill in; false when cancelled. */

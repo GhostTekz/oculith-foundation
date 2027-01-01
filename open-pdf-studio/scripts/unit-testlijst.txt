@@ -258,6 +258,7 @@ js/pdf/queued-load.test.mjs
 js/annotations/document-scale.test.mjs
 js/annotations/measurement-calibration.test.mjs
 js/annotations/accuracy-oracle.test.mjs
+js/annotations/measured-known-answers.test.mjs
 js/annotations/scale-entry.test.mjs
 js/annotations/feet-inch.test.mjs
 js/annotations/scale-entry-app.test.mjs
@@ -846,3 +847,4 @@ js/quantities/schedule-hostile-values.test.mjs
 js/bcf/bcf-roundtrip.test.mjs
 js/bcf/zip-and-workbook-read.test.mjs
 js/core/page-script-policy.test.mjs
+scripts/native-path-commands.test.mjs

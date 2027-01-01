@@ -144,6 +144,7 @@ pub fn try_dock_pdf_at_screen(
     screen_y: i32,
     pdf_path: String,
 ) -> Result<Option<String>, String> {
+    crate::fs_authority::require_readable(&app, &pdf_path)?;
     for (label, win) in app.webview_windows() {
         if label == from_label {
             continue;
@@ -243,11 +244,12 @@ pub struct TabDragPreflight {
 /// Beide situaties worden hier gedetecteerd zodat de frontend kan terugvallen
 /// op het losse-venster-pad in plaats van de app te verliezen.
 #[tauri::command]
-pub fn tab_drag_preflight(pdf_path: String) -> TabDragPreflight {
+pub fn tab_drag_preflight(app: AppHandle, pdf_path: String) -> TabDragPreflight {
     if pdf_path.is_empty() {
         return TabDragPreflight { ok: false, reason: Some("no-path".to_string()) };
     }
-    if !std::path::Path::new(&pdf_path).is_file() {
+    let pdf = std::path::Path::new(&pdf_path);
+    if !crate::fs_authority::may_check_exists(&app, pdf) || !pdf.is_file() {
         return TabDragPreflight { ok: false, reason: Some("missing-file".to_string()) };
     }
     if !primary_pointer_down() {

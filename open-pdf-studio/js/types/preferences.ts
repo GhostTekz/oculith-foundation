@@ -317,7 +317,8 @@ export interface Preferences {
   cadExportSettings: Record<string, unknown> | null;
   cadImportSettings: Record<string, unknown> | null;
   cadImportPresets: Array<{ name: string; settings: Record<string, unknown> }> | null;
-  codeTables: { pack: Record<string, unknown>; loadedAt: string; confirmedAt: string } | null;
+  codeTables: { pack: Record<string, unknown>; loadedAt: string; confirmedAt: string; by?: string } | null;
+  tableSets: Record<string, { pack: Record<string, unknown>; loadedAt: string; confirmedAt: string; by?: string }> | null;
   /** Tables an add-on supplies for the company, with whose they are and their version. */
   suppliedCodeTables: { holder: string; id: string; loadedAt: string; pack: unknown } | null;
   // User stamps from the stamp editor (annotations/user-stamps.js)

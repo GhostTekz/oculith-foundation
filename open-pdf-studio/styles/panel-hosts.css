@@ -81,13 +81,26 @@
 .ws-access-right .ws-access-tab.active { box-shadow: inset -2px 0 0 var(--ox-accent-fg); }
 .ws-access-tab:focus-visible,
 .ws-access-toggle:focus-visible { outline: 2px solid var(--theme-focus); outline-offset: -2px; }
+/* Collapsed, the bottom bar is a row as wide as the host. It is the only item
+   of a row flex box, so its flex size is its width. */
 .ws-host-bottom.collapsed .ws-access-bottom {
-  flex: 0 0 36px;
+  flex: 1 1 auto;
   flex-direction: row;
   width: auto;
+  min-width: 0;
   height: 36px;
+  overflow: hidden;
   border-right: 0;
 }
+.ws-access-row .ws-access-tab:not(.ws-access-more) {
+  flex: 0 1 auto;
+  gap: 6px;
+  width: auto;
+  max-width: 160px;
+  padding: 0 12px 0 8px;
+  font-size: var(--ox-fs-sm);
+}
+.ws-access-row .ws-access-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* --- Edges: drag = resize, click = collapse/expand ----------------------- */
 .ws-host-edge {

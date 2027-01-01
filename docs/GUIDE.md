@@ -95,7 +95,7 @@ A profile restores a full workspace: which panels are open and where, their size
 
 A first start (no saved settings yet) opens on the Oculith profile, or on the profile an add-on names as its default (`defaultProfile` in its edition description). After that the app opens on the profile and layout you last used.
 
-Panel sizes are remembered per profile. A folded bottom panel keeps its tab strip: click a tab, or use the panel's command, to open it. A layout saved while the bottom panel was open on the Markups List under the Oculith or Oculith Advanced profile opens with it folded once; open it again and it stays open.
+Panel sizes are remembered per profile. A folded bottom panel keeps its tab strip, with each list's name: click a tab, or use the panel's command, to open it. A layout saved while the bottom panel was open on the Markups List under the Oculith or Oculith Advanced profile opens with it folded once; open it again and it stays open.
 
 ### Toolbars
 
@@ -750,7 +750,7 @@ duct (air). Every run kind works the same way and saves in the PDF.
 
 - The Measurements panel shows a **Run schedule** section for the page or document, with tabs for the **Run schedule** (all runs) and the **Raceway**, **Piping** and **Duct schedule** (the tabs show when the document has more than one family; with conduit, tray and wireway alone the section is the **Raceway schedule**): totals by system, material and size (or by tag, material or system), with runs, length, fittings and marks by kind, the worst pull section, supports and duct area. Lengths add up only on scaled sheets; otherwise the row says "Scale not set" in page points. **Place on page** adds it as a table; **Export CSV** saves it.
 - **Conduit fill**: in the Properties panel of a conduit run, list the conductors (count, size from 14 AWG to 500 kcmil, insulation THHN/THWN-2, XHHW-2 or RHH/RHW-2). The panel shows the fill against the NEC Chapter 9 Table 1 limit (53 % for one conductor, 31 % for two, 40 % for more). **Size conduit** picks the smallest trade size that fits. The app comes without the electrical code's conduit and wire area tables: until you load your own, the fill is an estimate from manufacturers' dimensions (`Fill est. 13%`), never shown as over the limit, and **Size conduit** is off.
-- **Code tables**: **Open code tables** under the fill. **Save blank file…** gives a file to fill in from your company's own licensed code book; **Choose file…** checks it and lists every problem with its row; confirm that your company holds the edition and choose **Use these tables**. They stay on this computer and are never put in a drawing.
+- **Company tables**: **Open code tables** under the fill lists every table, in or missing. **Save blank file…** gives a file to fill in from your company's own licensed code book; **Import tables…** checks it and lists every problem with its row; confirm that your company has the right to use the values and choose **Use these tables**. They stay on this computer and are never put in a drawing.
 
 The bend total, fill, hanger counts and areas are aids. Check them against the project specification, the applicable codes and the manufacturer's data.
 

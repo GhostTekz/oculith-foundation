@@ -37,6 +37,9 @@
 //! the installer carries the printer; the Foundation export leaves `nsis/`
 //! out, and there the installer test is marked ignored instead of run.
 //!
+//! In the app the script passes through a temporary file, so the elevated
+//! command checks it first: `opdracht_met_controle`.
+//!
 //! Alleen tekst: deze module roept zelf niets van Windows aan en is op elk
 //! platform te testen.
 
@@ -664,6 +667,45 @@ pub fn script_verwijderen() -> String {
     format!("{KOP}$ErrorActionPreference = 'Stop'\n\n{}{}", ps_basis(), PS_VERWIJDEREN)
 }
 
+/// Exit code when Windows gave no administrator rights (ERROR_CANCELLED).
+pub const NIET_GESTART: i32 = 1223;
+/// Exit code when the script file no longer holds the text the app wrote
+/// (ERROR_INVALID_DATA).
+pub const SCRIPT_GEWIJZIGD: i32 = 13;
+
+/// The command that runs with administrator rights. It reads the file once and
+/// runs that text only if its SHA-256 is the one in this command, which no
+/// other program can change. Modules come from Windows alone and compiling
+/// uses the folder of Windows, not one the user's programs can write to.
+/// It holds no double quote, so it can stand between them on a command line.
+pub fn opdracht_met_controle(pad: &str, script: &str) -> String {
+    use sha2::Digest;
+    let som: String = sha2::Sha256::digest(script.as_bytes()).iter().map(|b| format!("{b:02X}")).collect();
+    format!(
+        "$ErrorActionPreference = 'Stop'; try {{ \
+         $env:PSModulePath = $PSHOME + '\\Modules'; \
+         $env:TEMP = [Environment]::GetFolderPath('Windows') + '\\Temp'; $env:TMP = $env:TEMP; \
+         $bytes = [IO.File]::ReadAllBytes({}); \
+         $sum = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)).Replace('-', ''); \
+         if ($sum -cne '{som}') {{ exit {SCRIPT_GEWIJZIGD} }}; \
+         $null = & ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString($bytes))); exit 0 \
+         }} catch {{ if ($_.Exception.HResult) {{ exit $_.Exception.HResult }}; exit 1 }}",
+        ps_tekst(pad)
+    )
+}
+
+/// The command without extra rights that asks Windows for them, waits and
+/// passes the exit code on.
+pub fn opdracht_als_beheerder(powershell: &str, opdracht: &str) -> String {
+    let argumenten = format!("-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"{opdracht}\"");
+    format!(
+        "try {{ $p = Start-Process -FilePath {} -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList {} }} \
+         catch {{ exit {NIET_GESTART} }}; exit $p.ExitCode",
+        ps_tekst(powershell),
+        ps_tekst(&argumenten)
+    )
+}
+
 const PS_BEHEER: &str = r#"
 function Test-OpdsElevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -786,6 +828,47 @@ pub fn scriptbestanden() -> Vec<(&'static str, String)> {
 
 #[cfg(test)]
 mod tests {
+    /// Set `OCUDRAW_PWSH` to a PowerShell to really run the commands; without
+    /// it only their text is checked.
+    #[test]
+    fn the_elevated_command_runs_only_the_text_it_was_made_for() {
+        let map = std::env::temp_dir().join(format!("ocudraw-ps '{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&map).unwrap();
+        let (bestand, bewijs) = (map.join("s.ps1"), map.join("proof"));
+        let script = format!("# é\n[IO.File]::WriteAllText({}, 'é')\n", ps_tekst(&bewijs.to_string_lossy()));
+        let opdracht = opdracht_met_controle(&bestand.to_string_lossy(), &script);
+        assert!(!opdracht.contains('"') && !opdracht.contains('\n'), "{opdracht}");
+        assert!(opdracht.find("PSModulePath").unwrap() < opdracht.find("ReadAllBytes").unwrap());
+        if let Some(pwsh) = std::env::var_os("OCUDRAW_PWSH") {
+            let draai = |tekst: &str, opdracht: &str| {
+                std::fs::write(&bestand, tekst).unwrap();
+                let _ = std::fs::remove_file(&bewijs);
+                let klaar = std::process::Command::new(&pwsh)
+                    .args(["-NoProfile", "-NonInteractive", "-Command", opdracht])
+                    .status()
+                    .unwrap();
+                (klaar.code(), std::fs::read_to_string(&bewijs).ok())
+            };
+            assert_eq!(draai(&script, &opdracht), (Some(0), Some("é".into())));
+            assert_eq!(draai(&format!("{script} "), &opdracht), (Some(SCRIPT_GEWIJZIGD % 256), None));
+            let fout = "throw 'no'";
+            assert_ne!(draai(fout, &opdracht_met_controle(&bestand.to_string_lossy(), fout)).0, Some(0));
+            // Start-Process cannot elevate here: that is reported, never passed over.
+            let vraag = opdracht_als_beheerder("/no/such/powershell", &opdracht);
+            assert_eq!(draai(&script, &vraag), (Some(NIET_GESTART % 256), None));
+        }
+        std::fs::remove_dir_all(&map).unwrap();
+    }
+
+    #[test]
+    fn the_request_for_rights_carries_the_whole_command() {
+        let opdracht = opdracht_met_controle("C:\\Users\\O'Neil\\s.ps1", "x");
+        let vraag = opdracht_als_beheerder("C:\\Windows\\System32\\powershell.exe", &opdracht);
+        assert!(vraag.contains("-FilePath 'C:\\Windows\\System32\\powershell.exe' -Verb RunAs -Wait -PassThru"));
+        assert!(vraag.contains(&opdracht.replace('\'', "''")));
+        assert!(vraag.len() < 8_000, "short enough for a command line");
+    }
+
     use super::*;
 
     #[test]

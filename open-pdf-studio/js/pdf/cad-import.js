@@ -3,7 +3,7 @@
 // De rekenregels staan in cad-import-logica.js (unit-getest), het venster in
 // CadImportDialog.jsx.
 
-import { invoke, isTauri, readBinaryFile, openFileDialog, openFolderDialog, authorizePath } from '../core/platform.js';
+import { invoke, isTauri, readBinaryFile, openFileDialog, openFolderDialog, authorizePath, authorizePaths } from '../core/platform.js';
 import { state, getNextUntitledName, getActiveDocument } from '../core/state.js';
 import { createTab, updateWindowTitle, markDocumentModified } from '../ui/chrome/tabs.js';
 import { loadPDF } from './loader.js';
@@ -66,6 +66,22 @@ export function luisterWachtrij(cb) {
   return wachtrij.luister(cb);
 }
 
+/** Per path the answer given or awaited, so it is asked for only once. */
+const toestemming = new Map();
+
+/**
+ * Asks leave for files and folders the user did not pick in this session
+ * (saved search folders, paths in a command). What is refused stays unread.
+ */
+async function vraagToestemming(paden) {
+  const nieuw = [...new Set(paden.filter((p) => p && !toestemming.has(p)))];
+  if (nieuw.length) {
+    const vraag = authorizePaths(nieuw, { prompt: true });
+    for (const pad of nieuw) toestemming.set(pad, vraag);
+  }
+  await Promise.all(paden.map((p) => toestemming.get(p)));
+}
+
 /** Bestandskeuze voor een tekening. */
 export function kiesTekening(defaultPath) {
   return openFileDialog(['dwg', 'dxf'], defaultPath ? { defaultPath } : {});
@@ -75,7 +91,8 @@ export function kiesTekening(defaultPath) {
  * Leest de tekening en geeft de verkenning voor het venster. Met zoekpaden
  * zoekt de verkenning externe bestanden ook in die mappen.
  */
-export function verkenTekening(jobId, pad, zoekpaden = []) {
+export async function verkenTekening(jobId, pad, zoekpaden = []) {
+  await vraagToestemming([pad, ...zoekpaden]);
   return invoke('scan_cad_file', { jobId, path: pad, searchPaths: zoekpaden });
 }
 
@@ -84,7 +101,8 @@ export function verkenTekening(jobId, pad, zoekpaden = []) {
  * zoekpaden. De tekening wordt niet opnieuw gelezen en de lagenkeuze blijft
  * staan. Geeft `{ externals, externalsTruncated }`.
  */
-export function zoekBuitenBestanden(jobId, pad, zoekpaden = []) {
+export async function zoekBuitenBestanden(jobId, pad, zoekpaden = []) {
+  await vraagToestemming(zoekpaden);
   return invoke('locate_cad_externals', { jobId, path: pad, searchPaths: zoekpaden });
 }
 
@@ -92,6 +110,7 @@ export function zoekBuitenBestanden(jobId, pad, zoekpaden = []) {
 export async function controleerZoekpaden(zoekpaden) {
   if (!zoekpaden?.length) return [];
   try {
+    await vraagToestemming(zoekpaden);
     const uitkomst = await invoke('check_cad_search_paths', { paths: zoekpaden });
     return Array.isArray(uitkomst) ? uitkomst.map((ok) => ok === true) : zoekpaden.map(() => true);
   } catch {
@@ -113,7 +132,10 @@ export async function importGrenzen() {
 /** Laat de gebruiker een map kiezen om verwijzingen en afbeeldingen in te zoeken. */
 export async function kiesZoekpad(titel) {
   const gekozen = await openFolderDialog(titel);
-  return typeof gekozen === 'string' && gekozen.trim() ? gekozen : null;
+  if (typeof gekozen !== 'string' || !gekozen.trim()) return null;
+  // The folder picker has given leave, also after an earlier refusal.
+  toestemming.delete(gekozen);
+  return gekozen;
 }
 
 /** De gebruiker kiest een plotstijltabel (.ctb of .stb). */
@@ -132,7 +154,8 @@ export async function zoekPlotstijl(pad, naam, zoekpaden = []) {
 }
 
 /** Zet de tekening om naar een PDF; geeft het importverslag terug. */
-export function importeerTekening(jobId, args) {
+export async function importeerTekening(jobId, args) {
+  await vraagToestemming([args.path, args.plotStyle, ...(args.searchPaths || [])]);
   return invoke('import_cad_to_pdf', { jobId, args });
 }
 

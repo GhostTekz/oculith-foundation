@@ -145,7 +145,6 @@ test('PowerShell start alleen nog na een klik van de gebruiker', () => {
   // die lopen pas na een klik in Voorkeuren. De meting in pdf_lezen.rs is
   // een test die alleen met --ignored draait.
   const toegestaan = [
-    'lib.rs run_elevated_ps_script',
     'lib.rs virtual_printer_enable_catch',
     'handtekening/pdf_lezen.rs meet_geheugen_en_tijd',
   ];
@@ -157,8 +156,12 @@ test('PowerShell start alleen nog na een klik van de gebruiker', () => {
     }
   }
   assert.deepEqual(gevonden.sort(), toegestaan.sort());
-  assert.match(zonderCommentaar(functie(lib, 'install_virtual_printer')), /run_elevated_ps_script\(/);
-  assert.match(zonderCommentaar(functie(lib, 'remove_virtual_printer')), /run_elevated_ps_script\(/);
+  // With administrator rights only the PowerShell of Windows itself starts.
+  const elevated = zonderCommentaar(lees('elevated_script.rs'));
+  assert.match(elevated, /GetSystemDirectoryW/);
+  assert.match(elevated, /no_window_command\(&powershell\)/);
+  assert.match(zonderCommentaar(functie(lib, 'install_virtual_printer')), /elevated_script::run\(/);
+  assert.match(zonderCommentaar(functie(lib, 'remove_virtual_printer')), /elevated_script::run\(/);
 });
 
 test('print_lijst bestaat alleen op Windows', () => {

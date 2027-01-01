@@ -392,8 +392,8 @@ export function applyDefaultStyle(annotation) {
 // Reset preferences to defaults
 export async function resetPreferencesToDefaults() {
   // The code tables are a company's data, not a setting: they stay.
-  const { codeTables = null, suppliedCodeTables = null } = state.preferences;
-  state.preferences = { ...DEFAULT_PREFERENCES, codeTables, suppliedCodeTables };
+  const { codeTables = null, tableSets = null, suppliedCodeTables = null } = state.preferences;
+  state.preferences = { ...DEFAULT_PREFERENCES, codeTables, tableSets, suppliedCodeTables };
   applyTabletTextDefault(state.preferences, isTabletLayout());
   // Restore OS username as default author
   try {

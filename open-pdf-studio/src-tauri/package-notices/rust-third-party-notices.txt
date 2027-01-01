@@ -11,7 +11,7 @@ Standard templates may have copyright placeholders; package authors and source
 links below provide attribution context and do not replace a legal review.
 This graph includes development, build, and platform-specific dependencies.
 
-Cargo.lock SHA-256: 959ad150d1209afafbd7fc02ec9cbe10ba038a3af1c168e1d5d02e446eee4b46
+Cargo.lock SHA-256: 10e8a54d41653cc26620b47fcc3b37da4ec30e89f671fa7cc0acecd9d2e25f5c
 External packages: 815
 
 ==============================================================================
@@ -27297,18 +27297,18 @@ Identical source text is printed earlier in this bundle.
 Identical source text is printed earlier in this bundle.
 
 ==============================================================================
-tauri-plugin-updater@2.10.1
+tauri-plugin-updater@2.12.0
 Declared license: Apache-2.0 OR MIT
 Source: https://github.com/tauri-apps/plugins-workspace
 Authors: Tauri Programme within The Commons Conservancy
 
---- tauri-plugin-updater@2.10.1: LICENSE.spdx (SHA-256 eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef) ---
+--- tauri-plugin-updater@2.12.0: LICENSE.spdx (SHA-256 eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef) ---
 Identical source text is printed earlier in this bundle.
 
---- tauri-plugin-updater@2.10.1: LICENSE_APACHE-2.0 (SHA-256 0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9) ---
+--- tauri-plugin-updater@2.12.0: LICENSE_APACHE-2.0 (SHA-256 0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9) ---
 Identical source text is printed earlier in this bundle.
 
---- tauri-plugin-updater@2.10.1: LICENSE_MIT (SHA-256 89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607) ---
+--- tauri-plugin-updater@2.12.0: LICENSE_MIT (SHA-256 89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607) ---
 Identical source text is printed earlier in this bundle.
 
 ==============================================================================
@@ -32431,12 +32431,12 @@ Authors: Manish Goregaokar <manishsmail@gmail.com>
 Identical source text is printed earlier in this bundle.
 
 ==============================================================================
-zbus@5.19.2
+zbus@5.19.3
 Declared license: MIT
 Source: https://github.com/z-galaxy/zbus/
 Authors: Zeeshan Ali Khan <zeeshanak@gnome.org>
 
---- zbus@5.19.2: LICENSE (SHA-256 260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad) ---
+--- zbus@5.19.3: LICENSE (SHA-256 260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad) ---
 Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
 
 Permission is hereby granted, free of charge, to any
@@ -32465,12 +32465,12 @@ DEALINGS IN THE SOFTWARE.
 
 
 ==============================================================================
-zbus_macros@5.19.2
+zbus_macros@5.19.3
 Declared license: MIT
 Source: https://github.com/z-galaxy/zbus/
 Authors: Marc-André Lureau <marcandre.lureau@redhat.com>, Zeeshan Ali Khan <zeeshanak@gnome.org>
 
---- zbus_macros@5.19.2: LICENSE (SHA-256 260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad) ---
+--- zbus_macros@5.19.3: LICENSE (SHA-256 260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad) ---
 Identical source text is printed earlier in this bundle.
 
 ==============================================================================

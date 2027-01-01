@@ -32,6 +32,7 @@ const MAX_FIELDS: usize = 8;
 const MAX_PLACES: usize = 5;
 /// The report's version.
 const REPORT_FORMAT: &str = "problem-report/1";
+const REPORT_NAME: &str = "problem-report.json";
 
 type Numbers = BTreeMap<String, i64>;
 type Words = BTreeMap<String, String>;
@@ -442,6 +443,13 @@ pub fn problem_days() -> Vec<Summary> {
     summarise(&log.lines(), true)
 }
 
+/// Where [`problem_report`] writes its file.
+pub fn report_path() -> Option<PathBuf> {
+    let state = state().lock().unwrap_or_else(|e| e.into_inner());
+    let State::Open(log) = &*state else { return None };
+    Some(log.path.with_file_name(REPORT_NAME))
+}
+
 /// Write the report beside the log and return its path.
 #[tauri::command(async)]
 pub fn problem_report() -> Result<String, String> {
@@ -457,7 +465,7 @@ pub fn problem_report() -> Result<String, String> {
         "day": now_ms() / DAY_MS,
         "problems": summarise(&log.lines(), false),
     });
-    let path = log.path.with_file_name("problem-report.json");
+    let path = log.path.with_file_name(REPORT_NAME);
     let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     fs::write(&path, text + "\n").map_err(|e| format!("Cannot write the report: {}", e.kind()))?;
     Ok(path.to_string_lossy().into_owned())

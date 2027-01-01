@@ -147,7 +147,7 @@
     },
     {
       "name": "@tauri-apps/plugin-updater",
-      "version": "2.10.0",
+      "version": "2.12.0",
       "licenseFromLockfile": "MIT OR Apache-2.0",
       "noticeFile": "npm/@tauri-apps/plugin-updater/LICENSE.spdx"
     },

@@ -305,6 +305,7 @@ pub async fn edition_helper_share_file(
     path: String,
 ) -> Result<bool, String> {
     use tauri_plugin_fs::FsExt;
+    crate::fs_authority::require_readable(&app, &path).map_err(|_| "This file is not open in the editor.".to_string())?;
     if !std::path::Path::new(&path).is_absolute() || !app.fs_scope().is_allowed(std::path::Path::new(&path)) {
         return Err("This file is not open in the editor.".into());
     }
@@ -326,6 +327,7 @@ pub async fn addon_helper_share_file(
     if package_id.is_empty() || !crate::package_helper_enabled(&app, &package_id) {
         return Err(NO_PACKAGE_HELPER.into());
     }
+    crate::fs_authority::require_readable(&app, &path).map_err(|_| "This file is not open in the editor.".to_string())?;
     let pdf = check_shareable_pdf(std::path::Path::new(&path))?;
     if !app.fs_scope().is_allowed(std::path::Path::new(&path))
         || !app.fs_scope().is_allowed(&pdf)
