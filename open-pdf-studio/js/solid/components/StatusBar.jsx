@@ -16,6 +16,8 @@ import { lucide } from '../data/lucideIcons.js';
 import { commandIdForTool } from '../commands/tools.js';
 import { commandLabel, getCommand } from '../commands/registry.js';
 import { scaleChip, openScaleChip } from '../../ui/chrome/scale-chip.js';
+import { openDialog } from '../stores/dialogStore.js';
+import { testTablesInUse } from '../stores/codeTablesStore.js';
 import { scanDisplayedPage } from '../../annotations/scale-proposals.js';
 
 // the external editor status bar (F8, workspaceLayout.toolbars.status). Left: the command
@@ -73,6 +75,7 @@ export default function StatusBar() {
   const { t, language } = useTranslation('statusbar');
   const { t: tRibbon } = useTranslation('ribbon');
   const { t: tCommon } = useTranslation('common');
+  const { t: tDialogs } = useTranslation('dialogs');
   // Display units for measurements: the scale's own unit, or one chosen here.
   const [unitsShown, setUnitsShown] = createUnitsSignal(measureDisplay());
   const SHORT = { auto: '', 'ft-in': `ft-in`, in: 'in', ft: 'ft', mm: 'mm', cm: 'cm', m: 'm' };
@@ -182,6 +185,10 @@ export default function StatusBar() {
         </div>
 
         <div class="status-bar-right">
+          <Show when={testTablesInUse()}>
+            <button type="button" class="status-item status-test-tables" data-status-test-tables title={tDialogs('codeTables.testChipTitle')}
+              onClick={() => openDialog('code-tables')}>{tDialogs('codeTables.testChip')}</button>
+          </Show>
           {/* Drawing aids: each button is a persisted preference
               (tools/snap-toggles.js), also in Preferences and via shortcuts. */}
           <div class="status-snap-toggles" role="group" aria-label={t('snapToggles.group')}>

@@ -50,6 +50,7 @@ pub fn allow_reader_position_scope(
     app: tauri::AppHandle,
     pdf_path: String,
 ) -> Result<bool, String> {
+    crate::fs_authority::require_readable(&app, &pdf_path)?;
     let pdf = Path::new(&pdf_path);
     let sidecar = checked_sidecar_path(pdf)?;
     if !app.fs_scope().is_allowed(pdf) {

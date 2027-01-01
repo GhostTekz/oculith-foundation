@@ -16,11 +16,13 @@ export const WHATS_NEW = Object.freeze({
     'Very deeply nested PDF files no longer close the app.',
     'On the desktop, the app asks in its own box before it installs an add-on or turns one on, and shows what is in it.',
     'On the desktop, the app asks before it changes the settings of an AI app, and changes only its own part of them.',
+    'On the desktop, the app reads and writes only files and folders you opened or picked, also for CAD files.',
   ]),
   nl: Object.freeze([
     'Op de desktop tekent een nieuwere engine met de laatste beveiligingsupdates de PDF-bladen.',
     'Zeer diep geneste PDF-bestanden sluiten de app niet meer af.',
     'Op de desktop vraagt de app in een eigen venster voordat ze een add-on installeert of aanzet, en toont wat erin zit.',
     'Op de desktop vraagt de app voordat ze de instellingen van een AI-app wijzigt, en wijzigt alleen haar eigen deel daarvan.',
+    'Op de desktop leest en schrijft de app alleen bestanden en mappen die u opende of koos, ook voor CAD-bestanden.',
   ]),
 });

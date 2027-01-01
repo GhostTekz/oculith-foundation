@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  SECTION_IDS, blankPack, codeEdition, codeTables, hasTable, packSummary, parsePack, readStored, setCodeTables, tableRow, tableRows, validatePack,
+  SECTION_IDS, blankPack, codeEdition, codeTables, hasTable, isTestData, packSummary, parsePack, readStored, setCodeTables, tableRow, tableRows, testMark, validatePack,
 } from './code-tables.js';
 import { TEST_PACK } from './code-tables.testhulp.mjs';
 
@@ -32,6 +32,7 @@ test('a wrong file is refused with what is wrong and where, every problem at onc
   assert.match(errors({ ...breakers({ metal: 'cu', size: '12', amps: 22 }), edition: ' ' }), /"edition" is required/);
   assert.match(errors({ ...breakers({ metal: 'cu', size: '12', amps: 22 }), version: 2 }), /version/);
   assert.match(errors(pack({ colours: {} })), /Unknown section "colours"/);
+  assert.match(errors({ ...breakers({ metal: 'cu', size: '12', amps: 22 }), test_data: 'yes' }), /"test_data" must be true or false/);
   const many = errors(breakers({ metal: 'gold', size: '12', amps: 22 }, { metal: 'cu', size: '12', amps: '22' }, { metal: 'cu', size: '10', amps: -1 },
     { metal: 'cu', size: '14', amps: 16 }, { metal: 'cu', size: '14', amps: 17 }, { metal: 'al', size: '12' }, 'x'));
   assert.match(many, /row 1: metal "gold" is not one of/);
@@ -43,6 +44,23 @@ test('a wrong file is refused with what is wrong and where, every problem at onc
   // Keys of Object.prototype are unknown, not accepted.
   assert.match(errors(breakers({ metal: 'cu', size: '12', amps: 22, constructor: 1 })), /unknown field "constructor"/);
   assert.match(errors(JSON.parse('{"format":"oculith-table-pack","version":1,"edition":"T","__proto__":{"a":1}}')), /Unknown section "__proto__"/);
+});
+
+test('a table for another program is left out and named; the rest is used', () => {
+  const r = validatePack({ ...breakers({ metal: 'cu', size: '12', amps: 22 }), other_edition: 'O 1', other_table: { table: null, rows: [{ a: 1 }] } });
+  assert.deepEqual(r.skipped, ['other_table']);
+  assert.equal(r.pack.other_table, undefined);
+  assert.match(errors(pack({ other_table: { table: null, rows: [{ a: 1 }] } })), /no values/);
+});
+
+test('made-up tables say so wherever their edition or a mark is shown', () => {
+  setCodeTables({ pack: validatePack({ ...TEST_PACK, test_data: true }).pack, loadedAt: 'x' });
+  assert.equal(isTestData(), true);
+  assert.match(codeEdition(), /^TEST DATA, not real: /);
+  assert.match(testMark(), /TEST DATA/);
+  setCodeTables({ pack: TEST_PACK, loadedAt: 'x' });
+  assert.equal(testMark(), '');
+  setCodeTables(null);
 });
 
 test('demand steps start at zero, and a kitchen table at one unit', () => {

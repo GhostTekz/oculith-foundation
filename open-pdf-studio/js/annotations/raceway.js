@@ -37,7 +37,7 @@
 //
 // Everything here is pure (no app state), so the node tests drive it.
 
-import { tableRow } from './code-tables.js';
+import { tableRow, testMark } from './code-tables.js';
 import { normalizeConductors } from './conduit-fill.js';
 import {
   TRADE_SIZES, CONDUIT_TYPES, CONDUIT_TYPE_IDS, BEND_RADIUS_IN, TRAY_STYLES, TRAY_STYLE_LABELS, TRAY_WIDTHS,
@@ -1283,7 +1283,7 @@ export function runQuantitiesText(ann, format) {
     if (Number.isFinite(ann.measureWrapArea)) out.push(`insulation ${area(ann.measureWrapArea)}`);
   }
   if (Number.isInteger(ann?.measureHangers)) {
-    out.push(`${ann.measureHangers} ${rw.kind === 'pipe' ? 'hangers' : 'supports'} @ ${fmtIn(Number(supportSpacingFt(rw).toFixed(2)))} ft`);
+    out.push(`${ann.measureHangers} ${rw.kind === 'pipe' ? 'hangers' : 'supports'} @ ${fmtIn(Number(supportSpacingFt(rw).toFixed(2)))} ft${rw.kind === 'conduit' && !pos(rw.hangerFt) && tabledSupportFt(rw) ? testMark() : ''}`);
   }
   return out.join(' · ');
 }

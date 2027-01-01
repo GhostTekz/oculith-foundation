@@ -16,11 +16,11 @@
       },
       {
         "name": "ocudraw:cargoLockSha256",
-        "value": "959ad150d1209afafbd7fc02ec9cbe10ba038a3af1c168e1d5d02e446eee4b46"
+        "value": "10e8a54d41653cc26620b47fcc3b37da4ec30e89f671fa7cc0acecd9d2e25f5c"
       },
       {
         "name": "ocudraw:npmLockSha256",
-        "value": "8764bf8c911825d77a50249dcf71d37240831840989837284d9de95864175bef"
+        "value": "f58f8541bf26a3d780d1e5c818d9bcd69af0104740391c2a812f5a6f8c824e7e"
       },
       {
         "name": "ocudraw:scope",
@@ -16192,9 +16192,9 @@
     {
       "type": "library",
       "name": "tauri-plugin-updater",
-      "version": "2.10.1",
-      "bom-ref": "pkg:cargo/tauri-plugin-updater@2.10.1",
-      "purl": "pkg:cargo/tauri-plugin-updater@2.10.1",
+      "version": "2.12.0",
+      "bom-ref": "pkg:cargo/tauri-plugin-updater@2.12.0",
+      "purl": "pkg:cargo/tauri-plugin-updater@2.12.0",
       "licenses": [
         {
           "license": {
@@ -22100,9 +22100,9 @@
     {
       "type": "library",
       "name": "zbus",
-      "version": "5.19.2",
-      "bom-ref": "pkg:cargo/zbus@5.19.2",
-      "purl": "pkg:cargo/zbus@5.19.2",
+      "version": "5.19.3",
+      "bom-ref": "pkg:cargo/zbus@5.19.3",
+      "purl": "pkg:cargo/zbus@5.19.3",
       "licenses": [
         {
           "license": {
@@ -22128,9 +22128,9 @@
     {
       "type": "library",
       "name": "zbus_macros",
-      "version": "5.19.2",
-      "bom-ref": "pkg:cargo/zbus_macros@5.19.2",
-      "purl": "pkg:cargo/zbus_macros@5.19.2",
+      "version": "5.19.3",
+      "bom-ref": "pkg:cargo/zbus_macros@5.19.3",
+      "purl": "pkg:cargo/zbus_macros@5.19.3",
       "licenses": [
         {
           "license": {
@@ -23373,9 +23373,9 @@
     {
       "type": "library",
       "name": "@tauri-apps/plugin-updater",
-      "version": "2.10.0",
-      "bom-ref": "pkg:npm/%40tauri-apps/plugin-updater@2.10.0",
-      "purl": "pkg:npm/%40tauri-apps/plugin-updater@2.10.0",
+      "version": "2.12.0",
+      "bom-ref": "pkg:npm/%40tauri-apps/plugin-updater@2.12.0",
+      "purl": "pkg:npm/%40tauri-apps/plugin-updater@2.12.0",
       "licenses": [
         {
           "license": {

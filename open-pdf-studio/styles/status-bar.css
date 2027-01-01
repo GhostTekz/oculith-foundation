@@ -74,6 +74,13 @@
   background: var(--theme-status-separator);
 }
 
+.status-test-tables {
+  border: 0;
+  background: var(--ox-danger-soft);
+  color: var(--ox-danger-ink);
+  font: inherit;
+}
+
 .status-item-label {
   color: var(--theme-status-text-label);
 }

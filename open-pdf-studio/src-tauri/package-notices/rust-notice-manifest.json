@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cargoLockSha256": "959ad150d1209afafbd7fc02ec9cbe10ba038a3af1c168e1d5d02e446eee4b46",
+  "cargoLockSha256": "10e8a54d41653cc26620b47fcc3b37da4ec30e89f671fa7cc0acecd9d2e25f5c",
   "externalPackageCount": 815,
   "standardTextIds": [
     "Apache-2.0",
@@ -9907,7 +9907,7 @@
     },
     {
       "name": "tauri-plugin-updater",
-      "version": "2.10.1",
+      "version": "2.12.0",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "license": "Apache-2.0 OR MIT",
       "sourceFiles": [
@@ -13597,7 +13597,7 @@
     },
     {
       "name": "zbus",
-      "version": "5.19.2",
+      "version": "5.19.3",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "license": "MIT",
       "sourceFiles": [
@@ -13611,7 +13611,7 @@
     },
     {
       "name": "zbus_macros",
-      "version": "5.19.2",
+      "version": "5.19.3",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "license": "MIT",
       "sourceFiles": [

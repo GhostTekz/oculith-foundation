@@ -29,7 +29,7 @@ const { toggleMarkupCheck, isMarkupChecked } = await import('../annotations/mark
 
 const close = (a, b, eps = 1e-3) => assert.ok(Math.abs(a - b) < eps, `${a} != ${b}`);
 const NOW = new Date(2026, 9, 14, 9, 5);
-const FIELDS = { now: NOW, user: 'Jason Niewoit', page: 1, pageLabel: 'A-101', fileName: 'C:/jobs/Tower/A-101.pdf' };
+const FIELDS = { now: NOW, user: 'Robin Marker', page: 1, pageLabel: 'A-101', fileName: 'C:/jobs/Tower/A-101.pdf' };
 
 function stamp(templateId, props, scale = 1.5) {
   const design = instantiateStampTemplate(CONTRACTOR_STAMPS.find(t => t.id === templateId), FIELDS);
@@ -37,7 +37,7 @@ function stamp(templateId, props, scale = 1.5) {
   return createAnnotation({ type: 'stamp', page: 1, width: size.width * scale, height: size.height * scale,
     rotation: 0, opacity: 1, stampName: design.name, stampText: stampDesignText(design),
     stampTemplateId: design.templateId, stampDesign: design, stampColor: design.color, color: design.color,
-    author: 'Jason Niewoit', ...props });
+    author: 'Robin Marker', ...props });
 }
 
 async function save(bytes, annotations, before = null) {
@@ -102,13 +102,13 @@ test('a dynamic stamp keeps its evaluated text, template id and box through two 
     assert.equal(r.ctx.lookup(fonts.get(PDFName.of('F2'))).get(PDFName.of('BaseFont')).toString(), '/Helvetica-Bold');
     assert.equal(r.design.templateId.startsWith('ct:'), true);
   }
-  assert.match(raw[0].content, /\(Jason Niewoit {2}10\/14\/2026\) Tj/u, 'the date and author are text in the appearance');
+  assert.match(raw[0].content, /\(Robin Marker {2}10\/14\/2026\) Tj/u, 'the date and author are text in the appearance');
   const models = await reopen(first);
   const stamps = models.filter(m => m.type === 'stamp');
   assert.equal(stamps.length, 2);
   const [a, b] = stamps;
   assert.equal(a.stampTemplateId, 'ct:approvedAsNoted');
-  assert.deepEqual(a.stampDesign.lines.map(l => l.text), ['APPROVED AS NOTED', 'Jason Niewoit  10/14/2026']);
+  assert.deepEqual(a.stampDesign.lines.map(l => l.text), ['APPROVED AS NOTED', 'Robin Marker  10/14/2026']);
   assert.equal(a.stampName, 'Approved as Noted');
   close(a.x, 80); close(a.y, 90); close(a.width, placed[0].width); close(a.height, placed[0].height);
   assert.equal(b.stampTemplateId, 'ct:fieldVerified');

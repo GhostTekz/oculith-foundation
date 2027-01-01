@@ -39,7 +39,7 @@ const { MENUS } = await import('../solid/commands/menus.js');
 
 const fontBytes = new Uint8Array(await readFile(new URL('../../public/pdfjs/web/standard_fonts/LiberationSans-Regular.ttf', import.meta.url)));
 const NOW = new Date(2026, 9, 14, 9, 5);
-const USER = 'Jason Niewoit';
+const USER = 'Robin Marker';
 
 // --- fixtures: the real saver ---------------------------------------------------
 

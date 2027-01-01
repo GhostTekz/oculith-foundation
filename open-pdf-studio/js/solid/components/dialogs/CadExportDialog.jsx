@@ -38,6 +38,8 @@ export default function CadExportDialog() {
   const [inst, setInst] = createStore(herstelCadExportInstellingen(state.preferences?.cadExportSettings));
   const [tab, setTab] = createSignal('general');
   const [doel, setDoel] = createSignal('');
+  // What the save dialog gave back: the app may write only there.
+  let gekozen = '';
 
   // Gebied en oorsprong (horen bij dit document; niet onthouden).
   const [gebiedKeuze, setGebiedKeuze] = createSignal('page');
@@ -177,7 +179,7 @@ export default function CadExportDialog() {
 
   async function kiesBestand() {
     const pad = await kiesDoelbestand(doc, inst.format, doel());
-    if (pad) zetDoel(pad);
+    if (pad) { gekozen = pad; zetDoel(pad); }
   }
 
   async function gebiedVoor(paginaNr) {
@@ -229,9 +231,11 @@ export default function CadExportDialog() {
       return;
     }
     let pad = doel();
-    if (!pad) {
-      pad = await kiesDoelbestand(doc, inst.format, '');
+    // A typed path goes through the save dialog first, as its suggestion.
+    if (!pad || padMetFormaat(pad, inst.format) !== padMetFormaat(gekozen, inst.format)) {
+      pad = await kiesDoelbestand(doc, inst.format, pad);
       if (!pad) return;
+      gekozen = pad;
     }
     pad = padMetFormaat(pad, inst.format);
     setDoel(pad);
@@ -266,7 +270,7 @@ export default function CadExportDialog() {
         while (!verslag && !afgebroken) {
           exportJob = nieuwJobId('export');
           try {
-            verslag = await exporteerPagina(exportJob, args, doc);
+            verslag = await exporteerPagina(exportJob, args, doc, gekozen);
           } catch (e) {
             if (afgebroken) break;
             const groot = leesTeGroot(e);

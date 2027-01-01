@@ -170,6 +170,13 @@ test('the release workflow stages a new release and the rollout workflow changes
   for (const [value, code] of [['', 0], ['0', 0], ['10', 0], ['100', 0], ['101', 1], ['ten', 1], ['-1', 1], ['1.5', 1], ['${{ vars.X }}', 1]]) {
     assert.equal(shellStatus(guard, { ROLLOUT: value }), code, `OCULITH_UPDATE_ROLLOUT=${JSON.stringify(value)}`);
   }
+  // An older build that is run again does not take the place of a newer release.
+  const newestAt = release.indexOf('          newest=$(gh release list');
+  const newest = release.slice(newestAt, release.indexOf('          url="$GITHUB_SERVER_URL', newestAt));
+  assert.match(newest, /exit 1/);
+  for (const [latest, tag, code] of [['v2026.69.4', 'v2026.69.2', 1], ['v2026.69.4', 'v2026.69.11', 0], ['v2026.69.4', 'v2026.70.1', 0], ['', 'v2026.69.1', 0]]) {
+    assert.equal(shellStatus(`gh() { printf '%s' "$LATEST"; }\n${newest}`, { GITHUB_REPOSITORY: 'o/r', LATEST: latest, tag }), code, `${tag} after ${latest || 'no release'}`);
+  }
   // The summary says the share and how to raise it or withdraw the release.
   assert.match(release, /rollout share of \*\*\$ROLLOUT%\*\*/);
   assert.match(release, /gh workflow run update-rollout\.yml -R \$GITHUB_REPOSITORY -f tag=\$tag -f rollout=100/);
@@ -199,7 +206,7 @@ test('the release workflow stages a new release and the rollout workflow changes
   assert.doesNotMatch(run, /\$\{\{/);
   // The signed files stay with the run, also when the upload failed.
   assert.match(run, /--keep update-rollout-signed\)/);
-  assert.match(run, /if: always\(\)\n\s+uses: actions\/upload-artifact@v\d+\n\s+with:\n\s+name: update-rollout-signed\n\s+path: update-rollout-signed\//);
+  assert.match(run, /if: always\(\)\n\s+uses: actions\/upload-artifact@[0-9a-f]{40} # v[\d.]+\n\s+with:\n\s+name: update-rollout-signed\n\s+path: update-rollout-signed\//);
   assert.match(run, /\[ "\$REPAIR" != true \] \|\| args\+=\(--repair\)/);
 });
 

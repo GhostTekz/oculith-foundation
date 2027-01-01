@@ -819,7 +819,12 @@ fn lees_bestand(pad: &Path, afbeelden_vanaf: u64) -> Result<Bestandsinhoud, Lijs
 /// Verifieert alle handtekeningen in `pad` (spec §4.1). Loopt op een aparte
 /// thread: het rootarchief laden en hashen houdt het openen niet op (spec §7.3).
 #[tauri::command]
-pub async fn pdf_signature_list(pad: String) -> Result<Vec<HandtekeningInfo>, LijstFout> {
+pub async fn pdf_signature_list(app: tauri::AppHandle, pad: String) -> Result<Vec<HandtekeningInfo>, LijstFout> {
+    crate::fs_authority::require_readable(&app, &pad).map_err(io_fout)?;
+    lijst_van(pad).await
+}
+
+async fn lijst_van(pad: String) -> Result<Vec<HandtekeningInfo>, LijstFout> {
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = lees_bestand(Path::new(&pad), AFBEELDEN_VANAF)?;
         verifieer_document(&bytes, Vertrouwensarchief::systeem(), nu_unix())
@@ -927,6 +932,7 @@ pub async fn pdf_signed_revision(
     bereik_einde: Option<u64>,
 ) -> Result<String, LijstFout> {
     use tauri_plugin_fs::FsExt;
+    crate::fs_authority::require_readable(&app, &pad).map_err(io_fout)?;
     let cachemap = crate::datamap::tauri_map(&app, crate::datamap::TauriMap::Cache).map_err(io_fout)?;
     let doel = tauri::async_runtime::spawn_blocking(move || {
         schrijf_ondertekende_versie(&map_ondertekende_versies(&cachemap), &pad, nummer, bereik_einde)
@@ -1392,7 +1398,7 @@ mod tests {
         let pad = std::env::temp_dir().join(format!("opds-verifieer-proef-{}.pdf", std::process::id()));
         std::fs::write(&pad, &pdf).unwrap();
         let pad_tekst = pad.to_string_lossy().into_owned();
-        let lijst = tauri::async_runtime::block_on(pdf_signature_list(pad_tekst.clone())).unwrap();
+        let lijst = tauri::async_runtime::block_on(lijst_van(pad_tekst.clone())).unwrap();
         assert_eq!(lijst.len(), 1);
         let map = std::env::temp_dir().join(format!("opds-verifieer-versies-{}", std::process::id()));
         let versie = schrijf_ondertekende_versie(&map, &pad_tekst, 0, None).unwrap();
@@ -1406,7 +1412,7 @@ mod tests {
         std::fs::remove_dir_all(&map).unwrap();
         std::fs::remove_file(&pad).unwrap();
         assert!(matches!(
-            tauri::async_runtime::block_on(pdf_signature_list("Z:/bestaat/niet.pdf".into())),
+            tauri::async_runtime::block_on(lijst_van("Z:/bestaat/niet.pdf".into())),
             Err(LijstFout::Onleesbaar { .. })
         ));
     }

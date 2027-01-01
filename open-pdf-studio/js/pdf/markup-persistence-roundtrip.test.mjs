@@ -49,7 +49,7 @@ const POLY = [
 ];
 const STAMP_AT = { x: 300, y: 320 };
 const NOW = new Date(2026, 9, 14, 9, 5);
-const FIELDS = { now: NOW, user: 'Jason Niewoit', page: 1, pageLabel: 'A-101', fileName: 'C:/jobs/Tower/A-101.pdf' };
+const FIELDS = { now: NOW, user: 'Robin Marker', page: 1, pageLabel: 'A-101', fileName: 'C:/jobs/Tower/A-101.pdf' };
 
 function close(actual, expected, label) {
   assert.ok(Math.abs(actual - expected) < 0.01, `${label}: ${actual} != ${expected}`);
@@ -62,7 +62,7 @@ function stampAt(x, y) {
     type: 'stamp', page: 1, x, y, width: size.width, height: size.height,
     rotation: 0, opacity: 1, stampName: design.name, stampText: stampDesignText(design),
     stampTemplateId: design.templateId, stampDesign: design, stampColor: design.color, color: design.color,
-    author: 'Jason Niewoit',
+    author: 'Robin Marker',
   });
 }
 

@@ -285,10 +285,11 @@ export default function NavigationBar() {
 
   // ── Profile menu (opens upwards; the bar sits at the bottom) ──
   const profileCommand = (id) => getCommand(`oculith.profile.${id}`);
-  const profileTitle = () => {
+  const profileName = () => {
     const cmd = profileCommand(activeProfile());
-    return cmd ? `${t('navbar.profile')}: ${commandLabel(cmd, t)}` : t('navbar.profile');
+    return cmd ? commandLabel(cmd, t) : '';
   };
+  const profileTitle = () => (profileName() ? `${t('navbar.profile')}: ${profileName()}` : t('navbar.profile'));
   const openProfileMenu = (e) => {
     const r = e.currentTarget.closest('.nav-profile').getBoundingClientRect();
     const items = PROFILE_IDS.filter((id) => profileCommand(id)).map((id) => ({
@@ -482,6 +483,8 @@ export default function NavigationBar() {
             <Btn id="nav-profile" icon={ICON.profile} title={profileTitle()} onClick={openProfileMenu} />
             <button type="button" class="nav-caret" id="nav-profile-menu" title={profileTitle()}
               aria-label={profileTitle()} aria-haspopup="menu" onClick={openProfileMenu}>
+              {/* The name says which layout is on, where the bar has room (navigation-bar.css). */}
+              <span class="nav-profile-name">{profileName()}</span>
               <span class="nav-icon" innerHTML={ICON.caret} />
             </button>
           </div>

@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use serde::Serialize;
-use tauri_plugin_fs::FsExt;
 
 /// The longest range one read returns.
 const MAX_RANGE: u64 = 64 * 1024 * 1024;
@@ -106,11 +105,8 @@ pub fn file_range_open(
     state: tauri::State<'_, FileRanges>,
     path: String,
 ) -> Result<OpenedRange, String> {
-    let p = Path::new(&path);
-    if !p.is_absolute() || !app.fs_scope().is_allowed(p) {
-        return Err("Path is outside the authorized filesystem scope".to_string());
-    }
-    let source = open_source(p)?;
+    crate::fs_authority::require_readable(&app, &path)?;
+    let source = open_source(Path::new(&path))?;
     let length = source.length;
     let id = state.next.fetch_add(1, Ordering::Relaxed) + 1;
     state.open.lock().map_err(|e| e.to_string())?.insert(id, Arc::new(source));

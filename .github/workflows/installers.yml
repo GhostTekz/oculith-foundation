@@ -55,12 +55,12 @@ jobs:
       - name: Preserve generated source bytes (Windows)
         if: runner.os == 'Windows'
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # Audit receipts must name the commit that built the installer, not
           # GitHub's temporary pull-request merge commit.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
       - name: Release version (push to main)
@@ -298,7 +298,7 @@ jobs:
           if ($remove.ExitCode -ne 0) { throw "Silent uninstall failed: $($remove.ExitCode)" }
           if (Test-Path (Join-Path $installed 'ocudraw-community.exe')) { throw 'Foundation executable remained after uninstall' }
       - name: Upload installer for review
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: foundation-${{ matrix.runner }}-${{ matrix.bundle }}
           path: target/community/release/bundle/
@@ -325,13 +325,13 @@ jobs:
       RELEASE: ${{ github.event_name == 'push' && secrets.OCULITH_ANDROID_KEYSTORE != '' && 'yes' || '' }}
       NDK_VERSION: 27.1.12297006
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
         with:
           distribution: temurin
           java-version: 17
@@ -410,7 +410,7 @@ jobs:
           test "$found" = 1
       - name: Upload the APK
         if: env.RELEASE == 'yes'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: foundation-android
           path: android-out/
@@ -425,14 +425,14 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           sparse-checkout: |
             open-pdf-studio/package.json
             open-pdf-studio/scripts/android-update-manifest.mjs
             open-pdf-studio/scripts/update-rollout.mjs
           sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: foundation-*
           path: dist
@@ -457,6 +457,13 @@ jobs:
           base=$(node -p "require('./open-pdf-studio/package.json').version.split('.').slice(0, 2).join('.')")
           version="$base.$GITHUB_RUN_NUMBER"
           tag="v$version"
+          # Installed apps read the latest release only. Running an older build
+          # again must not put its older version in front of a newer one.
+          newest=$(gh release list -R "$GITHUB_REPOSITORY" --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+          if [ "$(printf '%s\n' "${newest:-v0}" "$tag" | sort -V | tail -n 1)" != "$tag" ]; then
+            echo "$newest is already the latest release and is newer than $tag. Nothing was published." >&2
+            exit 1
+          fi
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
           one() { find dist -type f -name "$1" -print -quit; }
           # Release asset names have no spaces, so latest.json names them exactly.

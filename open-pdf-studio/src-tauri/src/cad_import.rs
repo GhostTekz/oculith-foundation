@@ -506,6 +506,25 @@ impl Throttle {
     }
 }
 
+/// The folders the user allowed; one the page only names is left out, as a
+/// folder that is gone is.
+fn allowed_search_paths(app: &tauri::AppHandle, paths: Vec<String>) -> Vec<String> {
+    paths
+        .into_iter()
+        .filter(|path| crate::fs_authority::require_listable(app, Path::new(path.trim())).is_ok())
+        .collect()
+}
+
+/// Every file and folder an import names must be one the user brought in.
+fn authorize_args(app: &tauri::AppHandle, args: &mut ImportArgs) -> Result<(), String> {
+    crate::fs_authority::require_readable(app, &args.path)?;
+    if let Some(style) = args.plot_style.as_deref().map(str::trim).filter(|style| !style.is_empty()) {
+        crate::fs_authority::require_readable(app, style)?;
+    }
+    args.search_paths = allowed_search_paths(app, std::mem::take(&mut args.search_paths));
+    Ok(())
+}
+
 /// Leest een DWG of DXF en geeft de verkenning voor het importvenster:
 /// lagen met hun status en aantallen, ruimtes (modelruimte en layouts) met
 /// grenzen, papier en viewports, de eenheid, lettertypen en waarschuwingen.
@@ -524,7 +543,8 @@ pub async fn scan_cad_file(
     path: String,
     search_paths: Option<Vec<String>>,
 ) -> Result<DrawingScan, String> {
-    let search_paths = bounded_search_paths(search_paths)?;
+    crate::fs_authority::require_readable(&app, &path)?;
+    let search_paths = allowed_search_paths(&app, bounded_search_paths(search_paths)?);
     let cancel = state.cancel_flag(&job_id)?;
     let path = PathBuf::from(path);
     let result = tauri::async_runtime::spawn_blocking({
@@ -556,8 +576,10 @@ pub async fn import_cad_to_pdf(
     app: tauri::AppHandle,
     state: tauri::State<'_, CadImportState>,
     job_id: String,
-    args: ImportArgs,
+    mut args: ImportArgs,
 ) -> Result<ImportResult, String> {
+    authorize_args(&app, &mut args)?;
+    crate::fs_authority::native_path_allowed(&app, Path::new(&args.output_path))?;
     let cancel = state.cancel_flag(&job_id)?;
     let result = tauri::async_runtime::spawn_blocking({
         let state = state.inner().clone();
@@ -587,12 +609,14 @@ pub async fn import_cad_to_pdf(
 /// aanroept als de gebruiker een zoekpad toevoegt of weghaalt.
 #[tauri::command]
 pub async fn locate_cad_externals(
+    app: tauri::AppHandle,
     state: tauri::State<'_, CadImportState>,
     job_id: String,
     path: String,
     search_paths: Option<Vec<String>>,
 ) -> Result<ExternalsReport, String> {
-    let search_paths = bounded_search_paths(search_paths)?;
+    crate::fs_authority::require_readable(&app, &path)?;
+    let search_paths = allowed_search_paths(&app, bounded_search_paths(search_paths)?);
     let cancel = state.cancel_flag(&job_id)?;
     let path = PathBuf::from(path);
     let result = tauri::async_runtime::spawn_blocking({
@@ -611,29 +635,42 @@ pub async fn locate_cad_externals(
 /// wordt niet gezocht. `None` als ze er niet staat.
 #[tauri::command]
 pub async fn locate_cad_plot_style(
+    app: tauri::AppHandle,
     path: String,
     name: String,
     search_paths: Option<Vec<String>>,
 ) -> Result<Option<String>, String> {
-    let search_paths = clean_search_paths(&bounded_search_paths(search_paths)?);
-    tauri::async_runtime::spawn_blocking(move || {
+    use tauri_plugin_fs::FsExt;
+    crate::fs_authority::require_readable(&app, &path)?;
+    let search_paths = clean_search_paths(&allowed_search_paths(&app, bounded_search_paths(search_paths)?));
+    let found = tauri::async_runtime::spawn_blocking(move || {
         open_pdf_cad::import::locate_plot_style(Path::new(&path), &name, &search_paths)
             .and_then(|found| found.to_str().map(str::to_owned))
     })
     .await
-    .map_err(|e| format!("CAD plot style task panicked: {e}"))
+    .map_err(|e| format!("CAD plot style task panicked: {e}"))?;
+    // The import that follows names this table.
+    if let Some(found) = &found {
+        app.fs_scope().allow_file(found).map_err(|e| e.to_string())?;
+    }
+    Ok(found)
 }
 
 /// Zegt per zoekpad of de omzetter het zou gebruiken (een absoluut pad naar
 /// een bestaande map, binnen het hoogste aantal). Het venster wijst zo een map
 /// aan die niet (meer) bestaat.
 #[tauri::command]
-pub async fn check_cad_search_paths(paths: Vec<String>) -> Result<Vec<bool>, String> {
+pub async fn check_cad_search_paths(app: tauri::AppHandle, paths: Vec<String>) -> Result<Vec<bool>, String> {
     // Een lijst die te lang is, wordt niet nagekeken: alles telt als ongeldig.
     if paths.len() > 4 * MAX_SEARCH_PATHS {
         return Ok(vec![false; paths.len()]);
     }
-    tauri::async_runtime::spawn_blocking(move || check_search_paths(&paths))
+    tauri::async_runtime::spawn_blocking(move || {
+        let allowed = |path: &String| crate::fs_authority::require_listable(&app, Path::new(path.trim())).is_ok();
+        // Asked first, so a folder the user did not allow is not looked up.
+        let paths: Vec<String> = paths.iter().map(|path| if allowed(path) { path.clone() } else { String::new() }).collect();
+        check_search_paths(&paths)
+    })
         .await
         .map_err(|e| format!("CAD search path task panicked: {e}"))
 }
@@ -654,9 +691,10 @@ pub async fn preview_cad_import(
     app: tauri::AppHandle,
     state: tauri::State<'_, CadImportState>,
     job_id: String,
-    args: ImportArgs,
+    mut args: ImportArgs,
 ) -> Result<ImportResult, String> {
     use tauri_plugin_fs::FsExt;
+    authorize_args(&app, &mut args)?;
     let dir = voorbeeldmap(&app)?;
     let cancel = state.cancel_flag(&job_id)?;
     let result = tauri::async_runtime::spawn_blocking({

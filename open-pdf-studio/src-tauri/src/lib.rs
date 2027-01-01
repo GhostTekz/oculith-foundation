@@ -18,6 +18,8 @@ pub mod cad_export;
 pub mod cad_import;
 pub mod datamap;
 mod identity_migration;
+#[cfg(target_os = "windows")]
+mod elevated_script;
 mod email;
 pub mod linux_runtime;
 pub mod logboek;
@@ -2306,7 +2308,8 @@ fn open_default_apps_settings(app: tauri::AppHandle) -> Result<bool, String> {
 /// processes an exclusive lock (the lock of a cooperating writer); it does not
 /// stop a program that writes without locking.
 #[tauri::command(async)]
-fn lock_file(path: String, state: tauri::State<LockedFiles>) -> Result<bool, String> {
+fn lock_file(app: tauri::AppHandle, path: String, state: tauri::State<LockedFiles>) -> Result<bool, String> {
+    fs_authority::require_readable(&app, &path)?;
     let mut locks = state.0.lock().map_err(|e| e.to_string())?;
     lock_path(&mut locks, path)
 }
@@ -2484,6 +2487,7 @@ async fn get_printers() -> Result<String, String> {
 /// work and runs on a blocking thread, not on the main event-loop thread.
 #[tauri::command]
 async fn print_pdf(
+    app: tauri::AppHandle,
     path: String,
     printer: String,
     orientatie: Option<String>,
@@ -2491,6 +2495,7 @@ async fn print_pdf(
     plaatsing: Option<String>,
     devmodes: tauri::State<'_, print_instelling::PrinterDevmodes>,
 ) -> Result<bool, String> {
+    fs_authority::require_readable(&app, &path)?;
     // Keuzes uit de Pagina-instelling. Zonder argumenten: Auto + printerstandaard,
     // precies het gedrag van vóór deze parameters.
     let orientatie = print_instelling::Orientatie::uit_keuze(orientatie.as_deref());
@@ -2817,83 +2822,6 @@ fn rename_file(app: tauri::AppHandle, old_path: String, new_path: String) -> Res
     Ok(true)
 }
 
-/// Run a PowerShell script with UAC elevation by writing it to a temp .ps1
-/// file, executing it as admin, and capturing errors via a log file.
-#[cfg(target_os = "windows")]
-fn run_elevated_ps_script(script: &str) -> Result<(), String> {
-    let temp_dir = std::env::temp_dir();
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-
-    let script_path = temp_dir.join(format!("ops_printer_{}.ps1", timestamp));
-    let log_path = temp_dir.join(format!("ops_printer_{}.log", timestamp));
-
-    // Wrap the script: redirect all errors to a log file, write "OK" on success
-    let wrapped = format!(
-        r#"try {{
-{}
-'OK' | Out-File -FilePath '{}' -Encoding UTF8
-}} catch {{
-$_.Exception.Message | Out-File -FilePath '{}' -Encoding UTF8
-exit 1
-}}"#,
-        script,
-        log_path.to_string_lossy(),
-        log_path.to_string_lossy()
-    );
-
-    fs::write(&script_path, &wrapped)
-        .map_err(|e| format!("Failed to write temp script: {}", e))?;
-
-    // Launch elevated: Start-Process -Verb RunAs -Wait on the .ps1 file
-    // Build the -ArgumentList as a single quoted string with each param separated by commas.
-    // The script path is passed as a properly escaped argument, not interpolated into a command string.
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x08000000;
-    let script_path_str = script_path.to_string_lossy().to_string();
-    let arg_list = format!(
-        "'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','{}'",
-        script_path_str.replace('\'', "''")
-    );
-    let output = std::process::Command::new("powershell")
-        .arg("-NoProfile")
-        .arg("-NonInteractive")
-        .arg("-Command")
-        .arg(format!(
-            "Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList {}",
-            arg_list
-        ))
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .map_err(|e| format!("Failed to launch elevated process: {}", e))?;
-
-    // Read the log file written by the elevated process
-    let log_content = fs::read_to_string(&log_path).unwrap_or_default();
-    let log_trimmed = log_content.trim();
-
-    // Cleanup temp files
-    let _ = fs::remove_file(&script_path);
-    let _ = fs::remove_file(&log_path);
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("UAC elevation failed: {}", stderr));
-    }
-
-    if log_trimmed.is_empty() {
-        return Err("Elevated script produced no output — user may have cancelled UAC".to_string());
-    }
-
-    // Check BOM-prefixed "OK" (UTF-8 BOM from Out-File)
-    if log_trimmed == "OK" || log_trimmed.ends_with("OK") {
-        Ok(())
-    } else {
-        Err(format!("Elevated script error: {}", log_trimmed))
-    }
-}
-
 /// Install a virtual printer named "Open PDF Printer" using the built-in
 /// "Microsoft Print to PDF" driver. Sets the default paper size to A4 and
 /// adds the extra paper sizes (A3L, A2L, A1L; A1 and A0 where missing; see
@@ -2947,7 +2875,7 @@ fn install_virtual_printer(use_collection: Option<bool>) -> Result<bool, String>
             poort,
             bestaande_vervangen: true,
         });
-        run_elevated_ps_script(&script)?;
+        elevated_script::run(&script)?;
         Ok(true)
     }
 
@@ -2966,7 +2894,7 @@ fn install_virtual_printer(use_collection: Option<bool>) -> Result<bool, String>
 fn remove_virtual_printer() -> Result<bool, String> {
     #[cfg(target_os = "windows")]
     {
-        run_elevated_ps_script(&print_formulieren::script_verwijderen())?;
+        elevated_script::run(&print_formulieren::script_verwijderen())?;
         Ok(true)
     }
 
@@ -3234,20 +3162,33 @@ fn list_printer_spool() -> Result<Vec<String>, String> {
     }
 }
 
+/// The real place of a captured job: a PDF directly in the spool folder, with
+/// links resolved. `starts_with` alone would accept `..` and links out of it.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn spool_job(spool: &std::path::Path, path: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let outside = || "Path is not in the printer spool directory".to_string();
+    if fs_authority::is_remote(path) {
+        return Err(outside());
+    }
+    fs_authority::plain_absolute(path).map_err(|_| outside())?;
+    let real = dunce::canonicalize(spool).map_err(|_| outside())?;
+    let job = fs_authority::resolved_place(path).ok_or_else(outside)?;
+    let pdf = job.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"));
+    if job.parent() != Some(real.as_path()) || !pdf {
+        return Err(outside());
+    }
+    Ok(job)
+}
+
 /// Remove a captured print-job PDF from the spool after the collection
 /// dialog has merged it into the saved output (or after the user clicks
 /// Discard). The collection dialog calls this for each spool entry it
 /// consumed so the next print job starts fresh.
 #[tauri::command]
 fn discard_spool_pdf(path: String) -> Result<bool, String> {
-    let p = std::path::Path::new(&path);
-    // Safety: only allow deletion under the spool directory to prevent the
-    // dialog from accidentally being tricked into rm-rf'ing arbitrary files.
     let spool = get_printer_spool_dir()?;
-    if !p.starts_with(&spool) {
-        return Err("Path is not in the printer spool directory".to_string());
-    }
-    std::fs::remove_file(p)
+    let job = spool_job(std::path::Path::new(&spool), std::path::Path::new(&path))?;
+    std::fs::remove_file(job)
         .map_err(|e| format!("Failed to remove spool file: {}", e))?;
     Ok(true)
 }
@@ -3351,7 +3292,16 @@ fn shell_open_default(path: &std::path::Path) -> Result<(), String> {
 /// Reveal a file in the OS file manager (Explorer / Finder / Linux file
 /// manager), with the file selected where the platform supports it.
 #[tauri::command]
-fn reveal_in_file_manager(path: String) -> Result<bool, String> {
+fn reveal_in_file_manager(
+    app: tauri::AppHandle,
+    diagnostics: tauri::State<'_, startup_diagnostics::StartupDiagnostics>,
+    path: String,
+) -> Result<bool, String> {
+    // The two reports the Help menu makes are the app's own.
+    let shown = std::path::Path::new(&path);
+    if shown != diagnostics.path() && Some(shown) != problem_log::report_path().as_deref() {
+        fs_authority::native_path_allowed(&app, shown)?;
+    }
     if !std::path::Path::new(&path).exists() {
         return Err(format!("File not found: {}", path));
     }
@@ -3726,6 +3676,32 @@ fn read_plugin_file(plugin_id: String, file_path: String) -> Result<String, Stri
     let plugin_dir = plugin_path(&plugins_dir, &plugin_id)?;
     let full_path = addon_file(&plugin_dir, &file_path).ok_or("Invalid plugin file path")?;
     fs::read_to_string(&full_path).map_err(|e| format!("Failed to read file: {}", e))
+}
+
+#[cfg(test)]
+mod spool_job_tests {
+    use super::spool_job;
+
+    #[test]
+    fn only_a_pdf_directly_in_the_spool_is_a_job() {
+        let root = std::env::temp_dir().join(format!("ocudraw-spool-{:016x}", rand::random::<u64>()));
+        let spool = root.join("spool");
+        std::fs::create_dir_all(spool.join("sub")).unwrap();
+        for file in [root.join("mine.pdf"), spool.join("job_1.pdf"), spool.join("sub/job_2.pdf"), spool.join("notes.txt")] {
+            std::fs::write(file, b"x").unwrap();
+        }
+        assert!(spool_job(&spool, &spool.join("job_1.pdf")).is_ok());
+        for path in [spool.join("../mine.pdf"), root.join("mine.pdf"), spool.join("sub/job_2.pdf"), spool.join("notes.txt"),
+            spool.clone(), std::path::PathBuf::from("job_1.pdf")] {
+            assert!(spool_job(&spool, &path).is_err(), "{}", path.display());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("mine.pdf"), spool.join("link.pdf")).unwrap();
+            assert!(spool_job(&spool, &spool.join("link.pdf")).is_err(), "a link is not a job");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -4697,9 +4673,7 @@ async fn extract_pdf_page(
     expected_len: Option<u64>,
 ) -> Result<tauri::ipc::Response, String> {
     let file = std::path::PathBuf::from(&path);
-    if !file.is_absolute() || !app.fs_scope().is_allowed(&file) {
-        return Err("Path is outside the authorized filesystem scope".to_string());
-    }
+    fs_authority::require_readable(&app, &path)?;
     let meta = fs::metadata(&file).map_err(|e| format!("Read: {e}"))?;
     if !meta.is_file() {
         return Err("Not a file".to_string());

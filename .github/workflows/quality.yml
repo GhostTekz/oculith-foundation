@@ -65,7 +65,12 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          go install "github.com/zricethezav/gitleaks/v8@$GITLEAKS"
+          # A build machine sometimes loses its name lookup for a moment.
+          for wait in 15 45 0; do
+            go install "github.com/zricethezav/gitleaks/v8@$GITLEAKS" && break
+            [ "$wait" != 0 ] || exit 1
+            sleep "$wait"
+          done
           gitleaks="$(go env GOPATH)/bin/gitleaks"
           if [ -n "$BASE" ]; then
             "$gitleaks" git --no-banner --redact -v -c scripts/quality/gitleaks.toml --log-opts="$BASE..$HEAD" .

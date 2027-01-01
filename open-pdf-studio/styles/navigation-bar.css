@@ -89,6 +89,18 @@
   stroke: currentColor;
 }
 
+/* The profile's name beside its icon: the caret button grows to hold it. */
+html:not(.tablet-ui) #nav-profile-menu { width: auto; min-width: 24px; }
+.nav-profile-name {
+  max-width: 130px;
+  padding: 0 4px;
+  overflow: hidden;
+  font-size: var(--ox-fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html.tablet-ui .nav-profile-name { display: none; }
+
 .nav-caret svg {
   width: 11px;
   height: 11px;
@@ -271,7 +283,7 @@
   #nav-zoom-out, #nav-zoom-in { display: none; }
 }
 @container navbar (max-width: 1080px) {
-  #nav-layout-book, #nav-layout-facing { display: none; }
+  #nav-layout-book, #nav-layout-facing, .nav-profile-name { display: none; }
 }
 @container navbar (max-width: 1000px) {
   #nav-unsplit, #nav-splitVertical, #nav-splitHorizontal, .nav-sep-split { display: none; }

@@ -22,7 +22,7 @@ jobs:
     outputs:
       native: ${{ steps.native.outputs.required }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           # PRs use the synthetic merge commit. Its first parent is the base
           # branch and its second parent is the PR head.
@@ -64,8 +64,8 @@ jobs:
     needs: changes
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
       - name: Source boundary
@@ -129,8 +129,8 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: .
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
       - name: Dependencies
@@ -158,8 +158,8 @@ jobs:
       run:
         working-directory: open-pdf-studio
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 26
       - name: Install Rust stable
@@ -171,7 +171,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y cmake nasm libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libtesseract-dev libleptonica-dev pkg-config bzip2
       - name: Restore compiled dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -181,7 +181,7 @@ jobs:
       # Ubuntu 22.04 packages GEOS 3.10; the stored areas were worked out with
       # 3.14.1, so that release is built from source once and kept.
       - name: Restore GEOS
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .geos
           key: geos-${{ runner.os }}-ubuntu22.04-${{ hashFiles('open-pdf-studio/scripts/geos-runtime.mjs') }}

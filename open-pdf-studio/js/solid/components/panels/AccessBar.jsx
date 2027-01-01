@@ -5,7 +5,8 @@
 // An edition's panel group (panelRegistry PANEL_GROUPS) is one hub button
 // whose menu names its panels. What does not fit the bar goes into a
 // visible More button (its count on it) whose menu names every hidden panel;
-// the bar never scrolls out of sight.
+// the bar never scrolls out of sight. Collapsed, the bottom bar is a row under
+// the drawing: there each tab shows its name beside the icon.
 
 import { For, Show, createSignal, onCleanup, onMount } from 'solid-js';
 import { workspaceLayout } from '../../stores/workspaceLayout.js';
@@ -16,6 +17,9 @@ import { PANEL_GROUPS, getPanelEntry, panelGroupTitle, panelTitle } from './pane
 import { clickAccessTab, toggleHost } from './panelActions.js';
 import { showPanelTabMenu } from '../../stores/contextMenuStore.js';
 import { openPanelMenu } from './PanelMenu.jsx';
+
+// A named tab's widest size (panel-hosts.css, .ws-access-row .ws-access-tab).
+const NAMED_TAB_PX = 160;
 
 const isRtl = () => document.documentElement.dir === 'rtl';
 
@@ -57,7 +61,7 @@ export default function AccessBar(props) {
       onCleanup(() => ro.disconnect());
     }
   });
-  const fit = () => fitAccessBar(entries(), room());
+  const fit = () => fitAccessBar(entries(), room(), horizontal() ? { itemPx: NAMED_TAB_PX } : {});
 
   const panelItem = (id) => ({
     label: panelTitle(id, t) + (getPanelEntry(id)?.shortcut ? `  (${getPanelEntry(id).shortcut})` : ''),
@@ -94,9 +98,11 @@ export default function AccessBar(props) {
     showPanelTabMenu(e.clientX, e.clientY, panelId, { titleOf: (id) => panelTitle(id, t) });
   };
 
+  const name = (text) => <Show when={horizontal()}><span class="ws-access-name">{text}</span></Show>;
+
   return (
-    <nav ref={bar} class={`ws-access-bar ws-access-${props.host}`} role="tablist"
-      aria-orientation="vertical" aria-label={t('panelHost.accessBar', { host: t(`panelHost.${props.host}`) })}
+    <nav ref={bar} class={`ws-access-bar ws-access-${props.host}${horizontal() ? ' ws-access-row' : ''}`} role="tablist"
+      aria-orientation={horizontal() ? 'horizontal' : 'vertical'} aria-label={t('panelHost.accessBar', { host: t(`panelHost.${props.host}`) })}
       onContextMenu={(e) => {
         // Right-click on the empty part: the Show ▸ list of the first tab.
         const first = items()[0]?.id;
@@ -122,8 +128,10 @@ export default function AccessBar(props) {
             data-panel={item.id} aria-selected={item.active} aria-label={panelTitle(item.id, t)}
             data-tip={panelTitle(item.id, t)} data-tip-key={getPanelEntry(item.id)?.shortcut || ''}
             onClick={() => clickAccessTab(props.host, item.id)}
-            onContextMenu={(e) => tabMenuAt(e, item.id)}
-            innerHTML={getPanelEntry(item.id)?.icon || ''} />
+            onContextMenu={(e) => tabMenuAt(e, item.id)}>
+            <span class="ws-access-icon" innerHTML={getPanelEntry(item.id)?.icon || ''} />
+            {name(panelTitle(item.id, t))}
+          </button>
         }>
           <button type="button" class={`ws-access-tab ws-access-group${item.active ? ' active' : ''}`}
             data-panel-group={item.id} aria-haspopup="menu" aria-label={panelGroupTitle(item.id, t)}
@@ -131,6 +139,7 @@ export default function AccessBar(props) {
             onClick={(e) => openGroup(e, item)}
             onContextMenu={(e) => { if (item.activeId) tabMenuAt(e, item.activeId); else e.preventDefault(); }}>
             <span class="ws-access-icon" innerHTML={PANEL_GROUPS.find((g) => g.id === item.id)?.icon || ''} />
+            {name(panelGroupTitle(item.id, t))}
             <span class="ws-access-group-mark" aria-hidden="true" />
           </button>
         </Show>

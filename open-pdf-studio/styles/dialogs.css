@@ -4847,11 +4847,16 @@ html.tablet-ui .changed-on-disk-dialog .modal-footer .pref-btn { min-height: var
 }
 
 /* The company's own code tables (CodeTablesDialog.jsx). */
-.code-tables-dialog { width: 520px; max-width: calc(100vw - 24px); }
+.code-tables-dialog { width: 600px; max-width: calc(100vw - 24px); }
 .code-tables-body { display: flex; flex-direction: column; gap: 10px; padding: 12px; font-size: 12px; max-height: 60vh; overflow: auto; }
 .code-tables-body p, .code-tables-body h4 { margin: 0 0 6px; }
 .code-tables-body section { border-top: 1px solid var(--theme-border); padding-top: 10px; }
 .code-tables-body ul { margin: 6px 0; padding-inline-start: 18px; }
+.code-tables-body .code-tables-list { list-style: none; padding: 0; }
+.code-tables-list li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--theme-border); }
+.code-tables-list small { display: block; color: var(--theme-text-secondary); }
+.code-tables-list b { flex: none; font-weight: 600; }
+.code-tables-list .missing b { color: var(--theme-text-secondary); font-weight: 400; }
 .code-tables-errors { max-height: 160px; overflow: auto; }
 .code-tables-problem { color: var(--ox-danger-ink); }
 .code-tables-confirm { display: flex; align-items: flex-start; gap: 8px; margin: 8px 0; }

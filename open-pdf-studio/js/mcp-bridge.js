@@ -2920,7 +2920,7 @@ async function handleExportCad(params) {
       let verslag;
       try {
         lopendeJob = cad.nieuwJobId('export');
-        verslag = await cad.exporteerPagina(lopendeJob, args, doc);
+        verslag = await cad.exporteerPagina(lopendeJob, args, doc, params.path.trim());
       } catch (e) {
         if (verstreken) return { ...tijdgrensFout(pad, EXPORT_AFGEBROKEN), files: totNu() };
         return { ...opdrachtMod.exportFout(e, pad, paginaNr), files: totNu() };

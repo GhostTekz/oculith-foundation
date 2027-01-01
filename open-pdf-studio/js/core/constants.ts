@@ -400,6 +400,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   cadImportPresets: null,
   // The company's own code tables (solid/stores/codeTablesStore.js); null: none loaded.
   codeTables: null,
+  // The files of the other sets of tables an add-on uses, by set.
+  tableSets: null,
   // Code tables an add-on supplies for the company, used before the person's own; null: none.
   suppliedCodeTables: null
 };
